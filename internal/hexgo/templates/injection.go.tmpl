@@ -1,0 +1,361 @@
+{{ .Header }}
+
+package injection
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	Header   = "forge-injection"
+	Variable = "FORGE_INJECTION"
+	Failure  = "failure"
+
+	beforeCall = "beforeCall"
+	afterCall  = "afterCall"
+)
+
+var errWrongCalls = errors.New("calls is the word every, or holds the number first, or holds the numbers rate and seed")
+
+var knownCalls = []struct {
+	name         string
+	errors       []string
+	hasEachError bool
+}{
+{{- range $port := .Ports }}{{ range .Methods }}
+	{name: {{ quote (printf "%s.%s" $port.Port .Name) }}, {{ if .Refusal }}hasEachError: true{{ else }}errors: []string{Failure{{ range .Others }}, {{ quote .Name }}{{ end }}}{{ end }}},
+{{- end }}{{ end }}
+}
+
+type Wish struct {
+	id    string
+	rules []rule
+}
+
+type rule struct {
+	port  string
+	error *string
+	when  *string
+	delay time.Duration
+	first *uint64
+	rate  *float64
+	seed  uint64
+}
+
+type Injected struct {
+	wish string
+	call string
+}
+
+func (e *Injected) Error() string {
+	return "the test " + strconv.Quote(e.wish) + " injects this error into " + e.call
+}
+
+type object map[string]json.RawMessage
+
+func objectOf(raw json.RawMessage, names ...string) (object, error) {
+	var read object
+	if err := json.Unmarshal(raw, &read); err != nil || read == nil {
+		return nil, errors.New("the value is not an object")
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(read)) {
+		if !slices.Contains(names, name) {
+			expected, separator := "one of `", "`, `"
+			if len(names) == 2 {
+				expected, separator = "`", "` or `"
+			}
+
+			return nil, fmt.Errorf("unknown field `%s`, expected %s%s`", name, expected, strings.Join(names, separator))
+		}
+	}
+
+	return read, nil
+}
+
+func (o object) has(name string) bool { return len(o[name]) > 0 && string(o[name]) != "null" }
+
+func (o object) read(name string, into any) error {
+	if len(o[name]) == 0 {
+		return fmt.Errorf("missing field `%s`", name)
+	}
+
+	if !o.has(name) || json.Unmarshal(o[name], into) != nil {
+		return fmt.Errorf("the field `%s` has a wrong value", name)
+	}
+
+	return nil
+}
+
+func Read(text string) (*Wish, error) {
+	wish, err := wishOf(json.RawMessage(text))
+	if err != nil {
+		return nil, fmt.Errorf("reading the injection: %w", err)
+	}
+
+	return wish, nil
+}
+
+func ReadVariable() (*Wish, error) {
+	text, isSet := os.LookupEnv(Variable)
+	if !isSet {
+		return nil, nil
+	}
+
+	wish, err := Read(text)
+	if err != nil {
+		return nil, fmt.Errorf("reading the variable "+Variable+": %w", err)
+	}
+
+	return wish, nil
+}
+
+func wishOf(text json.RawMessage) (*Wish, error) {
+	if !json.Valid(text) {
+		return nil, errors.New("the text is not JSON")
+	}
+
+	read, err := objectOf(text, "id", "rules")
+	if err != nil {
+		return nil, err
+	}
+
+	wish := &Wish{}
+	if err := read.read("id", &wish.id); err != nil {
+		return nil, err
+	}
+
+	rules := []json.RawMessage{}
+	if err := read.read("rules", &rules); err != nil {
+		return nil, err
+	}
+
+	for _, raw := range rules {
+		r, err := ruleOf(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		wish.rules = append(wish.rules, r)
+	}
+
+	if wish.id == "" || len(wish.rules) == 0 {
+		return nil, errors.New("the injection needs an id and at least one rule")
+	}
+
+	for _, r := range wish.rules {
+		if err := r.check(); err != nil {
+			return nil, err
+		}
+	}
+
+	return wish, nil
+}
+
+func ruleOf(raw json.RawMessage) (rule, error) {
+	r := rule{}
+
+	read, err := objectOf(raw, "port", "error", "when", "delay", "calls")
+	if err != nil {
+		return r, err
+	}
+
+	if err := read.read("port", &r.port); err != nil {
+		return r, err
+	}
+
+	for name, into := range map[string]**string{"error": &r.error, "when": &r.when} {
+		if read.has(name) {
+			if err := read.read(name, into); err != nil {
+				return r, err
+			}
+		}
+	}
+
+	if r.when != nil && *r.when != beforeCall && *r.when != afterCall {
+		return r, fmt.Errorf("unknown variant `%s`, expected `beforeCall` or `afterCall`", *r.when)
+	}
+
+	if len(read["delay"]) > 0 {
+		text := ""
+		if err := read.read("delay", &text); err != nil {
+			return r, err
+		}
+
+		if r.delay, err = timeOf(text); err != nil {
+			return r, err
+		}
+	}
+
+	if len(read["calls"]) == 0 {
+		return r, errors.New("missing field `calls`")
+	}
+
+	return r, r.readCalls(read["calls"])
+}
+
+func timeOf(text string) (time.Duration, error) {
+	digits, unit := text, time.Duration(0)
+
+	if number, isInMilliseconds := strings.CutSuffix(text, "ms"); isInMilliseconds {
+		digits, unit = number, time.Millisecond
+	} else if number, isInSeconds := strings.CutSuffix(text, "s"); isInSeconds {
+		digits, unit = number, time.Second
+	}
+
+	number, err := strconv.ParseUint(digits, 10, 32)
+	if err != nil || number == 0 || unit == 0 {
+		return 0, fmt.Errorf("the delay %q is no time, write a whole number with ms or s, for example 400ms", text)
+	}
+
+	return time.Duration(number) * unit, nil
+}
+
+func (r *rule) readCalls(raw json.RawMessage) error {
+	if string(raw) == `"every"` {
+		return nil
+	}
+
+	read, err := objectOf(raw, "first", "rate", "seed")
+	if err != nil {
+		return errWrongCalls
+	}
+
+	if read.has("first") {
+		err = read.read("first", &r.first)
+	} else {
+		err = errors.Join(read.read("rate", &r.rate), read.read("seed", &r.seed))
+	}
+
+	if err != nil || r.first != nil && len(read) > 1 {
+		return errWrongCalls
+	}
+
+	return nil
+}
+
+func (r rule) check() error {
+	names := make([]string, 0, len(knownCalls))
+	for _, call := range knownCalls {
+		names = append(names, call.name)
+	}
+
+	at := slices.Index(names, r.port)
+	if at == -1 {
+		return fmt.Errorf("this program has no call %q, the calls are %s", r.port, strings.Join(names, ", "))
+	}
+
+	switch call := knownCalls[at]; {
+	case r.error != nil && !call.hasEachError && !slices.Contains(call.errors, *r.error):
+		return fmt.Errorf("the call %s has no error %q, its errors are %s", r.port, *r.error, strings.Join(call.errors, ", "))
+	case r.error != nil && r.when == nil:
+		return fmt.Errorf("the rule of %s has an error and no when, write beforeCall or afterCall", r.port)
+	case r.error == nil && r.when != nil:
+		return fmt.Errorf("the rule of %s has the key when and no error", r.port)
+	case r.error == nil && r.delay == 0:
+		return fmt.Errorf("the rule of %s has no error and no delay", r.port)
+	case r.first != nil && *r.first == 0:
+		return fmt.Errorf("the rule of %s has first 0, so the rule never applies", r.port)
+	case r.rate != nil && (*r.rate <= 0 || *r.rate > 1):
+		return fmt.Errorf("the rule of %s has the rate %s, a rate is more than 0 and at most 1", r.port, strconv.FormatFloat(*r.rate, 'f', -1, 64))
+	default:
+		return nil
+	}
+}
+
+func (r rule) applies(number uint64) bool {
+	switch {
+	case r.first != nil:
+		return number <= *r.first
+	case r.rate != nil:
+		return fraction(r.seed, number) < *r.rate
+	default:
+		return true
+	}
+}
+
+func fraction(seed, number uint64) float64 {
+	mixed := seed + number*0x9e3779b97f4a7c15
+	mixed = (mixed ^ mixed>>30) * 0xbf58476d1ce4e5b9
+	mixed = (mixed ^ mixed>>27) * 0x94d049bb133111eb
+
+	return float64((mixed^mixed>>31)>>11) / float64(uint64(1)<<53)
+}
+
+type keyOfAWish struct{}
+
+func With(ctx context.Context, wish *Wish) context.Context {
+	return context.WithValue(ctx, keyOfAWish{}, wish)
+}
+
+type Injection struct {
+	wish  *Wish
+	lock  sync.Mutex
+	calls map[[2]string]uint64
+}
+
+func New(wish *Wish) *Injection { return &Injection{wish: wish, calls: map[[2]string]uint64{}} }
+
+func (i *Injection) numberOf(wish, call string) uint64 {
+	i.lock.Lock()
+	defer i.lock.Unlock()
+
+	i.calls[[2]string{wish, call}]++
+
+	return i.calls[[2]string{wish, call}]
+}
+
+func Around[T any](ctx context.Context, i *Injection, call string, inner func() (T, error), named func(name string, cause error) error) (T, error) {
+	wish := i.wish
+	if sent, isSent := ctx.Value(keyOfAWish{}).(*Wish); isSent {
+		wish = sent
+	}
+
+	if wish == nil {
+		return inner()
+	}
+
+	number := i.numberOf(wish.id, call)
+
+	at := slices.IndexFunc(wish.rules, func(r rule) bool { return r.port == call && r.applies(number) })
+	if at == -1 {
+		return inner()
+	}
+
+	r := wish.rules[at]
+
+	select {
+	case <-time.After(r.delay):
+	case <-ctx.Done():
+	}
+
+	if r.error == nil {
+		return inner()
+	}
+
+	var none T
+
+	if *r.when == afterCall {
+		if _, err := inner(); err != nil {
+			return none, err
+		}
+	}
+
+	return none, named(*r.error, &Injected{wish: wish.id, call: call})
+}
+
+func AroundWithoutAnswer(ctx context.Context, i *Injection, call string, inner func() error, named func(name string, cause error) error) error {
+	_, err := Around(ctx, i, call, func() (struct{}, error) { return struct{}{}, inner() }, named)
+
+	return err
+}

@@ -15,25 +15,21 @@
 package restrust
 
 import (
-	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restclient"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-var cratesOfAClient = []string{"reqwest", "serde", "serde_json", "tokio"}
+var cratesOfAClient = []string{"reqwest", "serde", "serde_json", "thiserror", "tokio"}
 
 type clientOperation struct {
 	ID         string
@@ -73,15 +69,6 @@ type clientView struct {
 	Repeated    string
 }
 
-type client struct {
-	cell
-
-	module    string
-	converter *wire.Converter
-	rpcs      []cellmanifest.Rpc
-	requests  map[string]cellmanifest.Message
-}
-
 func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
 	manifest := cellmanifest.Manifest{}
 
@@ -94,255 +81,26 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		return nil, manifest, err
 	}
 
-	k := client{cell: c, module: "types::" + base + "_messages", requests: map[string]cellmanifest.Message{}}
-	k.converter = wire.Mirror(c.messages, func(name string) string { return "crate::" + k.module + "::" + name })
-	k.messages = k.converter.Messages
+	messages := "types::" + base + "_messages"
 
-	v := clientView{
-		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
-		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module,
-		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, restapi.Operation.IsARead)),
-	}
-
-	mistakes := []error{}
-
-	for _, op := range c.spec.Operations {
-		if err := k.addOperation(&v, op); err != nil {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("operation %s: %w", op.ID, err), op.Place()...))
-		}
-	}
-
-	if err := errors.Join(mistakes...); err != nil {
+	plan, err := restclient.Plan(c.spec, messages, func(name string) string { return "crate::" + messages + "::" + name })
+	if err != nil {
 		return nil, manifest, err
 	}
 
-	return k.files(v)
-}
-
-func (k *client) addOperation(v *clientView, op restapi.Operation) error {
-	o := clientOperation{ID: op.ID, Ident: op.Ident, Method: op.Method, Auth: op.Auth, Stream: op.Stream}
-	o.QueryLines = queryLines(op.Query)
-	o.URL = urlOf(op)
-	o.Pauses = repeats.PausesOf(op.IsARead())
-
-	sources, err := k.spec.Sources(op, func(_, ident string) string { return "request." + ident })
-	if err != nil {
-		return err
+	v := clientView{
+		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
+		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: messages, Auth: plan.HasLogin(),
+		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, restapi.Operation.IsARead)),
 	}
 
-	request, err := k.requestOf(op, sources)
-	if err != nil {
-		return err
-	}
-
-	o.Request, o.UsesInput = request.Type, len(sources) > 0
-
-	if op.Body != "" {
-		if o.Body, err = k.bodyOf(op, request); err != nil {
-			return err
-		}
-	}
-
-	reply := cellmanifest.Message{Type: rustname.Pascal(op.ID) + "Reply", Module: k.module}
-	o.Reply = reply.Type
-
-	if op.Response == "" {
-		v.HasNoAnswer = true
-
-		if err := k.claim(reply); err != nil {
-			return err
-		}
-	} else {
-		if err := k.spec.RefuseUncheckedAnswer(op); err != nil {
-			return err
-		}
-
-		v.HasAnswer = v.HasAnswer || !op.Stream
-		o.Reply, o.ReplyWire, o.Shape = rustname.Pascal(op.Response), restapi.WireName(op.Response), shapeConst(op.Response)
-		v.Wires = append(v.Wires, o.ReplyWire)
-		v.needBody(op.Response, k.spec.FieldsByType())
-
-		if reply, err = k.messageOf(op.Response); err != nil {
-			return err
-		}
-
-		if _, _, err := k.converter.WholeInto("answer", op.Response, o.Reply); err != nil {
-			return err
-		}
-	}
-
-	k.rpcs = append(k.rpcs, cellmanifest.Rpc{Name: op.ID, Request: request, Reply: reply, Stream: op.Stream, ReadOnly: op.Method == http.MethodGet})
-	v.Types = append(v.Types, o.Request, o.Reply)
-	v.Auth, v.HasStream, v.HasQuery = v.Auth || op.Auth, v.HasStream || op.Stream, v.HasQuery || len(op.Query) > 0
-	v.HasSegment = v.HasSegment || slices.ContainsFunc(op.Params, restapi.Param.IsAText)
-	v.Operations = append(v.Operations, o)
-
-	return nil
-}
-
-func (k *client) bodyOf(op restapi.Operation, request cellmanifest.Message) (string, error) {
-	if request.Type == rustname.Pascal(op.Body) {
-		code, _, err := k.converter.Whole("request", request.Type, op.Body)
-		if code == "request.into()" {
-			code = restapi.WireName(op.Body) + "::from(request)"
-		}
-
-		return code, err
-	}
-
-	fields, err := k.converter.Output("request", rustname.Pascal(op.Body), op.Body, nil, nil)
-
-	return wire.Literal(restapi.WireName(op.Body), fields), err
-}
-
-func (k *client) requestOf(op restapi.Operation, sources []wire.Source) (cellmanifest.Message, error) {
-	if op.Body != "" && len(op.Params)+len(op.Query) == 0 {
-		return k.messageOf(op.Body)
-	}
-
-	request := cellmanifest.Message{Type: rustname.Pascal(op.ID) + "Request", Module: k.module}
-
-	for _, s := range sources {
-		if err := addField(&request, s.Name, s.Shape); err != nil {
-			return request, err
-		}
-	}
-
-	return request, k.claim(request)
-}
-
-func (k *client) claim(message cellmanifest.Message) error {
-	for name := range k.messages {
-		if rustname.Pascal(name) == message.Type && k.isReached(name) {
-			same := fmt.Errorf("the generator writes the message %s, and components.schemas has a schema with this name, rename the schema", message.Type)
-
-			return refusal.In(refusal.OpenAPI, same, "components", "schemas", name)
-		}
-	}
-
-	if _, taken := k.requests[message.Type]; taken {
-		return fmt.Errorf("two operations give the message %s", message.Type)
-	}
-
-	k.requests[message.Type] = message
-
-	return nil
-}
-
-func (k *client) isReached(schema string) bool {
-	reached := map[string]bool{}
-
-	for _, op := range k.spec.Operations {
-		if op.Response != "" {
-			k.reach(wire.Shape{Kind: controllers.Named, Type: op.Response}, reached)
-		}
-
-		if op.Body != "" && len(op.Params)+len(op.Query) == 0 {
-			k.reach(wire.Shape{Kind: controllers.Named, Type: op.Body}, reached)
-		}
-
-		for _, f := range k.messages[op.Body].Fields {
-			k.reach(f.Shape, reached)
-		}
-	}
-
-	return reached[schema]
-}
-
-func (k *client) reach(s wire.Shape, reached map[string]bool) {
-	if s.Item != nil {
-		k.reach(*s.Item, reached)
-
-		return
-	}
-
-	if s.Kind != controllers.Named || reached[s.Type] {
-		return
-	}
-
-	reached[s.Type] = true
-
-	for _, f := range k.messages[s.Type].Fields {
-		k.reach(f.Shape, reached)
-	}
-}
-
-func (k *client) messageOf(schema string) (cellmanifest.Message, error) {
-	message := cellmanifest.Message{Type: rustname.Pascal(schema), Module: k.module}
-
-	for _, f := range k.messages[schema].Fields {
-		if err := addField(&message, f.Name, f.Shape); err != nil {
-			return message, refusal.In(refusal.OpenAPI, fmt.Errorf("schema %s: %w", schema, err), "components", "schemas", schema, "properties", f.Name)
-		}
-	}
-
-	return message, nil
-}
-
-func addField(message *cellmanifest.Message, name string, s wire.Shape) error {
-	f := cellmanifest.Field{Name: rustname.Snake(name), Number: len(message.Fields) + 1, Kind: cellmanifest.FieldKindScalar}
-
-	declared := s
-
-	for _, layer := range []*bool{&f.Optional, &f.Nullable} {
-		if s.Kind == controllers.Optional {
-			*layer = true
-			s = *s.Item
-		}
-	}
-
-	if s.Kind == controllers.List || s.Kind == controllers.Map {
-		f.Repeated, f.Keyed = s.Kind == controllers.List, s.Kind == controllers.Map
-		s = *s.Item
-	}
-
-	switch s.Kind {
-	case controllers.String:
-		f.Scalar = "string"
-	case controllers.Integer:
-		f.Scalar = "int64"
-	case controllers.Number:
-		f.Scalar = "double"
-	case controllers.Boolean:
-		f.Scalar = "bool"
-	case controllers.Named:
-		f.Kind, f.Message = cellmanifest.FieldKindMessage, rustname.Pascal(s.Type)
-	default:
-		return fmt.Errorf("the field %q is %s, a message of a client holds texts, numbers, booleans, messages and lists and maps of them", name, declared)
-	}
-
-	message.Fields = append(message.Fields, f)
-
-	return nil
-}
-
-func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
-	manifest := cellmanifest.Manifest{}
-	port := cellmanifest.Port{Trait: v.Trait, Module: v.Port, Rpcs: k.rpcs}
-	used := []string{}
-
-	for _, usage := range k.converter.Usages() {
-		direct := slices.ContainsFunc(k.rpcs, func(rpc cellmanifest.Rpc) bool {
-			return rpc.Request.Type == rustname.Pascal(usage.Message) || rpc.Reply.Type == rustname.Pascal(usage.Message)
-		})
-
-		used = append(used, usage.Message)
-
-		if direct || !k.isReached(usage.Message) {
-			continue
-		}
-
-		message, err := k.messageOf(usage.Message)
-		if err != nil {
+	for _, call := range plan.Calls {
+		if err := v.add(call, plan.Converter); err != nil {
 			return nil, manifest, err
 		}
 
-		port.Messages = append(port.Messages, message)
-	}
-
-	for _, op := range k.spec.Operations {
-		if op.Body != "" && slices.Contains(used, op.Body) {
-			v.Wires = append(v.Wires, restapi.WireName(op.Body))
+		if call.Response != "" {
+			v.needBody(call.Response, c.spec.FieldsByType())
 		}
 	}
 
@@ -356,27 +114,74 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 		return nil, manifest, err
 	}
 
-	wires, err := k.wireOf(k.converter, false)
+	c.messages = plan.Converter.Messages
+
+	wires, err := c.wireOf(plan.Converter, false)
 	if err != nil {
 		return nil, manifest, err
 	}
 
-	adapter := cellmanifest.Adapter{
-		Name: k.name, Type: v.Struct, Module: "adapter::" + k.name, Implements: v.Trait,
-		Config: map[string]cellmanifest.ConfigField{
-			"base_url":                  {Type: cellmanifest.FieldTypeString, Default: DefaultBaseURL, Description: "The base url the " + k.name + " calls"},
-			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(k.name),
-		},
-	}
-
-	if v.Auth {
-		adapter.Ports = []string{crateports.TokenSourcePort}
+	port, err := plan.Port(v.Trait, v.Port)
+	if err != nil {
+		return nil, manifest, err
 	}
 
 	manifest.Provides.Ports = []cellmanifest.Port{port}
-	manifest.Provides.Adapters = []cellmanifest.Adapter{adapter}
+	manifest.Provides.Adapters = []cellmanifest.Adapter{plan.Adapter(c.name, v.Struct, "adapter::"+c.name, v.Trait)}
 
 	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
+}
+
+func (v *clientView) add(call restclient.Call, converter *wire.Converter) error {
+	o := clientOperation{
+		ID: call.ID, Ident: call.Ident, Method: call.Method, URL: urlOf(call.Operation), QueryLines: queryLines(call.Query),
+		Request: call.Request.Type, UsesInput: len(call.Sources) > 0, Reply: call.Reply.Type,
+		Auth: call.Auth, Stream: call.Stream, Pauses: repeats.PausesOf(call.IsARead()),
+	}
+
+	if call.Body != "" {
+		body, err := bodyOf(call, converter)
+		if err != nil {
+			return err
+		}
+
+		o.Body = body
+		v.Wires = append(v.Wires, restapi.WireName(call.Body))
+	}
+
+	if call.Response == "" {
+		v.HasNoAnswer = true
+	} else {
+		if _, _, err := converter.WholeInto("answer", call.Response, o.Reply); err != nil {
+			return err
+		}
+
+		v.HasAnswer = v.HasAnswer || !call.Stream
+		o.ReplyWire, o.Shape = restapi.WireName(call.Response), shapeConst(call.Response)
+		v.Wires = append(v.Wires, o.ReplyWire)
+	}
+
+	v.Types = append(v.Types, o.Request, o.Reply)
+	v.HasStream, v.HasQuery = v.HasStream || call.Stream, v.HasQuery || len(call.Query) > 0
+	v.HasSegment = v.HasSegment || slices.ContainsFunc(call.Params, restapi.Param.IsAText)
+	v.Operations = append(v.Operations, o)
+
+	return nil
+}
+
+func bodyOf(call restclient.Call, converter *wire.Converter) (string, error) {
+	if call.SendsItsRequest() {
+		code, _, err := converter.Whole("request", call.Request.Type, call.Body)
+		if code == "request.into()" {
+			code = restapi.WireName(call.Body) + "::from(request)"
+		}
+
+		return code, err
+	}
+
+	fields, err := converter.Output("request", rustname.Pascal(call.Body), call.Body, nil, nil)
+
+	return wire.Literal(restapi.WireName(call.Body), fields), err
 }
 
 func urlOf(op restapi.Operation) string {
@@ -437,9 +242,11 @@ const clientTemplate = `
 {{ if .Auth }}
 use std::sync::Arc;
 {{ end }}
+use reqwest::redirect::{Action, Attempt, Policy};
 {{- if or .HasAnswer .HasStream }}
 use serde::de::DeserializeOwned;
-{{ end }}
+{{- end }}
+
 use crate::{{ .Port }}::{{ "{" }}{{ .Trait }}, {{ .Error }}{{ "}" }};
 {{- if .Auth }}
 use crate::port::token_source::TokenSource;
@@ -478,9 +285,37 @@ impl SystemWithoutTcpUserTimeout for reqwest::ClientBuilder {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("stopped a redirect from {from} to {to}")]
+struct StoppedRedirect {
+    from: String,
+    to: String,
+}
+
+fn stay_on_one_server(attempt: Attempt<'_>) -> Action {
+    let to = attempt.url().origin().ascii_serialization();
+    let from = attempt.previous().first().map(|url| url.origin().ascii_serialization());
+
+    match from {
+        Some(from) if from != to => attempt.error(StoppedRedirect { from, to }),
+        _ => Policy::default().redirect(attempt),
+    }
+}
+
+fn stopped_redirect(error: &reqwest::Error) -> Option<String> {
+    let first: Option<&(dyn std::error::Error + 'static)> = Some(error);
+
+    std::iter::successors(first, |error| error.source())
+        .find_map(|error| error.downcast_ref::<StoppedRedirect>())
+        .map(StoppedRedirect::to_string)
+}
+
 impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config{{ if .Auth }}, token_source: Arc<dyn TokenSource>{{ end }}) -> Self {
-        let client = reqwest::Client::builder().tcp_user_timeout(config.time_limit).build();
+        let client = reqwest::Client::builder()
+            .tcp_user_timeout(config.time_limit)
+            .redirect(Policy::custom(stay_on_one_server))
+            .build();
 
         Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
@@ -608,6 +443,17 @@ async fn answer<W: DeserializeOwned>(
 
 {{ end -}}
 fn transport(operation: &str, source: reqwest::Error) -> Failure<{{ $.Error }}> {
+    if let Some(message) = stopped_redirect(&source) {
+        return Failure {
+            may_pass: false,
+            error: {{ $.Error }}::Runtime {
+                operation: operation.to_string(),
+                message,
+                source: None,
+            },
+        };
+    }
+
     Failure {
         may_pass: !source.is_builder(),
         error: {{ $.Error }}::Runtime {

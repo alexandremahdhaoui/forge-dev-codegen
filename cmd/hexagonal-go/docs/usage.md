@@ -211,6 +211,24 @@ The method closes the channel after the last event. The server cancels `ctx` whe
 the client disconnects or the program stops. The method must stop sending when
 `ctx` is canceled.
 
+## Clients
+
+A cell such as `adapter/placesclientadapter` adds a client for another program.
+`rest-go` writes the port and the client, and `hexagonal-go` writes the types of the
+requests and replies to `internal/types/placesclienttypes`:
+
+```yaml
+layout:
+  cells:
+    - driver/restdriver
+    - adapter/placesclientadapter
+```
+
+A controller lists the port, for example `PlacesClient`, below `ports`. The key
+`ports.PlacesClient.timeLimit` in `wiring.yaml` is required. A method of a command
+with `readOnly: true` gets only the methods of the client that send a `GET`. The
+guide of `rest-go` describes the client.
+
 ## Login
 
 A program needs the block `login` when a method has `subject: true`:
@@ -534,6 +552,31 @@ A test outside of a controller makes the databases itself. Stores that get the s
 The adapter `sqlite` needs the library `modernc.org/sqlite` in `go.mod`. The
 library is written in Go, so the program needs no compiler for C.
 
+## Errors on request
+
+The key `injectErrors` in `wiring.yaml` lets a test make a port fail:
+
+```yaml
+binary: hello
+injectErrors:
+  default: false
+```
+
+The feature is off until the test environment sets `HELLO_INJECT_ERRORS=true`. The
+program then prints one line to stderr at its start. A request brings its wish in
+the header `forge-injection`, and a command reads the wish from the variable
+`FORGE_INJECTION`. The guide of `hexagonal-rust` describes the wish, the names of the
+errors and the ports in its section with the same name. A Go program accepts the same
+wishes.
+
+A Go program differs in two ways:
+
+- A `delay` stops only its own request, and the end of the `ctx` ends the pause.
+- The message for a wish that is not valid JSON has other words than in Rust.
+
+The controller must pass the `ctx` of its method to each port. A port that gets
+another `ctx` never sees the wish of a request.
+
 ## Operator
 
 An operator is a program that keeps objects of Kubernetes in a wanted state. A
@@ -594,17 +637,19 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 
-- the adapter `client` of the block `login`, because Go programs have no REST
-  clients yet
+- the adapter `client` of the block `login`, because only Rust programs support it
+  yet
+- a client whose document has `x-auth`, because no generator writes the adapter that
+  gives the token
 - a method that no command and no server calls
-- the key `injectErrors` in `wiring.yaml`, because only Rust programs can make a
-  port fail on request
+- the key `injectErrors` in a program without a port that can fail on request, such
+  as an operator
 - the adapter `sqlite` in a program whose `go.mod` misses `modernc.org/sqlite`
 - commands and reconcilers in one program
 - a reconciler without Kubernetes, because its driver does not exist yet
 - the blocks `controllers`, `errors`, `settings` and `types` beside `reconcilers`,
   because a reconciler declares no port yet
-- a port without a kind
+- a port without a kind and without the cell of a client
 - a port kind without Go code
 - a file of an adapter that is missing or has another signature
 - a method or an adapter whose file name Go would read as a system or as a test

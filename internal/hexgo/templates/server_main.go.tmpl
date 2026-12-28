@@ -89,6 +89,12 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 		}
 {{ end }}
 		{{ .Var }} := {{ .Package }}.New({{ .Package }}.Config{Addr: config.{{ .Addr }}{{ with .OpenRequests }}, OpenRequests: config.{{ .Field }}{{ end }}, Secrets: secrets}{{ range .Controllers }}, {{ . }}{{ end }})
+{{- if .IsWrapped }}
+
+		if injected != nil {
+			{{ .Var }}.WrapWith(injectiondriver.Carry)
+		}
+{{- end }}
 
 		if err := {{ .Var }}.Bind(ctx); err != nil {
 			return fmt.Errorf("binding the {{ .Name }} driver, which reads {{ .Settings }} or the config file: %w", err)

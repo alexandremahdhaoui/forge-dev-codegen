@@ -3,9 +3,7 @@
 package {{ .Package }}
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -60,6 +58,7 @@ type Driver struct {
 	listener   net.Listener
 	lock       sync.Mutex
 	running    map[string]int
+	wrap       func(http.Handler) http.Handler
 
 	observability observabilitycontroller.Controller
 }
@@ -99,15 +98,6 @@ type rejection struct {
 }
 
 func (r *rejection) Error() string { return r.Message }
-
-type invalidValue struct {
-	place string
-	cause error
-}
-
-func (e *invalidValue) Error() string {
-	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
-}
 
 func refuse(place, fault string) error {
 	return &invalidValue{place: place, cause: errors.New(fault)}
@@ -181,6 +171,10 @@ func (d *Driver) Announce() error {
 	return nil
 }
 
+func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
+	d.wrap = wrap
+}
+
 func (d *Driver) Serve(ctx context.Context) error {
 	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
 	ended := make(chan error, 1)
@@ -242,6 +236,15 @@ func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}}
 	defer recorded.record(0)
 
+	var handler http.Handler = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { d.route(recorded, r) })
+	if d.wrap != nil {
+		handler = d.wrap(handler)
+	}
+
+	handler.ServeHTTP(recorded, r)
+}
+
+func (d *Driver) route(w *recordedAnswer, r *http.Request) {
 	if target, _, hasAFragment := strings.Cut(r.RequestURI, "#"); hasAFragment {
 		if address, err := url.ParseRequestURI(target); err == nil {
 			r.URL = address
@@ -273,13 +276,13 @@ func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case path == "":
-		reject(recorded, &rejection{ {{- ofTheServer "pathNotFound" }}, Message: "no operation has this path"})
+		reject(w, &rejection{ {{- ofTheServer "pathNotFound" }}, Message: "no operation has this path"})
 	case chosen == nil:
 		w.Header().Set("Allow", strings.Join(allowed, ","))
-		reject(recorded, &rejection{ {{- ofTheServer "methodNotAllowed" }}, Message: "no operation of this path has this method"})
+		reject(w, &rejection{ {{- ofTheServer "methodNotAllowed" }}, Message: "no operation of this path has this method"})
 	default:
-		recorded.request.Operation, recorded.request.Route = chosen.id, chosen.path
-		d.answer(*chosen, recorded, r, asked)
+		w.request.Operation, w.request.Route = chosen.id, chosen.path
+		d.answer(*chosen, w, r, asked)
 	}
 }
 
@@ -560,23 +563,6 @@ func (o operation) readBody(raw []byte) (map[string]any, error) {
 	return body, nil
 }
 
-func valueOf(raw []byte) (any, bool) {
-	if !jsonvalues.IsText(raw) {
-		return nil, false
-	}
-
-	var value any
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-
-	if decoder.Decode(&value) != nil {
-		return nil, false
-	}
-
-	return withNumbers(value, 1)
-}
-
 func queryOf(raw string) map[string]string {
 	query := map[string]string{}
 
@@ -610,25 +596,6 @@ func percentDecoded(text string) string {
 	}
 
 	return decoded.String()
-}
-
-func readableText(text string) string {
-	var readable strings.Builder
-
-	for len(text) > 0 {
-		letter, size := utf8.DecodeRuneInString(text)
-		if letter == utf8.RuneError && size == 1 {
-			for size < len(text) && !utf8.FullRuneInString(text[:size+1]) {
-				size++
-			}
-		}
-
-		readable.WriteRune(letter)
-
-		text = text[size:]
-	}
-
-	return readable.String()
 }
 
 type stream func(w http.ResponseWriter, r *http.Request)

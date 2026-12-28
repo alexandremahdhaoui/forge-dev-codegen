@@ -45,6 +45,7 @@ type mainServer struct {
 	Drivers       []mainDriver
 	HealthSources string
 	Traces        bool
+	Injection     *mainInjection
 }
 
 type mainDriver struct {
@@ -55,6 +56,7 @@ type mainDriver struct {
 	Addr        string
 	Settings    string
 	Controllers []string
+	IsWrapped   bool
 
 	OpenRequests *limitOfRequests
 }
@@ -66,13 +68,14 @@ type limitOfRequests struct {
 }
 
 type building struct {
-	Ports  []mainPort
-	Before string
-	After  string
+	Ports     []mainPort
+	Before    string
+	After     string
+	Injection *mainInjection
 }
 
 func (c mainCommand) Building() building {
-	return building{Ports: c.Ports, Before: "nil, input, screen.Explain(", After: ")"}
+	return building{Ports: c.Ports, Before: "nil, input, screen.Explain(", After: ")", Injection: c.Injection}
 }
 
 func (b building) Databases() []databaseView {
@@ -89,7 +92,7 @@ func (b building) Databases() []databaseView {
 	return needed
 }
 
-func (s mainServer) Building() building { return building{Ports: s.Ports} }
+func (s mainServer) Building() building { return building{Ports: s.Ports, Injection: s.Injection} }
 
 func (s mainServer) DriverNames() string {
 	names := make([]string, 0, len(s.Drivers))
@@ -146,6 +149,8 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 		s.Loader = "Load" + goname.Exported(w.binary) + goname.Exported(program.ServeCommand) + "Config"
 	}
 
+	s.Injection = w.injectionOf(planned.Keys, false, imports)
+
 	for _, port := range planned.Ports {
 		s.Ports = append(s.Ports, w.mainPortOf(port, imports))
 	}
@@ -160,7 +165,12 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 		s.Drivers = append(s.Drivers, mainDriver{
 			Name: driver.Name, Var: goname.Unexported(driver.Name) + "Driver", Package: place, Enabled: goname.Exported(wired.EnabledKey),
 			Addr: goname.Exported(program.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
+			IsWrapped: driver.Wraps && s.Injection != nil,
 		})
+
+		if s.Drivers[i].IsWrapped {
+			imports[w.packageOf(injectionDriver)] = true
+		}
 
 		if _, isLimited := driver.Config[cellmanifest.OpenRequestsField]; isLimited {
 			key := program.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)

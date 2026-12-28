@@ -1,0 +1,465 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+)
+{{ $port := .Port }}
+const mostRedirects = 10
+
+type {{ $port }} interface {
+{{- range .Calls }}
+	{{ .Name }}{{ .Signature }}
+{{- end }}
+}
+
+type {{ $port }}Failure string
+
+const (
+	{{ $port }}Refused {{ $port }}Failure = "Refused"
+	{{ $port }}Runtime {{ $port }}Failure = "Runtime"
+)
+
+type {{ $port }}Error struct {
+	Failure   {{ $port }}Failure
+	Operation string
+	ErrorType string
+	Message   string
+	Cause     error
+}
+
+func (e *{{ $port }}Error) Error() string {
+	text := `calling "` + e.Operation + `": `
+	if e.Failure == {{ $port }}Refused {
+		text += "refused with " + e.ErrorType + ": "
+	}
+
+	text += e.Message
+	if e.Cause != nil {
+		text += ": " + e.Cause.Error()
+	}
+
+	return text
+}
+
+func (e *{{ $port }}Error) Unwrap() error { return e.Cause }
+
+type RestConfig struct {
+	BaseUrl   string
+	TimeLimit time.Duration
+}
+
+type rest struct {
+	config RestConfig
+	client *http.Client
+{{- if .HasLogin }}
+	token  func(ctx context.Context) (string, error)
+{{- end }}
+}
+
+type call struct {
+	operation string
+	method    string
+	path      string
+	segments  []parameter
+	query     []parameter
+	body      any
+	accepts   string
+	hasLogin  bool
+	pauses    []time.Duration
+}
+
+type parameter struct {
+	name  string
+	value any
+}
+
+type failure struct {
+	error   *{{ $port }}Error
+	mayPass bool
+}
+
+var (
+	errTooSlow = errors.New("no answer came within the timeLimit")
+
+	pausesOfARead = {{ .Pauses }}
+)
+
+type stoppedRedirect struct {
+	from string
+	to   string
+}
+
+func (e *stoppedRedirect) Error() string { return "stopped a redirect from " + e.from + " to " + e.to }
+
+func serverOf(address *url.URL) string {
+	standardPort := map[string]string{"http": ":80", "https": ":443"}[address.Scheme]
+
+	return address.Scheme + "://" + strings.TrimSuffix(strings.ToLower(address.Host), standardPort)
+}
+
+func stayOnOneServer(next *http.Request, earlier []*http.Request) error {
+	from, to := serverOf(earlier[0].URL), serverOf(next.URL)
+
+	switch {
+	case from != to:
+		return &stoppedRedirect{from: from, to: to}
+	case len(earlier) > mostRedirects:
+		return errors.New("too many redirects")
+	default:
+		return nil
+	}
+}
+
+type readableRedirects struct{ http.RoundTripper }
+
+func (r readableRedirects) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := r.RoundTripper.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := response.Location(); err != nil {
+		response.Header.Del("Location")
+	}
+
+	return response, nil
+}
+
+func NewRest(_ context.Context, config RestConfig{{ if .HasLogin }}, token func(ctx context.Context) (string, error){{ end }}) ({{ $port }}, error) {
+	config.BaseUrl = strings.TrimRight(config.BaseUrl, "/")
+	dialer := net.Dialer{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 15 * time.Second, Count: 3}}
+
+	client := &http.Client{
+		CheckRedirect: stayOnOneServer,
+		Transport: readableRedirects{&http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			DialContext:         dialer.DialContext,
+			DisableCompression:  true,
+			MaxIdleConnsPerHost: math.MaxInt,
+			IdleConnTimeout:     90 * time.Second,
+		}},
+	}
+
+	return &rest{config: config, client: client{{ if .HasLogin }}, token: token{{ end }}}, nil
+}
+{{ range .Calls }}
+func (c *rest) {{ .Name }}(ctx context.Context, {{ if .HasInput }}request{{ else }}_{{ end }} {{ .Request }}) ({{ if .Stream }}<-chan {{ end }}{{ .Reply }}, error) {
+	asked := call{
+		operation: {{ quote .ID }},
+		method:    {{ quote .Method }},
+		path:      {{ quote .Path }},
+{{- if .Segments }}
+		segments: []parameter{ {{- range .Segments }}{ {{- quote .Name }}, {{ .Value }}}, {{ end -}} },
+{{- end }}
+{{- if .Query }}
+		query: []parameter{ {{- range .Query }}{ {{- quote .Name }}, {{ .Value }}}, {{ end -}} },
+{{- end }}
+{{- if .Body }}
+		body: {{ .Body }},
+{{- end }}
+{{- if .Stream }}
+		accepts: "text/event-stream",
+{{- end }}
+{{- if .Auth }}
+		hasLogin: true,
+{{- end }}
+{{- if .IsARead }}
+		pauses: pausesOfARead,
+{{- end }}
+	}
+{{ if .Stream }}
+	return eventsOf(ctx, c, asked, {{ quote .Answer }}, {{ .Read }})
+{{- else if .Read }}
+	return answerOf(ctx, c, asked, {{ quote .Answer }}, {{ .Read }})
+{{- else }}
+	return {{ .Reply }}{}, c.send(ctx, asked)
+{{- end }}
+}
+{{ end }}
+func failed(operation, message string, cause error) *{{ $port }}Error {
+	return &{{ $port }}Error{Failure: {{ $port }}Runtime, Operation: operation, Message: message, Cause: cause}
+}
+
+func refused(operation, errorType, message string) *{{ $port }}Error {
+	return &{{ $port }}Error{Failure: {{ $port }}Refused, Operation: operation, ErrorType: errorType, Message: message}
+}
+
+func brokenTransport(operation string, err error) *{{ $port }}Error {
+	var withAddress *url.Error
+	if errors.As(err, &withAddress) {
+		err = withAddress.Err
+	}
+
+	return failed(operation, "transport failure", err)
+}
+
+func encoded(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
+
+func shownValue(value any) (string, bool) {
+	held := reflect.ValueOf(value)
+	if held.Kind() == reflect.Pointer {
+		if held.IsNil() {
+			return "", false
+		}
+
+		held = held.Elem()
+	}
+
+	if held.CanFloat() {
+		return strconv.FormatFloat(held.Float(), 'f', -1, 64), true
+	}
+
+	return fmt.Sprint(held.Interface()), true
+}
+
+func (a call) address() (string, error) {
+	address := a.path
+
+	for _, segment := range a.segments {
+		text, _ := shownValue(segment.value)
+		if text == "." || text == ".." {
+			wrong := invalidValue{place: segment.name, cause: errors.New(`the value "` + text + `" is not allowed in a path`)}
+
+			return "", refused(a.operation, {{ quote requestNotValid }}, wrong.Error())
+		}
+
+		address = strings.ReplaceAll(address, "{"+segment.name+"}", encoded(text))
+	}
+
+	pairs := []string{}
+
+	for _, parameter := range a.query {
+		if text, isPresent := shownValue(parameter.value); isPresent {
+			pairs = append(pairs, encoded(parameter.name)+"="+encoded(text))
+		}
+	}
+
+	if len(pairs) > 0 {
+		address += "?" + strings.Join(pairs, "&")
+	}
+
+	return address, nil
+}
+
+func (c *rest) requestOf(ctx context.Context, asked call) (func(context.Context) (*http.Request, error), error) {
+	address, err := asked.address()
+	if err != nil {
+		return nil, err
+	}
+
+	header := http.Header{"Accept": {cmp.Or(asked.accepts, "*/*")}, "User-Agent": {""}}
+	text := ""
+
+	if asked.body != nil {
+		if text, err = jsonvalues.Text(asked.body); err != nil {
+			return nil, brokenTransport(asked.operation, err)
+		}
+
+		header.Set("Content-Type", "application/json")
+	}
+{{ if .HasLogin }}
+	if asked.hasLogin {
+		token, err := c.token(ctx)
+		if err != nil {
+			return nil, failed(asked.operation, "reading the token", err)
+		}
+
+		header.Set("Authorization", "Bearer "+token)
+	}
+{{ end }}
+	return func(ctx context.Context) (*http.Request, error) {
+		request, err := http.NewRequestWithContext(ctx, asked.method, c.config.BaseUrl+address, strings.NewReader(text))
+		if err != nil {
+			return nil, brokenTransport(asked.operation, err)
+		}
+
+		request.Header = header.Clone()
+
+		if user := request.URL.User; user != nil && header.Get("Authorization") == "" {
+			password, _ := user.Password()
+			request.SetBasicAuth(user.Username(), password)
+		}
+
+		request.URL.User = nil
+
+		return request, nil
+	}, nil
+}
+
+func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call, receive func(*http.Response) *failure) error {
+	requestIn, err := c.requestOf(ctx, asked)
+	if err != nil {
+		return err
+	}
+
+	limit := time.AfterFunc(c.config.TimeLimit, func() { end(errTooSlow) })
+	defer limit.Stop()
+
+	for try := 0; ; try++ {
+		request, err := requestIn(ctx)
+		if err != nil {
+			return err
+		}
+
+		failed := c.try(asked.operation, request, receive)
+		isInTime := failed != nil || limit.Stop()
+
+		switch {
+		case !isInTime || context.Cause(ctx) == errTooSlow:
+			return c.tooSlow(asked.operation)
+		case failed == nil:
+			return nil
+		case !failed.mayPass || try == len(asked.pauses) || ctx.Err() != nil:
+			return failed.error
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-time.After(asked.pauses[try]):
+		}
+	}
+}
+
+func (c *rest) tooSlow(operation string) error {
+	limit := c.config.TimeLimit.String()
+	if c.config.TimeLimit >= time.Second {
+		limit = strconv.FormatFloat(c.config.TimeLimit.Seconds(), 'f', -1, 64) + "s"
+	}
+
+	message := errTooSlow.Error() + " of " + limit
+	_, _ = fmt.Fprintln(os.Stderr, "calling "+operation+": "+message)
+
+	return failed(operation, message, nil)
+}
+
+func (c *rest) try(operation string, request *http.Request, receive func(*http.Response) *failure) *failure {
+	response, err := c.client.Do(request)
+
+	var stopped *stoppedRedirect
+	if errors.As(err, &stopped) {
+		return &failure{error: failed(operation, stopped.Error(), nil)}
+	}
+
+	if err != nil {
+		return &failure{error: brokenTransport(operation, err), mayPass: true}
+	}
+
+	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
+		return receive(response)
+	}
+
+	defer func() { _ = response.Body.Close() }()
+
+	return &failure{
+		error:   refusalOf(operation, response),
+		mayPass: response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 && response.StatusCode < 600,
+	}
+}
+
+func shownStatus(code int) string {
+	name := http.StatusText(code)
+
+	switch code {
+	case http.StatusRequestEntityTooLarge:
+		name = "Payload Too Large"
+	case http.StatusRequestURITooLong:
+		name = "URI Too Long"
+	case http.StatusRequestedRangeNotSatisfiable:
+		name = "Range Not Satisfiable"
+	}
+
+	return strconv.Itoa(code) + " " + cmp.Or(name, "<unknown status code>")
+}
+
+func refusalOf(operation string, response *http.Response) *{{ $port }}Error {
+	status := shownStatus(response.StatusCode)
+
+	raw, err := io.ReadAll(response.Body)
+	if err != nil {
+		return failed(operation, status+": reading the rejection body", err)
+	}
+
+	text := readableText(string(raw))
+	value, _ := valueOf([]byte(text))
+	fields, _ := value.(map[string]any)
+	errorType, hasType := fields["type"].(string)
+	message, hasMessage := fields["message"].(string)
+
+	switch {
+	case !hasType || !hasMessage:
+		return failed(operation, status+": "+text, nil)
+	case errorType == {{ quote internalError }}:
+		return failed(operation, message, nil)
+	default:
+		return refused(operation, errorType, message)
+	}
+}
+
+func (c *rest) send(ctx context.Context, asked call) error {
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+
+	return c.open(ctx, end, asked, func(response *http.Response) *failure {
+		_ = response.Body.Close()
+
+		return nil
+	})
+}
+
+func answerOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) (T, error)) (T, error) {
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+
+	var answer T
+
+	err := c.open(ctx, end, asked, func(response *http.Response) *failure {
+		defer func() { _ = response.Body.Close() }()
+
+		raw, err := io.ReadAll(response.Body)
+		if err != nil {
+			return &failure{error: brokenTransport(asked.operation, err), mayPass: true}
+		}
+
+		if answer, err = valueIn(raw, body, read); err != nil {
+			return &failure{error: failed(asked.operation, "reading the answer: "+err.Error(), nil)}
+		}
+
+		return nil
+	})
+
+	return answer, err
+}
+
+func valueIn[T any](raw []byte, body string, read func(any) (T, error)) (T, error) {
+	var none T
+
+	value, isJSON := valueOf(raw)
+	if !isJSON {
+		return none, errors.New("the text is no JSON")
+	}
+
+	if place, fault := (shape{kind: isObject, body: body}).wrong(value, ""); fault != "" {
+		return none, &invalidValue{place: place, cause: errors.New(fault)}
+	}
+
+	return read(value)
+}
+{{ template "bodies" . }}

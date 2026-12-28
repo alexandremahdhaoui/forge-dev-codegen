@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"example.org/players/internal/adapter/googleverifieradapter"
+	"example.org/players/internal/types/placesclienttypes"
 	"example.org/players/internal/types/playerstypes"
 )
 
@@ -18,6 +19,12 @@ func (c *controller) CheckToken(ctx context.Context, ports Ports, input playerst
 	}
 
 	return identity, err
+}
+
+func (c *controller) FindPlace(ctx context.Context, ports Ports, input playerstypes.Place) (playerstypes.Place, error) {
+	found, err := ports.PlacesClient.GetPlace(ctx, placesclienttypes.GetPlaceRequest{Name: input.Name})
+
+	return playerstypes.Place{Name: found.Name}, err
 }
 
 func (c *controller) Echo(_ context.Context, _ Ports, input playerstypes.EchoSlip) (playerstypes.Slip, error) {

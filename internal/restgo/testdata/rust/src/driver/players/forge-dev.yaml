@@ -8,5 +8,7 @@ layout:
       method: Slip.checkToken
     echoSlip:
       method: Slip.echo
+    getPlace:
+      method: Slip.findPlace
     putPlayer:
       method: Player.put

@@ -1,9 +1,11 @@
 # rest-go
 
-`rest-go` generates the REST server of a Go program from an OpenAPI document. The
-server calls the controllers of the program and uses only the standard library.
-A server in Go and a server in Rust with the same files answer a request in the
-same way. The last section lists the differences.
+`rest-go` generates a REST server or a REST client of a Go program from an OpenAPI
+document. A server calls the controllers of the program. A client is an adapter
+that calls another program. Both use only the standard library. A server in Go and
+a server in Rust with the same files answer a request in the same way. A client in
+Go and a client in Rust with the same files send the same requests and give the
+same errors. The last section lists the differences.
 
 ## Server
 
@@ -138,14 +140,105 @@ the operation and this limit.
 
 For the last row, `nil` is an absent property, and a pointer to `nil` is null.
 
+## Client
+
+The file `internal/adapter/placesclientadapter/forge-dev.yaml` makes a client for
+the program whose document it names:
+
+```yaml
+name: greeter
+kind: rest
+language: go
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-go
+openapi:
+  specPath: ../../../.forge/spec-cache/places.v1.yaml
+```
+
+The name of the directory ends with `clientadapter`. A client has no key `calls`,
+because a client calls no controller. List the client in the `forge-dev.yaml` of the
+program, and generate the client before the program:
+
+```yaml
+layout:
+  cells:
+    - driver/restdriver
+    - adapter/placesclientadapter
+```
+
+A controller lists the port of the client. The name of the port in small letters
+and the word `adapter` give the name of the directory:
+
+```yaml
+controllers:
+  Slip:
+    ports:
+      - PlacesClient
+    methods:
+      findPlace:
+        input: Place
+        answer: Place
+```
+
+The key `timeLimit` in `wiring.yaml` is required for each client and has no default:
+
+```yaml
+binary: greeter
+ports:
+  PlacesClient:
+    timeLimit: 5s
+```
+
+Each operation becomes one method with one request and one reply. The types of both
+come from the document and are in `internal/types/placesclienttypes`:
+
+```go
+func (c *controller) FindPlace(ctx context.Context, ports Ports, input greetertypes.Place) (greetertypes.Place, error) {
+	found, err := ports.PlacesClient.GetPlace(ctx, placesclienttypes.GetPlaceRequest{Name: input.Name})
+
+	return greetertypes.Place{Name: found.Name}, err
+}
+```
+
+A method for an event stream returns a channel. The client closes the channel when
+the stream ends. The stream ends when the server closes it or when the `ctx` of the
+call ends, so a caller that reads no more events cancels its `ctx`.
+
+An error of the client is a `*placesclientadapter.PlacesClientError`. Its field
+`Failure` has one of two values. With `PlacesClientRefused`, the field `ErrorType`
+contains the `type` that the other server sent, for example `placeIsUnknown`, and
+`Message` contains its message. Every other failure is `PlacesClientRuntime`, for
+example a failure of the network or a wrong answer. The guide of `rest-rust` lists
+the cases.
+
+The settings `--places-client-base-url` and `--places-client-time-limit` have the
+same names as in Rust. The guide of `rest-rust` describes the names of the messages,
+the repeated calls, the time limit, the checks of an answer, the redirects and the
+texts of a path.
+The rules are the same in Go.
+
+A client whose document has `x-auth` needs a function that returns the current
+token. No generator writes an adapter for this port `TokenSource` yet, neither in Go
+nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a client.
+
+| File | Content |
+|---|---|
+| `zz_generated.client.go` | the port, its errors and the HTTP client |
+| `zz_generated.events.go` | the event streams, only for a document with a stream |
+| `zz_generated.values.go` | the checks of an answer |
+| `zz_generated_cell.yaml` | the manifest that `hexagonal-go` reads |
+
 ## Differences from rest-rust
 
-- `rest-go` generates servers only, no clients.
 - A path with a wrong percent sign, such as `/notes/%zz`, gets status 400 in Go,
   because the Go library rejects the address. Rust passes `%zz` to the
   controller.
 - A path parameter must be a whole segment, such as `/files/{name}`. `rest-go`
   rejects `/files/{name}.json`.
+- A Go client and a Rust client can give different errors for an unusual redirect
+  address, such as an empty `Location`, `http:/x` or `mailto:a`. Neither client
+  sends anything to another server.
+- A Go client sends only the token when an operation has a token and `base_url`
+  contains a password. A Rust client sends two headers `Authorization`.
 - The HTTP libraries of Go and Rust handle unusual requests differently:
 
 | Request | Go | Rust |

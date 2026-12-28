@@ -34,6 +34,7 @@ const (
             issuers:
               - https://accounts.google.com
               - accounts.google.com
+      - PlacesClient
 `
 	methodForTokens = `      checkToken:
         input: Token
@@ -67,7 +68,8 @@ const (
             application/json:
               schema:
                 $ref: "#/components/schemas/Identity"
-components:
+`
+	schemasOfTokens = `components:
   schemas:
     Token:
       type: object
@@ -94,20 +96,22 @@ func DeclarePlayers(t *testing.T, root string) {
 
 	declared := Read(t, playersInRust, "controllers.yaml")
 	for old, replacement := range map[string]string{
-		"    ports:\n      - PlacesClient\n":                              verifierOfTokens,
-		"      findPlace:\n        input: Place\n        answer: Place\n": methodForTokens,
-		"types:\n":  typesOfTokens,
-		"errors:\n": errorOfTokens,
+		"    ports:\n      - PlacesClient\n": verifierOfTokens,
+		"      findPlace:\n":                 methodForTokens + "      findPlace:\n",
+		"types:\n":                           typesOfTokens,
+		"errors:\n":                          errorOfTokens,
 	} {
 		declared = exchanged(t, declared, old, replacement)
 	}
 
-	players := Read(t, playersInRust, "api/players.v1.yaml")
+	const timeLimit = "  PlacesClient:\n    timeLimit: 5s\n"
+
 	files := map[string]string{
 		"controllers.yaml":    declared,
-		"api/players.v1.yaml": exchanged(t, players, between(t, players, "  /places/{name}:\n", "components:\n")+"components:\n  schemas:\n", pathOfTokens),
+		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
-		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), "  PlacesClient:\n    timeLimit: 5s\n", "  GoogleVerifier:\n    timeLimit: 10s\n"),
+		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
+		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 10s\n"),
 	}
 
 	for file, content := range files {
@@ -123,15 +127,4 @@ func exchanged(t *testing.T, text, old, replacement string) string {
 	}
 
 	return strings.Replace(text, old, replacement, 1)
-}
-
-func between(t *testing.T, text, start, end string) string {
-	t.Helper()
-
-	from, to := strings.Index(text, start), strings.Index(text, end)
-	if from < 0 || to < from {
-		t.Fatalf("the text %q does not stand in front of %q", start, end)
-	}
-
-	return text[from:to]
 }

@@ -37,10 +37,13 @@ const (
 	commandCell     = "driver/clidriver"
 	reconcilerCell  = "controller/" + reconcilergo.PackageName
 	exampleOfCells  = "cells is a list of directories below internal, such as " + commandCell
+
+	exampleOfAClient = "adapter/placesclientadapter"
 )
 
 var (
 	driverCell     = regexp.MustCompile(`^driver/[a-z][a-z0-9]*driver$`)
+	clientCell     = regexp.MustCompile(`^adapter/[a-z][a-z0-9]*clientadapter$`)
 	cellsOfTheRoot = []string{"driver/healthdriver", "driver/operatordriver"}
 )
 
@@ -79,8 +82,8 @@ func faultOfACell(name string, isText bool, earlier []string) string {
 		return "it is listed twice"
 	case isText && slices.Contains(cellsOfTheRoot, name):
 		return "the name is reserved for a driver that hexagonal-go writes itself"
-	case name != commandCell && name != reconcilerCell && !driverCell.MatchString(name):
-		return fmt.Sprintf("use %s, %s or a server such as driver/restdriver", commandCell, reconcilerCell)
+	case name != commandCell && name != reconcilerCell && !driverCell.MatchString(name) && !clientCell.MatchString(name):
+		return fmt.Sprintf("use %s, %s, a server such as driver/restdriver or a client such as %s", commandCell, reconcilerCell, exampleOfAClient)
 	case len(earlier) > 0 && (name == reconcilerCell || slices.Contains(earlier, reconcilerCell)):
 		return "a program with " + reconcilerCell + " cannot have other cells"
 	default:
@@ -106,6 +109,14 @@ func (w *writer) readCells(cells []string) (cellmanifest.Tool, error) {
 		manifest, err := manifestOf(w.srcDir, cell)
 		if err != nil {
 			return tool, err
+		}
+
+		if clientCell.MatchString(cell) {
+			if err := w.addClient(cell, manifest.Provides); err != nil {
+				return tool, err
+			}
+
+			continue
 		}
 
 		if cell != commandCell {

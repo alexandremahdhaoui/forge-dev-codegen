@@ -230,6 +230,10 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 			"    default: observability_directory\n    timeLimit: 5s\n", "    default: observability_directory\n",
 			`port "Observability" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability`,
 		},
+		"a client without a time limit": {
+			"  PlacesClient:\n    timeLimit: 5s\n", "",
+			`port "PlacesClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient`,
+		},
 		"a server without a limit of open requests": {
 			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",
 			`driver "rest" answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.rest.limits`,
@@ -251,7 +255,7 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 }
 
 func TestAServerStandsInADirectoryOfItsOwn(t *testing.T) {
-	for _, place := range []string{"internal/driver/driver", "internal/driver/rest", "internal/adapter/restdriver", "internal/driver/rest_driver"} {
+	for _, place := range []string{"internal/driver/driver", "internal/driver/rest", "internal/adapter/restdriver", "internal/driver/rest_driver", "internal/adapter/clientadapter", "internal/adapter/places_client", "internal/driver/placesclientadapter"} {
 		if _, err := restgo.Generate([]byte("openapi: 3.1.0"), restgo.Options{Program: "players", SrcDir: place}); err == nil || !strings.Contains(err.Error(), "invalid directory "+place+", rest-go writes to internal/driver/NAMEdriver, such as internal/driver/restdriver") {
 			t.Errorf("%s: %v", place, err)
 		}

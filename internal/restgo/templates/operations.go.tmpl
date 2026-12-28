@@ -74,6 +74,8 @@ func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Contro
 	}}
 }
 
+{{ template "bodies" . }}
+{{- define "bodies" -}}
 var bodies = map[string][]property{
 {{- range .Bodies }}
 	{{ quote .Name }}: {
@@ -115,3 +117,4 @@ func {{ .Name }}({{ if or .Fields .Optional }}value{{ else }}_{{ end }} {{ .Type
 	return fields
 }
 {{ end }}
+{{- end }}

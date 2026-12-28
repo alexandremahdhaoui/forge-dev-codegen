@@ -35,7 +35,7 @@ func TestAMistakeInTheControllersStandsAtItsLineOfThatFile(t *testing.T) {
 		},
 		"a port without a kind": {
 			"desk", commands, "controllers:\n  Mail:\n    ports:\n", "controllers:\n  Mail:\n    ports:\n      - PostOffice\n",
-			`controllers.yaml:80: controller "Mail": port PostOffice is not declared, give the entry a kind`,
+			`controllers.yaml:80: controller "Mail": port PostOffice is not declared, give the entry a kind, or add the cell of a client such as adapter/placesclientadapter`,
 		},
 		"a type that no reconciler uses": {
 			"website", reconciler, "reconcilers:\n", "types:\n  Reading:\n    place: string\nreconcilers:\n",

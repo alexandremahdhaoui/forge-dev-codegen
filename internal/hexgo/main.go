@@ -61,6 +61,7 @@ type mainCommand struct {
 	Controller  mainController
 	Tool        string
 	ReadsConfig bool
+	Injection   *mainInjection
 }
 
 type mainPort struct {
@@ -70,6 +71,7 @@ type mainPort struct {
 	Key      string
 	Adapters []mainAdapter
 	Names    string
+	Injected string
 }
 
 type mainAdapter struct {
@@ -221,7 +223,7 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 		return mainCommand{}, err
 	}
 
-	c.Secrets = secretsOf(planned.Keys)
+	c.Secrets, c.Injection = secretsOf(planned.Keys), w.injectionOf(planned.Keys, true, imports)
 
 	for _, port := range planned.Ports {
 		c.Ports = append(c.Ports, w.mainPortOf(port, imports))
@@ -276,6 +278,10 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name))}
 	imports[w.packageOf(w.placeOfPort(name))] = true
 	names := []string{}
+
+	if slices.Contains(w.namesOfInjectedPorts(), name) {
+		port.Injected = w.packageOfPort(name) + ".New" + name + "Injected"
+	}
 
 	for _, declared := range w.adapters {
 		if declared.Implements != name {
