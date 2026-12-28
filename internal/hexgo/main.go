@@ -24,7 +24,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -36,7 +35,7 @@ type mainView struct {
 	About        string
 	Types        string
 	Imports      []string
-	Flags        []hexrust.ProgramFlag
+	Flags        []program.Flag
 	Commands     []mainCommand
 	Server       *mainServer
 	HasTools     bool
@@ -49,8 +48,8 @@ type mainCommand struct {
 	About       string
 	Pascal      string
 	Loader      string
-	Arguments   []hexrust.ProgramFlag
-	Flags       []hexrust.ProgramFlag
+	Arguments   []program.Flag
+	Flags       []program.Flag
 	Asks        bool
 	IsPreview   bool
 	Changes     string
@@ -102,10 +101,10 @@ type assignment struct {
 	Value string
 }
 
-func (w *writer) addMain(program hexrust.Program, version string, tool cellmanifest.Tool) error {
+func (w *writer) addMain(p program.Plan, version string, tool cellmanifest.Tool) error {
 	view := mainView{
-		Header: header, Binary: w.binary, Version: version, About: program.About, Types: w.typesPackage(),
-		Flags: program.Flags, HasChanges: w.spec.Changes(),
+		Header: header, Binary: w.binary, Version: version, About: p.About, Types: w.typesPackage(),
+		Flags: p.Flags, HasChanges: w.spec.Changes(),
 	}
 
 	imports := map[string]bool{}
@@ -113,10 +112,14 @@ func (w *writer) addMain(program hexrust.Program, version string, tool cellmanif
 		imports[w.packageOf("internal/driver/clidriver")] = true
 	}
 
-	for _, planned := range program.Commands {
+	for _, planned := range p.Commands {
+		if planned.IsServe {
+			continue
+		}
+
 		command, err := w.commandOf(planned, tool, imports)
 		if err != nil {
-			return fmt.Errorf("wiring the command %q: %w", planned.Declared.Name, err)
+			return fmt.Errorf("wiring the command %q: %w", planned.Name, err)
 		}
 
 		view.HasTools = view.HasTools || command.Tool != ""
@@ -127,8 +130,8 @@ func (w *writer) addMain(program hexrust.Program, version string, tool cellmanif
 		imports[w.packageOf(changesPlace)], imports[w.packageOf(runPlace)] = true, true
 	}
 
-	if len(w.drivers) > 0 {
-		server, err := w.serverOf(*program.Server, tool, imports)
+	if len(p.Drivers) > 0 {
+		server, err := w.serverOf(p, tool, imports)
 		if err != nil {
 			return err
 		}
@@ -191,17 +194,17 @@ func (w *writer) importRunsOf(c mainController, imports map[string]bool) {
 	}
 }
 
-func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Tool, imports map[string]bool) (mainCommand, error) {
+func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, imports map[string]bool) (mainCommand, error) {
 	controller, method, err := w.spec.Call(planned.Shown.Calls)
 	if err != nil {
 		return mainCommand{}, err
 	}
 
-	name := planned.Declared.Name
+	name, keys := planned.Name, planned.Loader.Fields()
 	c := mainCommand{
-		Name: name, About: planned.Declared.Description, Pascal: goname.Exported(name),
+		Name: name, About: planned.About, Pascal: goname.Exported(name),
 		Loader:    "Load" + goname.Exported(w.binary) + goname.Exported(name) + "Config",
-		Arguments: planned.Arguments, Flags: planned.Flags, Asks: planned.Asks, IsPreview: planned.Declared.Preview != "",
+		Arguments: planned.Arguments, Flags: planned.Flags, Asks: planned.Asks(), IsPreview: planned.IsPreview(),
 		InputType: "struct{}",
 	}
 
@@ -219,14 +222,14 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 		c.Input = w.inputOf(planned, tool, method.Input)
 	}
 
-	if err := refuseListsOfObjects(planned.Keys); err != nil {
+	if err := refuseListsOfObjects(keys); err != nil {
 		return mainCommand{}, err
 	}
 
-	c.Secrets, c.Injection = secretsOf(planned.Keys), w.injectionOf(planned.Keys, true, imports)
+	c.Secrets, c.Injection = secretsOf(keys), w.injectionOf(keys, true, imports)
 
 	for _, port := range planned.Ports {
-		c.Ports = append(c.Ports, w.mainPortOf(port, imports))
+		c.Ports = append(c.Ports, w.mainPortOf(port.Trait, imports))
 	}
 
 	c.Controller = w.mainControllerOf(controller, tool, imports)
@@ -247,11 +250,11 @@ func valueOfAPath(key, format string) string {
 	return "config." + goname.Exported(key)
 }
 
-func (w *writer) inputOf(planned hexrust.ProgramCommand, tool cellmanifest.Tool, input string) []assignment {
+func (w *writer) inputOf(planned program.Command, tool cellmanifest.Tool, input string) []assignment {
 	t, _ := w.spec.Type(input)
 	assignments := []assignment{}
 
-	for _, key := range planned.Keys {
+	for _, key := range planned.Loader.Fields() {
 		field, isField := t.Field(key.Name)
 		if !isField || !slices.Contains(planned.Shown.Input, key.Name) {
 			continue

@@ -68,8 +68,8 @@ func checkCell(at int, listed []string) error {
 		return errors.New(fault)
 	}
 
-	if cell == rustlayers.Driver+"/"+healthDriver {
-		return errHealthIsTaken
+	if cell == rustlayers.Driver+"/"+program.HealthDriver {
+		return program.HealthIsTaken(Generator)
 	}
 
 	if slices.Contains(listed[:at], cell) {

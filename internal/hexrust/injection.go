@@ -33,7 +33,6 @@ import (
 
 const (
 	injectionModule = "injection"
-	injectErrorsKey = "inject_errors"
 	injectedText    = "a test injects this error"
 )
 
@@ -137,10 +136,6 @@ func (w *writer) addInjection(wiring program.Wiring) error {
 	w.addDriver(injectionModule, content)
 
 	return nil
-}
-
-func (w *writer) isInjected(trait string) bool {
-	return slices.ContainsFunc(w.injected, func(port injectedPort) bool { return port.Trait == trait })
 }
 
 func boxed(variant string, fields ...string) string {
