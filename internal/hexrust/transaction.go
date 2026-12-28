@@ -355,6 +355,7 @@ struct Shared {
     lock: Arc<Lock>,
     connection: Mutex<rusqlite::Connection>,
     path: String,
+    is_new: bool,
 }
 
 struct Begun {
@@ -379,11 +380,11 @@ impl SqliteDatabases {
             source,
         };
         let connection = rusqlite::Connection::open(path).map_err(opening)?;
-        let is_empty: bool = connection
+        let is_new: bool = connection
             .query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))
             .map_err(opening)?;
 
-        if is_empty {
+        if is_new {
             connection
                 .execute_batch(&format!("{START_WRITING};\n{schema}\nCOMMIT;"))
                 .map_err(opening)?;
@@ -393,6 +394,7 @@ impl SqliteDatabases {
             lock: Arc::default(),
             connection: Mutex::new(connection),
             path: path.to_string(),
+            is_new,
         }));
         databases.insert(file, database.clone());
 
@@ -412,7 +414,7 @@ impl SqliteDatabase {
 
         connection.execute_batch(schema)?;
 
-        if !exists {
+        if !exists && !self.0.is_new {
             eprintln!(
                 "created the table {table:?} in the sqlite file {:?}, because the file existed without this table",
                 self.0.path

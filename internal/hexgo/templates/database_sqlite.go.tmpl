@@ -44,6 +44,7 @@ func NewSqliteDatabases() *SqliteDatabases {
 type SqliteDatabase struct {
 	database *sql.DB
 	path     string
+	isNew    bool
 }
 
 type sqliteChanges struct {
@@ -70,12 +71,12 @@ func (d *SqliteDatabases) Open(ctx context.Context, path, schema string) (*Sqlit
 		return known, nil
 	}
 
-	database, err := openDatabase(ctx, file, schema)
+	database, isNew, err := openDatabase(ctx, file, schema)
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
-	d.files[file] = &SqliteDatabase{database: database, path: path}
+	d.files[file] = &SqliteDatabase{database: database, path: path, isNew: isNew}
 
 	return d.files[file], nil
 }
@@ -97,7 +98,7 @@ func fileOf(path string) (string, error) {
 	return absolute, nil
 }
 
-func openDatabase(ctx context.Context, file, schema string) (*sql.DB, error) {
+func openDatabase(ctx context.Context, file, schema string) (*sql.DB, bool, error) {
 	place := "file::memory:"
 	if file != inMemory {
 		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(file)}).EscapedPath(), "/")
@@ -105,34 +106,35 @@ func openDatabase(ctx context.Context, file, schema string) (*sql.DB, error) {
 
 	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	database.SetMaxOpenConns(1)
 
-	if err := fillNewFile(ctx, database, schema); err != nil {
-		return nil, errors.Join(err, database.Close())
+	isNew, err := fillNewFile(ctx, database, schema)
+	if err != nil {
+		return nil, false, errors.Join(err, database.Close())
 	}
 
-	return database, nil
+	return database, isNew, nil
 }
 
-func fillNewFile(ctx context.Context, database *sql.DB, schema string) error {
-	var isEmpty bool
-	if err := database.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&isEmpty); err != nil || !isEmpty {
-		return err
+func fillNewFile(ctx context.Context, database *sql.DB, schema string) (bool, error) {
+	var isNew bool
+	if err := database.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&isNew); err != nil || !isNew {
+		return false, err
 	}
 
 	transaction, err := database.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return true, err
 	}
 
 	if _, err := transaction.ExecContext(ctx, schema); err != nil {
-		return errors.Join(err, transaction.Rollback())
+		return true, errors.Join(err, transaction.Rollback())
 	}
 
-	return transaction.Commit()
+	return true, transaction.Commit()
 }
 
 func (d *SqliteDatabase) connect(ctx context.Context) (*sql.Conn, error) {
@@ -164,7 +166,7 @@ func (d *SqliteDatabase) Create(ctx context.Context, table, schema string) error
 		return err
 	}
 
-	if !exists {
+	if !exists && !d.isNew {
 		_, _ = fmt.Fprintf(os.Stderr, "created the table %s in the sqlite file %s, because the file existed without this table\n", quoted(table), quoted(d.path))
 	}
 

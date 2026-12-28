@@ -47,6 +47,26 @@ const (
       - calm
       - very-loud
 `
+
+	twoDomainsInOneNewFile = `package storeadapter
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestTwoDomainsInOneNewFile(t *testing.T) {
+	path, databases := filepath.Join(t.TempDir(), "shared.db"), NewSqliteDatabases()
+
+	if _, err := NewGuestStoreSqlite(t.Context(), GuestStoreSqliteConfig{Path: path}, databases); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := NewOrderStoreSqlite(t.Context(), OrderStoreSqliteConfig{Path: path}, databases); err != nil {
+		t.Fatal(err)
+	}
+}
+`
 )
 
 func copyOfTheStores(t *testing.T) string {
@@ -198,6 +218,15 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 
 	if err := writer.Write(t.Context(), old, `CREATE TABLE "badge" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);`); err != nil {
 		t.Fatal(err)
+	}
+
+	goprogramtest.Write(t, root, "internal/adapter/storeadapter/domains_test.go", twoDomainsInOneNewFile)
+
+	command := exec.Command("go", "test", "-count=1", "-run", "TestTwoDomainsInOneNewFile", "./internal/adapter/storeadapter")
+	command.Dir, command.Env = root, append(os.Environ(), "GOWORK=off")
+
+	if out, err := command.CombinedOutput(); err != nil || strings.Contains(string(out), "created the table") {
+		t.Errorf("two domains in one new file end with %v and print\n%s", err, out)
 	}
 
 	missing := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"

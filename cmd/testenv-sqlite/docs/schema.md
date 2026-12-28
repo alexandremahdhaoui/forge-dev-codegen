@@ -1,6 +1,6 @@
 # testenv-sqlite Configuration
 
-Creates one sqlite file for each named store of a controllers.yaml, with the tables that the sqlite adapter of hexagonal-rust opens, seeded from the vectors file.
+Creates one sqlite file for each named domain of a controllers.yaml, with the tables that the sqlite adapter of hexagonal-rust opens, seeded from the vectors file.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 
@@ -16,7 +16,7 @@ Creates one sqlite file for each named store of a controllers.yaml, with the tab
 
 - **Type:** `map[string]string`
 - **Required:** No
-- **Description:** The environment variable that carries the path of each file, by the name of the store. A store without an entry uses STORE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
+- **Description:** The environment variable that carries the path of each file, by the name of the domain. A domain without an entry uses STORAGE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
 
 ### `seed`
 
@@ -30,9 +30,9 @@ Creates one sqlite file for each named store of a controllers.yaml, with the tab
 - **Required:** Yes
 - **Description:** Path to the controllers.yaml whose block stores declares the stores. A relative path starts at the root of the project.
 
-### `stores`
+### `storage`
 
 - **Type:** `array of string`
 - **Required:** Yes
-- **Description:** Names of the stores that get a database, such as GreetingStore. Each becomes one file in the directory of the test environment, such as greeting.db.
+- **Description:** Names of the domains that get a database, such as hotel. Each becomes one file in the directory of the test environment, such as hotel.db, with the tables of all stores of the domain.
 

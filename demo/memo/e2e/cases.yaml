@@ -105,7 +105,7 @@ preview_shows_a_loud_memo_and_changes_nothing:
     stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: shop\n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n"
 show_reads_the_title_from_the_config_file:
   files:
-    homeDir/.config/memo/config.yaml: "memoStore: memo_memory\ntitle: friday\n"
+    homeDir/.config/memo/config.yaml: "memosStorage: memory\ntitle: friday\n"
     memoDir/friday.txt: "call the bank\n"
   run:
     - show
@@ -117,6 +117,7 @@ show_takes_a_flag_of_the_whole_tool_before_the_command:
   run:
     - "--memo-dir={homeDir}/other"
     - show
+    - --memos-storage=memory
   expect:
     stdout: "water the plants\n"
 show_prints_the_memo_of_its_argument:
@@ -125,11 +126,19 @@ show_prints_the_memo_of_its_argument:
   run:
     - show
     - friday
+    - --memos-storage=memory
   expect:
     stdout: "call the bank\n"
+show_names_the_setting_when_the_path_of_the_database_is_missing:
+  run:
+    - show
+    - friday
+  expect:
+    exit: 1
+    stderr: "memo: loading the configuration: resolving memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file\n"
 show_refuses_an_unknown_title:
   files:
-    homeDir/.config/memo/config.yaml: "memoStore: memo_memory\n"
+    homeDir/.config/memo/config.yaml: "memosStorage: memory\n"
   run:
     - show
     - friday
@@ -138,7 +147,7 @@ show_refuses_an_unknown_title:
     stderr: "memo: no memo has the title \"friday\"\n"
 show_prints_a_quote_unchanged_and_escapes_a_control_character:
   files:
-    homeDir/.config/memo/config.yaml: "memoStore: memo_memory\n"
+    homeDir/.config/memo/config.yaml: "memosStorage: memory\n"
   run:
     - show
     - "it's \"new\"\e[31m"
@@ -147,7 +156,7 @@ show_prints_a_quote_unchanged_and_escapes_a_control_character:
     stderr: "memo: no memo has the title \"it's \"new\"\\u{1b}[31m\"\n"
 show_reads_a_memo_of_the_server:
   files:
-    homeDir/.config/memo/config.yaml: "memoSqlitePath: '{homeDir}/server.db'\n"
+    homeDir/.config/memo/config.yaml: "memosStorageSqlitePath: '{homeDir}/server.db'\n"
     homeDir/server.db: !!binary |
       U1FMaXRlIGZvcm1hdCAzAAIAAQEAQCAgAAAAAgAAAAIAAAAAAAAAAAAAAAEAAAAE
       AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC
@@ -198,7 +207,7 @@ show_refuses_a_file_that_is_no_database:
     homeDir/server.db: !!binary /wCA/w==
   run:
     - show
-    - "--memo-sqlite-path={homeDir}/server.db"
+    - "--memos-storage-sqlite-path={homeDir}/server.db"
   expect:
     exit: 1
     stderr: "memo: building the memo_sqlite adapter of memo: keeping the sqlite file \"{homeDir}/server.db\" private to its owner: \"{homeDir}/server.db\" keeps its mode, because it is no SQLite database\n"

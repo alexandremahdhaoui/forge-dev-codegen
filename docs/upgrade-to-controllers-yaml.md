@@ -61,7 +61,9 @@ A UDP controller never sees a network address. The controller answers a type or 
 - A SQLite file of a store and its journal files have the mode 0600 on Unix. The program changes the mode of an existing file at the start. The start fails when the file belongs to another user and has another mode. A directory and a file that is no SQLite database keep their mode, and the program refuses them.
 - The path of a SQLite file is a plain path or `:memory:`. The program refuses a URI.
 - The program creates an index for each page lookup of a store at the next start.
-- `testenv-sqlite` reads the stores from `controllers.yaml` and exports a variable such as `STORE_GREETING_PATH`.
+- Each store has the key `storage` with the name of its domain, and all stores of a domain live in one database. `storage` in `wiring.yaml` names the default storage of each domain, and an entry of `ports` for a store is refused. The settings of a table, such as `--stay-store` and `--stay-sqlite-path`, are gone. The user sets `--hotel-storage` and `--hotel-storage-sqlite-path` for the domain `hotel`, and the path has no default. The guide of `hexagonal-rust` describes how to move the rows of an older file.
+- A method can change the tables of only one domain, because a transaction cannot span two databases.
+- `testenv-sqlite` reads the domains from `controllers.yaml`, creates one file for each domain in its list `storage` and exports a variable such as `STORAGE_HOTEL_PATH`.
 - A program with a secret never prints a wrong command, a wrong argument or a wrong name of an adapter. An address that the program cannot read stays hidden in every program.
 - A driver may not call a function that reads or changes files, that starts a program or that creates a random value. A controller does this work through a port, for example a port of the kind `createUuid`.
 - An entry of `ports` in `wiring.yaml` chooses between adapters. The generator refuses an entry for a port with only one adapter and an entry for a port that no controller uses.
