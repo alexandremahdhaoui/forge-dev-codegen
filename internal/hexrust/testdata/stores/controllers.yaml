@@ -113,6 +113,7 @@ types:
       x-secret: true
 stores:
   BadgeStore:
+    storage: records
     row: Badge
     key: id
     lookups:
@@ -125,6 +126,7 @@ stores:
     adapters:
       - sqlite
   ChatLineStore:
+    storage: hotel
     row: ChatLine
     key: id
     lookups:
@@ -143,6 +145,7 @@ stores:
       - sqlite
       - memory
   FightStore:
+    storage: hotel
     row: Fight
     key: id
     lookups:
@@ -153,6 +156,7 @@ stores:
       - sqlite
       - memory
   GuestStore:
+    storage: hotel
     row: Guest
     key: id
     lookups: []
@@ -160,6 +164,7 @@ stores:
       - sqlite
       - memory
   LineStore:
+    storage: hotel
     row: Line
     key: lineId
     lookups: []
@@ -172,6 +177,7 @@ stores:
       - sqlite
       - memory
   MemberStore:
+    storage: hotel
     row: Member
     key: id
     lookups:
@@ -184,6 +190,7 @@ stores:
       - sqlite
       - memory
   OrderStore:
+    storage: records
     row: Order
     key: group
     lookups:
@@ -193,6 +200,7 @@ stores:
     adapters:
       - sqlite
   PassStore:
+    storage: hotel
     row: Pass
     key: id
     lookups:
@@ -216,6 +224,7 @@ stores:
       - sqlite
       - memory
   ProfileStore:
+    storage: hotel
     row: Profile
     key: accountId
     lookups:
@@ -227,6 +236,7 @@ stores:
       - sqlite
       - memory
   RoomStore:
+    storage: hotel
     row: Room
     key: id
     lookups:
@@ -241,12 +251,14 @@ stores:
       - sqlite
       - memory
   SampleStore:
+    storage: records
     row: Sample
     key: id
     lookups: []
     adapters:
       - sqlite
   StayStore:
+    storage: hotel
     row: Stay
     key: id
     lookups:
@@ -262,6 +274,7 @@ stores:
       - sqlite
       - memory
   VisitorStore:
+    storage: hotel
     row: Visitor
     key: id
     lookups:
@@ -278,6 +291,7 @@ stores:
       - sqlite
       - memory
   VoucherStore:
+    storage: hotel
     row: Voucher
     key: id
     lookups:
@@ -288,6 +302,13 @@ stores:
       - sqlite
       - memory
 controllers:
+  Clerk:
+    ports:
+      - BadgeStore
+      - OrderStore
+      - SampleStore
+    methods:
+      file: {}
   FrontDesk:
     ports:
       - GuestStore
@@ -299,18 +320,15 @@ controllers:
         answer: Stay
   Keeper:
     ports:
-      - BadgeStore
       - ChatLineStore
       - FightStore
       - LineStore
       - LineSubscribe
       - MemberStore
-      - OrderStore
       - PassStore
       - PassChangeSubscribe
       - ProfileStore
       - RoomStore
-      - SampleStore
       - VisitorStore
       - VoucherStore
       - kind: verifyToken

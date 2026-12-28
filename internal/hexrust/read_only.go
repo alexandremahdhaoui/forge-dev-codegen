@@ -21,7 +21,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -58,12 +57,6 @@ func (w *writer) describeReads(c controllers.Controller) {
 	}
 
 	w.describe(port)
-}
-
-func (w *writer) isReadOnly(controller, method string) bool {
-	return w.merged.Tool != nil && slices.ContainsFunc(w.merged.Tool.Tool.Commands, func(c cellmanifest.Command) bool {
-		return c.ReadOnly && c.Calls == controller+"."+method
-	})
 }
 
 func (w *writer) readOnlyFields(c controllers.Controller) []readOnlyField {

@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,18 +41,28 @@ types:
     score: integer
 stores:
   GreetingStore:
+    storage: greetings
     row: Greeting
     key: id
     lookups: []
     adapters:
       - sqlite
   PlayerScoreStore:
+    storage: highScores
     row: PlayerScore
     key: id
     lookups: []
     adapters:
       - sqlite
+  ReplyStore:
+    storage: greetings
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
   DraftStore:
+    storage: drafts
     row: Greeting
     key: id
     lookups: []
@@ -62,6 +73,7 @@ controllers:
     ports:
       - GreetingStore
       - PlayerScoreStore
+      - ReplyStore
       - DraftStore
     methods:
       find:
@@ -84,25 +96,22 @@ controllers:
 func storeSpec(t *testing.T, row, store string) []byte {
 	t.Helper()
 
-	return []byte(yamltest.Change(t, yamltest.Change(t, rowSpec, "types/Row", row), "stores/RowStore", "row: Row\n"+store))
+	return []byte(yamltest.Change(t, yamltest.Change(t, rowSpec, "types/Row", row), "stores/RowStore", "storage: rows\nrow: Row\n"+store))
 }
 
-func TestStoresFindsEveryNamedStoreWithItsSnakeAndUpperNames(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"})
+func TestEveryStoreOfANamedDomainIsFoundWithTheNameOfItsTable(t *testing.T) {
+	stores, err := Stores([]byte(helloSpec), []string{"greetings", "highScores"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(stores) != 2 {
-		t.Fatalf("expected 2 stores, got %d", len(stores))
+	found := []string{}
+	for _, store := range stores {
+		found = append(found, store.Domain+" "+store.Name+" "+store.Snake)
 	}
 
-	if stores[0].Snake != "greeting" || stores[0].Upper != "GREETING" {
-		t.Errorf("GreetingStore names: %+v", stores[0])
-	}
-
-	if stores[1].Snake != "player_score" || stores[1].Upper != "PLAYER_SCORE" {
-		t.Errorf("PlayerScoreStore names: %+v", stores[1])
+	if want := "greetings GreetingStore greeting, greetings ReplyStore reply, highScores PlayerScoreStore player_score"; strings.Join(found, ", ") != want {
+		t.Fatalf("got  %s\nwant %s", strings.Join(found, ", "), want)
 	}
 
 	if strings.Join(stores[0].Required, ",") != "id,name,count" && strings.Join(stores[0].Required, ",") != "count,id,name" {
@@ -110,13 +119,13 @@ func TestStoresFindsEveryNamedStoreWithItsSnakeAndUpperNames(t *testing.T) {
 	}
 }
 
-func TestAStoreThatNoFileCanHoldIsRefusedByName(t *testing.T) {
-	for name, want := range map[string]string{
-		"MissingStore": `finding store "MissingStore": controllers.yaml has no store with this name`,
-		"Greeting":     `finding store "Greeting": controllers.yaml has no store with this name`,
-		"DraftStore":   `finding store "DraftStore": it has no adapter sqlite, so no program opens its file`,
+func TestADomainWithoutAFileIsRefusedByName(t *testing.T) {
+	for names, want := range map[string]string{
+		"GreetingStore":       `finding the domain "GreetingStore": no store of controllers.yaml has this storage`,
+		"drafts":              `finding the domain "drafts": its stores have no adapter sqlite, so no program opens its file`,
+		"greetings greetings": `finding the domain "greetings": it is listed twice`,
 	} {
-		if _, err := Stores([]byte(helloSpec), []string{name}); err == nil || err.Error() != want {
+		if _, err := Stores([]byte(helloSpec), strings.Fields(names)); err == nil || err.Error() != want {
 			t.Errorf("wanted the refusal %q, got %v", want, err)
 		}
 	}
@@ -124,7 +133,7 @@ func TestAStoreThatNoFileCanHoldIsRefusedByName(t *testing.T) {
 
 func TestAFileThatIsNoControllerFileIsRefusedNamingTheFile(t *testing.T) {
 	for _, doc := range []string{":\n  - :\n :", "paths: {}\n"} {
-		if _, err := Stores([]byte(doc), []string{"GreetingStore"}); err == nil || !strings.HasPrefix(err.Error(), "reading controllers.yaml: ") {
+		if _, err := Stores([]byte(doc), []string{"greetings"}); err == nil || !strings.HasPrefix(err.Error(), "reading controllers.yaml: ") {
 			t.Errorf("the document %q was not refused: %v", doc, err)
 		}
 	}
@@ -134,7 +143,7 @@ func TestALookupThatAnswersOneBecomesAUniqueIndexOverEveryFieldItReads(t *testin
 	doc := storeSpec(t, "subject: string\nalias: string\ntag: string",
 		"key: subject\nlookups:\n  - by:\n      - alias\n      - tag\n    answers: one\n  - by:\n      - alias\n    answers: page\nadapters:\n  - sqlite")
 
-	stores, err := Stores(doc, []string{"RowStore"})
+	stores, err := Stores(doc, []string{"rows"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +161,7 @@ func TestALookupThatAnswersOneBecomesAUniqueIndexOverEveryFieldItReads(t *testin
 }
 
 func TestACamelCaseKeyIsAQuotedColumnTheWriterSeeds(t *testing.T) {
-	databases, err := Plan(storeSpec(t, "accountId: string", "key: accountId\nlookups: []\nadapters:\n  - sqlite"), []string{"RowStore"}, []byte(`{"cases":[{"case":"c","operation":"createRow","controllerReply":{"accountId":"a1"}}]}`))
+	databases, err := Plan(storeSpec(t, "accountId: string", "key: accountId\nlookups: []\nadapters:\n  - sqlite"), []string{"rows"}, []byte(`{"cases":[{"case":"c","operation":"createRow","controllerReply":{"accountId":"a1"}}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,19 +232,24 @@ func storeOfTheFile(t *testing.T, doc []byte, snake string) Store {
 		name += strings.ToUpper(word[:1]) + word[1:]
 	}
 
-	stores, err := Stores(doc, []string{name + "Store"})
+	stores, err := Stores(doc, []string{"hotel", "records"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return stores[0]
+	at := slices.IndexFunc(stores, func(s Store) bool { return s.Name == name+"Store" })
+	if at == -1 {
+		t.Fatalf("no domain has the store %sStore", name)
+	}
+
+	return stores[at]
 }
 
 func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
 	doc := storeSpec(t, "id: string\nplace: string\nstartedAt:\n  type: string\n  format: date-time",
 		"key: id\nlookups:\n  - by: []\n    answers: page\n  - by:\n      - place\n    answers: page\norder: startedAt\nadapters:\n  - sqlite")
 
-	stores, err := Stores(doc, []string{"RowStore"})
+	stores, err := Stores(doc, []string{"rows"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +289,7 @@ const helloVectors = `{
 }`
 
 func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"})
+	stores, err := Stores([]byte(helloSpec), []string{"greetings", "highScores"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +317,7 @@ func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
 }
 
 func TestSeedsFallsBackToTheStoreWhoseRequiredKeysTheReplyCovers(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"PlayerScoreStore"})
+	stores, err := Stores([]byte(helloSpec), []string{"highScores"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +335,7 @@ func TestSeedsFallsBackToTheStoreWhoseRequiredKeysTheReplyCovers(t *testing.T) {
 }
 
 func TestSeedsSkipsAnErrorCaseWhoseControllerReplyIsAbsentOrNull(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"GreetingStore"})
+	stores, err := Stores([]byte(helloSpec), []string{"greetings"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,12 +359,12 @@ func TestPlanRefusesACreateCaseAnsweringARowOfNoDeclaredStoreNamingTheCaseTheOpe
 	for _, reply := range []string{`{"name":"no id"}`, `{"id":"x","other":true}`} {
 		vectors := `{"cases":[{"case":"stray","operation":"createOther","controllerReply":` + reply + `}]}`
 
-		_, err := Plan([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"}, []byte(vectors))
+		_, err := Plan([]byte(helloSpec), []string{"greetings", "highScores"}, []byte(vectors))
 		if err == nil {
 			t.Fatalf("a create case answering %s matches no store and must be refused", reply)
 		}
 
-		for _, name := range []string{`"stray"`, "createOther", "GreetingStore, PlayerScoreStore"} {
+		for _, name := range []string{`"stray"`, "createOther", "GreetingStore, ReplyStore, PlayerScoreStore"} {
 			if !strings.Contains(err.Error(), name) {
 				t.Errorf("the refusal names no %s: %v", name, err)
 			}
@@ -359,7 +373,7 @@ func TestPlanRefusesACreateCaseAnsweringARowOfNoDeclaredStoreNamingTheCaseTheOpe
 }
 
 func TestSeedsRefusesABrokenVectorsFileAndANonObjectReply(t *testing.T) {
-	stores, _ := Stores([]byte(helloSpec), []string{"GreetingStore"})
+	stores, _ := Stores([]byte(helloSpec), []string{"greetings"})
 
 	if _, err := Seeds([]byte("{"), stores); err == nil {
 		t.Error("a broken vectors file must be refused")
@@ -386,28 +400,33 @@ func TestScriptQuotesEveryValueAndWritesOneAuditRowPerSeed(t *testing.T) {
 	}
 }
 
-func TestPlanPairsEveryStoreWithItsRowsAndScript(t *testing.T) {
-	databases, err := Plan([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"}, []byte(helloVectors))
+func TestTheScriptOfADomainCreatesTheTablesOfAllItsStoresWithTheirRows(t *testing.T) {
+	databases, err := Plan([]byte(helloSpec), []string{"greetings", "highScores"}, []byte(helloVectors))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(databases) != 2 || len(databases[0].Rows) != 1 || len(databases[1].Rows) != 1 {
+	if len(databases) != 2 || databases[0].Snake != "greetings" || databases[1].Snake != "high_scores" || databases[1].Upper != "HIGH_SCORES" {
 		t.Fatalf("databases: %+v", databases)
 	}
 
-	if !strings.HasPrefix(databases[0].Script, storeddl.Table(storeddl.Shape{Snake: "greeting", Key: "id"})) {
-		t.Errorf("script: %s", databases[0].Script)
+	greeting, reply := databases[0].Tables[0], databases[0].Tables[1]
+	if len(greeting.Rows) != 1 || len(reply.Rows) != 0 || len(databases[1].Tables[0].Rows) != 1 {
+		t.Fatalf("databases: %+v", databases)
+	}
+
+	if want := Script(greeting.Store, greeting.Rows) + Script(reply.Store, nil); databases[0].Script != want {
+		t.Errorf("got  %s\nwant %s", databases[0].Script, want)
 	}
 }
 
-func TestPlanWithoutVectorsYieldsEmptyStores(t *testing.T) {
-	databases, err := Plan([]byte(helloSpec), []string{"GreetingStore"}, nil)
+func TestPlanWithoutVectorsYieldsEmptyTables(t *testing.T) {
+	databases, err := Plan([]byte(helloSpec), []string{"highScores"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(databases[0].Rows) != 0 || databases[0].Script != storeddl.Table(storeddl.Shape{Snake: "greeting", Key: "id"})+"\n" {
+	if len(databases[0].Tables[0].Rows) != 0 || databases[0].Script != storeddl.Table(storeddl.Shape{Snake: "player_score", Key: "id"})+"\n" {
 		t.Errorf("databases: %+v", databases)
 	}
 }
@@ -417,7 +436,7 @@ func TestPlanReportsAMissingStoreAndABrokenVectorsFile(t *testing.T) {
 		t.Error("a missing store must be reported")
 	}
 
-	if _, err := Plan([]byte(helloSpec), []string{"GreetingStore"}, []byte("{")); err == nil {
+	if _, err := Plan([]byte(helloSpec), []string{"greetings"}, []byte("{")); err == nil {
 		t.Error("a broken vectors file must be reported")
 	}
 }

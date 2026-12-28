@@ -16,16 +16,25 @@ package testenvsqlite
 
 import (
 	"fmt"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 type Database struct {
-	Store  Store
-	Rows   []Row
+	Domain string
+	Snake  string
+	Upper  string
+	Tables []Table
 	Script string
 }
 
-func Plan(doc []byte, names []string, vectors []byte) ([]Database, error) {
-	stores, err := Stores(doc, names)
+type Table struct {
+	Store Store
+	Rows  []Row
+}
+
+func Plan(doc []byte, domains []string, vectors []byte) ([]Database, error) {
+	stores, err := Stores(doc, domains)
 	if err != nil {
 		return nil, fmt.Errorf("planning the stores: %w", err)
 	}
@@ -39,14 +48,19 @@ func Plan(doc []byte, names []string, vectors []byte) ([]Database, error) {
 		}
 	}
 
-	databases := make([]Database, 0, len(stores))
+	databases := make([]Database, 0, len(domains))
 
-	for _, store := range stores {
-		databases = append(databases, Database{
-			Store:  store,
-			Rows:   rows[store.Snake],
-			Script: Script(store, rows[store.Snake]),
-		})
+	for _, domain := range domains {
+		database := Database{Domain: domain, Snake: rustname.Snake(domain), Upper: rustname.Upper(domain)}
+
+		for _, store := range stores {
+			if store.Domain == domain {
+				database.Tables = append(database.Tables, Table{Store: store, Rows: rows[store.Snake]})
+				database.Script += Script(store, rows[store.Snake])
+			}
+		}
+
+		databases = append(databases, database)
 	}
 
 	return databases, nil

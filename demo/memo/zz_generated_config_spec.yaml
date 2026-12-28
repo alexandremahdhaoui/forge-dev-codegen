@@ -67,34 +67,6 @@ components:
           - show
           x-env: MEMO_INJECT_ERRORS
           x-flag: inject-errors
-        memo_memory_capacity:
-          default: 100
-          description: How many memo rows the memory store holds before it refuses
-            a new one
-          type: integer
-          x-commands:
-          - serve
-          - show
-          x-env: MEMO_MEMO_MEMORY_CAPACITY
-          x-flag: memo-memory-capacity
-        memo_sqlite_path:
-          default: ':memory:'
-          description: The sqlite file the memo store opens
-          type: string
-          x-commands:
-          - serve
-          - show
-          x-env: MEMO_MEMO_SQLITE_PATH
-          x-flag: memo-sqlite-path
-        memo_store:
-          default: memo_sqlite
-          description: Which MemoStore adapter to build, one of memo_memory, memo_sqlite
-          type: string
-          x-commands:
-          - serve
-          - show
-          x-env: MEMO_MEMO_STORE
-          x-flag: memo-store
         memoDir:
           default: '{homeDir}/memos'
           description: Directory that holds the memos
@@ -106,6 +78,36 @@ components:
           - write
           x-env: MEMO_MEMO_DIR
           x-general: true
+        memos_storage:
+          default: sqlite
+          description: Storage of the domain memos, one of memory, sqlite
+          type: string
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_MEMOS_STORAGE
+          x-flag: memos-storage
+        memos_storage_memory_capacity:
+          default: 100
+          description: How many rows each table of the domain memos holds in memory
+            before it refuses a new one
+          type: integer
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_MEMOS_STORAGE_MEMORY_CAPACITY
+          x-flag: memos-storage-memory-capacity
+        memos_storage_sqlite_path:
+          description: The sqlite file of the domain memos
+          type: string
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_MEMOS_STORAGE_SQLITE_PATH
+          x-flag: memos-storage-sqlite-path
+          x-required-when:
+            equals: sqlite
+            key: memos_storage
         mood:
           default: calm
           description: Way to write the text

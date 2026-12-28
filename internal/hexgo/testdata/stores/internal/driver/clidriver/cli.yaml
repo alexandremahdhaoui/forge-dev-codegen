@@ -35,6 +35,9 @@ commands:
       - stayId
     calls: FrontDesk.book
     print: "{guestId} stays in {room}"
+  file:
+    description: Open the stores of the records and put one order
+    calls: Clerk.file
   rest:
-    description: Open every store and put one line
+    description: Open the stores of the hotel and put one line
     calls: Keeper.rest

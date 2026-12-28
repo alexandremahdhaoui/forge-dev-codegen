@@ -37,7 +37,7 @@ layout:
 | Path | Holds | Written by |
 |---|---|---|
 | `controllers.yaml` | settings, types, ports, controllers and errors | a person |
-| `wiring.yaml` | the name of the binary and the default adapter of a port | a person |
+| `wiring.yaml` | the name of the binary, the default storage of a domain and the default adapter of a port | a person |
 | `internal/controller/NAMEcontroller/*.go` | the methods of the controller | a person |
 | `internal/adapter/PORTadapter/*.go` | one file for each function of an adapter | a person |
 | `internal/types/BINARYtypes` | the types and the errors | hexagonal-go |
@@ -551,6 +551,7 @@ types:
       x-secret: true
 stores:
   TicketStore:
+    storage: tickets
     row: Ticket
     key: id
     lookups:
@@ -571,6 +572,22 @@ controllers:
       find:
         input: Ticket
 ```
+
+`storage` names the domain of the store. All stores of a domain live in one database,
+and the user chooses this database once for the domain, for example with
+`--tickets-storage sqlite --tickets-storage-sqlite-path tickets.db`. `wiring.yaml`
+names the default:
+
+```yaml
+binary: desk
+storage:
+  tickets:
+    default: sqlite
+```
+
+The guide of `hexagonal-rust` describes the settings of a domain, the message for a
+missing table and the move of an older file. The rules are the same in Go. A method
+can change the tables of only one domain.
 
 All stores of a program are in the package `storeadapter`. The package gets the
 interface `TicketStore`:

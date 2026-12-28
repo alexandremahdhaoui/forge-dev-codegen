@@ -23,10 +23,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const (
-	defaultPath     = ":memory:"
-	defaultCapacity = 100
-)
+const defaultCapacity = 100
 
 type Statements struct {
 	Snake           string
@@ -136,18 +133,28 @@ func Method(lookup controllers.Lookup) string {
 	}
 }
 
+func SchemaOf(spec controllers.Spec, domain controllers.Domain) string {
+	tables := []string{}
+
+	for _, name := range domain.Stores {
+		store, _ := spec.Store(name)
+		tables = append(tables, StatementsOf(spec, store).Schema)
+	}
+
+	return strings.Join(tables, "\n")
+}
+
 func Adapters(store controllers.Store) []cellmanifest.Adapter {
-	snake := rustname.Snake(store.Prefix())
 	configs := map[string]map[string]cellmanifest.ConfigField{
 		controllers.AdapterSqlite: {"path": {
 			Type:        cellmanifest.FieldTypeString,
-			Default:     defaultPath,
-			Description: "The sqlite file the " + snake + " store opens",
+			Required:    true,
+			Description: "The sqlite file of the domain " + store.Domain,
 		}},
 		controllers.AdapterMemory: {"capacity": {
 			Type:        cellmanifest.FieldTypeInteger,
 			Default:     defaultCapacity,
-			Description: "How many " + snake + " rows the memory store holds before it refuses a new one",
+			Description: "How many rows each table of the domain " + store.Domain + " holds in memory before it refuses a new one",
 		}},
 	}
 

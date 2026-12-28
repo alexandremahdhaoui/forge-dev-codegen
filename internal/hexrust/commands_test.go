@@ -152,8 +152,8 @@ func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
 
 func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsOwnSecretToTheScreen(t *testing.T) {
 	const (
-		hidden = `"building MemoStore: unknown adapter, expected memo_memory, memo_sqlite. The value is not shown because it may contain a secret"`
-		shown  = `"building MemoStore: unknown adapter {other:?}, expected memo_memory, memo_sqlite"`
+		hidden = `"unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret"`
+		shown  = `"unknown value of --memos-storage {other:?}, expected memory, sqlite"`
 	)
 
 	secret := [][3]string{
@@ -230,13 +230,13 @@ func TestAToolThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 			[][3]string{{"controllers.yaml", "settings:\n", "settings:\n  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: a\n"}},
 			`setting "cacheDir": no port and no default of another setting uses it`,
 		},
-		"a parameter with the key of an adapter": {
+		"a parameter with the key of a domain": {
 			[][3]string{
-				{commands, "  mood:\n", "  memoStore:\n    type: string\n    default: a\n    description: a\n  mood:\n"},
-				{commands, "    arguments:\n      - title\n", "    arguments:\n      - title\n      - memoStore\n"},
-				{"controllers.yaml", "  Title:\n", "  Title:\n    memoStore: string\n"},
+				{commands, "  mood:\n", "  memosStorage:\n    type: string\n    default: a\n    description: a\n  mood:\n"},
+				{commands, "    arguments:\n      - title\n", "    arguments:\n      - title\n      - memosStorage\n"},
+				{"controllers.yaml", "  Title:\n", "  Title:\n    memosStorage: string\n"},
 			},
-			`the environment variable MEMO_MEMO_STORE already belongs to key "memoStore"`,
+			`the environment variable MEMO_MEMOS_STORAGE already belongs to key "memosStorage"`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

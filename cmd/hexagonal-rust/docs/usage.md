@@ -85,6 +85,7 @@ types:
     text: string
 stores:
   ChatStore:
+    storage: friends
     row: Chat
     key: id
     lookups:
@@ -186,6 +187,9 @@ lookup by no field is a page over every row. `order` sorts a page by one field.
 A store never keeps a field with `x-secret`. The store keeps the SHA-256 digest
 of the field, which needs the crate `aws-lc-rs`.
 
+`storage` names the domain of the store. A domain is a group of stores that live
+in one database, and the section Storage of a domain describes it.
+
 `publishes` sends an event for each `put` to every subscriber of the key. The
 port of the subscriber is the name of the event and the word `Subscribe`. The feed
 keeps every event in memory until the subscriber reads it, without a limit.
@@ -222,6 +226,7 @@ types:
       - ended
 stores:
   StayStore:
+    storage: hotel
     row: Stay
     key: id
     lookups:
@@ -230,6 +235,7 @@ stores:
         answers: page
     adapters:
       - sqlite
+      - memory
 ```
 
 The method then takes the type and no string, such as
@@ -244,23 +250,68 @@ value. The field of `order` is a required string. With `format: date-time` both
 adapters accept only `YYYY-MM-DDTHH:MM:SS.mmmZ` in UTC, because this form sorts
 by time.
 
-The memory adapter has the key `capacity` and answers `Full` for a new row above
-its capacity. The sqlite adapter opens the file in its key `path` and creates the
-table, the indexes and the table `audit`. A file that already holds two rows with
-the values of one `one` lookup is refused at the start, and the message names the
-store and the index. The generated program changes no row on its own. A test
-starts with rows through testenv-sqlite.
+### Storage of a domain
 
-Several stores and several programs can write to the same sqlite file.
+The user of the program chooses the storage once for each domain, and the choice
+counts for every store of the domain. All stores of a domain therefore have the same
+`adapters`. `wiring.yaml` names the default for each domain whose stores have two
+adapters:
+
+```yaml
+binary: hotel
+storage:
+  hotel:
+    default: sqlite
+```
+
+The program has three settings for the domain `hotel`:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `--hotel-storage` | the default in `wiring.yaml` | `sqlite` or `memory` for every store of the domain |
+| `--hotel-storage-sqlite-path` | none | the file with all tables of the domain |
+| `--hotel-storage-memory-capacity` | 100 | the most rows of each table in memory. A new row above this number answers `Full` |
+
+```sh
+hotel serve --hotel-storage sqlite --hotel-storage-sqlite-path hotel.db
+hotel serve --hotel-storage memory
+```
+
+The storage `sqlite` without a path stops the start with an error that names the
+setting. The storage `memory` loses every row when the program ends.
+
+The program creates the tables, the indexes and the table `audit` in a new file. When
+an existing file lacks a table of the domain, the program creates the table and writes
+one line to stderr:
+
+```text
+created the table "stay" in the sqlite file "hotel.db", because the file existed without this table
+```
+
+The rows of this table can then be in another file. A file that already holds two
+rows with the values of one `one` lookup is refused at the start, and the message
+names the store and the index. The generated program changes no row on its own. A
+test starts with rows through testenv-sqlite.
+
+Several domains and several programs can write to the same sqlite file.
 
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
 and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A
 file that belongs to another user and has another mode stops the start with a
 message that names the file. A directory and a file that is no SQLite database
-keep their mode, and the adapter refuses them by name. On Windows the adapter changes no permission, and
-the directory decides who can read the file. The key `path` holds a plain path or
-`:memory:`, and a URI that starts with `file:` is refused.
+keep their mode, and the adapter refuses them by name. On Windows the adapter
+changes no permission, and the directory decides who can read the file. The path is
+a plain path or `:memory:`, and a URI that starts with `file:` is refused.
+
+An older program had one path for each store, such as `--stay-sqlite-path`. When all
+stores of a domain already use the same file, give this file as the path of the
+domain. When each store has its own file, start the new program once with the path of
+a new file, stop the program, and copy the rows of each old file:
+
+```sh
+sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay; INSERT INTO main.audit SELECT * FROM old.audit;"
+```
 
 A changed or deleted row gets overwritten with zeros in the file, because the
 adapter sets `PRAGMA secure_delete = ON`. A deletion therefore writes more bytes.
@@ -276,10 +327,16 @@ Copies of deleted text can still stay in five cases:
 
 ### Transactions
 
-Each method of a controller runs in one transaction. All stores with the same
-sqlite file share one connection and one transaction. The transaction starts when
-the method calls a store for the first time. A method that never calls a store
-starts no transaction.
+Each method of a controller runs in one transaction. All stores of a domain share
+one connection and one transaction. The transaction starts when the method calls a
+store for the first time. A method that never calls a store starts no transaction.
+
+A transaction cannot span two databases, so a method can change the tables of only
+one domain. The generator, the linter and the editor refuse each method of a
+controller whose `ports` list stores of two domains. The message names the method,
+both domains and their stores. A method that a command calls with `readOnly: true`
+can read from several domains, because this method gets no function that writes. The
+reads of each domain then have their own transaction.
 
 | End of the method | Result |
 |---|---|
@@ -301,12 +358,7 @@ continues after the error. After some errors, such as a full disk, sqlite undoes
 the whole transaction. Each later store call and the method itself then fail, and
 no write is saved.
 
-All memory stores of a program share one transaction in the same way, and they
-save their rows after the sqlite files. Two different sqlite files get one
-transaction each. When the second commit fails or the program crashes before it,
-only the first file has the new rows. A second try after `the database is busy,
-try again` then writes the rows of the first file again, so such a method must
-give the same result when it runs twice.
+All memory stores of a program share one transaction in the same way.
 
 The events of a database arrive in the order in which its rows were saved. The
 next method therefore waits until the events of the method before it are in the
@@ -437,6 +489,7 @@ types:
       x-secret: true
 stores:
   TicketStore:
+    storage: tickets
     row: Ticket
     key: id
     lookups:
@@ -1024,9 +1077,10 @@ at the start.
 
 ```yaml
 binary: hello
+storage:
+  friends:
+    default: sqlite
 ports:
-  ChatStore:
-    default: chat_sqlite
   IdentityClient:
     timeLimit: 5s
   TicketVerifier:
@@ -1043,9 +1097,10 @@ drivers:
 ```
 
 `binary` is the name of the program, and main is
-`src/bin/zz_generated_<binary>.rs`. `ports` picks the adapter of each port that
-has more than one adapter. The generator refuses an entry for a port that no
-controller uses and a `default` for a port with one adapter. `drivers` names every
+`src/bin/zz_generated_<binary>.rs`. `storage` picks the storage of each domain whose
+stores have more than one adapter. `ports` picks the adapter of each port that
+has more than one adapter. A store has no entry in `ports`. The generator refuses an
+entry for a port that no controller uses and a `default` for a port with one adapter. `drivers` names every
 driver and tells whether the driver starts. The configuration can change each
 choice.
 
@@ -1271,6 +1326,9 @@ writes the loader from this file.
 | Key | Holds |
 |---|---|
 | `<setting>` | one setting of `controllers.yaml` |
+| `<domain>_storage` | the storage of all stores of this domain, `sqlite` or `memory` |
+| `<domain>_storage_sqlite_path` | the sqlite file of this domain, required with the storage `sqlite` |
+| `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
 | `<adapter>_time_limit` | the time limit of a client, `timeLimit` in the wiring gives the default |

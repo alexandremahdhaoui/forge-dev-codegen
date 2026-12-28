@@ -50,16 +50,19 @@ func createWith(ctx context.Context, input engineframework.CreateInput, spec *Sp
 	}
 
 	for _, database := range databases {
-		fileName := database.Store.Snake + ".db"
+		fileName := database.Snake + ".db"
 		path := filepath.Join(input.TmpDir, fileName)
 
 		if err := writer.Write(ctx, path, database.Script); err != nil {
-			return nil, fmt.Errorf("creating the %s store: %w", database.Store.Name, err)
+			return nil, fmt.Errorf("creating the file of the domain %s: %w", database.Domain, err)
 		}
 
-		artifact.Files["sqlite."+database.Store.Snake] = fileName
-		artifact.Env[pathEnv(spec, database.Store.Name, database.Store.Upper)] = path
-		artifact.Metadata["testenv-sqlite."+database.Store.Snake+".rows"] = strconv.Itoa(len(database.Rows))
+		artifact.Files["sqlite."+database.Snake] = fileName
+		artifact.Env[pathEnv(spec, database)] = path
+
+		for _, table := range database.Tables {
+			artifact.Metadata["testenv-sqlite."+table.Store.Snake+".rows"] = strconv.Itoa(len(table.Rows))
+		}
 
 		if !spec.Keep {
 			artifact.ManagedResources = append(artifact.ManagedResources, path)
@@ -84,7 +87,7 @@ func databasesOf(rootDir string, spec *Spec) ([]testenvsqlite.Database, error) {
 		}
 	}
 
-	databases, err := testenvsqlite.Plan(doc, spec.Stores, vectors)
+	databases, err := testenvsqlite.Plan(doc, spec.Storage, vectors)
 	if err != nil {
 		return nil, fmt.Errorf("planning the stores of %s: %w", spec.SpecPath, err)
 	}
@@ -92,12 +95,12 @@ func databasesOf(rootDir string, spec *Spec) ([]testenvsqlite.Database, error) {
 	return databases, nil
 }
 
-func pathEnv(spec *Spec, store, upper string) string {
-	if name, named := spec.PathEnv[store]; named && name != "" {
+func pathEnv(spec *Spec, database testenvsqlite.Database) string {
+	if name, named := spec.PathEnv[database.Domain]; named && name != "" {
 		return name
 	}
 
-	return "STORE_" + upper + "_PATH"
+	return "STORAGE_" + database.Upper + "_PATH"
 }
 
 func Delete(_ context.Context, _ engineframework.DeleteInput, _ *Spec) error {

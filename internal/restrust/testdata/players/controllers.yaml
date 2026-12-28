@@ -213,6 +213,7 @@ types:
     tone: Mood
 stores:
   NoteStore:
+    storage: notes
     row: Note
     key: id
     lookups:
