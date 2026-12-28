@@ -76,9 +76,33 @@ func (d *SqliteDatabases) Open(ctx context.Context, path, schema string) (*Sqlit
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
+	if err := leaveWAL(ctx, database, path); err != nil {
+		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), errors.Join(err, database.Close()))
+	}
+
 	d.files[file] = &SqliteDatabase{database: database, path: path, isNew: isNew}
 
 	return d.files[file], nil
+}
+
+func leaveWAL(ctx context.Context, database *sql.DB, path string) error {
+	var mode string
+	if err := database.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		return err
+	}
+
+	err := causeOf(database.QueryRowContext(ctx, "PRAGMA journal_mode = DELETE").Scan(&mode))
+
+	switch {
+	case errors.Is(err, errLocked):
+		_, _ = fmt.Fprintf(os.Stderr, "the sqlite file %s stays in the journal mode WAL, because another program has it open. Deleted text can stay in the file %s\n", quoted(path), quoted(path+"-wal"))
+	case err != nil:
+		return err
+	default:
+		_, _ = fmt.Fprintf(os.Stderr, "switched the sqlite file %s from the journal mode WAL to DELETE, because WAL keeps deleted text in the file %s\n", quoted(path), quoted(path+"-wal"))
+	}
+
+	return nil
 }
 
 func fileOf(path string) (string, error) {
@@ -104,7 +128,7 @@ func openDatabase(ctx context.Context, file, schema string) (*sql.DB, bool, erro
 		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(file)}).EscapedPath(), "/")
 	}
 
-	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&_txlock=immediate")
+	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&_pragma=secure_delete(ON)&_txlock=immediate")
 	if err != nil {
 		return nil, false, err
 	}

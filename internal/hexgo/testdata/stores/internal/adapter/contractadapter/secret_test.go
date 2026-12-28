@@ -91,7 +91,9 @@ func isMissing(err error) bool {
 
 func TestThePlainTextStandsNowhereInTheSqliteFileNorInItsWriteAheadLog(t *testing.T) {
 	path := freePath(t)
-	run(t, otherProgram(t, path), "PRAGMA journal_mode = WAL")
+	other := otherProgram(t, path)
+	run(t, other, "PRAGMA journal_mode = WAL")
+	run(t, other, "SELECT count(*) FROM sqlite_schema")
 
 	store := passesAt(t, path, newChanges(t))
 	found := must[*storestypes.StoredPass](t)

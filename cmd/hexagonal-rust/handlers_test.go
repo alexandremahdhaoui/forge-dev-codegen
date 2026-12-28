@@ -160,6 +160,11 @@ layout:
 		"a time limit of zero": {"binary: social\nports:\n  IdentityClient:\n    timeLimit: 0s\n", cells, []string{
 			`wiring:4: port "IdentityClient": timeLimit is "0s", write a time of at least 1ms such as 5s or 500ms`,
 		}},
+		"limits without a limit": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n    limits: {}\n  spare:\n    enabled: true\n    limits:\n  tray:\n    enabled: true\n    limits:\n      openRequests:\n", cells, []string{
+			`wiring:5: driver "lines": limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits`,
+			`wiring:8: driver "spare": limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits`,
+			`wiring:11: driver "tray": limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits`,
+		}},
 		"the cells": {"binary: social\n", "layout:\n  cells:\n    - driver/lines\n    - controller/a\n    - driver/lines\n    - driver/web\n", []string{
 			`config:4: mounting cell "controller/a": a cell is a directory of src/driver or src/adapter, such as driver/rest or adapter/identity_client`,
 			`config:5: mounting cell "driver/lines": it is listed twice`,

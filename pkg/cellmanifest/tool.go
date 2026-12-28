@@ -129,6 +129,14 @@ func (t Tool) Command(name string) (Command, bool) {
 	return t.Commands[at], true
 }
 
+func (t Tool) Formats() []string {
+	return slices.DeleteFunc(Formats(), func(name string) bool {
+		return !slices.ContainsFunc(t.Commands, func(c Command) bool {
+			return c.Formatting != nil && slices.Contains(c.Formatting.Formats, name)
+		})
+	})
+}
+
 func (t Tool) Changes() bool {
 	return slices.ContainsFunc(t.Commands, func(c Command) bool { return c.Changes })
 }

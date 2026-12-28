@@ -177,7 +177,23 @@ action does nothing.
 sorted by the name of the trait. The configuration key `tick_ms` changes the
 time of the tick.
 
-`bind` prints `TUI <width>x<height>`, turns raw mode on and opens the alternate
+The terminal needs `width` columns and `height` plus 3 lines, because the
+status, the message and the prompt stand below the frame. `bind` refuses a
+smaller terminal, and the error names the needed size and the size of the
+terminal. When a user makes the window too small later, the driver shows the
+needed size instead of the frame until the window is large enough again. The
+driver writes this message in lines that fit the small window, and a very small
+window shows only a size such as `12x9`. The driver ignores every key in a window
+that is too small, except Control C, which ends the program. A terminal that
+reports the size 0 has an unknown size, and the driver accepts it.
+
+The driver turns the line wrap of the terminal off. A line that is too long never
+continues on the next line, and the last column of the window shows the last
+character of the line. The terminal counts columns and not characters, so a wide
+character, such as a Chinese letter, counts as two columns.
+
+`bind` prints the needed size as `TUI <columns>x<lines>`, for example `TUI 12x9`
+for the document above. Then `bind` turns raw mode on and opens the alternate
 screen. `serve` runs the loop in a blocking task of tokio, so the other drivers
 of the program continue. The driver restores the terminal after a normal end,
 after an error, after a panic and when a bound driver is dropped.

@@ -25,7 +25,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -247,12 +246,14 @@ func (l lookupView) Subject() string {
 	return l.shown(func(k lookupKey) string { return k.Argument })
 }
 
-func (l lookupView) Failed(port, store string) string {
+func (l lookupView) Failed(port, store string) string { return l.failedBecauseOf("err", port, store) }
+
+func (l lookupView) failedBecauseOf(cause, port, store string) string {
 	if l.All() {
-		return store + "Failed(" + port + "PageAll, " + l.Subject() + ", err)"
+		return store + "Failed(" + port + "PageAll, " + l.Subject() + ", " + cause + ")"
 	}
 
-	return "&" + port + "Error{Failure: " + port + "Lookup, By: " + configgen.Quote(l.By) + ", Subject: " + l.Subject() + ", Cause: err}"
+	return "&" + port + "Error{Failure: " + port + "Lookup, By: " + configgen.Quote(l.By) + ", Subject: " + l.Subject() + ", Cause: " + cause + "}"
 }
 
 func (l lookupView) Clauses() string {
@@ -453,6 +454,7 @@ func (w *writer) addStore(store controllers.Store, json *jsonTypes) error {
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: store.Name, Module: "port"})
 	w.readsOfStore(store.Name, v)
+	w.injectIntoStore(v)
 
 	if slices.Contains(store.Adapters, controllers.AdapterSqlite) {
 		if err := gomodule.CheckLibraries(w.srcDir, "the adapter "+controllers.AdapterSqlite, sqliteLibrary); err != nil {
@@ -461,13 +463,8 @@ func (w *writer) addStore(store controllers.Store, json *jsonTypes) error {
 	}
 
 	for i, adapter := range storeddl.Adapters(store) {
-		kind := store.Adapters[i]
-		adapter.Module, adapter.Type = "adapter", store.Name+goname.Exported(kind)
+		adapter.Module, adapter.Type = "adapter", store.Name+goname.Exported(store.Adapters[i])
 		w.provide(storePackage, adapter)
-
-		built := w.built[adapter.Name]
-		built.Database, built.Word, built.Prefix = databases[kind].Var, kind, program.StorageKey(store.Domain, kind)
-		w.built[adapter.Name] = built
 	}
 
 	if store.Publishes == nil {
@@ -503,6 +500,7 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: feed.Port(), Module: "port"})
 	w.readsOfFeed(v)
+	w.injectIntoFeed(v)
 
 	for _, kind := range feed.Adapters {
 		if err := w.render(path.Join(place, filePrefix+kind+".go"), "feed_"+kind+".go.tmpl", v); err != nil {

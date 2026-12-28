@@ -1,0 +1,4 @@
+name: players
+kind: rest
+openapi:
+  specPath: ../../../api/places.v1.yaml

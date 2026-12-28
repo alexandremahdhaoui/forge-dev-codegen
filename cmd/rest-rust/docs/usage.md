@@ -377,14 +377,17 @@ The server can answer before it has read the complete text of a request, for exa
 with 401, 404, 405, 413, 415 or 503. This answer has the header `Connection: close`.
 The server closes its writing side after the answer. It throws away at most 262144
 bytes of the unread text and closes the connection completely after at most 500
-milliseconds. Without this wait, a client that still sends its text can lose the
-answer. A Go server uses the same two numbers. A request with a text for an operation
+milliseconds. The server logs one line when it drops such bytes and the client keeps
+the connection open. Without this wait, a client that still sends its text can lose
+the answer. A Go server uses the same two numbers. A request with a text for an operation
 without a request body also gets `Connection: close`, because no method reads the
 text.
 
 The server does not close a connection on which a client sends nothing. When such
 connections use up the limit of open files, the server accepts no new connection,
-and the health checks do not answer either.
+and the health checks do not answer either. The server then pauses for 1 second
+before it tries again and logs one line for each pause. The guide of hexagonal-rust
+lists every fixed number in one table.
 
 A program needs up to one thread for each open request, one for each CPU and a few
 more. An open event stream needs no thread. The sum of `openRequests` of all servers
@@ -464,6 +467,10 @@ for the texts `.` and `..` in a path. Every other failure is `Runtime`: the serv
 is not reachable, the answer has the type `internalError`, or the answer has no
 `type`.
 
+The client follows up to ten redirects on the same server. A redirect to another
+scheme, host or port is a `Runtime` error with both addresses. The client sends no
+token, password or text to the other server.
+
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is a `Runtime` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
@@ -474,5 +481,5 @@ function. A stream method gives `Events` from `crate::types::event_stream`.
 A driver needs `axum`, `serde`, `serde_json`, `thiserror` and `tokio`. A driver
 with a stream needs `http-body-util` with the feature `channel`. A driver with a
 `pattern` needs `regex`. A client needs `reqwest` with the feature `json`,
-`serde`, `serde_json` and `tokio`. The generator refuses a missing crate by name.
+`serde`, `serde_json`, `thiserror` and `tokio`. The generator refuses a missing crate by name.
 The guide of hexagonal-rust shows the feature that lists each crate.

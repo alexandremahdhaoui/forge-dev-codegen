@@ -292,7 +292,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let stopped = stop_after_a_signal({{ if .AnswersRequests }}move || log_requests(&unfinished){{ else }}|| {}{{ end }}).context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
-    if config.{{ .EnabledVar }} {
+    if config.{{ .EnabledKey }} {
         let mut {{ .Var }} = {{ .Type }}::new(
             {{ .ConfigType }} {
 {{- range .Fields }}

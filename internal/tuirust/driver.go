@@ -49,7 +49,7 @@ use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::style::Print;
-use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::terminal::{Clear, ClearType, DisableLineWrap, EnableLineWrap, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::{cursor, execute, queue, terminal};
 
 use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError};
@@ -60,6 +60,8 @@ use zz_generated_wire::{Frame, Step};
 
 const WIDTH: usize = {{ .Spec.Width }};
 const HEIGHT: u16 = {{ .Spec.Height }};
+const LINES_OF_STATUS_MESSAGE_AND_PROMPT: u16 = 3;
+const NEEDED_HEIGHT: u16 = HEIGHT + LINES_OF_STATUS_MESSAGE_AND_PROMPT;
 const TIME_BETWEEN_TWO_LOOKS_AT_THE_STOP: Duration = Duration::from_millis(100);
 
 pub struct TuiDriverConfig {
@@ -105,6 +107,8 @@ pub enum TuiDriverError {
     Value { place: &'static str, cause: String },
     #[error("binding the terminal driver: tick_ms is {tick_ms}, and the smallest value is 1")]
     Tick { tick_ms: i64 },
+    #[error("binding the terminal driver: {needs}, and the terminal has {width} columns and {height} lines", needs = needed_size())]
+    TooSmall { width: u16, height: u16 },
     #[error("joining the loop of the terminal")]
     Join {
         #[source]
@@ -159,7 +163,13 @@ impl TuiDriver {
             });
         }
 
-        println!("TUI {WIDTH}x{HEIGHT}");
+        let (width, height) = terminal::size().map_err(|source| TuiDriverError::Enter { source })?;
+
+        if is_too_small((width, height)) {
+            return Err(TuiDriverError::TooSmall { width, height });
+        }
+
+        println!("TUI {WIDTH}x{NEEDED_HEIGHT}");
 
         enter_the_terminal().map_err(|source| TuiDriverError::Enter { source })?;
 
@@ -210,6 +220,11 @@ impl TuiDriver {
 
             step = loop {
                 let input = self.read_input(Duration::from_millis(tick_ms)).map_err(|source| TuiDriverError::Read { tick_ms, source })?;
+                let size = terminal::size().map_err(|source| TuiDriverError::Read { tick_ms, source })?;
+
+                if is_too_small(size) && !matches!(input, None | Some(Input::Interrupt)) {
+                    continue;
+                }
 
                 break match (input, &mut prompt) {
                     (Some(Input::Interrupt), _) => return Ok(()),
@@ -309,10 +324,48 @@ fn running(input: String) -> impl FnOnce(ControllerError) -> TuiDriverError {
     move |source| TuiDriverError::Controller { input, source }
 }
 
+fn is_too_small((width, height): (u16, u16)) -> bool {
+    let is_known = width > 0 && height > 0;
+    let fits = usize::from(width) >= WIDTH && height >= NEEDED_HEIGHT;
+
+    is_known && !fits
+}
+
+fn needed_size() -> String {
+    format!("the program needs {WIDTH} columns and {NEEDED_HEIGHT} lines")
+}
+
+fn needed_size_inside((width, height): (u16, u16)) -> Vec<String> {
+    let (width, height) = (usize::from(width), usize::from(height));
+    let sentence = lines_of(&format!("{}, Control C ends it", needed_size()), width);
+
+    if sentence.len() <= height && sentence.iter().all(|line| line.len() <= width) {
+        return sentence;
+    }
+
+    vec![format!("{WIDTH}x{NEEDED_HEIGHT}")]
+}
+
+fn lines_of(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+
+    for word in text.split(' ') {
+        match lines.last_mut() {
+            Some(line) if line.len() + 1 + word.len() <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+
+    lines
+}
+
 fn enter_the_terminal() -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
 
-    if let Err(source) = execute!(stdout(), EnterAlternateScreen, cursor::Hide) {
+    if let Err(source) = execute!(stdout(), EnterAlternateScreen, DisableLineWrap, cursor::Hide) {
         terminal::disable_raw_mode()?;
 
         return Err(source);
@@ -322,7 +375,7 @@ fn enter_the_terminal() -> std::io::Result<()> {
 }
 
 fn leave_the_terminal() -> std::io::Result<()> {
-    let shown = execute!(stdout(), cursor::Show, LeaveAlternateScreen);
+    let shown = execute!(stdout(), cursor::Show, EnableLineWrap, LeaveAlternateScreen);
 
     terminal::disable_raw_mode().and(shown)
 }
@@ -331,6 +384,18 @@ fn draw(frame: &Frame, prompt: Option<&str>) -> std::io::Result<()> {
     let mut out = stdout();
 
     queue!(out, Clear(ClearType::All))?;
+
+    let size = terminal::size()?;
+
+    if is_too_small(size) {
+        for (y, line) in (0..).zip(needed_size_inside(size)) {
+            queue!(out, cursor::MoveTo(0, y), Print(line))?;
+        }
+
+        queue!(out, cursor::Hide)?;
+
+        return out.flush();
+    }
 
     for (y, row) in (0..HEIGHT).zip(&frame.rows) {
         queue!(out, cursor::MoveTo(0, y), Print(row))?;

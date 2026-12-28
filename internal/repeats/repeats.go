@@ -21,6 +21,8 @@ const pausesOfARead = `const PAUSES_OF_A_READ: [std::time::Duration; 2] =
 
 `
 
+const PausesInGo = "[]time.Duration{100 * time.Millisecond, 200 * time.Millisecond}"
+
 //go:embed repeated.rs
 var repeated string
 

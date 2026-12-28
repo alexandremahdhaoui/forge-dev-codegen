@@ -17,6 +17,7 @@ package hexgo
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
 	"go/format"
 	"path"
@@ -29,10 +30,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -49,6 +50,7 @@ var templateFiles embed.FS
 var templates = template.Must(template.New("hexgo").Funcs(template.FuncMap{
 	"quote":    configgen.Quote,
 	"exported": goname.Exported,
+	"clients":  func() string { return wire.Clients },
 }).ParseFS(templateFiles, "templates/*.tmpl"))
 
 type Options struct {
@@ -79,6 +81,7 @@ type writer struct {
 	reading   map[string]readOnlyPort
 	files     []File
 	missing   []string
+	injected  []injectedPort
 }
 
 func Generate(opts Options) ([]File, error) {
@@ -104,10 +107,6 @@ func generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	if wiring.InjectErrors != nil {
-		return nil, refusal.In(refusal.Wiring, fmt.Errorf("injectErrors is not supported in Go programs yet, remove the key"), "injectErrors")
-	}
-
 	spec, err := controllers.Go.Read(opts.SrcDir)
 	if err != nil {
 		return nil, err
@@ -115,6 +114,10 @@ func generate(opts Options) ([]File, error) {
 
 	if err := refuseBlocksWithoutGoCode(spec); err != nil {
 		return nil, refusal.In(refusal.Controllers, err)
+	}
+
+	if err := refuseMissingClients(spec, opts.Cells); err != nil {
+		return nil, err
 	}
 
 	module, err := gomodule.Name(opts.SrcDir)
@@ -128,7 +131,7 @@ func generate(opts Options) ([]File, error) {
 	case len(opts.Cells) == 0:
 		return nil, refusal.In(refusal.Config, fmt.Errorf("layout.cells is missing, %s", exampleOfCells))
 	case opts.Cells[0] == reconcilerCell:
-		err = w.addOperator(wiring)
+		err = errors.Join(w.addInjection(wiring), w.addOperator(wiring))
 	case len(spec.Reconcilers) > 0:
 		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell), "reconcilers")
 	default:
@@ -158,8 +161,11 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	w.functions, w.tool = functions, tool
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
+	addInjection := func() error { return w.addInjection(wiring) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers, w.addHealthChecks} {
+	for _, step := range []func() error{
+		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addHealthChecks,
+	} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -169,28 +175,51 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 		return fmt.Errorf("%s", strings.Join(w.missing, "\n"))
 	}
 
-	program, err := hexrust.PlanProgram(hexrust.ProgramInput{
-		Service: opts.Service, Version: opts.Version, Description: opts.Description,
-		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters, Drivers: w.drivers,
-	})
+	planned, err := w.planOf(opts, wiring)
 	if err != nil {
 		return err
 	}
 
-	w.files = append(w.files, File{Path: configgen.SpecFile, Content: program.ConfigSpec})
+	document, err := planned.Document.Content()
+	if err != nil {
+		return err
+	}
 
-	return w.addMain(program, opts.Version, tool)
+	w.files = append(w.files, File{Path: configgen.SpecFile, Content: document})
+
+	return w.addMain(planned, opts.Version, tool)
+}
+
+func (w *writer) planOf(opts Options, wiring program.Wiring) (program.Plan, error) {
+	merged := cellmanifest.Merged{Ports: map[string]cellmanifest.PortEntry{}, Drivers: map[string]cellmanifest.DriverEntry{}}
+	if w.tool.Name != "" {
+		merged.Tool = &cellmanifest.ToolEntry{Tool: w.tool}
+	}
+
+	for _, port := range w.ports {
+		merged.Ports[port.Trait] = cellmanifest.PortEntry{Cell: controllers.File, Port: port}
+	}
+
+	for _, adapter := range w.adapters {
+		merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{Cell: controllers.File, Adapter: adapter})
+	}
+
+	for _, driver := range w.drivers {
+		merged.Drivers[driver.Name] = cellmanifest.DriverEntry{Cell: driver.Name, Driver: driver}
+	}
+
+	spec := w.spec
+	spec.Settings = spec.SettingsOf(w.binary, w.tool.Parameters)
+
+	return program.New(program.Input{
+		Generator: Generator, Version: opts.Version, Description: opts.Description,
+		Spec: spec, Functions: w.functions, Wiring: wiring, Merged: merged, Injected: w.namesOfInjectedPorts(),
+	})
 }
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
 	if spec.Login != nil && slices.Contains(spec.Login.Adapters, crateports.ClientAdapterKind) {
 		return refusal.At(fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret"), "login", "adapters")
-	}
-
-	for _, c := range spec.Controllers {
-		if clients := spec.PortsOfClients(c); len(clients) > 0 {
-			return refusal.At(fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0]), "controllers", c.Name, "ports")
-		}
 	}
 
 	return nil
@@ -277,6 +306,7 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
 	w.reading[declared.Name] = readOnlyPort{Port: declared.Name, Package: adapterPackage(declared.Name)}
+	w.injectIntoKind(declared)
 
 	for _, adapter := range declared.GoAdapters() {
 		w.provide(adapterPackage(declared.Name), adapter)

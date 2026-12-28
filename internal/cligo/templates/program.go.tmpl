@@ -16,9 +16,14 @@ type Command struct {
 	Asks      bool
 	Arguments []Argument
 	Flags     []Flag
+{{- if .Formatted }}
+	Formats   []string
+	Format    string
+{{- end }}
 }
 
 type Argument struct {
+	Key        string
 	Name       string
 	Value      string
 	IsRequired bool
@@ -39,4 +44,7 @@ type Invocation struct {
 	Command   string
 	Arguments []string
 	IsForced  bool
+{{- if .Formatted }}
+	Format    string
+{{- end }}
 }

@@ -379,7 +379,7 @@ impl SqliteDatabases {
             path: path.to_string(),
             source,
         };
-        let connection = rusqlite::Connection::open(path).map_err(opening)?;
+        let connection = overwriting_connection(path).map_err(opening)?;
         let is_new: bool = connection
             .query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))
             .map_err(opening)?;
@@ -400,6 +400,23 @@ impl SqliteDatabases {
 
         Ok(database)
     }
+}
+
+fn overwriting_connection(path: &str) -> rusqlite::Result<rusqlite::Connection> {
+    let connection = rusqlite::Connection::open(path)?;
+    connection.execute_batch("PRAGMA secure_delete = ON")?;
+
+    let journal_mode = |statement| connection.query_row(statement, [], |row| row.get::<_, String>(0));
+
+    if journal_mode("PRAGMA journal_mode")? == "wal" {
+        match journal_mode("PRAGMA journal_mode = DELETE") {
+            Ok(_) => eprintln!("switched the sqlite file {path:?} from the journal mode WAL to DELETE, because WAL keeps deleted text in the file {:?}", format!("{path}-wal")),
+            Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => eprintln!("the sqlite file {path:?} stays in the journal mode WAL, because another program has it open. Deleted text can stay in the file {:?}", format!("{path}-wal")),
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(connection)
 }
 
 impl SqliteDatabase {

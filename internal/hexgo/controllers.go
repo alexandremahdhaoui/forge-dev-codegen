@@ -204,7 +204,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	}
 
 	for _, m := range c.Methods {
-		method := methodView{Name: goname.Exported(m.Name), IsReadOnly: w.isReadOnly(c.Name, m.Name)}
+		method := methodView{Name: goname.Exported(m.Name), IsReadOnly: w.tool.OnlyReads(c.Name, m.Name)}
 
 		if m.Subject {
 			method.Subject = w.typesPackage() + "." + controllers.SubjectType

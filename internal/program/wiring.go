@@ -147,14 +147,28 @@ func unknownKeys(doc []byte) error {
 
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			entry, _ := entries[name].(map[string]any)
-			limits, _ := entry["limits"].(map[string]any)
-			mistakes = append(mistakes,
-				refusal.At(unknownIn(entry, section.keys...), section.name, name),
-				refusal.At(unknownIn(limits, cellmanifest.OpenRequestsKey), section.name, name, "limits"))
+			mistakes = append(mistakes, refusal.At(unknownIn(entry, section.keys...), section.name, name))
+
+			if limits, isPresent := entry["limits"]; isPresent {
+				mistakes = append(mistakes, refusal.At(checkKeysOfLimits(name, limits), section.name, name, "limits"))
+			}
 		}
 	}
 
 	return errors.Join(mistakes...)
+}
+
+func checkKeysOfLimits(driver string, limits any) error {
+	given, isMap := limits.(map[string]any)
+	if err := unknownIn(given, cellmanifest.OpenRequestsKey); err != nil {
+		return err
+	}
+
+	if limits != nil && !isMap || given[cellmanifest.OpenRequestsKey] != nil {
+		return nil
+	}
+
+	return fmt.Errorf("driver %q: limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits", driver)
 }
 
 func unknownIn(held map[string]any, known ...string) error {

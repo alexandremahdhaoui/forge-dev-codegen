@@ -72,7 +72,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 			}
 
 			return Invocation{Command: ServeTools, Arguments: r.general}, 0, true
-		case r.command == nil && !strings.HasPrefix(word, "-"):
+		case r.command == nil && (word == "-" || !strings.HasPrefix(word, "-")):
 			if refusal := r.choose(word); refusal != "" {
 				return r.refuse("%s", refusal)
 			}
@@ -100,6 +100,12 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 
 	if refusal := r.readArguments(); refusal != "" {
 		return r.refuse("%s", refusal)
+	}
+
+	if refusal := r.explainEmptyWord(); refusal != "" {
+		_, _, _ = r.refuse("%s", refusal)
+
+		return Invocation{}, 1, false
 	}
 
 	return Invocation{Command: r.command.Name, Arguments: slices.Concat(r.general, r.own), IsForced: r.forced}, 0, true
@@ -245,6 +251,24 @@ func (r *reader) readArguments() string {
 	default:
 		return fmt.Sprintf("unknown argument %q, see --help", words[0])
 	}
+}
+
+func (r *reader) explainEmptyWord() string {
+	arguments := r.command.Arguments
+	list := slices.IndexFunc(arguments, func(a Argument) bool { return a.Repeats })
+
+	if list == -1 || len(r.words) <= list || !slices.Contains(r.words[list:], "") {
+		return ""
+	}
+
+	shown := "hidden as list"
+	if !r.hidesWrongWords() {
+		shown = fmt.Sprintf("%q", strings.Join(r.words[list:], ","))
+	}
+
+	key := arguments[list].Key
+
+	return fmt.Sprintf("loading the configuration: reading %s from the argument %s: parsing %s %s: an entry among the words is empty", key, key, key, shown)
 }
 
 func (r *reader) placeOf(words []string, at int) string {

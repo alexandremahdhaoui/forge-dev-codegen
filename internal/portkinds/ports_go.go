@@ -85,20 +85,18 @@ func (p Port) CheckLibraries(root string) error {
 	return nil
 }
 
-func (p Port) GoFiles(place GoPlace) ([]File, error) {
-	data := goPortData{GoPlace: place, Port: portData{Name: p.Name, Snake: p.Snake, Error: p.Error}, Spec: map[string]goSchema{}}
+func (m goMethod) Signature() string { return m.Name + "(" + m.Args + ") " + m.Answers }
 
-	for setting, schema := range p.schemas {
-		data.Spec[setting] = goSchemaOf(path.Base(place.Types), schema)
-	}
-
+func (p Port) goMethods(types string) []goMethod {
 	typeOf := func(name string) string {
-		if schema, held := data.Spec[name]; held {
-			return schema.Name
+		if schema, held := p.schemas[name]; held {
+			return goSchemaOf(types, schema).Name
 		}
 
 		return name
 	}
+
+	methods := make([]goMethod, 0, len(p.methods))
 
 	for _, method := range p.methods {
 		written := goMethod{Name: goname.Exported(method.Name), Args: "ctx context.Context", Answers: typeOf(method.Answers)}
@@ -110,7 +108,26 @@ func (p Port) GoFiles(place GoPlace) ([]File, error) {
 			written.Answers = "(" + written.Answers + ", error)"
 		}
 
-		data.Methods = append(data.Methods, written)
+		methods = append(methods, written)
+	}
+
+	return methods
+}
+
+func (p Port) GoSignatures(types string) []string {
+	signatures := make([]string, 0, len(p.methods))
+	for _, method := range p.goMethods(types) {
+		signatures = append(signatures, method.Signature())
+	}
+
+	return signatures
+}
+
+func (p Port) GoFiles(place GoPlace) ([]File, error) {
+	data := goPortData{GoPlace: place, Port: portData{Name: p.Name, Snake: p.Snake, Error: p.Error}, Spec: map[string]goSchema{}, Methods: p.goMethods(path.Base(place.Types))}
+
+	for setting, schema := range p.schemas {
+		data.Spec[setting] = goSchemaOf(path.Base(place.Types), schema)
 	}
 
 	files := []File{}
@@ -167,7 +184,7 @@ import (
 
 type {{ .Port.Name }} interface {
 {{- range .Methods }}
-	{{ .Name }}({{ .Args }}) {{ .Answers }}
+	{{ .Signature }}
 {{- end }}
 }
 {{- if .Port.Error }}

@@ -95,6 +95,10 @@ impl Screen {
 {{- if .Changes }}
 
     pub fn show(&self, change: &ShownChange) -> Result<(), DriverError> {
+        if change.is_announcement() {
+            return self.write(&[&printable(&self.hide(&change.action)), "\n"].concat());
+        }
+
         let mut lines = vec![printable(&self.hide(&format!("{} {}", change.action, change.target)))];
         let before = self.lines(change.before.as_deref());
         let after = self.lines(change.after.as_deref());

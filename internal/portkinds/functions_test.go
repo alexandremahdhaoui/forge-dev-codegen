@@ -110,8 +110,8 @@ func TestAPortOfACommandThatNamesNoParameterOfTheToolIsRefusedNamingTheAllowedVa
 		cell CommandCell
 		want string
 	}{
-		{"an unknown kind", in("deleteFile", nil), `command "apply": port 0: the kind is "deleteFile", the kinds of a command are gitBuildCommit, gitBuildMerge`},
-		{"a kind of a server", in("countUp", nil), `the kind "countUp" belongs to a server, the kinds of a command are gitBuildCommit`},
+		{"an unknown kind", in("deleteFile", nil), `command "apply": port 0: the kind is "deleteFile", the kinds of a command are editFile, gitBuildCommit, gitBuildMerge`},
+		{"a kind of a server", in("countUp", nil), `the kind "countUp" belongs to a server, the kinds of a command are editFile, gitBuildCommit`},
 		{"an unknown setting", in("writeFile", map[string]string{"directory": "homeDir", "mode": "homeDir"}), `writeFile holds the setting "mode" in its spec, its settings are directory`},
 		{"a missing setting", in("writeFile", nil), "writeFile names no directory in its spec, directory is a parameter with format: directory"},
 		{"a value that is a path", in("writeFile", map[string]string{"directory": "/home"}), `writeFile names "/home" as its directory, which is no parameter of the tool, the parameters are homeDir, home-dir, crontabProgram, language`},
@@ -160,6 +160,7 @@ func everyChangeOfOneDirectoryAndOneProgram() []CommandPort {
 		{Kind: "gitMoveBranch", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
 		{Kind: "gitPush", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
 		{Kind: "removeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+		{Kind: "removeOtherManagedFiles", Settings: map[string]string{"directory": "homeDir"}},
 		{Kind: "runProgram", Settings: map[string]string{"program": "crontabProgram"}},
 		{Kind: "writeCronTable", Settings: map[string]string{"program": "crontabProgram"}},
 		{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},

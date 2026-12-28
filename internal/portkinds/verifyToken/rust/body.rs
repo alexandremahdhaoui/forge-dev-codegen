@@ -140,7 +140,9 @@ impl {{ $a.Struct }} {
             source: "locking the key cache: poisoned".into(),
         })?;
 
-        if Instant::now() >= cache.next_fetch {
+        let keeps_the_keys = Instant::now() < cache.next_fetch;
+
+        if !keeps_the_keys {
             let fetched = tokio::runtime::Handle::current().block_on(self.fetch());
             if fetched.as_ref().is_err_and(|cause| cause.is_timeout()) {
                 eprintln!("calling the login server of {{ $p.Name }}: no answer came within the timeLimit of {:?}", self.time_limit);
@@ -163,9 +165,14 @@ impl {{ $a.Struct }} {
             source: Box::new(cause.clone()),
         })?;
 
-        keys.get(kid)
-            .cloned()
-            .ok_or_else(|| refused(format!("no published key carries the key id {kid:?}")))
+        keys.get(kid).cloned().ok_or_else(|| {
+            if keeps_the_keys {
+                let pause = cache.next_fetch.saturating_duration_since(Instant::now()).as_secs();
+                eprintln!("refusing a token for {{ $p.Name }}: no published key has its key id, and the program loads the keys again in {pause}s");
+            }
+
+            refused(format!("no published key carries the key id {kid:?}"))
+        })
     }
 
     async fn fetch(&self) -> Result<(HashMap<String, Jwk>, Duration), reqwest::Error> {

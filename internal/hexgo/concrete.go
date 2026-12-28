@@ -73,14 +73,11 @@ type concreteAdapter struct {
 }
 
 type builtAdapter struct {
-	Package  string
-	New      string
-	Config   map[string]cellmanifest.ConfigField
-	Fields   map[string]string
-	Needs    []string
-	Database string
-	Word     string
-	Prefix   string
+	Package string
+	New     string
+	Config  map[string]cellmanifest.ConfigField
+	Fields  map[string]string
+	Needs   []string
 }
 
 func (m concreteMethod) Signature() string {
@@ -198,6 +195,7 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
+	w.injectIntoConcrete(view)
 
 	for i, a := range declared.Adapters {
 		view.Adapter = view.Adapters[i]

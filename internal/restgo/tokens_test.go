@@ -48,6 +48,8 @@ const (
 
 var textOfALibrary = regexp.MustCompile(`(reading the token header|reading the token claims|reading the key \\+".*?\\+"|names the algorithm|verifying the token against the key).*`)
 
+var refusedBeforeTheNextLoad = regexp.MustCompile(`\Arefusing a token for GoogleVerifier: no published key has its key id, and the program loads the keys again in 1\ds\n\z`)
+
 type fields = map[string]any
 
 func encoded(value any) string {
@@ -386,6 +388,12 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		startWithKeys(t, rotated, &otherGo, &otherRust)
 		rotated.play(t, &otherGo, &otherRust, []step{{"a token of the old key", good, accepted}, {"a token of the next key", unknown, refused}})
 		rotated.change(http.StatusOK, strings.Replace(listed, `"rs256"`, `"gone"`, 1))
+
+		for _, p := range []*program{&otherGo, &otherRust} {
+			if printed := string(must(os.ReadFile(p.stderr))); !refusedBeforeTheNextLoad.MatchString(printed) {
+				t.Errorf("%s refuses a token of a key that it does not know yet and prints %q", p.language, printed)
+			}
+		}
 
 		time.Sleep(pauseBetweenFetches + time.Second)
 		rotated.play(t, &otherGo, &otherRust, []step{{"a token of the new key after the pause", unknown, accepted}, {"a token of the withdrawn key", good, refused}})

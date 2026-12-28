@@ -3,9 +3,7 @@
 package {{ .Package }}
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -61,6 +60,7 @@ type Driver struct {
 	listener   net.Listener
 	lock       sync.Mutex
 	running    map[string]int
+	wrapped    http.Handler
 }
 
 type operation struct {
@@ -99,15 +99,6 @@ type rejection struct {
 
 func (r *rejection) Error() string { return r.Message }
 
-type invalidValue struct {
-	place string
-	cause error
-}
-
-func (e *invalidValue) Error() string {
-	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
-}
-
 func refuse(place, fault string) error {
 	return &invalidValue{place: place, cause: errors.New(fault)}
 }
@@ -145,7 +136,11 @@ func write(w http.ResponseWriter, status int, text string) {
 	}
 
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text)
+
+	if text != "" {
+		_, _ = io.WriteString(w, text)
+		_ = http.NewResponseController(w).Flush()
+	}
 }
 
 func (d *Driver) Bind(ctx context.Context) error {
@@ -180,11 +175,16 @@ func (d *Driver) Announce() error {
 	return nil
 }
 
+func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
+	d.wrapped = wrap(http.HandlerFunc(d.route))
+}
+
 func (d *Driver) Serve(ctx context.Context) error {
 	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
+	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", longestWaitForHeaders)
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(d.listener) }()
+	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
 
 	select {
 	case err := <-ended:
@@ -202,6 +202,8 @@ func (d *Driver) Serve(ctx context.Context) error {
 
 	return nil
 }
+
+{{ clients }}
 
 func (d *Driver) start(operation string) func() {
 	d.lock.Lock()
@@ -231,6 +233,14 @@ func (d *Driver) logRunning() {
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(traceHeader, traceAfter(r.Header.Get(traceHeader)))
 
+	if d.wrapped != nil {
+		d.wrapped.ServeHTTP(w, r)
+	} else {
+		d.route(w, r)
+	}
+}
+
+func (d *Driver) route(w http.ResponseWriter, r *http.Request) {
 	if target, _, hasAFragment := strings.Cut(r.RequestURI, "#"); hasAFragment {
 		if address, err := url.ParseRequestURI(target); err == nil {
 			r.URL = address
@@ -291,6 +301,8 @@ func (o operation) fits(asked []string) bool {
 }
 
 func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, asked []string) {
+	defer d.start(o.id)()
+
 	inPath := map[string]string{}
 
 	for i, part := range strings.Split(o.path, "/") {
@@ -314,8 +326,6 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	answer, err := d.run(o, w, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
-		defer d.start(o.id)()
-
 		events(w, r)
 
 		return
@@ -364,8 +374,6 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 }
 {{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
-	defer d.start(o.id)()
-
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}
@@ -515,23 +523,6 @@ func (o operation) readBody(raw []byte) (map[string]any, error) {
 	return body, nil
 }
 
-func valueOf(raw []byte) (any, bool) {
-	if !jsonvalues.IsText(raw) {
-		return nil, false
-	}
-
-	var value any
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-
-	if decoder.Decode(&value) != nil {
-		return nil, false
-	}
-
-	return withNumbers(value, 1)
-}
-
 func queryOf(raw string) map[string]string {
 	query := map[string]string{}
 
@@ -565,25 +556,6 @@ func percentDecoded(text string) string {
 	}
 
 	return decoded.String()
-}
-
-func readableText(text string) string {
-	var readable strings.Builder
-
-	for len(text) > 0 {
-		letter, size := utf8.DecodeRuneInString(text)
-		if letter == utf8.RuneError && size == 1 {
-			for size < len(text) && !utf8.FullRuneInString(text[:size+1]) {
-				size++
-			}
-		}
-
-		readable.WriteRune(letter)
-
-		text = text[size:]
-	}
-
-	return readable.String()
 }
 
 func traceAfter(sent string) string {

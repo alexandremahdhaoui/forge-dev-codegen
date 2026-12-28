@@ -623,13 +623,13 @@ const OPERATIONS: [&str; {{ len .Routes }}] = [
 {{- end }}
 ];
 
-struct Started<const AT: usize>(RunningRequest);
+struct Started<const AT: usize>(Arc<RunningRequest>);
 
 impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(_: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        Ok(Self(RunningRequest::new(OPERATIONS[AT], &state.running)))
+        Ok(Self(Arc::new(RunningRequest::new(OPERATIONS[AT], &state.running))))
     }
 }
 
@@ -857,7 +857,7 @@ impl HttpDriver {
         })?;
 
         let server = axum::serve(
-            zz_generated_connection::Clients(listener),
+            zz_generated_connection::Clients(zz_generated_connection::Accepting::on(listener)),
             router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
         );
         let ended = match self.stop.clone() {
@@ -934,7 +934,7 @@ async fn event_frame<T, W: serde::Serialize>(events: &mut Events<T>, convert: fn
     }
 }
 
-fn event_stream<T, W>(running: RunningRequest, mut events: Events<T>, convert: fn(T) -> W) -> Response
+fn event_stream<T, W>(running: Arc<RunningRequest>, mut events: Events<T>, convert: fn(T) -> W) -> Response
 where
     T: Send + 'static,
     W: serde::Serialize + 'static,
@@ -964,7 +964,7 @@ where
 {{- end }}
 {{ range $at, $_ := .Routes }}
 async fn {{ .Ident }}(Started(running): Started<{{ $at }}>, {{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
-    let _connection = zz_generated_connection::keep_open(connection);
+    let _connection = zz_generated_connection::keep_open(connection, running.clone());
     let _open = state.open(running.operation)?;
 {{- range .Lines }}
     {{ . }}

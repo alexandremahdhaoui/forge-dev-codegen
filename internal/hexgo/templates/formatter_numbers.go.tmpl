@@ -1,0 +1,30 @@
+{{ .Header }}
+
+package formatteradapter
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+const (
+	lowestPlaceOfThePoint  = -4
+	highestPlaceOfThePoint = 16
+)
+
+func shortest(number float64) string {
+	digits, power, _ := strings.Cut(strconv.FormatFloat(number, 'e', -1, 64), "e")
+	exponent, _ := strconv.Atoi(power)
+
+	if place := exponent + 1; place < lowestPlaceOfThePoint || place > highestPlaceOfThePoint {
+		return digits + fmt.Sprintf("e%+d", exponent)
+	}
+
+	text := strconv.FormatFloat(number, 'f', -1, 64)
+	if !strings.Contains(text, ".") {
+		text += ".0"
+	}
+
+	return text
+}

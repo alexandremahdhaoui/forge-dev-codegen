@@ -16,6 +16,7 @@ package cellmanifest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -28,9 +29,17 @@ type Merged struct {
 	Tool         *ToolEntry
 }
 
+func (m Merged) OnlyReads(controller, method string) bool {
+	return m.Tool != nil && m.Tool.Tool.OnlyReads(controller, method)
+}
+
 type ToolEntry struct {
 	Cell string
 	Tool Tool
+}
+
+func (t Tool) OnlyReads(controller, method string) bool {
+	return slices.ContainsFunc(t.Commands, func(c Command) bool { return c.ReadOnly && c.Calls == controller+"."+method })
 }
 
 type BuildScript struct {

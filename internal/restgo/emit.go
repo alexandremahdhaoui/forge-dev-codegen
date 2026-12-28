@@ -42,15 +42,21 @@ const (
 	filePrefix = "zz_generated."
 	drivers    = "internal/driver"
 	suffix     = "driver"
+
+	adapters        = "internal/adapter"
+	suffixOfAClient = "clientadapter"
 )
 
 //go:embed templates/*.tmpl
 var templateFiles embed.FS
 
 var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{
-	"quote":       configgen.Quote,
-	"unavailable": func() string { return controllers.Unavailable.Type },
-	"ofTheServer": ofTheServer,
+	"quote":           configgen.Quote,
+	"clients":         func() string { return wire.Clients },
+	"internalError":   func() string { return controllers.InternalError.Type },
+	"requestNotValid": func() string { return controllers.RequestNotValid.Type },
+	"unavailable":     func() string { return controllers.Unavailable.Type },
+	"ofTheServer":     ofTheServer,
 }).ParseFS(templateFiles, "templates/*.tmpl"))
 
 func ofTheServer(errorType string) (string, error) {
@@ -103,12 +109,16 @@ func generate(document []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	if err := checkPaths(spec.Operations); err != nil {
+	program, err := controllers.Go.ReadBeside(root, document)
+	if err != nil {
 		return nil, err
 	}
 
-	program, err := controllers.Go.ReadBeside(root, document)
-	if err != nil {
+	if wire.IsClient(opts.SrcDir) {
+		return generateClient(spec, program, layout, module)
+	}
+
+	if err := checkPaths(spec.Operations); err != nil {
 		return nil, err
 	}
 
@@ -122,7 +132,17 @@ func generate(document []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	return emit(w.view(module, layout.Cell), called)
+	driver := cellmanifest.Driver{
+		Name: DriverOf(layout.Cell), Type: "Driver", Module: "driver::" + layout.Cell, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
+		Config: map[string]cellmanifest.ConfigField{
+			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(DriverOf(layout.Cell)),
+		},
+	}
+
+	return emit(w.view(module, layout.Cell), []string{"driver", "operations", "values"}, cellmanifest.Manifest{
+		Cell: layout.Cell, Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{driver}},
+	})
 }
 
 func rootOf(srcDir, cell string) (string, error) {
@@ -131,9 +151,15 @@ func rootOf(srcDir, cell string) (string, error) {
 		return "", fmt.Errorf("finding the root of the cell %q: %w", srcDir, err)
 	}
 
-	root, isPlace := strings.CutSuffix(filepath.ToSlash(absolute), "/"+drivers+"/"+cell)
-	if !isPlace || cell != goname.Word(cell) || !strings.HasSuffix(cell, suffix) || cell == suffix {
-		return "", fmt.Errorf("invalid directory %s, rest-go writes to %s/NAMEdriver, such as %s/restdriver", srcDir, drivers, drivers)
+	place, ending := drivers, suffix
+	if wire.IsClient(srcDir) {
+		place, ending = adapters, suffixOfAClient
+	}
+
+	root, isPlace := strings.CutSuffix(filepath.ToSlash(absolute), "/"+place+"/"+cell)
+	if !isPlace || cell != goname.Word(cell) || !strings.HasSuffix(cell, ending) || cell == ending {
+		return "", fmt.Errorf("invalid directory %s, rest-go writes to %s/NAMEdriver, such as %s/restdriver, or to %s/NAMEclientadapter, such as %s/placesclientadapter",
+			srcDir, drivers, drivers, adapters, adapters)
 	}
 
 	return filepath.FromSlash(root), nil
@@ -169,10 +195,10 @@ func checkPaths(operations []restapi.Operation) error {
 	return nil
 }
 
-func emit(v view, called []string) ([]File, error) {
+func emit(v any, names []string, manifest cellmanifest.Manifest) ([]File, error) {
 	files := []File{}
 
-	for _, name := range []string{"driver", "operations", "values"} {
+	for _, name := range names {
 		var text bytes.Buffer
 		if err := templates.ExecuteTemplate(&text, name+".go.tmpl", v); err != nil {
 			return nil, fmt.Errorf("writing %s: %w", name, err)
@@ -186,21 +212,14 @@ func emit(v view, called []string) ([]File, error) {
 		files = append(files, File{Path: filePrefix + name + ".go", Content: string(formatted)})
 	}
 
-	manifest, err := cellmanifest.Marshal(cellmanifest.Manifest{
-		Version: cellmanifest.Version, Cell: v.Package, Generator: Generator,
-		Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{{
-			Name: DriverOf(v.Package), Type: "Driver", Module: "driver::" + v.Package, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Calls: called,
-			Config: map[string]cellmanifest.ConfigField{
-				"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
-				cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(DriverOf(v.Package)),
-			},
-		}}},
-	})
+	manifest.Version, manifest.Generator = cellmanifest.Version, Generator
+
+	written, err := cellmanifest.Marshal(manifest)
 	if err != nil {
 		return nil, fmt.Errorf("writing the manifest: %w", err)
 	}
 
-	files = append(files, File{Path: path.Base(cellmanifest.FileName), Content: string(manifest)})
+	files = append(files, File{Path: path.Base(cellmanifest.FileName), Content: string(written)})
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
 	return files, nil

@@ -65,15 +65,14 @@ impl ChangesController<Draft> for Fixed {
 
 impl CheckedChanges for Fixed {
     fn show(&self) -> Vec<ShownChange> {
-        vec![ShownChange {
-            action: "change".to_string(),
-            target: "a.txt".to_string(),
-            before: self.before.clone(),
-            after: self.after.clone(),
-            from_history: self.from_history,
-            mode_before: Some(0o600),
-            mode_after: Some(0o600),
-        }]
+        let announcement = ShownChange::announcement("line 14 gets lost: a\tb\u{1b}[31m");
+
+        match self.case.as_str() {
+            "only an announcement" => vec![announcement],
+            "announcement" => vec![announcement, self.change()],
+            "only the record" => Vec::new(),
+            _ => vec![self.change()],
+        }
     }
 
     fn perform(self: Box<Self>) -> Result<RunReport, ChangesError> {
@@ -82,12 +81,30 @@ impl CheckedChanges for Fixed {
                 kept: vec!["done.txt".to_string()],
                 ..RunReport::default()
             }),
+            "only the record" => Ok(RunReport {
+                kept: vec!["record".to_string()],
+                ..RunReport::default()
+            }),
             SECRET => Ok(RunReport {
                 kept: vec![format!("{SECRET}.txt")],
                 ..RunReport::default()
             }),
             "failed" => Err(failed("failed.txt")),
             _ => Ok(RunReport::default()),
+        }
+    }
+}
+
+impl Fixed {
+    fn change(&self) -> ShownChange {
+        ShownChange {
+            action: "change".to_string(),
+            target: "a.txt".to_string(),
+            before: self.before.clone(),
+            after: self.after.clone(),
+            from_history: self.from_history,
+            mode_before: self.before.as_ref().map(|_| 0o600),
+            mode_after: self.after.as_ref().map(|_| 0o600),
         }
     }
 }

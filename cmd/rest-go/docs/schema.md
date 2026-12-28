@@ -1,6 +1,6 @@
 # rest-go Configuration
 
-Generates the REST server of a Go program from an OpenAPI document. The server uses only the standard library and calls the controllers of the program.
+Generates a REST server or a REST client of a Go program from an OpenAPI document. Both use only the standard library. A server calls the controllers of the program, and a client calls another program.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 
