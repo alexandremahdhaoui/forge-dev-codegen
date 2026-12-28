@@ -213,7 +213,7 @@ func open(ctx context.Context, place, timeLimit string) (observabilityadapter.Ob
 	}
 
 	return observabilityadapter.NewCollector(ctx, observabilityadapter.CollectorConfig{
-		URL: place, Service: "memo", Version: "1.4.0", TimeLimit: time.Duration(milliseconds) * time.Millisecond,
+		Url: place, Service: "memo", Version: "1.4.0", TimeLimit: time.Duration(milliseconds) * time.Millisecond,
 	})
 }
 

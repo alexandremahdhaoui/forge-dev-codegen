@@ -251,29 +251,23 @@ fn date_of(days_since_1970: u64) -> (u64, u64, u64) {
     (year, month, day)
 }
 
-#[cfg(unix)]
 fn create(directory: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
 
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    }
+
+    builder.create(directory)
 }
 
-#[cfg(not(unix))]
-fn create(directory: &Path) -> std::io::Result<()> {
-    DirBuilder::new().recursive(true).create(directory)
-}
-
-#[cfg(unix)]
 fn private(options: &mut OpenOptions) -> &mut OpenOptions {
-    use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
+    }
 
-    options.mode(0o600)
-}
-
-#[cfg(not(unix))]
-fn private(options: &mut OpenOptions) -> &mut OpenOptions {
     options
 }
