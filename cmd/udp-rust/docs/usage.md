@@ -299,7 +299,7 @@ ports:
 ```
 
 A method returns at once when its reply message has no field. Every failure is
-the variant `Runtime` of `ArenaClientError`, because UDP carries no kind of an
+the variant `Runtime` of `ArenaClientError`, because UDP carries no type of an
 error. A client cannot receive events.
 
 A method of a client blocks its thread inside the tokio runtime with many
