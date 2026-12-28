@@ -105,7 +105,7 @@ func TestAChangedAndADeletedTextLeaveTheFilesOfASmallDatabase(t *testing.T) {
 
 	inAnOwnProgram(t, "shorten", path)
 	same(t, filesWith(t, path, shortEmail), "store.db")
-	same(t, filesWith(t, path, firstEmail)+filesWith(t, path, street), "")
+	same(t, filesWith(t, path, "ada.lovelace")+filesWith(t, path, street), "")
 
 	inAnOwnProgram(t, "delete", path)
 	same(t, filesWith(t, path, shortEmail), "")

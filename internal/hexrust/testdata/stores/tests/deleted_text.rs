@@ -111,7 +111,7 @@ fn a_changed_and_a_deleted_text_leave_the_files_of_a_small_database() {
 
     in_an_own_program("shorten", &path);
     assert_eq!(files_with(&path, SHORT_EMAIL), ["deleted_text.db"]);
-    assert!(files_with(&path, FIRST_EMAIL).is_empty() && files_with(&path, STREET).is_empty());
+    assert!(files_with(&path, "ada.lovelace").is_empty() && files_with(&path, STREET).is_empty());
 
     in_an_own_program("delete", &path);
     assert!(files_with(&path, SHORT_EMAIL).is_empty());
