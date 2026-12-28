@@ -88,8 +88,9 @@ type fieldView struct {
 }
 
 type messageView struct {
-	Name   string
-	Fields []fieldView
+	Name        string
+	Fields      []fieldView
+	HidesAField bool
 }
 
 type wireView struct {
@@ -97,6 +98,7 @@ type wireView struct {
 	Hashes      []hashView
 	Messages    []messageView
 	Conversions []wire.Conversion
+	Debugs      []string
 	Server      bool
 
 	SessionIDLength int
@@ -320,16 +322,18 @@ func (c cell) files(name string, view any, converter *wire.Converter, w wireView
 		w.Hashes = append(w.Hashes, hashView{Const: HashConst(grpcrust.Rpc{Name: heartbeat}), Hash: heartbeatHash(c.spec)})
 	}
 
-	source, err := wireOf(c.spec, w, func(message string) bool { return used[message] })
+	w.Debugs = converter.HidingDebugs()
+
+	source, err := wireOf(c.spec, w, func(message string) bool { return used[message] }, converter.HidesAField)
 
 	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: header + "\n\n" + source}}, err
 }
 
 func WireOf(spec *grpcrust.Spec) (string, error) {
-	return wireOf(spec, wireView{}, func(string) bool { return true })
+	return wireOf(spec, wireView{}, func(string) bool { return true }, func(string) bool { return false })
 }
 
-func wireOf(spec *grpcrust.Spec, w wireView, isUsed func(message string) bool) (string, error) {
+func wireOf(spec *grpcrust.Spec, w wireView, isUsed, hidesAField func(message string) bool) (string, error) {
 	version, err := SchemaVersion(spec.Package)
 	if err != nil {
 		return "", err
@@ -343,7 +347,9 @@ func wireOf(spec *grpcrust.Spec, w wireView, isUsed func(message string) bool) (
 
 	for _, m := range spec.Messages {
 		if isUsed(m.Name) {
-			w.Messages = append(w.Messages, messageOf(m))
+			message := messageOf(m)
+			message.HidesAField = hidesAField(m.Name)
+			w.Messages = append(w.Messages, message)
 		}
 	}
 
@@ -472,6 +478,9 @@ pub fn is_health_probe(datagram: &[u8]) -> bool {
 {{- range .Messages }}
 
 #[derive(Clone, PartialEq, prost::Message)]
+{{- if .HidesAField }}
+#[prost(skip_debug)]
+{{- end }}
 pub struct {{ .Name }} {
 {{- range .Fields }}
     #[prost({{ .Prost }})]
@@ -482,6 +491,10 @@ pub struct {{ .Name }} {
 {{- range .Conversions }}
 
 {{ .Rust }}
+{{- end }}
+{{- range .Debugs }}
+
+{{ . }}
 {{- end }}
 {{ end -}}
 `

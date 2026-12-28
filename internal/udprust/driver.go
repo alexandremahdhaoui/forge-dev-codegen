@@ -211,7 +211,7 @@ func (c cell) rpc(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Converter
 	sources := make([]wire.Source, 0, len(request.Fields)+1)
 
 	for _, f := range request.Fields {
-		sources = append(sources, wire.Source{Field: f, Place: r.Request + "." + f.Name, Expr: "message." + f.Ident})
+		sources = append(sources, wire.Source{Field: f, Message: r.Request, Place: r.Request + "." + f.Name, Expr: "message." + f.Ident})
 	}
 
 	if len(sources) > 0 {

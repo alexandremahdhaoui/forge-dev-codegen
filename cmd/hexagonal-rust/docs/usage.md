@@ -496,6 +496,8 @@ types:
 | Place | What the program writes |
 |---|---|
 | the `Debug` text of the type | `email: hidden` |
+| the `Debug` text of a message that a gRPC or UDP server gets or sends | `email: hidden`, when the field of the message fills the marked field or takes its value. `x-secret: true` hides the field in the same way |
+| the `Debug` text of a message of a client | the value, because the API document has no mark for personal data. Never print such a message |
 | an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
 | an error for a saved row that does not fit its type | no part of the row |
 | the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
