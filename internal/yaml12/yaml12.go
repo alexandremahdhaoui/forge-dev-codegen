@@ -1,4 +1,4 @@
-// Copyright 2026Alexandre Mahdhaoui
+// Copyright 2026 Alexandre Mahdhaoui
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -162,11 +163,17 @@ func whole(digits string, base int) (tag, canonical string) {
 	return aFloat, number.String()
 }
 
+func isTooLarge(number string) bool {
+	_, err := strconv.ParseFloat(number, 64)
+
+	return errors.Is(err, strconv.ErrRange)
+}
+
 func refuseWhatJSONLacks(node *yaml.Node) error {
 	mistakes := []error{}
 
-	if node.Kind == yaml.ScalarNode && node.Tag == aFloat && infinite.MatchString(node.Value) {
-		mistakes = append(mistakes, fmt.Errorf("line %d: %s is no number of JSON", node.Line, node.Value))
+	if node.Kind == yaml.ScalarNode && node.Tag == aFloat && (infinite.MatchString(node.Value) || isTooLarge(node.Value)) {
+		mistakes = append(mistakes, fmt.Errorf("line %d: %s does not fit into JSON, write a smaller number or add quotes", node.Line, node.Value))
 	}
 
 	for i, entry := range node.Content {

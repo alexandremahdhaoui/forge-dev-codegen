@@ -26,8 +26,7 @@ import (
 )
 
 var (
-	librariesOfYAML = []string{"sigs.k8s.io/yaml", "gopkg.in/yaml.v3"}
-	readers         = []string{"NewDecoder", "Unmarshal", "UnmarshalStrict", "YAMLToJSON", "YAMLToJSONStrict"}
+	readers = []string{"NewDecoder", "Unmarshal", "UnmarshalStrict", "YAMLToJSON", "YAMLToJSONStrict"}
 
 	filesWithTheirOwnReader = []string{
 		"internal/configgen/spec.go",
@@ -81,7 +80,7 @@ func callsAReader(file *ast.File) bool {
 	names := []string{}
 
 	for _, imported := range file.Imports {
-		if slices.Contains(librariesOfYAML, strings.Trim(imported.Path.Value, `"`)) {
+		if strings.Contains(imported.Path.Value, "yaml") {
 			name := "yaml"
 			if imported.Name != nil {
 				name = imported.Name.Name

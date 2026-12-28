@@ -1,4 +1,4 @@
-// Copyright 2026Alexandre Mahdhaoui
+// Copyright 2026 Alexandre Mahdhaoui
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -81,8 +81,10 @@ func TestADocumentThatIsNoJSONIsRefusedWithItsLine(t *testing.T) {
 		"a: 5\ny: 1\ny: 2\n":     "line 3: mapping key \"y\" already defined at line 2",
 		"a: 5\n5: 1\n\"5\": 2\n": "line 3: mapping key \"5\" already defined at line 2",
 		"a: 5\n[b]: 1\n":         "line 2: a key is a text, and this key is a list or a map",
-		"a: 5\nb: .inf\n":        "line 2: .inf is no number of JSON",
-		"a: 5\nb: [.NaN]\n":      "line 2: .NaN is no number of JSON",
+		"a: 5\nb: .inf\n":        "line 2: .inf does not fit into JSON, write a smaller number or add quotes",
+		"a: 5\nb: [.NaN]\n":      "line 2: .NaN does not fit into JSON, write a smaller number or add quotes",
+		"a: 5\nb: -1e400\n":      "line 2: -1e400 does not fit into JSON, write a smaller number or add quotes",
+		"a: 5\nb: !!float 1e400": "line 2: 1e400 does not fit into JSON, write a smaller number or add quotes",
 		"a: [5\n":                "line 1",
 	} {
 		_, err := yaml12.ToJSON([]byte(document))
