@@ -52,6 +52,26 @@ const (
     httpStatus: 401
     message: refused because {reason}
 `
+	loginWithASecret = `login:
+  adapters:
+    - secret
+`
+	loginThatAsksThePlaces = `login:
+  adapters:
+    - client
+    - secret
+  spec:
+    client:
+      port: PlacesClient
+      rpc: getPlace
+      request:
+        name: token
+      reply:
+        id: name
+`
+	verifierWithASecret = `  TicketVerifier:
+    default: ticket_verifier_secret
+`
 	pathOfTokens = `  /tokens:
     post:
       operationId: checkToken
@@ -100,6 +120,7 @@ func DeclarePlayers(t *testing.T, root string) {
 		"      findPlace:\n":                 methodForTokens + "      findPlace:\n",
 		"types:\n":                           typesOfTokens,
 		"errors:\n":                          errorOfTokens,
+		loginWithASecret:                     loginThatAsksThePlaces,
 	} {
 		declared = exchanged(t, declared, old, replacement)
 	}
@@ -111,7 +132,7 @@ func DeclarePlayers(t *testing.T, root string) {
 		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
 		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
-		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 10s\n"),
+		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 10s\n"+verifierWithASecret),
 	}
 
 	for file, content := range files {

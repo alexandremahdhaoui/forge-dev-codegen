@@ -61,6 +61,10 @@ func (e *{{ $port }}Error) Error() string {
 
 func (e *{{ $port }}Error) Unwrap() error { return e.Cause }
 
+func (e *{{ $port }}Error) RefusedWith() (errorType, message string, isRefused bool) {
+	return e.ErrorType, e.Message, e.Failure == {{ $port }}Refused
+}
+
 type RestConfig struct {
 	BaseUrl   string
 	TimeLimit time.Duration
@@ -145,7 +149,10 @@ func (r readableRedirects) RoundTrip(request *http.Request) (*http.Response, err
 
 func NewRest(_ context.Context, config RestConfig{{ if .HasLogin }}, token func(ctx context.Context) (string, error){{ end }}) ({{ $port }}, error) {
 	config.BaseUrl = strings.TrimRight(config.BaseUrl, "/")
-	dialer := net.Dialer{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 15 * time.Second, Count: 3}}
+	dialer := net.Dialer{
+		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 15 * time.Second, Count: 3},
+		Control:         endWithoutAnAnswerAfter(config.TimeLimit),
+	}
 
 	client := &http.Client{
 		CheckRedirect: stayOnOneServer,

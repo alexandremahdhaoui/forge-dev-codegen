@@ -1125,8 +1125,8 @@ stderr.
 | 60 seconds | adapter `jwks` | a token is still valid for this time after its end, because two clocks can differ | nothing is dropped, no log line |
 | 10 MB | adapter `jwks` in Go | the adapter refuses a larger set of keys | the cause of the error |
 | 2048 and 8192 bits | adapter `jwks` in Go | the adapter refuses a token when the RSA key of its signature is shorter than 2048 bits or longer than 8192 bits | the caller gets an error that says that the signature does not match the key |
-| 100 and 200 milliseconds | client for REST or gRPC in Rust | the client repeats a call that only reads at most two times, after these pauses | the caller gets the error of the last call |
-| about 30 seconds | event stream of a REST client in Rust | the client notices a server that does not answer any more after `timeLimit`, but not earlier than this time | one line |
+| 100 and 200 milliseconds | client for REST, and client for gRPC in Rust | the client repeats a call that only reads at most two times, after these pauses | the caller gets the error of the last call |
+| about 30 seconds | event stream of a REST client | the client notices a server that does not answer any more after `timeLimit`, but not earlier than this time | one line |
 | 60 seconds and 5 seconds | metrics and spans | the program sends metrics and spans to the collector after these times | nothing is dropped, no log line |
 | 5 seconds | metrics at the end of a program | a program that stops waits at most this time for its last metrics, and then drops them. A shorter `timeLimit` of the collector ends the wait earlier | one line |
 | 2048 spans | spans | the program drops more spans that wait for the collector | one line |

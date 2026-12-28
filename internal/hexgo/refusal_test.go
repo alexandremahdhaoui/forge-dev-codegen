@@ -134,10 +134,10 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
 			`modernc.org/sqlite`,
 		},
-		"a login that asks another program": {
+		"a login through a missing client": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
 			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: IdentityClient\n      rpc: VerifyTicket\n      request:\n        token: token\n      reply:\n        id: account_id\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  Mail:\n    ports:\n",
-			"login: the adapter client is not supported in Go programs yet, use secret",
+			`login: declaring the client adapter of TicketVerifier: port "IdentityClient" is provided by no cell, the cells provide none`,
 		},
 		"a stream that no server answers": {
 			"controllers.yaml", "      ask:\n", "      watch:\n        stream: Answer\n      ask:\n",

@@ -1,0 +1,60 @@
+{{ .Header }}
+
+package ticketverifieradapter
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	{{ quote .Types }}
+	{{ quote .Messages }}
+)
+
+var notAboutTheTicket = []string{ {{- range $i, $type := .NotAboutTheTicket }}{{ if $i }}, {{ end }}{{ quote $type }}{{ end -}} }
+
+type ClientConfig struct{}
+
+type askTheLoginServer func(ctx context.Context, request {{ .Request }}) ({{ .Reply }}, error)
+
+type client struct{ ask askTheLoginServer }
+
+func NewClient(_ context.Context, _ ClientConfig, ask askTheLoginServer) (TicketVerifier, error) {
+	return &client{ask: ask}, nil
+}
+
+func (c *client) Verify(ctx context.Context, offered string) ({{ .Subject }}.Subject, error) {
+	reply, err := c.ask(ctx, {{ .Request }}{ {{- template "assignments" .Asked }}})
+	if err != nil {
+		return {{ .Subject }}.Subject{}, failureOf(err)
+	}
+
+	return {{ .Subject }}.Subject{ {{- template "assignments" .Answered }}}, nil
+}
+
+type outage struct{ cause error }
+
+func (o *outage) Error() string { return o.Unavailable() + ": " + o.cause.Error() }
+
+func (o *outage) Unwrap() error { return o.cause }
+
+func (*outage) Unavailable() string { return "the login server is not available, try again" }
+
+func failureOf(err error) error {
+	var answer interface {
+		RefusedWith() (errorType, message string, isRefused bool)
+	}
+
+	if errors.As(err, &answer) {
+		errorType, message, isRefused := answer.RefusedWith()
+
+		switch {
+		case isRefused && errorType == {{ quote .Unavailable }}:
+			return &TicketVerifierError{Method: "verify", Cause: &outage{cause: err}}
+		case isRefused && !slices.Contains(notAboutTheTicket, errorType):
+			return &TicketVerifierError{Method: "verify", Refusal: message}
+		}
+	}
+
+	return &TicketVerifierError{Method: "verify", Cause: err}
+}

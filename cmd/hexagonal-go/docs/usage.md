@@ -240,6 +240,32 @@ The adapter `secret` accepts one ticket. The settings are
 `ticketVerifierSecretSecret` for the ticket and `ticketVerifierSecretId` for the
 `Id` of the `Subject`. The secret needs at least 8 characters.
 
+The adapter `client` asks another program through a client cell. In this example
+the cell provides the port `IdentityClient`:
+
+```yaml
+login:
+  adapters:
+    - client
+    - secret
+  spec:
+    client:
+      port: IdentityClient
+      rpc: verifyTicket
+      request:
+        token: token
+      reply:
+        id: accountId
+```
+
+`rpc` is the `operationId` of the method. `request` maps each field of the request
+to `token`, and `reply` maps the field `id` of the `Subject` to a field of the
+answer. A program with both adapters chooses one of them with
+`ports.TicketVerifier.default` in `wiring.yaml`, for example
+`ticket_verifier_client`. The guide of `hexagonal-rust` describes how the errors of
+the other program become `loginRefused`, `unavailable` or `internalError`. The rules
+are the same in Go.
+
 The port kind `verifyToken` checks the token of another service, for example of a
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
 `secret` and `jwks`. The rules are the same in Go. The package of the port has an

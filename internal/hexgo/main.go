@@ -15,6 +15,7 @@
 package hexgo
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
@@ -323,7 +324,7 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 		}
 
 		for _, needed := range built.Needs {
-			adapter.Needs = append(adapter.Needs, goname.Unexported(needed)+"Port.Publish")
+			adapter.Needs = append(adapter.Needs, goname.Unexported(needed)+"Port."+cmp.Or(goname.Exported(declared.Rpc), "Publish"))
 		}
 
 		port.Adapters = append(port.Adapters, adapter)
