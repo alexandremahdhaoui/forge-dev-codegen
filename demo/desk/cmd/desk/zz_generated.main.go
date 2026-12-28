@@ -54,7 +54,7 @@ var program = clidriver.Program{
 			About: "Ask the tool show of an engine for a note",
 			Asks:  false,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "engine", Value: "PROGRAM", IsSwitch: false, IsSecret: false, Help: "Program of the engine [env: DESK_ENGINE] [required]"},
@@ -65,7 +65,7 @@ var program = clidriver.Program{
 			About: "Print each line of a note that another desk keeps",
 			Asks:  false,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "other-desk", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which OtherDesk adapter to build, one of other_desk_system [env: DESK_OTHER_DESK] [default: other_desk_system]"},
@@ -77,7 +77,7 @@ var program = clidriver.Program{
 			About: "Print each line of a note",
 			Asks:  false,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "clock", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which Clock adapter to build, one of clock_fixed, clock_system [env: DESK_CLOCK] [default: clock_system]"},
@@ -89,7 +89,7 @@ var program = clidriver.Program{
 			About: "Open a note in the editor",
 			Asks:  true,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "clock", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which Clock adapter to build, one of clock_fixed, clock_system [env: DESK_CLOCK] [default: clock_system]"},
@@ -101,7 +101,7 @@ var program = clidriver.Program{
 			About: "Print the changes of write and change nothing",
 			Asks:  false,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "clock", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which Clock adapter to build, one of clock_fixed, clock_system [env: DESK_CLOCK] [default: clock_system]"},
@@ -120,7 +120,7 @@ var program = clidriver.Program{
 			About: "Print the facts of a note",
 			Asks:  false,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "clock", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which Clock adapter to build, one of clock_fixed, clock_system [env: DESK_CLOCK] [default: clock_system]"},
@@ -132,7 +132,7 @@ var program = clidriver.Program{
 			About: "Write a note",
 			Asks:  true,
 			Arguments: []clidriver.Argument{
-				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "clock", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which Clock adapter to build, one of clock_fixed, clock_system [env: DESK_CLOCK] [default: clock_system]"},

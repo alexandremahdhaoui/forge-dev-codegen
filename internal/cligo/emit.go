@@ -33,7 +33,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -74,6 +73,7 @@ type view struct {
 	Commands []commandView
 	Tools    []toolView
 	Answers  []answerView
+	Data     []answerView
 
 	ReadsTypes bool
 	Imports    []string
@@ -100,6 +100,13 @@ type commandView struct {
 	ExitCode   int
 	IsTool     bool
 	Conversion string
+	Data       string
+	SelectedBy *selection
+}
+
+type selection struct {
+	Name  string
+	Field string
 }
 
 type answerView struct {
@@ -124,6 +131,8 @@ func (v view) uses(function string) bool {
 		return slices.ContainsFunc(a.Fields, func(f answerField) bool { return strings.Contains(f.Value, function) })
 	})
 }
+
+func (v view) Formatted() bool { return len(v.Data) > 0 }
 
 func (v view) UsesLists() bool { return v.uses("listOf(") }
 
@@ -200,6 +209,7 @@ func rootOf(srcDir string) (string, error) {
 func viewOf(declared []commands.Command, tool cellmanifest.Tool, program controllers.Spec, module string) (view, error) {
 	v := view{Header: header, Module: module, Types: goname.Word(tool.Name) + "types", Changes: program.Changes()}
 	answers := answerWriter{program: program, types: v.Types, names: map[string]bool{}}
+	data := dataWriter{program: program, types: v.Types}
 	imports := map[string]bool{}
 
 	for _, c := range declared {
@@ -209,12 +219,6 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 
 		if c.Preview != "" || c.Method.Changes {
 			continue
-		}
-
-		if c.Formatting != nil {
-			wrong := fmt.Errorf("command %q: it carries formatting, and only cli-rust-clap writes the controller that formats an answer, use print", c.Name)
-
-			return view{}, refusal.At(wrong, "commands", c.Name, "formatting")
 		}
 
 		command := commandView{
@@ -230,10 +234,23 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 
 		if c.Line != nil {
 			command.Line = goFormat(c.Line.Format)
-			command.IsList = c.Method.Answer.Kind == controllers.List
 
 			for _, value := range c.Line.Values {
 				command.Values = append(command.Values, goname.Exported(value.Field.Name))
+			}
+		}
+
+		if c.Method.Answer != nil {
+			command.IsList = c.Method.Answer.Kind == controllers.List
+		}
+
+		if c.Formatting != nil {
+			data.add(c.Formatted)
+			command.Data = data.convert("answer", *c.Method.Answer)
+			v.ReadsTypes = v.ReadsTypes || strings.Contains(command.Data, v.Types+".")
+
+			if name := c.Formatting.SelectedBy; name != "" {
+				command.SelectedBy = &selection{Name: name, Field: goname.Exported(name)}
 			}
 		}
 
@@ -245,7 +262,7 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 		v.Commands = append(v.Commands, command)
 	}
 
-	v.Answers = answers.written
+	v.Answers, v.Data = answers.written, data.written
 	v.ReadsTypes = v.ReadsTypes || v.converts(v.Types+".")
 	v.Imports = slices.Sorted(maps.Keys(imports))
 
@@ -337,6 +354,10 @@ func emit(v view, tool cellmanifest.Tool) ([]File, error) {
 
 	if len(v.Tools) > 0 {
 		names = append(names, "tools")
+	}
+
+	if v.Formatted() {
+		names = append(names, "data")
 	}
 
 	files := []File{}
