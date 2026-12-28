@@ -52,6 +52,7 @@ types:
     id: string
 stores:
   GuestStore:
+    storage: hotel
     row: Guest
     key: id
     lookups: []

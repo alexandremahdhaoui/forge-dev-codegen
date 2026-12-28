@@ -39,6 +39,7 @@ types:
     title: string
 stores:
   MemoStore:
+    storage: memos
     row: Memo
     key: id
     lookups: []
