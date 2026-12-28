@@ -249,6 +249,7 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
 | More than 1 MB of headers | 431 | 431 |
 | The header `Transfer-Encoding` has an unknown value | 501 | 400 |
 | The first line has the version `HTTP/3.0` | 505 | 400 |
+| A query contains the sign `"` or a byte that is not valid UTF-8, without a percent sign | the server checks the value as usual | 400 |
 | The header `Host` is missing, invalid or sent twice | 400 | the server answers as usual |
 | More than 100 headers | the server answers as usual | 431 |
 | 600 KB of headers | the server answers as usual | 431 |

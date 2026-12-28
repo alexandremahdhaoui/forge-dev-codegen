@@ -241,6 +241,7 @@ func TestAnAgentUsesAProgramInRustLikeAProgramInGo(t *testing.T) {
 	t.Run("the list of the tools", func(t *testing.T) { compareTheListOfTheTools(t, desks) })
 	t.Run("the answers of the tools", func(t *testing.T) { compareTheAnswersOfTheTools(t, desks) })
 	t.Run("a question with a mistake", func(t *testing.T) { checkTheQuestionsWithAMistake(t, desks) })
+	t.Run("a question that is not valid UTF-8", func(t *testing.T) { checkAQuestionThatIsNotValidUTF8(t, desks) })
 	t.Run("two questions at the same time", func(t *testing.T) { checkTwoQuestionsAtTheSameTime(t, desks) })
 	t.Run("a canceled question", func(t *testing.T) { checkACanceledQuestion(t, desks) })
 	t.Run("a list of questions", func(t *testing.T) { checkAListOfQuestions(t, desks) })
@@ -578,6 +579,26 @@ func talkWithAWaitingTool(t *testing.T, p program, about string) (*conversation,
 	waitFor(t, gate+".reached")
 
 	return c, gate
+}
+
+func checkAQuestionThatIsNotValidUTF8(t *testing.T, desks []program) {
+	t.Helper()
+
+	for text, isRight := range map[string]bool{"a\xffb": false, `a\ud800b`: false, "a\u00e9b": true} {
+		for _, p := range desks {
+			home := t.TempDir()
+			c := p.talk(t, home, "DESK_PIN="+secretPin, "DESK_CLOCK=clock_fixed")
+			c.say(t, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{"title":"a","text":"`+text+`"},`+aboutTheAgent+`}}`)
+
+			answer := c.hear(t)
+			result, _ := answer["result"].(map[string]any)
+			isAccepted := result != nil && result["isError"] != true
+
+			if _, missing := os.Stat(home + "/notes/a.txt"); isAccepted != isRight || (missing == nil) != isRight {
+				t.Errorf("the %s program answers the text %q with %v, and the note has the state %v", p.language, text, answer, missing)
+			}
+		}
+	}
 }
 
 func checkTwoQuestionsAtTheSameTime(t *testing.T, desks []program) {
