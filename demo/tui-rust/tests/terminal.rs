@@ -294,6 +294,7 @@ enum Behavior {
     RefuseKeys,
     PanicOnKeys,
     ExhaustFileDescriptors,
+    EndBeforeTheFirstFrame,
 }
 
 struct Misbehaving {
@@ -314,7 +315,9 @@ impl BoardController for Misbehaving {
         match self.behavior {
             Behavior::RefuseKeys => Err(ControllerError::board_is_too_small()),
             Behavior::PanicOnKeys => panic!("the controller exploded"),
-            Behavior::ExhaustFileDescriptors => unchanged(input.frame),
+            Behavior::ExhaustFileDescriptors | Behavior::EndBeforeTheFirstFrame => {
+                unchanged(input.frame)
+            }
         }
     }
 
@@ -326,7 +329,10 @@ impl BoardController for Misbehaving {
             }
         }
 
-        unchanged(input.frame)
+        Ok(Step {
+            frame: input.frame,
+            ends: matches!(self.behavior, Behavior::EndBeforeTheFirstFrame),
+        })
     }
 }
 
@@ -363,6 +369,27 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     }
 }
 
+fn listens_for_a_new_window_size() -> bool {
+    const SIGWINCH: u32 = 28;
+
+    let status = std::fs::read_to_string("/proc/self/status").expect("the state of this program");
+    let caught = status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigCgt:"))
+        .expect("the signals that this program catches");
+
+    u64::from_str_radix(caught.trim(), 16).expect("a hexadecimal number") & (1 << (SIGWINCH - 1)) != 0
+}
+
+fn state_of(program: &Path) -> String {
+    ["status", "wchan", "syscall"]
+        .map(|name| match std::fs::read_to_string(program.join(name)) {
+            Ok(text) => format!("{name}: {text}"),
+            Err(error) => format!("{name}: {error}"),
+        })
+        .join("\n")
+}
+
 #[tokio::test]
 #[ignore = "the other tests start this one inside a terminal of its own"]
 async fn a_scenario_inside_the_terminal() {
@@ -375,6 +402,12 @@ async fn a_scenario_inside_the_terminal() {
         "panic" => play(NO_TICK, misbehaving(Behavior::PanicOnKeys)).await,
         "unreadable keyboard" => {
             play(NO_TICK, misbehaving(Behavior::ExhaustFileDescriptors)).await
+        }
+        "end before the first frame" => {
+            let outcome = play(NO_TICK, misbehaving(Behavior::EndBeforeTheFirstFrame)).await;
+            println!("\nLISTENS={}", listens_for_a_new_window_size());
+
+            outcome
         }
         "drop" => bind_and_drop().await,
         unknown => panic!("no scenario is named {unknown:?}"),
@@ -416,7 +449,11 @@ fn a_test_that_fails_early_leaves_no_program_behind() {
 
     let deadline = Instant::now() + PATIENCE;
     while program.exists() {
-        assert!(Instant::now() < deadline, "{program:?} still runs without its terminal");
+        assert!(
+            Instant::now() < deadline,
+            "{program:?} still runs without its terminal\n{}",
+            state_of(&program)
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -444,6 +481,15 @@ fn a_terminal_that_is_too_small_is_refused_with_the_needed_size() {
         ));
         assert!(!closed.text.contains(ENTER_SCREEN), "{:?}", closed.text);
     }
+}
+
+#[test]
+fn the_driver_listens_for_a_new_window_size_before_the_first_frame() {
+    let closed = Terminal::open("end before the first frame").close();
+
+    assert_eq!(closed.frames(), 0);
+    assert_eq!(closed.setting("LISTENS="), "true");
+    closed.assert_outcome("clean exit");
 }
 
 #[test]

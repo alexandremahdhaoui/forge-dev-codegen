@@ -501,11 +501,11 @@ func theVariablesOfTheLibraryChangeNothing(t *testing.T, program string) {
 func everyLostSpanIsCounted(t *testing.T, program string) {
 	to := newCollectorWithoutAnswers(t)
 
-	started := time.Now()
 	out := printed(t, program, "flood", to.URL, shortLimit)
 
-	if took := time.Since(started); took > 4*time.Second {
-		t.Errorf("the program ended after %s", took)
+	const callsWithoutARepeat = 3000/512 + 1
+	if calls := len(to.received(pathOfSpans)); calls == 0 || calls > callsWithoutARepeat {
+		t.Errorf("the program made %d calls for 3000 spans, and %d calls are enough when it repeats none", calls, callsWithoutARepeat)
 	}
 
 	lost := 0

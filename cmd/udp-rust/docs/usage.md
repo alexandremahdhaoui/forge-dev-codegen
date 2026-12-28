@@ -221,7 +221,9 @@ when the receiver ends, when the session ends or when the same session sends a
 second hello. A second hello calls the method again. The driver drops the
 receiver as soon as the session ends, and `send` of the controller then answers
 `false`. At most one old event for each event method can arrive after the answer
-to the second hello, because the driver does not interrupt a running send.
+to the second hello, because the driver does not interrupt a running send. A
+client that says hello several times in a short time can get one such event from
+each of its old sessions, one after the other.
 
 The events of a session need no thread.
 

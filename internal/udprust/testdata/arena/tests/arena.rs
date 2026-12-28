@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -479,26 +480,36 @@ async fn a_second_hello_ends_the_events_of_the_first_one() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn after_a_second_hello_at_most_one_event_of_the_first_one_arrives() {
+async fn each_session_sends_at_most_one_event_after_the_next_hello() {
     let events_at_once = 100;
     let server = Server::start_with(64, Game { events_at_once, ..Game::default() }).await;
     let peer = server.peer().await;
+    let mut sessions_with_a_late_event = HashSet::new();
 
     for hellos in 0..200 {
-        let (mut old_events, mut new_events) = (0, 0);
+        let (mut is_welcome, mut new_events) = (false, 0);
         peer.send(&hello(ADA)).await;
 
-        while peer.receive().await != welcome_of(ADA) {}
-
         while new_events < 10 {
-            if peer.receive().await == count_of(ADA, hellos) {
+            let datagram = peer.receive().await;
+
+            if datagram == welcome_of(ADA) {
+                is_welcome = true;
+            } else if datagram == count_of(ADA, hellos) {
                 new_events += 1;
             } else {
-                old_events += 1;
+                let session = (0..hellos)
+                    .rev()
+                    .find(|old| datagram == count_of(ADA, *old))
+                    .expect("an event of a session");
+                let has_ended = is_welcome || session + 1 < hellos;
+
+                assert!(
+                    !has_ended || sessions_with_a_late_event.insert(session),
+                    "the session of hello {session} sent a second event after hello {hellos}"
+                );
             }
         }
-
-        assert!(old_events <= 1, "{old_events} old events arrived after hello {hellos}");
     }
 }
 

@@ -100,6 +100,9 @@ fn the_plain_text_stands_nowhere_in_the_sqlite_file_nor_in_its_write_ahead_log()
         .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
         .unwrap();
     assert_eq!(mode, "wal");
+    other
+        .query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+        .unwrap();
 
     let store = sqlite_store(&path, feed());
     store.put(pass("pass-1", SECRET)).unwrap();
