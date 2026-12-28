@@ -38,7 +38,7 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 	outcomes := []interface{}{}
 
 	if _, written := table.WrittenIn(portkinds.Rust).Kind(name); written {
-		ports, err := resolve(table, kind)
+		ports, err := resolve(table, portkinds.Rust, kind)
 		if err != nil {
 			return kindkeys.Refused + err.Error()
 		}
@@ -52,12 +52,12 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 	}
 
 	if _, written := table.WrittenIn(portkinds.Go).Kind(name); written {
-		ports, err := table.ResolveCommands(portkinds.Go, cellOf(kind))
+		ports, err := resolve(table, portkinds.Go, kind)
 		if err != nil {
 			return kindkeys.Refused + err.Error()
 		}
 
-		rendered, err := ports.GoFiles(portkinds.GoProgram{Header: goHeader, Module: moduleOfGo})
+		rendered, err := ports.GoFiles(goProgram(goHeader, moduleOfGo))
 		if err != nil {
 			return kindkeys.Refused + err.Error()
 		}
@@ -84,12 +84,12 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 func TestTheGoCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
 	table := embeddedTable(t).Functions().WrittenIn(portkinds.Go)
 
-	ports, err := table.ResolveCommands(portkinds.Go, cellOf(kindsOf(table)...))
+	ports, err := resolve(table, portkinds.Go, kindsOf(table)...)
 	if err != nil {
 		t.Fatalf("resolving every kind of a command: %v", err)
 	}
 
-	files, err := ports.GoFiles(portkinds.GoProgram{Header: "HEADER", Module: moduleOfGo})
+	files, err := ports.GoFiles(goProgram("HEADER", moduleOfGo))
 	if err != nil {
 		t.Fatalf("rendering: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestRemovingAnyKeyOfAnyKindFileOfACommandChangesTheGeneratedCodeOrIsRefused
 func TestGeneratedCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
 	table := embeddedTable(t).WrittenIn(portkinds.Rust)
 
-	ports, err := resolve(table, kindsOf(table)...)
+	ports, err := resolve(table, portkinds.Rust, kindsOf(table)...)
 	if err != nil {
 		t.Fatalf("resolving every kind of a command: %v", err)
 	}

@@ -1,0 +1,13 @@
+{{ .Header }}
+
+package {{ .TypesPackage }}
+{{ range .Documents }}
+type {{ .Name }} struct {
+{{- range .Choices }}
+	{{ .Name }} *{{ .Type }}
+{{- end }}
+{{- range .Fields }}
+	{{ .Name }} {{ .Type }}
+{{- end }}
+}
+{{ end }}
