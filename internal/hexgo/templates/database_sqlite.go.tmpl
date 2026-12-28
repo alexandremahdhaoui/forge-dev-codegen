@@ -181,7 +181,7 @@ func (d *SqliteDatabase) Create(ctx context.Context, table, schema string) error
 
 	var exists bool
 
-	err = connection.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)", table).Scan(&exists)
+	err = connection.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)", table).Scan(&exists)
 	if err == nil {
 		_, err = connection.ExecContext(ctx, schema)
 	}

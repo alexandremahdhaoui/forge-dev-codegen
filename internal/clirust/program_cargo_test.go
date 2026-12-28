@@ -638,7 +638,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemosStorage: disk\n")
 
-		const hidden = "memo: building MemoStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret\n"
+		const hidden = "memo: unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret\n"
 
 		m.run(t, "", "show").check(t, 1, "", hidden)
 		m.run(t, "", "show", "--memos-storage=typed-secret").check(t, 1, "", hidden)

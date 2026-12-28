@@ -28,7 +28,7 @@ import (
 type choice struct {
 	Key         string
 	Owner       string
-	What        string
+	Unknown     string
 	Default     string
 	Description string
 	Adapters    []Adapter
@@ -41,7 +41,7 @@ func (p *planner) choiceOf(trait, consumer string, byName map[string]cellmanifes
 
 	names, chosen, err := p.adaptersOf(trait, consumer)
 	c := choice{
-		Key: ConfigKey(trait), Owner: fmt.Sprintf("port %q", trait), What: "adapter", Default: chosen,
+		Key: ConfigKey(trait), Owner: fmt.Sprintf("port %q", trait), Unknown: "building " + trait + ": unknown adapter", Default: chosen,
 		Description: "Which " + trait + " adapter to build, one of " + list(names),
 	}
 
@@ -53,8 +53,9 @@ func (p *planner) choiceOf(trait, consumer string, byName map[string]cellmanifes
 }
 
 func choiceOfStorage(store controllers.Store, domain controllers.Domain, wired WiringStorage, byName map[string]cellmanifest.AdapterEntry) choice {
+	key := StorageKey(domain.Name)
 	c := choice{
-		Key: StorageKey(domain.Name), Owner: fmt.Sprintf("domain %q", domain.Name), What: cellmanifest.StorageKey, Default: wired.Default,
+		Key: key, Owner: fmt.Sprintf("domain %q", domain.Name), Unknown: "unknown value of --" + FlagName(key), Default: wired.Default,
 		Description: "Storage of the domain " + domain.Name + ", one of " + list(domain.Kinds),
 	}
 

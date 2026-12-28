@@ -152,8 +152,8 @@ func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
 
 func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsOwnSecretToTheScreen(t *testing.T) {
 	const (
-		hidden = `"building MemoStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret"`
-		shown  = `"building MemoStore: unknown storage {other:?}, expected memory, sqlite"`
+		hidden = `"unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret"`
+		shown  = `"unknown value of --memos-storage {other:?}, expected memory, sqlite"`
 	)
 
 	secret := [][3]string{

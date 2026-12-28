@@ -122,7 +122,7 @@ impl SqliteDatabase {
         let _held = self.0.lock.hold()?;
         let connection = locked(&self.0.connection);
         let exists: bool = connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)",
             [table],
             |row| row.get(0),
         )?;

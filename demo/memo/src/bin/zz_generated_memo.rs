@@ -444,7 +444,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
             .context("building the memo_sqlite adapter of memo")?,
         ),
         _ => bail!(
-            "building MemoStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret"
+            "unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret"
         ),
     };
 
@@ -539,7 +539,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             .context("building the memo_sqlite adapter of memo")?,
         ),
         _ => bail!(
-            "building MemoStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret"
+            "unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret"
         ),
     };
 

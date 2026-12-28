@@ -67,7 +67,7 @@ type portPlan struct {
 	ConfigVar  string
 	Candidates []candidatePlan
 	Names      string
-	What       string
+	Unknown    string
 
 	ReadsSetting bool
 	Injected     bool
@@ -337,7 +337,7 @@ func (v view) ports(planned []program.Port) []portPlan {
 
 func (v view) port(planned program.Port) portPlan {
 	port := portPlan{
-		Trait: planned.Trait, Var: rustname.Snake(planned.Trait), ConfigVar: planned.Key, Names: planned.Names, What: planned.What,
+		Trait: planned.Trait, Var: rustname.Snake(planned.Trait), ConfigVar: planned.Key, Names: planned.Names, Unknown: planned.Unknown,
 		ReadsSetting: planned.ReadsSetting, Injected: planned.IsInjected, IsStore: v.isStore(planned.Trait),
 	}
 

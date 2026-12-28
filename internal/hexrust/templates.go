@@ -238,11 +238,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if $.HidesWrongWords }}
         _ => bail!(
-            "building {{ .Trait }}: unknown {{ .What }}, expected {{ .Names }}. The value is not shown because it may contain a secret"
+            "{{ .Unknown }}, expected {{ .Names }}. The value is not shown because it may contain a secret"
         ),
 {{- else }}
         other => bail!(
-            "building {{ .Trait }}: unknown {{ .What }} {other:?}, expected {{ .Names }}"
+            "{{ .Unknown }} {other:?}, expected {{ .Names }}"
         ),
 {{- end }}
     };

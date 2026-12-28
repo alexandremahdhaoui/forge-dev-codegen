@@ -325,7 +325,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"--note-limit=many", "note-limit"},
 		{"--identity-client-time-limit=0s", "reading the parameter identity_client_time_limit: the time is not above 0"},
 		{"--identity-client-time-limit=-5s", "reading the parameter identity_client_time_limit: the time is not above 0"},
-		{"--friends-storage=postgres", "building ChatStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret"},
+		{"--friends-storage=postgres", "social: unknown value of --friends-storage, expected memory, sqlite. The value is not shown because it may contain a secret"},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},
 		{"--clock=typed\xff", "social: the argument 2 is not valid UTF-8\n"},
@@ -382,7 +382,7 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	}
 
 	old := filepath.Join(home, "old.db")
-	if err := writer.Write(t.Context(), old, `CREATE TABLE "chat" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);`); err != nil {
+	if err := writer.Write(t.Context(), old, `CREATE TABLE "Chat" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);`); err != nil {
 		t.Fatal(err)
 	}
 

@@ -70,7 +70,7 @@ type mainPort struct {
 	Var      string
 	Type     string
 	Key      string
-	What     string
+	Unknown  string
 	Adapters []mainAdapter
 	Names    string
 	Injected string
@@ -285,7 +285,7 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 	name := planned.Trait
 	port := mainPort{
 		Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name),
-		Key: goname.Exported(planned.Key), What: planned.What, Names: planned.Names,
+		Key: goname.Exported(planned.Key), Unknown: planned.Unknown, Names: planned.Names,
 	}
 	imports[w.packageOf(w.placeOfPort(name))] = true
 

@@ -192,7 +192,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}}{{ range .Needs }}, {{ . }}{{ end }})
 {{- end }}
 	default:
-		err = fmt.Errorf("unknown {{ .What }}, expected {{ .Names }}. The value is not shown because it may contain a secret")
+		return {{ $building.Before }}fmt.Errorf("{{ .Unknown }}, expected {{ .Names }}. The value is not shown because it may contain a secret"){{ $building.After }}
 	}
 
 	if err != nil {

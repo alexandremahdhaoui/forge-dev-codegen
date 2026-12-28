@@ -26,7 +26,7 @@ import (
 type Port struct {
 	cellmanifest.Port
 	Key        string
-	What       string
+	Unknown    string
 	Names      string
 	Adapters   []Adapter
 	IsInjected bool
@@ -144,7 +144,7 @@ func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.
 		return Port{}, nil, fmt.Errorf("wiring port %q: no cell manifest declares that port trait", trait)
 	}
 
-	port := Port{Port: entry.Port, Key: chosen.Key, What: chosen.What, Adapters: chosen.Adapters, IsInjected: slices.Contains(p.Injected, trait)}
+	port := Port{Port: entry.Port, Key: chosen.Key, Unknown: chosen.Unknown, Adapters: chosen.Adapters, IsInjected: slices.Contains(p.Injected, trait)}
 	port.Trait = trait
 	words := []string{}
 	keys := []Key{}
