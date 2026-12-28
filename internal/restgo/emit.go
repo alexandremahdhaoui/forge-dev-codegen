@@ -189,7 +189,7 @@ func emit(v view, called []string) ([]File, error) {
 	manifest, err := cellmanifest.Marshal(cellmanifest.Manifest{
 		Version: cellmanifest.Version, Cell: v.Package, Generator: Generator,
 		Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{{
-			Name: DriverOf(v.Package), Type: "Driver", Module: "driver::" + v.Package, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
+			Name: DriverOf(v.Package), Type: "Driver", Module: "driver::" + v.Package, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Calls: called,
 			Config: map[string]cellmanifest.ConfigField{
 				"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
 				cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(DriverOf(v.Package)),

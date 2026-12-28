@@ -21,7 +21,7 @@ type Controller interface {
 	Record(ctx context.Context, request observabilitytypes.Request) error
 }
 
-type Ports struct {
+type ControllerPorts struct {
 	Observability observabilityadapter.Observability
 }
 
@@ -29,7 +29,7 @@ type controller struct {
 	observability observabilityadapter.Observability
 }
 
-func New(ports Ports) Controller { return &controller{observability: ports.Observability} }
+func New(ports ControllerPorts) Controller { return &controller{observability: ports.Observability} }
 
 func (c *controller) Begin(ctx context.Context, request observabilitytypes.ActiveRequest) error {
 	return c.count(ctx, request, 1)

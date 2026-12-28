@@ -22,7 +22,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	{{ quote (printf "%s/internal/controller/observabilitycontroller" .Module) }}
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+	{{ quote (printf "%s/internal/types/observabilitytypes" .Module) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
 	{{ quote (printf "%s/internal/util/requestids" .Module) }}
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
@@ -58,6 +60,8 @@ type Driver struct {
 	listener   net.Listener
 	lock       sync.Mutex
 	running    map[string]int
+
+	observability observabilitycontroller.Controller
 }
 
 type operation struct {
@@ -200,18 +204,21 @@ func (d *Driver) Serve(ctx context.Context) error {
 	return nil
 }
 
-func (d *Driver) start(operation string) func() {
+func (d *Driver) start(ctx context.Context, operation, method string) func() {
+	d.change(operation, 1)
+	d.logALoss(operation, d.observability.Begin(ctx, observabilitytypes.ActiveRequest{Time: time.Now(), Operation: operation, Method: method}))
+
+	return func() {
+		d.logALoss(operation, d.observability.End(ctx, observabilitytypes.ActiveRequest{Time: time.Now(), Operation: operation, Method: method}))
+		d.change(operation, -1)
+	}
+}
+
+func (d *Driver) change(operation string, by int) {
 	d.lock.Lock()
 	defer d.lock.Unlock()
 
-	d.running[operation]++
-
-	return func() {
-		d.lock.Lock()
-		defer d.lock.Unlock()
-
-		d.running[operation]--
-	}
+	d.running[operation] += by
 }
 
 func (d *Driver) logRunning() {
@@ -229,6 +236,11 @@ func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ids := requestids.After(r.Header.Get(requestids.TraceHeader), rand.Uint64)
 	r = r.WithContext(requestids.With(r.Context(), ids))
 	w.Header().Set(requestids.RequestIDHeader, ids.RequestID)
+
+	recorded := &recordedAnswer{ResponseWriter: w, driver: d, ctx: r.Context(), request: observabilitytypes.Request{
+		StartedAt: time.Now(), Method: r.Method, TraceID: ids.TraceID, SpanID: ids.SpanID, ParentSpanID: ids.ParentSpanID,
+	}}
+	defer recorded.record(0)
 
 	if target, _, hasAFragment := strings.Cut(r.RequestURI, "#"); hasAFragment {
 		if address, err := url.ParseRequestURI(target); err == nil {
@@ -261,12 +273,50 @@ func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case path == "":
-		reject(w, &rejection{ {{- ofTheServer "pathNotFound" }}, Message: "no operation has this path"})
+		reject(recorded, &rejection{ {{- ofTheServer "pathNotFound" }}, Message: "no operation has this path"})
 	case chosen == nil:
 		w.Header().Set("Allow", strings.Join(allowed, ","))
-		reject(w, &rejection{ {{- ofTheServer "methodNotAllowed" }}, Message: "no operation of this path has this method"})
+		reject(recorded, &rejection{ {{- ofTheServer "methodNotAllowed" }}, Message: "no operation of this path has this method"})
 	default:
-		d.answer(*chosen, w, r, asked)
+		recorded.request.Operation, recorded.request.Route = chosen.id, chosen.path
+		d.answer(*chosen, recorded, r, asked)
+	}
+}
+
+type recordedAnswer struct {
+	http.ResponseWriter
+	driver     *Driver
+	ctx        context.Context
+	request    observabilitytypes.Request
+	isRecorded bool
+}
+
+func (a *recordedAnswer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+func (a *recordedAnswer) WriteHeader(status int) {
+	a.record(status)
+	a.ResponseWriter.WriteHeader(status)
+}
+
+func (a *recordedAnswer) record(status int) {
+	if a.isRecorded {
+		return
+	}
+
+	a.isRecorded = true
+	a.request.Duration, a.request.Status = time.Since(a.request.StartedAt), status
+
+	operation := a.request.Operation
+	if operation == "" {
+		operation = "an unknown path"
+	}
+
+	a.driver.logALoss(operation, a.driver.observability.Record(a.ctx, a.request))
+}
+
+func (d *Driver) logALoss(operation string, err error) {
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide("losing metrics or traces of "+operation+": "+err.Error())))
 	}
 }
 
@@ -289,7 +339,9 @@ func (o operation) fits(asked []string) bool {
 	return true
 }
 
-func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, asked []string) {
+func (d *Driver) answer(o operation, w *recordedAnswer, r *http.Request, asked []string) {
+	defer d.start(r.Context(), o.id, r.Method)()
+
 	inPath := map[string]string{}
 
 	for i, part := range strings.Split(o.path, "/") {
@@ -308,11 +360,9 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 		}
 	}
 
-	answer, err := d.run(o, w, r, inPath)
+	answer, err := d.run(o, w.ResponseWriter, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
-		defer d.start(o.id)()
-
 		events(w, r)
 
 		return
@@ -361,8 +411,6 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 }
 {{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
-	defer d.start(o.id)()
-
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}

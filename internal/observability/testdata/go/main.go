@@ -129,7 +129,7 @@ func request(operation, method, route string, status int) observabilitytypes.Req
 }
 
 func requests(ctx context.Context, port observabilityadapter.Observability) error {
-	controller := observabilitycontroller.New(observabilitycontroller.Ports{Observability: port})
+	controller := observabilitycontroller.New(observabilitycontroller.ControllerPorts{Observability: port})
 
 	for _, one := range []observabilitytypes.Request{
 		request("checkOut", "POST", "/stays/{id}/checkout", 200),
@@ -146,7 +146,7 @@ func requests(ctx context.Context, port observabilityadapter.Observability) erro
 }
 
 func activeRequests(ctx context.Context, port observabilityadapter.Observability) error {
-	controller := observabilitycontroller.New(observabilitycontroller.Ports{Observability: port})
+	controller := observabilitycontroller.New(observabilitycontroller.ControllerPorts{Observability: port})
 	request := func(method string) observabilitytypes.ActiveRequest {
 		return observabilitytypes.ActiveRequest{Time: at(1766685600123), Operation: "find", Method: method}
 	}
@@ -274,14 +274,14 @@ func run(ctx context.Context, name string, port observabilityadapter.Observabili
 	case "requests":
 		return requests(ctx, port)
 	case "one request":
-		return observabilitycontroller.New(observabilitycontroller.Ports{Observability: port}).Record(ctx, request("", "GET", "", 404))
+		return observabilitycontroller.New(observabilitycontroller.ControllerPorts{Observability: port}).Record(ctx, request("", "GET", "", 404))
 	case "active requests":
 		return activeRequests(ctx, port)
 	case "early request":
 		early := request("find", "GET", "/stays/{id}", 200)
 		early.StartedAt = at(-1000)
 
-		return observabilitycontroller.New(observabilitycontroller.Ports{Observability: port}).Record(ctx, early)
+		return observabilitycontroller.New(observabilitycontroller.ControllerPorts{Observability: port}).Record(ctx, early)
 	}
 
 	return nil

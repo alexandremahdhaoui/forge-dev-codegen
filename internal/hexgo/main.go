@@ -298,6 +298,8 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
 		}
 
+		adapter.Fields = append(adapter.Fields, built.Constants...)
+
 		if built.Database != "" {
 			adapter.Needs = append(adapter.Needs, built.Database)
 		}

@@ -79,6 +79,8 @@ type builtAdapter struct {
 	Fields   map[string]string
 	Needs    []string
 	Database string
+
+	Constants []assignment
 }
 
 func (m concreteMethod) Signature() string {

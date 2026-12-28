@@ -65,6 +65,13 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 	paths := &pathReader{}
 {{ end }}
 {{- template "ports" .Building }}
+{{- if .Traces }}
+	defer func() {
+		if err := observabilityPort.Close(); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "{{ $.Binary }}: sending the last metrics and traces: %v\n", secrets.InError(err))
+		}
+	}()
+{{ end }}
 {{- range .Controllers }}{{ template "controller" . }}{{ end }}
 {{- if $.ReadsAnyPath }}
 

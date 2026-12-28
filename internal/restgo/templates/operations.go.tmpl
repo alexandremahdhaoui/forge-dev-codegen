@@ -10,6 +10,7 @@ import (
 {{ range .Imports }}
 	{{ quote . }}
 {{- end }}
+	{{ quote (printf "%s/internal/controller/observabilitycontroller" .Module) }}
 {{- if .UsesTypes }}
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 {{- end }}
@@ -18,8 +19,8 @@ import (
 {{- end }}
 )
 
-func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Controller{{ end }}) *Driver {
-	return &Driver{config: config, open: make(chan struct{}, config.OpenRequests), running: map[string]int{}, operations: []operation{
+func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Controller{{ end }}, observabilityController observabilitycontroller.Controller) *Driver {
+	return &Driver{config: config, observability: observabilityController, open: make(chan struct{}, config.OpenRequests), running: map[string]int{}, operations: []operation{
 {{- range .Operations }}
 		{
 			id:     {{ quote .ID }},
