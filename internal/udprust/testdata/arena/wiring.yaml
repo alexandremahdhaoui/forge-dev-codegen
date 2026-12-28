@@ -1,4 +1,8 @@
 binary: arena
+ports:
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
 drivers:
   udp:
     enabled: true

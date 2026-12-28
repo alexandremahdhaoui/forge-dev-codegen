@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
@@ -133,7 +134,8 @@ func generate(document []byte, opts Options) ([]File, error) {
 	}
 
 	driver := cellmanifest.Driver{
-		Name: DriverOf(layout.Cell), Type: "Driver", Module: "driver::" + layout.Cell, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
+		Name: DriverOf(layout.Cell), Type: "Driver", Module: "driver::" + layout.Cell, Protocol: cellmanifest.ProtocolTCP, Drains: true, Wraps: true, Calls: called,
+		Metrics: observability.MetricsOfHTTP(), Operations: spec.OperationIDs(),
 		Config: map[string]cellmanifest.ConfigField{
 			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
 			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(DriverOf(layout.Cell)),

@@ -31,10 +31,14 @@ provides:
         type: integer
         wiring: openRequests
     drains: true
+    metrics:
+    - http.server.request.duration
+    - http.server.active_requests
     module: driver::rest
     name: rest
+    operations:
+    - createMemo
     protocol: TCP
-    traces: true
     type: HttpDriver
     wraps: true
 version: "1"

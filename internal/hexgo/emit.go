@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
@@ -156,10 +157,12 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	w.functions, w.tool = functions, tool
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
+	addObservability := func() error { return w.addObservability(opts.Version) }
 	addInjection := func() error { return w.addInjection(wiring) }
 
 	for _, step := range []func() error{
-		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addHealthChecks,
+		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, addObservability,
+		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addHealthChecks, w.addRequestIDs,
 	} {
 		if err := step(); err != nil {
 			return err
@@ -181,6 +184,15 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	}
 
 	w.files = append(w.files, File{Path: configgen.SpecFile, Content: document})
+
+	if planned.Traces() {
+		measurements, err := planned.Measurements()
+		if err != nil {
+			return err
+		}
+
+		w.files = append(w.files, File{Path: observability.CatalogFile, Content: measurements})
+	}
 
 	return w.addMain(planned, opts.Version, tool)
 }

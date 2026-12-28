@@ -16,30 +16,39 @@ package grpcrust_test
 
 import (
 	"bufio"
+	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/weavertest"
 )
 
+const traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+
 type server struct {
-	command *exec.Cmd
-	address string
-	health  string
-	stderr  strings.Builder
+	command  *exec.Cmd
+	address  string
+	health   string
+	recorded string
+	stderr   strings.Builder
 }
 
-func start(t *testing.T, target string) *server {
+func start(t *testing.T, target string, settings ...string) *server {
 	t.Helper()
 
-	s := &server{command: exec.Command(filepath.Join(target, "debug", "ledger")), health: programtest.FreeAddress(t)}
-	s.command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + s.health}
+	s := &server{command: exec.Command(filepath.Join(target, "debug", "ledger")), health: programtest.FreeAddress(t), recorded: t.TempDir()}
+	s.command.Env = append(settings, "HOME="+t.TempDir(), "LEDGER_HEALTH_ADDR="+s.health, "LEDGER_OBSERVABILITY_DIRECTORY_PATH="+s.recorded)
 	s.command.Stderr = &s.stderr
 
 	stdout, err := s.command.StdoutPipe()
@@ -72,7 +81,19 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
 
-	t.Run("an open call gets its answer after the signal", func(t *testing.T) { checkAnOpenCall(t, start(t, target)) })
+	t.Run("an open call gets its answer after the signal", func(t *testing.T) {
+		s := start(t, target)
+		checkAnOpenCall(t, s)
+		checkTheRecordedCall(t, s.recorded)
+	})
+	t.Run("the list of measurements", func(t *testing.T) {
+		weaver := weavertest.Start(t, programtest.Read(t, root, observability.CatalogFile))
+		checkAnOpenCall(t, start(t, target, "LEDGER_OBSERVABILITY=observability_collector", "LEDGER_OBSERVABILITY_COLLECTOR_URL="+weaver.URL))
+
+		for _, fault := range weaver.Faults(t, "rpc.server.call.duration") {
+			t.Error(fault)
+		}
+	})
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -119,6 +140,8 @@ func checkAnOpenCall(t *testing.T, s *server) {
 
 	request.Header.Set("Content-Type", "application/grpc")
 	request.Header.Set("TE", "trailers")
+	request.Header.Set("Traceparent", "00-"+traceOfTheCall+"-"+parentOfTheCall+"-01")
+	request.Header.Set("Authorization", "Bearer secret-ticket")
 
 	protocols := new(http.Protocols)
 	protocols.SetUnencryptedHTTP2(true)
@@ -138,7 +161,40 @@ func checkAnOpenCall(t *testing.T, s *server) {
 		t.Errorf("the open call ends with the status %q", status)
 	}
 
+	if id := answer.Header.Get("X-Request-Id"); !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(id) {
+		t.Errorf("the answer has the request id %q", id)
+	}
+
 	if err := s.command.Wait(); err != nil {
 		t.Error(err)
+	}
+}
+
+func checkTheRecordedCall(t *testing.T, directory string) {
+	t.Helper()
+
+	const method = "sample.ledger.v1.Ledger/List"
+
+	attributes := map[string]any{"operation": "List", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "OK"}
+
+	for file, want := range map[string]map[string]any{
+		"metrics.jsonl": {"name": "rpc.server.call.duration", "service": "ledger", "attributes": attributes},
+		"traces.jsonl":  {"name": method, "service": "ledger", "attributes": attributes, "traceId": traceOfTheCall, "parentSpanId": parentOfTheCall},
+	} {
+		content, err := os.ReadFile(filepath.Join(directory, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got map[string]any
+		if err := json.Unmarshal(content, &got); err != nil {
+			t.Fatalf("%s holds not exactly one line: %v\n%s", file, err, content)
+		}
+
+		for field, value := range want {
+			if !reflect.DeepEqual(got[field], value) {
+				t.Errorf("%s has the %s %v, want %v", file, field, got[field], value)
+			}
+		}
 	}
 }

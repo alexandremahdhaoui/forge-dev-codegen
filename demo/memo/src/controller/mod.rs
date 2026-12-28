@@ -29,6 +29,9 @@ pub mod zz_generated_hidden_secrets;
 pub mod zz_generated_memo_controller;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_memo_controller_impl;
+pub mod zz_generated_observability_controller;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_observability_controller_impl;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_port_errors;
 pub mod zz_generated_show_controller;
@@ -54,12 +57,17 @@ pub use zz_generated_changes_run as changes_run;
 
 pub use zz_generated_controller_error::{ControllerError, PortError};
 
-pub use zz_generated_hidden_secrets::{HiddenSecrets, MemoControllerWithHiddenSecrets, ShowControllerWithHiddenSecrets, WriteControllerWithHiddenSecrets};
+pub use zz_generated_hidden_secrets::{HiddenSecrets, MemoControllerWithHiddenSecrets, ShowControllerWithHiddenSecrets, WriteControllerWithHiddenSecrets, ObservabilityControllerWithHiddenSecrets};
 
 pub use zz_generated_memo_controller::{MemoController};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_memo_controller_impl::{MemoControllerImpl, MemoControllerPorts, MemoControllerWithPorts, MemoMethods, MemoPorts};
+
+pub use zz_generated_observability_controller::{ObservabilityController};
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_observability_controller_impl::{ObservabilityControllerImpl, ObservabilityControllerPorts};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_port_errors as port_errors;

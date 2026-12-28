@@ -30,6 +30,12 @@ const (
 	ModuleOfEvents = "event_stream"
 	PathOfEvents   = "types::" + ModuleOfEvents + "::Events"
 
+	ModuleOfRequestIDs = "request_ids"
+	PathOfRequestIDs   = "crate::types::" + ModuleOfRequestIDs
+
+	TraceHeader     = "traceparent"
+	RequestIDHeader = "x-request-id"
+
 	LongestQueueOfConnections = "65_535"
 
 	Listen = `    async fn listen(&self) -> std::io::Result<tokio::net::TcpListener> {
@@ -56,6 +62,12 @@ const (
         socket.bind(address)?;
         socket.listen(LONGEST_QUEUE_OF_CONNECTIONS)
     }`
+
+	LogALoss = `fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
+    if let Err(error) = written {
+        eprintln!("losing metrics or traces of {operation}: {error:?}");
+    }
+}`
 
 	RunningRequest = `type Running = Arc<std::sync::Mutex<Vec<&'static str>>>;
 

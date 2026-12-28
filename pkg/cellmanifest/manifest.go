@@ -66,12 +66,15 @@ type Driver struct {
 	Protocol   string                 `json:"protocol,omitempty" yaml:"protocol,omitempty"`
 	Command    string                 `json:"command,omitempty" yaml:"command,omitempty"`
 	Drains     bool                   `json:"drains,omitempty" yaml:"drains,omitempty"`
-	Traces     bool                   `json:"traces,omitempty" yaml:"traces,omitempty"`
+	Metrics    []string               `json:"metrics,omitempty" yaml:"metrics,omitempty"`
+	Operations []string               `json:"operations,omitempty" yaml:"operations,omitempty"`
 	Wraps      bool                   `json:"wraps,omitempty" yaml:"wraps,omitempty"`
 	Calls      []string               `json:"calls" yaml:"calls"`
 	Parameters []string               `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 }
+
+func (d Driver) Traces() bool { return len(d.Metrics) > 0 }
 
 type Adapter struct {
 	Name       string                 `json:"name" yaml:"name"`
@@ -84,6 +87,8 @@ type Adapter struct {
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 	Settings   map[string]string      `json:"-" yaml:"-"`
 }
+
+func (a Adapter) NameInTheWiring() string { return a.Name }
 
 type Port struct {
 	Trait      string    `json:"trait" yaml:"trait"`

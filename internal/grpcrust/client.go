@@ -133,6 +133,7 @@ const clientTemplate = `
 
 use crate::port::{{ .Cell }}::{ {{- .Trait }}, {{ .Trait }}Error};
 use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }}{{ $t }}{{ end -}} };
+use ` + wire.PathOfRequestIDs + `::RequestIds;
 {{ template "pb" . }}
 pub struct {{ .Struct }}Config {
     pub endpoint: String,
@@ -175,7 +176,7 @@ impl {{ .Trait }} for {{ .Struct }} {
         let attempt = |request: pb::{{ .Request }}| {
             let mut client = pb::{{ $c.ClientModule }}::{{ $c.Service }}Client::new(self.channel.clone());
 
-            async move { client.{{ .Ident }}(request).await.map_err(|status| failure("{{ .Name }}", status)) }
+            async move { client.{{ .Ident }}(with_trace(request)).await.map_err(|status| failure("{{ .Name }}", status)) }
         };
 
         let call = repeated(
@@ -197,6 +198,16 @@ impl {{ .Trait }} for {{ .Struct }} {
         .map(|response| {{ .Response }}::from(response.into_inner()))
     }
 {{- end }}
+}
+
+fn with_trace<T>(message: T) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(message);
+
+    if let Some(trace_parent) = RequestIds::current().and_then(|ids| ids.trace_parent().parse().ok()) {
+        request.metadata_mut().insert("` + wire.TraceHeader + `", trace_parent);
+    }
+
+    request
 }
 
 {{ .Repeated }}
