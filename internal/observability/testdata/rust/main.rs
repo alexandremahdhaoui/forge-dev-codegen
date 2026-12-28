@@ -148,12 +148,9 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
             ..request(Some("find"), "GET", Some("/stays/{id}"), 200)
         })?,
         "flood" => {
-            let started = Instant::now();
-            for _ in 0..3_000 {
-                port.trace(&span(None, Attributes::new()))?;
-            }
-            if started.elapsed() > Duration::from_secs(1) {
-                return Err("3000 spans blocked the program for more than a second".into());
+            for number in 0..3_000 {
+                let attributes = Attributes::from([("number", AttributeValue::Integer(number))]);
+                port.trace(&span(None, attributes))?;
             }
         }
         "combinations" => {

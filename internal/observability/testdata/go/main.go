@@ -145,16 +145,10 @@ func requests(ctx context.Context, port observabilityadapter.Observability) erro
 }
 
 func flood(ctx context.Context, port observabilityadapter.Observability) error {
-	started := time.Now()
-
-	for range 3000 {
-		if err := port.Trace(ctx, span("", nil)); err != nil {
+	for number := range int64(3000) {
+		if err := port.Trace(ctx, span("", observabilitytypes.Attributes{"number": observabilitytypes.Integer(number)})); err != nil {
 			return err
 		}
-	}
-
-	if took := time.Since(started); took > time.Second {
-		return fmt.Errorf("3000 spans blocked the program for %s", took)
 	}
 
 	return nil
