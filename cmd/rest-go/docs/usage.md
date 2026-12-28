@@ -36,8 +36,8 @@ A program can have several servers. Each server has its own directory and its ow
 OpenAPI document.
 
 `calls` maps each operation of the document to a method in `controllers.yaml`.
-The guide of `rest-rust` describes `calls`, the errors, the checks of a request,
-null and absent values and event streams. The rules are the same in Go.
+The guide of `rest-rust` describes `calls`, the errors, the request id, the checks
+of a request, null and absent values and event streams. The rules are the same in Go.
 
 | File | Content |
 |---|---|

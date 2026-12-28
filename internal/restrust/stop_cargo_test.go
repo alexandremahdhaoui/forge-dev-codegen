@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -326,27 +327,24 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		}
 	})
 
-	t.Run("every server keeps the trace of the client and answers its own span", func(t *testing.T) {
-		const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	t.Run("every server answers a new request id and no trace", func(t *testing.T) {
+		form, known := regexp.MustCompile(`^[0-9a-f]{16}$`), map[string]bool{}
 
 		for _, url := range start(t, target).urls {
-			request, err := http.NewRequest(http.MethodGet, url+"/nothing", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			for range 2 {
+				answer, err := http.Get(url + "/nothing")
+				if err != nil {
+					t.Fatal(err)
+				}
 
-			request.Header.Set("traceparent", parent)
+				_ = answer.Body.Close()
 
-			answer, err := http.DefaultClient.Do(request)
-			if err != nil {
-				t.Fatal(err)
-			}
+				id := answer.Header.Get("x-request-id")
+				if !form.MatchString(id) || known[id] || answer.Header.Get("traceparent") != "" {
+					t.Errorf("%s answers the headers %v after the request ids %v", url, answer.Header, known)
+				}
 
-			_ = answer.Body.Close()
-
-			got := answer.Header.Get("traceparent")
-			if len(got) != len(parent) || got[:36] != parent[:36] || got == parent {
-				t.Errorf("%s answers the trace %q to %q", url, got, parent)
+				known[id] = true
 			}
 		}
 	})

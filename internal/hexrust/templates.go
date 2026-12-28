@@ -174,11 +174,6 @@ fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
     }
 }
 {{ end }}
-{{- if .Traces }}
-fn random_number() -> u64 {
-    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
-}
-{{ end }}
 {{- end -}}
 
 {{- define "health" }}{{ if .Listens }}
@@ -318,9 +313,6 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if .AnswersRequests }}
         {{ .Var }}.list_running_in(running.clone());
-{{- end }}
-{{- if .Traces }}
-        {{ .Var }}.trace_with(random_number);
 {{- end }}
 {{- if and .Wraps $.Injects }}
 

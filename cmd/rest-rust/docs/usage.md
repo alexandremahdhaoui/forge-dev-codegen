@@ -70,11 +70,10 @@ the main that calls these functions.
 server accepts no new connection, answers every open request and ends. The key
 `drains: true` in the cell manifest tells main that the driver has this function.
 
-`trace_with` takes a function that returns a random number. Each answer then
-carries the header `traceparent` of W3C Trace Context. The server keeps the trace
-id of the client and gives its answer a new span id. A request without a valid
-header starts a new trace. The key `traces: true` in the cell manifest tells main
-that the driver has this function.
+Each request gets a new request id with 16 characters. The answer carries the
+request id in the header `x-request-id`, which replaces the header `traceparent` in
+an answer. The server reads the trace id from the header `traceparent` of W3C Trace
+Context. A request without a valid `traceparent` starts a new trace.
 
 `wrap_with` takes a function that gets the `Router` of axum and returns another
 `Router`. Main uses the function for the key `injectErrors` in `wiring.yaml`, so a

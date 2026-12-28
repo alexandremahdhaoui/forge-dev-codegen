@@ -10,12 +10,6 @@ use players::controller::{
 use players::driver::players::{HttpDriver, HttpDriverConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const SENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-
-fn number() -> u64 {
-    0
-}
-
 async fn driver() -> (HttpDriver, String) {
     let players = Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {}));
     let slips = Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
@@ -61,47 +55,4 @@ async fn a_server_that_stops_finishes_the_open_request_and_accepts_no_new_one() 
     assert!(answer.starts_with("HTTP/1.1 4"), "{answer}");
     server.await.unwrap().unwrap();
     stop.closed().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_server_keeps_the_trace_of_the_client_and_gives_the_answer_its_own_span() {
-    let (mut driver, address) = driver().await;
-    driver.trace_with(number);
-    tokio::spawn(driver.serve());
-
-    let fresh = "00-00000000000000010000000000000000-0000000000000001-01";
-
-    for (sent, answered) in [
-        (SENT, "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000001-01"),
-        ("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00", "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000001-00"),
-        ("", fresh),
-        ("a-b-c-d", fresh),
-        ("00-00000000000000000000000000000000-00f067aa0ba902b7-01", fresh),
-        ("00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01", fresh),
-        ("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", fresh),
-    ] {
-        let response = reqwest::Client::new()
-            .get(format!("http://{address}/nothing"))
-            .header("traceparent", sent)
-            .send()
-            .await
-            .unwrap();
-
-        assert_eq!(response.headers()["traceparent"], answered, "{sent}");
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_driver_without_a_source_of_numbers_answers_no_trace() {
-    let (driver, address) = driver().await;
-    tokio::spawn(driver.serve());
-
-    let response = reqwest::Client::new()
-        .get(format!("http://{address}/nothing"))
-        .header("traceparent", SENT)
-        .send()
-        .await
-        .unwrap();
-
-    assert!(!response.headers().contains_key("traceparent"));
 }

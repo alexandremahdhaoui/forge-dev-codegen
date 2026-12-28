@@ -137,7 +137,6 @@ type driverPlan struct {
 	Settings    []string
 	Controllers []string
 	Drains      bool
-	Traces      bool
 	Listens     bool
 	Wraps       bool
 
@@ -159,10 +158,6 @@ func holdsInjected(ports []portPlan) bool {
 func (p plan) Injects() bool { return holdsInjected(p.Ports) }
 
 func (p plan) InjectVariable() string { return p.envName(injectErrorsKey) }
-
-func (p plan) Traces() bool {
-	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
-}
 
 type requiredWhen struct {
 	Key    string `json:"key"`
@@ -506,7 +501,6 @@ func planDriver(p *plan, w *writer, name string, wired program.WiringDriver, pro
 		ConfigType: typePath + "Config",
 		EnabledVar: program.DriverEnabledKey(name),
 		Drains:     entry.Driver.Drains,
-		Traces:     entry.Driver.Traces,
 		Listens:    entry.Driver.Protocol != "",
 		Wraps:      entry.Driver.Wraps,
 	}

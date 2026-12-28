@@ -41,7 +41,7 @@ const (
 
 var (
 	listening = regexp.MustCompile(`^LISTENING (\d+)\n$`)
-	trace     = regexp.MustCompile(`^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$`)
+	requestID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
 type program struct {
@@ -118,6 +118,9 @@ func buildGo(t *testing.T) *program {
 		t.Errorf("the layers of the program: %v and the error %v", findings, err)
 	}
 
+	programtest.Write(t, root, "internal/util/requestids/request_ids_test.go", requestIDsTest)
+	goprogramtest.Go(t, root, "test", "./internal/util/requestids")
+
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
 
@@ -173,24 +176,11 @@ func send(t *testing.T, address, raw string) string {
 
 	shown := fmt.Sprintf("%d %q", response.StatusCode, body)
 
-	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control"} {
+	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control", "Traceparent"} {
 		shown += fmt.Sprintf(" %s=%q", name, response.Header.Get(name))
 	}
 
-	return shown + " " + formOfATrace(response.Header.Get("Traceparent"))
-}
-
-func formOfATrace(sent string) string {
-	parts := trace.FindStringSubmatch(sent)
-
-	switch {
-	case parts == nil:
-		return fmt.Sprintf("the trace %q has a wrong form", sent)
-	case parts[1] == sentTrace:
-		return "the trace " + parts[1] + " with " + parts[2]
-	default:
-		return "a new trace with " + parts[2]
-	}
+	return fmt.Sprintf("%s requestId=%t", shown, requestID.MatchString(response.Header.Get("X-Request-Id")))
 }
 
 func shorten(text string) string {

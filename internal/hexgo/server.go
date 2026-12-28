@@ -27,6 +27,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -107,6 +108,11 @@ func (w *writer) addHealthChecks() error {
 	}
 
 	if err := w.addJSONValues(); err != nil {
+		return err
+	}
+
+	names := map[string]string{"Header": header, "TraceHeader": wire.TraceHeader, "RequestIDHeader": wire.RequestIDHeader}
+	if err := w.render(path.Join("internal/util/requestids", filePrefix+"request_ids.go"), "request_ids.go.tmpl", names); err != nil {
 		return err
 	}
 

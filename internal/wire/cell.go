@@ -30,6 +30,12 @@ const (
 	ModuleOfEvents = "event_stream"
 	PathOfEvents   = "types::" + ModuleOfEvents + "::Events"
 
+	ModuleOfRequestIDs = "request_ids"
+	PathOfRequestIDs   = "crate::types::" + ModuleOfRequestIDs
+
+	TraceHeader     = "traceparent"
+	RequestIDHeader = "x-request-id"
+
 	LongestQueueOfConnections = "65_535"
 
 	Listen = `    async fn listen(&self) -> std::io::Result<tokio::net::TcpListener> {

@@ -1,0 +1,57 @@
+{{ .Header }}
+
+package requestids
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"regexp"
+	"strings"
+)
+
+const (
+	TraceHeader     = {{ quote .TraceHeader }}
+	RequestIDHeader = {{ quote .RequestIDHeader }}
+)
+
+var traceParent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
+
+type IDs struct {
+	RequestID    string
+	TraceID      string
+	SpanID       string
+	ParentSpanID string
+	TraceFlags   string
+}
+
+type key struct{}
+
+func After(sent string) IDs {
+	ids := IDs{RequestID: randomID(), SpanID: randomID()}
+
+	parts := traceParent.FindStringSubmatch(sent)
+	if parts != nil && strings.Trim(parts[1], "0") != "" && strings.Trim(parts[2], "0") != "" {
+		ids.TraceID, ids.ParentSpanID, ids.TraceFlags = parts[1], parts[2], parts[3]
+
+		return ids
+	}
+
+	ids.TraceID, ids.TraceFlags = randomID()+randomID(), "01"
+
+	return ids
+}
+
+func With(ctx context.Context, ids IDs) context.Context {
+	return context.WithValue(ctx, key{}, ids)
+}
+
+func Of(ctx context.Context) (IDs, bool) {
+	ids, isKnown := ctx.Value(key{}).(IDs)
+
+	return ids, isKnown
+}
+
+func randomID() string {
+	return fmt.Sprintf("%016x", rand.Uint64()|1)
+}

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -24,6 +23,7 @@ import (
 
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/requestids" .Module) }}
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -33,7 +33,6 @@ const (
 	longestStop           = 5 * time.Second
 	pauseOfAStream        = 15 * time.Second
 
-	traceHeader = "Traceparent"
 	jsonContent = "application/json"
 
 	lettersOfAName  = "!#$%&'*.^_`|~0-9A-Za-z" + `\-`
@@ -43,10 +42,7 @@ const (
 	lastOptionOfOne = `(?:` + optionOfAType + `|` + nameOfAnOption + `| *)`
 )
 
-var (
-	traceParent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
-	typeOfJSON  = regexp.MustCompile(`^(?i:application/(?:json(?:\+[` + lettersOfAName + `]*)?|` + letterOfAName + `+\+json))(?:;(?:` + optionOfAType + `;)*` + lastOptionOfOne + `)?$`)
-)
+var typeOfJSON = regexp.MustCompile(`^(?i:application/(?:json(?:\+[` + lettersOfAName + `]*)?|` + letterOfAName + `+\+json))(?:;(?:` + optionOfAType + `;)*` + lastOptionOfOne + `)?$`)
 
 type Config struct {
 	Addr         string
@@ -229,7 +225,9 @@ func (d *Driver) logRunning() {
 }
 
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set(traceHeader, traceAfter(r.Header.Get(traceHeader)))
+	ids := requestids.After(r.Header.Get(requestids.TraceHeader))
+	r = r.WithContext(requestids.With(r.Context(), ids))
+	w.Header().Set(requestids.RequestIDHeader, ids.RequestID)
 
 	if target, _, hasAFragment := strings.Cut(r.RequestURI, "#"); hasAFragment {
 		if address, err := url.ParseRequestURI(target); err == nil {
@@ -582,17 +580,6 @@ func readableText(text string) string {
 	}
 
 	return readable.String()
-}
-
-func traceAfter(sent string) string {
-	id, flags := fmt.Sprintf("%016x%016x", rand.Uint64()|1, rand.Uint64()), "01"
-
-	parts := traceParent.FindStringSubmatch(sent)
-	if parts != nil && strings.Trim(parts[1], "0") != "" && strings.Trim(parts[2], "0") != "" {
-		id, flags = parts[1], parts[3]
-	}
-
-	return fmt.Sprintf("00-%s-%016x-%s", id, rand.Uint64()|1, flags)
 }
 
 type stream func(w http.ResponseWriter, r *http.Request)

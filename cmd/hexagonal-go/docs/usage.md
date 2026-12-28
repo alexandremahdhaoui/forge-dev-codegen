@@ -45,6 +45,7 @@ layout:
 | `internal/adapter/runadapter` | the adapters of the port kinds | hexagonal-go |
 | `internal/controller/changescontroller` | the list of changes | hexagonal-go |
 | `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
+| `internal/util/requestids` | the request id and the trace id of a request to a server | hexagonal-go |
 | `internal/driver/clidriver` | the commands | cli-go |
 | `internal/driver/NAMEdriver` | the server `NAME` | rest-go |
 | `internal/driver/healthdriver` | the health checks of a program with a server | hexagonal-go |
