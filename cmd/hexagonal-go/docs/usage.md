@@ -127,7 +127,7 @@ ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field 
 |---|---|
 | store | `Get`, `GetBy...` and `Page...` |
 | feed of a store | `Subscribe` |
-| `ports.Reads` | each function, except the functions of `editFile`, `callEngineTool` and `readProgramOutput` |
+| `ports.Reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
 | `runConcreteFunctions` and `callTool` | none |
 | each other port with a kind, such as `readClock` | each function |
 
@@ -299,6 +299,9 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
+| `countUp` | none | returns the next number, starts at one and never fails |
+| `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
 | `createUuid` | none | creates a random uuid of version 4 |
 | `verifyToken` | `subject`, `jwks` | checks a token and returns its owner |
@@ -335,6 +338,39 @@ controllers:
 ```
 
 A controller calls `Clock.Now`, `Clock.Elapsed` and `Ids.Create`.
+
+A controller reads a value that an operator can change through `readConfig`. The
+key `setting` names the entry of `settings`, and this entry has the type, the
+default and the description:
+
+```yaml
+settings:
+  noteLimit:
+    type: integer
+    default: 80
+    description: Number of characters that a reader gets
+types:
+  Page:
+    text: string
+controllers:
+  Note:
+    ports:
+      - kind: readConfig
+        name: NoteLimit
+        adapters:
+          - setting
+        spec:
+          setting: noteLimit
+    methods:
+      show:
+        answer: Page
+```
+
+The controller calls `ports.NoteLimit.Get(ctx)`. The operator changes the value
+through the key `noteLimit`, and the port adds no other key. A string and an `enum`
+arrive as `string`, an integer as `int64` and a boolean as `bool`. A string with
+`format: duration` arrives as `int64` in milliseconds. The generator refuses a list,
+a map and the path of a directory or of a program by name.
 
 The other kinds belong to commands and use a setting of the program:
 
@@ -386,6 +422,11 @@ the error lists the files of this owner.
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
+
+`gitFetch` returns the hash of the newest commit of the branch and changes no file in
+the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
+every new commit needs a signature of one of these keys. The error names the first
+commit without an allowed signature. After Ctrl-C or SIGTERM git gets 10 seconds to end.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the

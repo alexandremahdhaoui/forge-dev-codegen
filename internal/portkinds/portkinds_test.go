@@ -53,8 +53,8 @@ func TestTheProgramCarriesFiveKindsForServersAndNineteenForCommandsAndEachIsName
 	}
 
 	inGo := []string{
-		"callEngineTool", "createUuid", "editFile", "readClock", "readFile", "readFiles", "readProgramOutput", "removeManagedFile",
-		"removeOtherManagedFiles", "runProgram", "verifyToken", "writeFile", "writeManagedFile",
+		"callEngineTool", "countUp", "createUuid", "editFile", "gitFetch", "readClock", "readConfig", "readFile", "readFiles",
+		"readProgramOutput", "removeManagedFile", "removeOtherManagedFiles", "runProgram", "verifyToken", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {
 		t.Errorf("the kinds with a body in Go are %v, want %v", got, inGo)
@@ -152,7 +152,7 @@ func TestAKindWithNoBodyForTheLanguageIsRefusedNamingItsLanguages(t *testing.T) 
 
 	_, err := embeddedTable(t).Resolve("python", spec, nil, nil)
 
-	want := `port "Ticks": kind countUp has no python body, the languages are rust`
+	want := `port "Ticks": kind countUp has no python body, the languages are go, rust`
 	if err == nil || err.Error() != want {
 		t.Fatalf("want the refusal %q, got %v", want, err)
 	}

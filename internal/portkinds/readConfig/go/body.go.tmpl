@@ -1,0 +1,17 @@
+{{- define "setting" -}}
+{{ .Header }}
+{{ $type := (index .Methods 0).Answers }}
+package {{ .Package }}
+
+import "context"
+
+type SettingConfig struct{ Setting {{ $type }} }
+
+type setting struct{ value {{ $type }} }
+
+func NewSetting(_ context.Context, config SettingConfig) ({{ .Port.Name }}, error) {
+	return &setting{value: config.Setting}, nil
+}
+
+func (p *setting) Get(context.Context) {{ $type }} { return p.value }
+{{ end -}}

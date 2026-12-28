@@ -99,6 +99,44 @@ func TestAMethodOfACommandWithReadOnlyGetsPortsThatOnlyRead(t *testing.T) {
 	}
 }
 
+func TestAMethodThatOnlyReadsReadsADirectoryAndCannotOpenAnEditorOrFetchABranch(t *testing.T) {
+	t.Parallel()
+
+	const (
+		note        = "internal/controller/notecontroller/note.go"
+		readingFile = "ports.Reads.ReadFileInNoteDir(ctx, runtypes.ReadFile{Path: fileOf(title)})\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"reading the note: %w\", err)\n\t}\n"
+		firstOfAll  = "firstOf(ports.Reads.ReadFilesInNoteDir(ctx, runtypes.ReadFiles{Path: \"all\"}))\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"reading the notes: %w\", err)\n\t}\n"
+		firstOf     = "\nfunc firstOf(files []runtypes.NamedFile, err error) (*runtypes.FileContent, error) {\n\tif len(files) == 0 {\n\t\treturn nil, err\n\t}\n\n\treturn &runtypes.FileContent{Mode: files[0].Mode, Content: files[0].Content}, err\n}\n"
+		moreKinds   = "      - kind: readFiles\n        spec:\n          directory: noteDir\n" +
+			"      - kind: editFile\n        spec:\n          directory: noteDir\n          program: editorProgram\n" +
+			"      - kind: gitFetch\n        spec:\n          program: editorProgram\n          repository: noteDir\n"
+	)
+
+	root := goprogramtest.Copy(t, desk)
+	goprogramtest.Change(t, root, "controllers.yaml", "      - kind: writeFile\n", moreKinds+"      - kind: writeFile\n")
+	goprogramtest.Change(t, root, note, readingFile, firstOfAll)
+	goprogramtest.Write(t, root, note, goprogramtest.Read(t, root, note)+firstOf)
+	goprogramtest.Build(t, root)
+
+	bin, home := filepath.Join(t.TempDir(), "desk"), t.TempDir()
+	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/desk")
+	goprogramtest.Write(t, home, "notes/all/deep/a.txt", "hello\n")
+
+	if stdout, stderr, _ := play(t, bin, home, "", "lines", "a"); stdout != "1: hello\n" {
+		t.Errorf("a command that reads the directory prints\n%s%s", stdout, stderr)
+	}
+
+	written := goprogramtest.Read(t, root, note)
+
+	for _, function := range []string{"EditFileInNoteDir", "GitFetchInNoteDir"} {
+		goprogramtest.Write(t, root, note, strings.Replace(written, "ReadFilesInNoteDir", function, 1))
+		refusedByTheCompiler(t, root, "ports.Reads."+function+" undefined")
+	}
+
+	goprogramtest.Write(t, root, note, strings.Replace(written, "return desktypes.NewNoteIsEmpty(input.Title)", "_ = ports.Reads.EditFileInNoteDir\n\t\t_ = ports.Reads.GitFetchInNoteDir\n\n\t\treturn desktypes.NewNoteIsEmpty(input.Title)", 1))
+	goprogramtest.Go(t, root, "build", "./...")
+}
+
 func TestAMethodThatOnlyReadsCallsNoHandwrittenFunction(t *testing.T) {
 	t.Parallel()
 

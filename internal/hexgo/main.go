@@ -73,6 +73,8 @@ type mainPort struct {
 	Adapters []mainAdapter
 	Names    string
 	Injected string
+
+	ReadsSetting bool
 }
 
 type mainAdapter struct {
@@ -232,7 +234,7 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 	c.Secrets, c.Injection = secretsOf(keys), w.injectionOf(keys, true, imports)
 
 	for _, port := range planned.Ports {
-		c.Ports = append(c.Ports, w.mainPortOf(port.Trait, imports))
+		c.Ports = append(c.Ports, w.mainPortOf(port, imports))
 	}
 
 	c.Controller = w.mainControllerOf(controller, tool, imports)
@@ -280,8 +282,12 @@ func (w *writer) inputOf(planned program.Command, input string) []assignment {
 	return assignments
 }
 
-func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
-	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name))}
+func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainPort {
+	name := planned.Trait
+	port := mainPort{
+		Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name)),
+		ReadsSetting: planned.ReadsSetting,
+	}
 	imports[w.packageOf(w.placeOfPort(name))] = true
 	names := []string{}
 
@@ -309,6 +315,8 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
 		}
+
+		adapter.Fields = append(adapter.Fields, built.Constants...)
 
 		if built.Database != "" {
 			adapter.Needs = append(adapter.Needs, built.Database)

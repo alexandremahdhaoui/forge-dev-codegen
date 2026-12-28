@@ -1,0 +1,18 @@
+{{- define "memory" -}}
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+	"sync/atomic"
+)
+
+type MemoryConfig struct{}
+
+type memory struct{ count atomic.Uint64 }
+
+func NewMemory(context.Context, MemoryConfig) ({{ .Port.Name }}, error) { return &memory{}, nil }
+
+func (p *memory) Next(context.Context) uint64 { return p.count.Add(1) }
+{{ end -}}

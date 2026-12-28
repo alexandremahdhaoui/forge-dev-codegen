@@ -15,8 +15,10 @@
 package cases_test
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -27,13 +29,35 @@ type sandbox struct {
 	root string
 }
 
-func newSandbox(t *testing.T) sandbox { return sandbox{t: t, root: t.TempDir()} }
+var hexadecimal = regexp.MustCompile("[0-9a-fA-F]+")
+
+func newSandbox(t *testing.T) sandbox {
+	t.Helper()
+
+	for name, value := range map[string]string{
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "Sample", "GIT_AUTHOR_EMAIL": "sample@example.org",
+		"GIT_COMMITTER_NAME": "Sample", "GIT_COMMITTER_EMAIL": "sample@example.org",
+	} {
+		t.Setenv(name, value)
+	}
+
+	return sandbox{t: t, root: t.TempDir()}
+}
 
 func (s sandbox) path(name string) string { return filepath.Join(s.root, name) }
 
 func (s sandbox) text(text string) string { return strings.ReplaceAll(text, "SANDBOX", s.root) }
 
-func (s sandbox) hidden(text string) string { return strings.ReplaceAll(text, s.root, "SANDBOX") }
+func (s sandbox) hidden(text string) string {
+	return hexadecimal.ReplaceAllStringFunc(strings.ReplaceAll(text, s.root, "SANDBOX"), func(word string) string {
+		if len(word) == 40 {
+			return "HASH"
+		}
+
+		return word
+	})
+}
 
 func (s sandbox) run(line string) string {
 	s.t.Helper()

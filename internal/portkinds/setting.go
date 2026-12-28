@@ -15,8 +15,10 @@
 package portkinds
 
 import (
+	"cmp"
 	"fmt"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -26,25 +28,33 @@ const settingOfTheProgram = "setting"
 type givenSetting struct {
 	Name string
 	Rust string
+	Go   string
 	Copy bool
 
-	read string
+	read   string
+	readGo string
 }
 
 func (g givenSetting) expr() string { return "config." + rustname.RustIdent(g.Name) + g.read }
+
+func (g givenSetting) exprInGo() string {
+	return fmt.Sprintf(cmp.Or(g.readGo, "%s"), "config."+goname.Exported(g.Name))
+}
 
 func givenBy(p Parameter) (givenSetting, error) {
 	switch {
 	case p.Format == cellmanifest.FormatDirectory || p.Format == cellmanifest.FormatProgram:
 		return givenSetting{}, fmt.Errorf("which is the path of a %s, a kind with a function such as readFile reads a path", p.Format)
 	case p.Enum:
-		return givenSetting{Name: p.Name, Rust: "String", read: ".as_str().to_string()"}, nil
-	case p.Type == "integer" || p.Format == cellmanifest.FormatDuration:
-		return givenSetting{Name: p.Name, Rust: "i64", Copy: true}, nil
+		return givenSetting{Name: p.Name, Rust: "String", Go: "string", read: ".as_str().to_string()"}, nil
+	case p.Format == cellmanifest.FormatDuration:
+		return givenSetting{Name: p.Name, Rust: "i64", Go: "int64", Copy: true, readGo: "%s.Milliseconds()"}, nil
+	case p.Type == "integer":
+		return givenSetting{Name: p.Name, Rust: "i64", Go: "int64", Copy: true, readGo: "int64(%s)"}, nil
 	case p.Type == "boolean":
-		return givenSetting{Name: p.Name, Rust: "bool", Copy: true}, nil
+		return givenSetting{Name: p.Name, Rust: "bool", Go: "bool", Copy: true}, nil
 	case p.Type == "string":
-		return givenSetting{Name: p.Name, Rust: "String", read: ".clone()"}, nil
+		return givenSetting{Name: p.Name, Rust: "String", Go: "string", read: ".clone()"}, nil
 	default:
 		return givenSetting{}, fmt.Errorf("which is of type %s, a port answers a string, an integer or a boolean", p.Type)
 	}

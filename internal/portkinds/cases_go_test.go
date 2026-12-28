@@ -92,8 +92,12 @@ func (s sample) goFiles() (map[string]string, error) {
 
 func (s sample) goValue(typeName string, value any) string {
 	schema, held := s.port.schemas[typeName]
+	if setting, given := s.port.settings[typeName]; given {
+		return goLiteral(value, setting.Go)
+	}
+
 	if !held {
-		return strconv.Quote(fmt.Sprint(value))
+		return goLiteral(value, typeName)
 	}
 
 	fields := []string{}
@@ -119,6 +123,11 @@ func (s sample) goConfig(c Case) string {
 	given := []string{}
 
 	for _, key := range sortedKeys(c.Config) {
+		if held, isASetting := s.port.settings[key]; isASetting {
+			given = append(given, goname.Exported(key)+": "+goLiteral(c.Config[key], held.Go))
+			continue
+		}
+
 		_, setting := s.kind.placeholders(c.Adapter, key)
 		if setting == "" {
 			given = append(given, goname.Exported(key)+": "+goLiteral(c.Config[key], s.kind.Adapters[c.Adapter].Config[key].Type))

@@ -16,6 +16,7 @@ package hexgo
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -473,6 +474,10 @@ func (w *writer) provide(place string, adapter cellmanifest.Adapter) {
 	built := builtAdapter{Package: place, New: adapter.Type, Config: adapter.Config, Fields: map[string]string{}, Needs: adapter.Ports}
 	for name := range adapter.Config {
 		built.Fields[name] = goname.Exported(name)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(adapter.Settings)) {
+		built.Constants = append(built.Constants, assignment{Name: name, Value: adapter.Settings[name]})
 	}
 
 	w.adapters = append(w.adapters, adapter)

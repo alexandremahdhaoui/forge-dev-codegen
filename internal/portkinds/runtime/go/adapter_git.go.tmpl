@@ -1,0 +1,139 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
+
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const timeToStopGit = 10 * time.Second
+
+var variablesOfAnotherRepository = []string{
+	"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_WORK_TREE",
+}
+
+type git struct{ program, repository string }
+
+func newGit(program, repository string) (git, error) {
+	if err := refuseARelativePath(repository); err != nil {
+		return git{}, err
+	}
+
+	if strings.Contains(program, "/") {
+		if err := refuseARelativePath(program); err != nil {
+			return git{}, err
+		}
+	}
+
+	return git{program: program, repository: repository}, nil
+}
+
+func refuseAnOption(name string) error {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return fmt.Errorf(`"%s" names nothing in git`, texts.Escape(name))
+	}
+
+	return nil
+}
+
+func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
+	command := exec.CommandContext(ctx, g.program, append([]string{"-c", "core.fsync=all", "--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	command.Cancel, command.WaitDelay = func() error { return command.Process.Signal(syscall.SIGTERM) }, timeToStopGit
+	command.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+
+		return slices.Contains(variablesOfAnotherRepository, name)
+	})
+
+	return command
+}
+
+func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+
+	command.Stdout, command.Stderr = &stdout, &stderr
+
+	err := command.Run()
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return stdout.Bytes(), nil
+	}
+
+	if errors.Is(err, exec.ErrNotFound) {
+		err = unix.ENOENT
+	}
+
+	var ended *exec.ExitError
+	if errors.As(err, &ended) {
+		err = fmt.Errorf("%s ended with %s: %s", g.program, endOf(ended.ProcessState), strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD")))
+	} else {
+		err = fmt.Errorf("starting %s: %w", g.program, reasonOf(err))
+	}
+
+	return nil, g.failed(arguments, err)
+}
+
+func (g git) failed(arguments []string, cause error) error {
+	return fmt.Errorf("running git %s in %s: %w", arguments[0], texts.Quoted(g.repository), cause)
+}
+
+func (g git) inTheTerminal(ctx context.Context, arguments ...string) error {
+	_, err := g.answer(g.command(ctx, arguments), arguments)
+
+	return err
+}
+
+func (g git) bytes(ctx context.Context, arguments ...string) ([]byte, error) {
+	command := g.command(ctx, arguments)
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
+	return g.answer(command, arguments)
+}
+
+func (g git) text(ctx context.Context, arguments ...string) (string, error) {
+	answer, err := g.bytes(ctx, arguments...)
+	if err != nil {
+		return "", err
+	}
+
+	if !utf8.Valid(answer) {
+		return "", g.failed(arguments, errors.New("reading the answer: the text is not written in UTF-8"))
+	}
+
+	return strings.TrimRight(string(answer), "\n"), nil
+}
+
+func (g git) commit(ctx context.Context, name string) (string, error) {
+	if err := refuseAnOption(name); err != nil {
+		return "", err
+	}
+
+	commit, err := g.text(ctx, "rev-parse", "--verify", "--quiet", name+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository))
+	}
+
+	return commit, nil
+}
+
+func (g git) branch(ctx context.Context, name string) (string, error) {
+	reference := "refs/heads/" + name
+	if _, err := g.bytes(ctx, "check-ref-format", reference); err != nil {
+		return "", fmt.Errorf(`"%s" names no branch`, texts.Escape(name))
+	}
+
+	return reference, nil
+}

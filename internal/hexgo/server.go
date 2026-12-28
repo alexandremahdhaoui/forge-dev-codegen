@@ -132,7 +132,7 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 	s.Injection = w.injectionOf(keys, false, imports)
 
 	for _, port := range p.Ports {
-		s.Ports = append(s.Ports, w.mainPortOf(port.Trait, imports))
+		s.Ports = append(s.Ports, w.mainPortOf(port, imports))
 	}
 
 	called := []string{}

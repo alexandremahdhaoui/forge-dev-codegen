@@ -1133,6 +1133,7 @@ stderr.
 | 25 seconds and 2 seconds | tools of another program | a call fails after 25 seconds. A program that does not end after 2 more seconds is killed | the caller gets the error `TooSlow` |
 | 10,000,000 bytes | tools of another program and `readProgramOutput` | a larger answer or output is refused | the caller gets an error with this number |
 | 10 seconds | `readProgramOutput` | the program is stopped after this time | the caller gets an error with this time |
+| 10 seconds | `gitFetch` in Go | git is killed when it does not end in this time after Ctrl-C or SIGTERM | the caller gets an error with the signal |
 
 ## Errors on request
 
