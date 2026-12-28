@@ -44,6 +44,25 @@ func shownFile(file *runtypes.FileContent) string {
 }
 `
 
+const listedInGo = `
+func shownFiles(files []runtypes.NamedFile) string {
+	if files == nil {
+		return "nothing"
+	}
+
+	shown := ""
+	for i, file := range files {
+		if i > 0 {
+			shown += "\n"
+		}
+
+		shown += fmt.Sprintf("%s %04o %s", file.Path, file.Mode, file.Content)
+	}
+
+	return shown
+}
+`
+
 const outputInGo = `fmt.Sprintf("exit code %d\nstdout: %s\nstderr: %s", answer.ExitCode, answer.Stdout, answer.Stderr)`
 
 const changedInGo = `
@@ -112,6 +131,12 @@ func valueInGo(kind string, value any) string {
 		}
 
 		return "&runtypes.FileContent{Mode: 0o" + fmt.Sprint(held["mode"]) + ", Content: []byte(" + textInGo(held["content"]) + ")}"
+	case "optionalString":
+		if value == nil {
+			return "nil"
+		}
+
+		return "new(" + textInGo(value) + ")"
 	case "stringList":
 		texts := []string{}
 
@@ -154,6 +179,10 @@ func goCases(kind portkinds.Kind) string {
 		out += changedInGo
 	}
 
+	if kind.Answers == "optionalFiles" {
+		out += listedInGo
+	}
+
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
 		out += "\tsettings := runtypes.SampleSettings{" + strings.Join(fields, ", ") + "}\n"
@@ -178,7 +207,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"optionalFile": "shownFile(answer)", "bytes": "string(answer)", "programOutput": outputInGo}[kind.Answers]
+			shown := map[string]string{"optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":
@@ -260,6 +289,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 		goprogramtest.Write(t, root, name+"/sandbox_test.go", goprogramtest.Read(t, "testdata", "sandbox_test.go"))
 	}
 
+	goprogramtest.Write(t, root, "runprogram/internal/adapter/runadapter/endings_test.go", goprogramtest.Read(t, "testdata", "endings_test.go"))
 	goprogramtest.Go(t, root, "vet", "./...")
 
 	out := goprogramtest.Go(t, root, "test", "-v", "./...")

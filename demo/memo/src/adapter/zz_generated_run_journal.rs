@@ -712,6 +712,12 @@ fn refuse_a_mode_that_no_file_needs(place: &Place, new: &FileVersion) -> Result<
     if new.mode > 0o777 {
         return Err(Cause::new(format!("{:o} is no mode for {place}", new.mode)));
     }
+    if new.mode & 0o400 == 0 {
+        return Err(Cause::new(format!(
+            "the mode {:04o} does not let the owner read {place}, choose a mode such as 0644",
+            new.mode
+        )));
+    }
     Ok(())
 }
 

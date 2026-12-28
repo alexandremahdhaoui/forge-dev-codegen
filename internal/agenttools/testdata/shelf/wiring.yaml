@@ -1,0 +1,4 @@
+binary: shelf
+ports:
+  BooksClient:
+    timeLimit: 5s

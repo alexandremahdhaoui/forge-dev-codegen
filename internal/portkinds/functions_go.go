@@ -41,6 +41,7 @@ var goTypes = map[string]string{
 	"bytes":          "[]byte",
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
+	"optionalFiles":  "[]NamedFile",
 	"optionalString": "*string",
 	"programOutput":  "*ProgramOutput",
 	"seconds":        "int64",
@@ -207,7 +208,7 @@ func (c CommandPorts) goRuntimeFiles(data goData) []string {
 	}
 
 	if data.Changes {
-		names["run"] = true
+		names["reasons"], names["run"] = true, true
 	}
 
 	if len(data.Impossibles) > 0 {
@@ -215,7 +216,7 @@ func (c CommandPorts) goRuntimeFiles(data goData) []string {
 	}
 
 	if data.Journal {
-		for _, file := range []string{"files", "journal", "rename_darwin", "rename_linux", "writes"} {
+		for _, file := range []string{"files", "journal", "managed", "rename_darwin", "rename_linux", "writes"} {
 			names[file] = true
 		}
 	}
@@ -293,8 +294,8 @@ func (c commandPorts) goCommand() goCommand {
 			Answers:  goTypes[function.kind.Answers],
 		}
 
-		if name, isPointer := strings.CutPrefix(entry.Answers, "*"); isPointer && token.IsExported(name) {
-			entry.Answers = "*" + typesInAdapters + name
+		if name := strings.TrimLeft(entry.Answers, "*[]"); token.IsExported(name) {
+			entry.Answers = strings.TrimSuffix(entry.Answers, name) + typesInAdapters + name
 		}
 
 		for _, setting := range sortedKeys(function.kind.Settings) {

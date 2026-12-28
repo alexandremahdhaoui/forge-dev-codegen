@@ -33,13 +33,16 @@ files:
   - internal/adapter/otherdeskadapter/zz_generated.system.go
   - internal/adapter/otherdeskadapter/zz_generated.tool_calls.go
   - internal/adapter/runadapter/zz_generated.call_engine_tool.go
+  - internal/adapter/runadapter/zz_generated.endings.go
   - internal/adapter/runadapter/zz_generated.files.go
   - internal/adapter/runadapter/zz_generated.journal.go
   - internal/adapter/runadapter/zz_generated.mail_reads.go
+  - internal/adapter/runadapter/zz_generated.managed.go
   - internal/adapter/runadapter/zz_generated.note_reads.go
   - internal/adapter/runadapter/zz_generated.paths.go
   - internal/adapter/runadapter/zz_generated.programs.go
   - internal/adapter/runadapter/zz_generated.read_file.go
+  - internal/adapter/runadapter/zz_generated.reasons.go
   - internal/adapter/runadapter/zz_generated.rename_darwin.go
   - internal/adapter/runadapter/zz_generated.rename_linux.go
   - internal/adapter/runadapter/zz_generated.run.go

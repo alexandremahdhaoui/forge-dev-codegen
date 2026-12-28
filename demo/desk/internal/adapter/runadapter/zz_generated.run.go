@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -61,9 +62,10 @@ type run struct {
 }
 
 type checkedRun struct {
-	run   *run
-	plan  *plan
-	sends []impossible
+	run           *run
+	announcements []runtypes.ShownChange
+	plan          *plan
+	sends         []impossible
 }
 
 type impossible interface {
@@ -100,14 +102,14 @@ func (r *run) takeLock(ctx context.Context) error {
 	}
 
 	if err := os.MkdirAll(r.stateDir, 0o700); err != nil {
-		return refused(fmt.Errorf("creating %s: %w", texts.Quoted(r.stateDir), err))
+		return refused(fmt.Errorf("creating %s: %w", texts.Quoted(r.stateDir), reasonOf(err)))
 	}
 
 	path := filepath.Join(r.stateDir, "lock")
 
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
-		return refused(fmt.Errorf("opening %s: %w", texts.Quoted(path), err))
+		return refused(fmt.Errorf("opening %s: %w", texts.Quoted(path), reasonOf(err)))
 	}
 
 	if err := lockWhenNoPreviewReads(ctx, file); err != nil {
@@ -117,7 +119,7 @@ func (r *run) takeLock(ctx context.Context) error {
 			return &RunError{Reason: "another run is active"}
 		}
 
-		return refused(fmt.Errorf("locking %s: %w", texts.Quoted(path), err))
+		return refused(fmt.Errorf("locking %s: %w", texts.Quoted(path), reasonOf(err)))
 	}
 
 	r.lock = file
@@ -172,12 +174,19 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 		return nil, refused(err)
 	}
 
-	checked := &checkedRun{run: r, plan: &plan{}}
+	empty, err := newPlan(r.stateDir)
+	if err != nil {
+		return nil, refused(err)
+	}
+
+	checked := &checkedRun{run: r, plan: empty}
 
 	for _, change := range changes {
 		var err error
 
 		switch held := change.(type) {
+		case runtypes.Announcement:
+			checked.announcements = append(checked.announcements, held.Shown())
 		case runtypes.WriteFileChange:
 			err = planWriteFile(checked.plan, held)
 		case runtypes.RunProgramChange:
@@ -228,7 +237,7 @@ func (r *run) Warning(context.Context) string {
 }
 
 func (c *checkedRun) Show() []runtypes.ShownChange {
-	shown := []runtypes.ShownChange{}
+	shown := slices.Clone(c.announcements)
 	shown = append(shown, c.plan.shown...)
 
 	for _, send := range c.sends {

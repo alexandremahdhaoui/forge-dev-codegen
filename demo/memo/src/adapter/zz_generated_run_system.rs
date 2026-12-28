@@ -34,6 +34,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 pub struct RunSystem {
     state_dir: PathBuf,
     lock: Arc<Mutex<Option<File>>>,
+    prints_to_stderr: bool,
 }
 
 struct CheckedRunSystem {
@@ -47,6 +48,14 @@ impl RunSystem {
         Self {
             state_dir: state_dir.into(),
             lock: Arc::default(),
+            prints_to_stderr: false,
+        }
+    }
+
+    pub fn whose_programs_print_to_stderr(self) -> Self {
+        Self {
+            prints_to_stderr: true,
+            ..self
         }
     }
 
@@ -84,7 +93,7 @@ impl RunSystem {
         match &*self.lock.lock().unwrap_or_else(PoisonError::into_inner) {
             Some(lock) => lock
                 .try_clone()
-                .map(Programs::that_hold)
+                .map(|lock| Programs::that_hold(lock, self.prints_to_stderr))
                 .map_err(|error| Cause::of("sharing the lock", error)),
             None => Ok(Programs::default()),
         }

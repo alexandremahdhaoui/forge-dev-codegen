@@ -157,6 +157,83 @@ func TestAControllerReadsTheClockAndCreatesIdsThroughGeneratedPorts(t *testing.T
 	}
 }
 
+const (
+	settingsOfTheGreeting = `settings:
+  hostLimit:
+    type: integer
+    default: 80
+    description: Number of characters of a host
+  hostPause:
+    type: string
+    format: duration
+    default: 2s
+    description: Pause before the host appears
+  hostStyle:
+    type: string
+    enum:
+      - plain
+      - very-loud
+    default: plain
+    description: Form of the host
+  hostTitle:
+    type: string
+    default: machine
+    description: Word before the host
+  isShort:
+    type: boolean
+    default: false
+    description: Shorten the host
+types:
+`
+	greetingWithSettings = `package greetingcontroller
+
+import (
+	"context"
+	"fmt"
+
+	"example.org/hello/internal/types/hellotypes"
+)
+
+func (c *controller) Greet(ctx context.Context, ports Ports, input hellotypes.Guest) (hellotypes.Greeting, error) {
+	var limit, pause int64 = ports.HostLimit.Get(ctx), ports.HostPause.Get(ctx)
+	var style, title string = ports.HostStyle.Get(ctx), ports.HostTitle.Get(ctx)
+	var isShort bool = ports.IsShort.Get(ctx)
+	var first, second uint64 = ports.Visits.Next(ctx), ports.Visits.Next(ctx)
+
+	return hellotypes.Greeting{Host: fmt.Sprint(limit, " ", pause, " ", style, " ", title, " ", isShort, " ", first, " ", second), Name: input.Name}, nil
+}
+`
+)
+
+func TestAControllerReadsSettingsOfEveryTypeAndCountsThroughGeneratedPorts(t *testing.T) {
+	t.Parallel()
+
+	ports := "    ports:\n      - kind: countUp\n        name: Visits\n        adapters:\n          - memory\n"
+	for port, setting := range map[string]string{"HostLimit": "hostLimit", "HostPause": "hostPause", "HostStyle": "hostStyle", "HostTitle": "hostTitle", "IsShort": "isShort"} {
+		ports += "      - kind: readConfig\n        name: " + port + "\n        adapters:\n          - setting\n        spec:\n          setting: " + setting + "\n"
+	}
+
+	root := goprogramtest.Copy(t, hello)
+	goprogramtest.Change(t, root, "controllers.yaml", "types:\n", settingsOfTheGreeting)
+	goprogramtest.Change(t, root, "controllers.yaml", "    ports:\n", ports)
+	goprogramtest.Write(t, root, "internal/controller/greetingcontroller/greeting.go", greetingWithSettings)
+	goprogramtest.Build(t, root)
+	goprogramtest.Go(t, root, "vet", "./...")
+
+	bin := filepath.Join(t.TempDir(), "hello")
+	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/hello")
+
+	for words, want := range map[string]string{
+		"greet Ada": "hello Ada, this is 80 2000 plain machine false 1 2\n",
+		"greet Ada --host-limit=7 --host-pause=1m --host-style=very-loud --host-title=box --is-short=true": "hello Ada, this is 7 60000 very-loud box true 1 2\n",
+		"greet Ada --host-limit-port=other": `hello: unknown argument "--host-limit-port=other", see --help` + "\n",
+	} {
+		if stdout, stderr, _ := play(t, bin, t.TempDir(), "", strings.Fields(words)...); stdout+stderr != want {
+			t.Errorf("hello %s prints\n%s%s\nwant\n%s", words, stdout, stderr, want)
+		}
+	}
+}
+
 func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 	t.Parallel()
 

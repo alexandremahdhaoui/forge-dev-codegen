@@ -22,9 +22,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"example.org/desk/internal/types/runtypes"
 	"example.org/desk/internal/util/texts"
@@ -70,7 +68,7 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 
 	var ended *exec.ExitError
 	if errors.As(err, &ended) {
-		return fmt.Errorf("%s ended with %s", s.Program, strings.Replace(ended.Error(), "exit status ", "exit status: ", 1))
+		return fmt.Errorf("%s ended with %s", s.Program, endOf(ended.ProcessState))
 	}
 
 	if err != nil {
@@ -78,29 +76,4 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 	}
 
 	return nil
-}
-
-func runWithoutStoppingIt(command *exec.Cmd) error {
-	requests, ended := make(chan os.Signal, 1), make(chan struct{})
-	signal.Notify(requests, syscall.SIGTERM)
-
-	defer signal.Stop(requests)
-	defer close(ended)
-
-	if err := command.Start(); err != nil {
-		return err
-	}
-
-	go func() {
-		for {
-			select {
-			case request := <-requests:
-				_ = command.Process.Signal(request)
-			case <-ended:
-				return
-			}
-		}
-	}()
-
-	return command.Wait()
 }

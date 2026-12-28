@@ -44,16 +44,19 @@ type commandPlan struct {
 	Crate      string
 	Binary     string
 	Fn         string
+	Snake      string
 	Pascal     string
 	ConfigType string
 	Secrets    []string
 
+	HidesSecrets    bool
 	HidesWrongWords bool
 	InjectVariable  string
 
 	Ports       []portPlan
 	Controllers []controllerPlan
 	Input       string
+	InputType   string
 	Warns       bool
 	Changes     string
 	Server      string
@@ -68,6 +71,18 @@ func (c commandPlan) ReadsConfig() bool {
 }
 
 func (c commandPlan) Injects() bool { return holdsInjected(c.Ports) }
+
+func (c commandPlan) IsTool() bool { return c.Declared.MCP }
+
+func (c commandPlan) Driver() string {
+	if c.Changes != "" {
+		return "tool::changes::ChangesDriver<" + c.InputType + ">"
+	}
+
+	return "tool::" + c.Pascal + "Driver"
+}
+
+func (t toolPlan) HasTools() bool { return slices.ContainsFunc(t.Commands, commandPlan.IsTool) }
 
 func (t toolPlan) Asks() bool {
 	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return c.Asks() })
@@ -127,6 +142,11 @@ func (v view) tool(p plan) (*toolPlan, error) {
 		tool.Commands = append(tool.Commands, c)
 	}
 
+	hidesSecrets := slices.ContainsFunc(tool.Commands, func(c commandPlan) bool { return len(c.Secrets) > 0 })
+	for i := range tool.Commands {
+		tool.Commands[i].HidesSecrets = hidesSecrets
+	}
+
 	return tool, nil
 }
 
@@ -136,6 +156,8 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 		Crate:           v.crate,
 		Binary:          p.Binary,
 		Fn:              "run_" + rustname.Snake(planned.Name),
+		Snake:           rustname.Snake(planned.Name),
+		InputType:       "()",
 		Pascal:          rustname.Pascal(planned.Name),
 		ConfigType:      strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(planned.Name) + "Config",
 		Secrets:         secretsOf(planned.Loader.Config),
@@ -162,8 +184,13 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 	default:
 		c.Warns, c.Formatting, c.Formatters = v.spec.Changes(), planned.Declared.Formatting, formatsOf(v.merged)
 
-		if controller, method, _ := v.spec.Call(planned.Shown.Calls); method.Changes {
+		controller, method, _ := v.spec.Call(planned.Shown.Calls)
+		if method.Changes {
 			c.Changes = changesImplementation(controller.Name, method.Name)
+		}
+
+		if t, takes := v.spec.Type(method.Input); takes {
+			c.InputType = v.crate + "::types::" + t.Snake + "::" + t.Name
 		}
 
 		for i := range c.Controllers {
@@ -285,6 +312,9 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{ end }}
 {{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
     match command {
+{{- if .Tool.HasTools }}
+        tool::command_line::SERVE_TOOLS => serve_tools(arguments),
+{{- end }}
 {{- range .Tool.Commands }}
         {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .IsServe }}.await{{ end }},
 {{- end }}
@@ -292,8 +322,13 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     }
 }
 {{ $plan := . }}
+{{- if .Tool.HasTools }}{{ template "serve_tools" . }}{{ end }}
 {{- range .Tool.Commands }}
-{{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ if .Secrets }}, secrets: &mut {{ $plan.Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
+{{- if .IsTool }}{{ template "tool" . }}
+fn build_{{ .Snake }}(arguments: &[String], is_for_an_agent: bool{{ template "secrets_parameter" . }}) -> anyhow::Result<({{ .Driver }}, {{ .InputType }})> {
+{{- else }}
+{{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+{{- end }}
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
@@ -336,21 +371,26 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 
 {{- define "command" }}
 {{- if .Warns }}
+{{- if .IsTool }}
+    let run = {{ .Crate }}::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?);
+    let run = Arc::new(if is_for_an_agent { run.whose_programs_print_to_stderr() } else { run });
+{{- else }}
     let run = Arc::new({{ .Crate }}::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+{{- end }}
     let state = Arc::new({{ .Crate }}::controller::changes_run::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
 {{ end }}
     let screen = {{ template "screen" . }};
+{{- if .IsTool }}
+    let screen = if is_for_an_agent { screen.for_an_agent() } else { screen };
+{{- end }}
 {{- if .Input }}
     let input = {{ .Input }};
 {{- end }}
 {{ if .Changes }}
     let changes = Arc::new({{ .Crate }}::controller::{{ .Changes }}::new({{ .Controller.Var }}, run, {{ .Controller.Settings.Var }}));
-
-    tool::changes::ChangesDriver::new(changes, state, screen)
-        .{{ if .IsPreview }}preview{{ else }}perform{{ end }}(&{{ if .Input }}input{{ else }}(){{ end }}{{ if not .IsPreview }}, force{{ end }})?;
-
-    Ok(0)
-{{- else if .Formatting }}
+    let driver = tool::changes::ChangesDriver::new(changes, state, screen);
+{{- else }}
+{{- if .Formatting }}
     let formatting = Arc::new({{ .Crate }}::controller::FormattingControllerImpl::new({{ .Crate }}::controller::FormattingControllerPorts {
 {{- $crate := .Crate }}
 {{- $columns := .Formatting.Columns }}
@@ -372,11 +412,68 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{- end }}
 {{- end }}
     }));
-    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+{{- end }}
+    let driver = tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}{{ if .Formatting }}formatting, {{ end }}screen);
+{{- end }}
+{{ if .IsTool }}
+    Ok((driver, {{ template "value_of_the_input" . }}))
+{{- else }}{{ template "run_the_driver" . }}{{ end }}
+{{- end -}}
 
-    Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}formatting, screen).run({{ if .Input }}input, {{ end }}format)?)
+{{- define "value_of_the_input" }}{{ if .Input }}input{{ else }}(){{ end }}{{ end -}}
+
+{{- define "run_the_driver" }}
+{{- if .Changes }}
+    driver.{{ if .IsPreview }}preview{{ else }}perform{{ end }}(&{{ template "value_of_the_input" . }}{{ if not .IsPreview }}, force{{ end }})?;
+
+    Ok(0)
 {{- else }}
-    Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}screen).run({{ if .Input }}input{{ end }})?)
+{{- if .Formatting }}
+    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+{{ end }}
+    Ok(driver.run({{ if .Input }}input{{ if .Formatting }}, {{ end }}{{ end }}{{ if .Formatting }}format{{ end }})?)
 {{- end }}
 {{- end -}}
+
+{{- define "secrets_parameter" }}{{ if .Secrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}{{ end -}}
+
+{{- define "tool" }}
+fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+    let (driver, {{ template "value_of_the_input" . }}) = build_{{ .Snake }}(arguments, false{{ if .Secrets }}, secrets{{ end }})?;
+{{ template "run_the_driver" . }}
+}
+
+fn answer_{{ .Snake }}(arguments: &[String]) -> tool::tools::Answer {
+{{- if .HidesSecrets }}
+    let {{ if .Secrets }}mut {{ end }}secrets = {{ .Crate }}::controller::HiddenSecrets::default();
+{{- end }}
+    let built = build_{{ .Snake }}(arguments, true{{ if .Secrets }}, &mut secrets{{ end }});
+    let (driver, {{ template "value_of_the_input" . }}) = built.map_err(|error| {{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error))?;
+
+    driver.answer{{ if .IsPreview }}_preview{{ end }}({{ if .Changes }}&{{ template "value_of_the_input" . }}{{ else if .Input }}input{{ end }})
+}
+{{ end -}}
+
+{{- define "serve_tools" }}
+fn serve_tools(general: &[String]) -> anyhow::Result<i32> {
+    let tools = [
+{{- range .Tool.Commands }}{{ if .IsTool }}
+        tool::tools::tool_of_{{ .Snake }}(answer_{{ .Snake }}),
+{{- end }}{{ end }}
+    ];
+{{- if .Async }}
+    let runtime = tokio::runtime::Handle::current();
+{{- end }}
+
+    tool::tools::serve(&PROGRAM, &tools, general, |call, arguments| {
+{{- if .Async }}
+        let _entered = runtime.enter();
+{{ end }}
+        call(arguments)
+    })
+    .context("serving the tools")?;
+
+    Ok(0)
+}
+{{ end -}}
 `))

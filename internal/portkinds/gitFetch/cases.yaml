@@ -125,3 +125,18 @@
       then:
         - run: "git -C repository branch --format='%(refname)'"
           prints: refs/heads/main
+- name: a missing git and a missing repository are named as the cause
+  calls:
+    - given:
+        - mkdir repository
+      takes:
+        remote: origin
+        branch: main
+      refuses: "running git check-ref-format in SANDBOX/repository: starting SANDBOX/program: No such file or directory"
+    - given:
+        - ln -s "$(command -v git)" program
+        - rmdir repository
+      takes:
+        remote: origin
+        branch: main
+      refuses: "running git check-ref-format in SANDBOX/repository: SANDBOX/program ended with exit status: 128: fatal: cannot change to 'SANDBOX/repository': No such file or directory"

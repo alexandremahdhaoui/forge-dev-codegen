@@ -71,6 +71,17 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
         Ok(())
     }
 
+{{- if .Tools }}
+
+    pub fn answer(&self, input: &Input) -> super::tools::Answer {
+        self.screen.recorded(self.perform(input, true))
+    }
+
+    pub fn answer_preview(&self, input: &Input) -> super::tools::Answer {
+        self.screen.recorded(self.preview(input))
+    }
+{{- end }}
+
     fn show(&self, input: &Input) -> Result<Box<dyn CheckedChanges>, DriverError> {
         let checked = self.controller.check(input).map_err(|error| self.explain(error))?;
 
@@ -110,6 +121,9 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
 
     fn explain(&self, error: ChangesError) -> DriverError {
         self.keep(&error.kept);
+{{- if .Tools }}
+        self.screen.remember_the_end(error.is_unfinished());
+{{ end }}
         self.screen.error(None, &error)
     }
 }

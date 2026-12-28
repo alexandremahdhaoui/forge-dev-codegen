@@ -44,6 +44,26 @@
       takes:
         path: private/set
       answers: "file 0644 hello"
+- name: a file or a directory that the user cannot read is refused with the reason of the system
+  calls:
+    - given:
+        - "mkdir -p directory/set/deep"
+        - "printf hello > directory/set/deep/file"
+        - "chmod 0 directory/set/deep/file"
+      takes:
+        path: set
+      refuses: "opening SANDBOX/directory/set/deep/file: Permission denied (os error 13)"
+    - given:
+        - "chmod 0644 directory/set/deep/file"
+        - "chmod 0600 directory/set/deep"
+      takes:
+        path: set
+      refuses: "inspecting SANDBOX/directory/set/deep/file: Permission denied (os error 13)"
+    - given:
+        - "chmod 0700 directory/set/deep"
+      takes:
+        path: set
+      answers: "deep/file 0644 hello"
 - name: a symlink below the path is refused
   calls:
     - given:

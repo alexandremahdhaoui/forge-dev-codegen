@@ -1,0 +1,104 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+const allowedFormat = "SSH SIGNATURE"
+
+var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
+
+func gitFetch(ctx context.Context, program, repository string, request runtypes.GitFetch) (string, error) {
+	g, err := newGit(program, repository)
+	if err != nil {
+		return "", err
+	}
+
+	if err := refuseAnOption(request.Remote); err != nil {
+		return "", err
+	}
+
+	branch, err := g.branch(ctx, request.Branch)
+	if err != nil {
+		return "", err
+	}
+
+	fetched := "refs/remotes/" + request.Remote + "/" + request.Branch
+	if err := g.inTheTerminal(ctx, "fetch", "--quiet", request.Remote, "+"+branch+":"+fetched); err != nil {
+		return "", err
+	}
+
+	if request.AllowedSigners != nil {
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, fetched, *request.AllowedSigners); err != nil {
+			return "", err
+		}
+	}
+
+	return g.commit(ctx, fetched)
+}
+
+func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, fetched, signers string) error {
+	commits, err := g.text(ctx, "rev-list", fetched, "--not", "HEAD")
+	if err != nil {
+		return err
+	}
+
+	verify := append(slices.Clone(refuseOtherFormats), "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit")
+
+	for commit := range strings.FieldsSeq(commits) {
+		_, failed := g.bytes(ctx, append(slices.Clone(verify), commit)...)
+		if failed == nil {
+			continue
+		}
+
+		reason, err := anotherFormat(ctx, g, commit)
+		if err != nil {
+			return err
+		}
+
+		if reason == nil {
+			reason = failed
+		}
+
+		return fmt.Errorf("no allowed key signed the commit %s of %s: %w", commit, fetched, reason)
+	}
+
+	return nil
+}
+
+func anotherFormat(ctx context.Context, g git, commit string) (reason, err error) {
+	content, err := g.bytes(ctx, "cat-file", "commit", commit)
+	if err != nil {
+		return nil, err
+	}
+
+	for line := range strings.Lines(string(content)) {
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			break
+		}
+
+		if !strings.HasPrefix(line, "gpgsig") {
+			continue
+		}
+
+		parts := strings.Split(line, "-----BEGIN ")
+		if format := strings.TrimRight(parts[len(parts)-1], "-"); format != allowedFormat {
+			return fmt.Errorf("the commit carries a %s, and only an %s counts", format, allowedFormat), nil
+		}
+
+		return nil, nil
+	}
+
+	return errors.New("the commit carries no signature"), nil
+}
+{{ end -}}

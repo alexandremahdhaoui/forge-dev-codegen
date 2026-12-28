@@ -20,10 +20,16 @@ var _ = template.Must(templates.Parse(`
 {{- define "screen" -}}
 {{ .Header }}
 
+{{ if .Tools -}}
+use std::cell::RefCell;
+{{ end -}}
 {{ if .Changes -}}
 use std::collections::HashMap;
 {{ end -}}
 use std::io::Write;
+{{ if .Tools }}
+use super::zz_generated_tools::{without_secrets, Answer};
+{{- end }}
 {{ if .Changes }}
 use crate::types::run::ShownChange;
 {{ end }}
@@ -36,7 +42,21 @@ pub struct Screen {
 {{- if .Changes }}
     reads_a_secret: bool,
 {{- end }}
+{{- if .Tools }}
+    record: Option<RefCell<Record>>,
+{{- end }}
 }
+{{- if .Tools }}
+
+#[derive(Default)]
+struct Record {
+{{- if .Changes }}
+    changes: Vec<String>,
+    is_unfinished: bool,
+{{- end }}
+    warnings: Vec<String>,
+}
+{{- end }}
 
 impl Screen {
     pub fn new(read: Option<Vec<String>>) -> Self {
@@ -49,10 +69,58 @@ impl Screen {
 {{- if .Changes }}
             reads_a_secret,
 {{- end }}
+{{- if .Tools }}
+            record: None,
+{{- end }}
+        }
+    }
+{{- if .Tools }}
+
+    pub fn for_an_agent(self) -> Self {
+        Self {
+            record: Some(RefCell::default()),
+            ..self
         }
     }
 
+    pub fn answer(&self, answer: Answer) -> Answer {
+        Ok(without_secrets(answer?, &|text| self.hide(text)))
+    }
+{{- if .Changes }}
+
+    pub fn recorded(&self, ended: Result<(), DriverError>) -> Answer {
+        let record = self.record.as_ref().map(RefCell::take).unwrap_or_default();
+
+        let Err(DriverError(reason)) = ended else {
+            return Ok(serde_json::json!({"changes": record.changes, "warnings": record.warnings}));
+        };
+
+        let mut lines = vec![reason];
+
+        if record.is_unfinished && !record.changes.is_empty() {
+            lines.push("The command stopped during these changes:".to_string());
+            lines.extend(record.changes);
+        }
+
+        lines.extend(record.warnings);
+
+        Err(lines.join("\n"))
+    }
+
+    pub fn remember_the_end(&self, is_unfinished: bool) {
+        if let Some(record) = &self.record {
+            record.borrow_mut().is_unfinished = is_unfinished;
+        }
+    }
+{{- end }}
+{{- end }}
+
     pub fn print(&self, text: impl std::fmt::Display) -> Result<(), DriverError> {
+{{- if .Tools }}
+        if self.record.is_some() {
+            return Ok(());
+        }
+{{ end }}
         let text = self.hide(&text.to_string());
 {{- if .Formatted }}
 
@@ -77,13 +145,25 @@ impl Screen {
 
     pub fn warn(&self, text: Option<String>) {
         if let Some(text) = text {
+{{- if .Tools }}
+            if let Some(record) = &self.record {
+                record.borrow_mut().warnings.push(self.hide(&text));
+                return;
+            }
+{{ end }}
             eprintln!("{}", self.hide(&text));
         }
     }
 
-    pub fn error(&self, action: Option<&str>, error: &dyn std::error::Error) -> DriverError {
+    pub fn error(&self, action: Option<&str>, error: &(dyn std::error::Error + 'static)) -> DriverError {
         let mut parts: Vec<String> = action.into_iter().map(str::to_string).collect();
         let mut source = Some(error);
+{{- if .Tools }}
+
+        if self.record.is_some() {
+            parts.extend(declared_type(error).map(str::to_string));
+        }
+{{- end }}
 
         while let Some(current) = source {
             parts.push(current.to_string());
@@ -96,6 +176,12 @@ impl Screen {
 
     pub fn show(&self, change: &ShownChange) -> Result<(), DriverError> {
         if change.is_announcement() {
+{{- if .Tools }}
+            if self.record.is_some() {
+                self.warn(Some(printable(&self.hide(&change.action))));
+                return Ok(());
+            }
+{{ end }}
             return self.write(&[&printable(&self.hide(&change.action)), "\n"].concat());
         }
 
@@ -143,7 +229,12 @@ impl Screen {
             }
         }
 
-        self.write(&[&lines.join("\n"), "\n"].concat())
+{{ if .Tools }}        if let Some(record) = &self.record {
+            record.borrow_mut().changes.push(lines.join("\n"));
+            return Ok(());
+        }
+
+{{ end }}        self.write(&[&lines.join("\n"), "\n"].concat())
     }
 
     pub fn ask(&self, count: usize) -> Result<(), DriverError> {
@@ -200,6 +291,15 @@ impl Screen {
             .map_err(|error| self.error(Some("writing the output"), &error))
     }
 }
+{{- if .Tools }}
+
+fn declared_type(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    std::iter::successors(Some(error), |error| error.source())
+        .find_map(|error| error.downcast_ref::<crate::controller::ControllerError>())
+        .map(crate::controller::ControllerError::error_type)
+        .filter(|error_type| ![{{ quote internalError }}, {{ quote unavailable }}].contains(error_type))
+}
+{{- end }}
 {{- if .Changes }}
 
 const MOST_COMPARED_PAIRS: usize = 1_000_000;

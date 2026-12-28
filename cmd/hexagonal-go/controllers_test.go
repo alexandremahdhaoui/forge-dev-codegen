@@ -28,10 +28,10 @@ func TestAMistakeInTheControllersStandsAtItsLineOfThatFile(t *testing.T) {
 	)
 
 	for name, test := range map[string]struct{ program, cell, old, new, want string }{
-		"a login that asks another program": {
+		"a login through a missing client": {
 			"desk", commands, "controllers:\n  Mail:\n    ports:\n",
 			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: IdentityClient\n      rpc: VerifyTicket\n      request:\n        token: token\n      reply:\n        id: account_id\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  Mail:\n    ports:\n",
-			`controllers.yaml:79: login: the adapter client is not supported in Go programs yet, use secret`,
+			`controllers.yaml:82: login: declaring the client adapter of TicketVerifier: port "IdentityClient" is provided by no cell, the cells provide none`,
 		},
 		"a port without a kind": {
 			"desk", commands, "controllers:\n  Mail:\n    ports:\n", "controllers:\n  Mail:\n    ports:\n      - PostOffice\n",
@@ -48,6 +48,10 @@ func TestAMistakeInTheControllersStandsAtItsLineOfThatFile(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := goprogramtest.Copy(t, "../../demo/"+test.program)
+			if test.program == "desk" {
+				goprogramtest.Build(t, root)
+			}
+
 			if test.old != "" {
 				goprogramtest.Change(t, root, "controllers.yaml", test.old, test.new)
 			}

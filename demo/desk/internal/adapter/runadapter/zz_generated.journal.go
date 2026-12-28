@@ -43,6 +43,7 @@ const (
 	donePart  = "run.done"
 
 	privateMode = 0o600
+	readByUser  = 0o400
 	longestName = 255
 )
 
@@ -52,8 +53,13 @@ type fileChange struct {
 }
 
 type plan struct {
-	files []fileChange
-	shown []runtypes.ShownChange
+	stateDir string
+	files    []fileChange
+	shown    []runtypes.ShownChange
+	named    map[string]bool
+
+	record            *runtypes.FileContent
+	recorded, written map[place]recordedFile
 }
 
 type journalLog struct {
@@ -118,12 +124,12 @@ func currentFile(p place) (*runtypes.FileContent, error) {
 }
 
 func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.FileContent) error {
-	if slices.ContainsFunc(p.files, func(c fileChange) bool { return c.place.path() == target.path() }) {
-		return fmt.Errorf("two changes name %s", target)
+	if err := p.refuseASecondChange(target); err != nil {
+		return err
 	}
 
-	if wanted.Mode > 0o777 {
-		return fmt.Errorf("%o is no mode for %s", wanted.Mode, target)
+	if err := refuseAModeThatNoFileNeeds(target, wanted.Mode); err != nil {
+		return err
 	}
 
 	current, err := currentFile(target)
@@ -135,19 +141,49 @@ func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.
 		return fmt.Errorf("%s was edited in the meantime, start the command again", target)
 	}
 
-	if areEqual(current, &wanted) {
-		return nil
+	p.changeFile("", target, current, &wanted)
+
+	return nil
+}
+
+func (p *plan) refuseASecondChange(target place) error {
+	if p.named[target.path()] {
+		return fmt.Errorf("two changes name %s", target)
+	}
+
+	p.named[target.path()] = true
+
+	return nil
+}
+
+func refuseAModeThatNoFileNeeds(target place, mode uint32) error {
+	if mode > 0o777 {
+		return fmt.Errorf("%o is no mode for %s", mode, target)
+	}
+
+	if mode&readByUser == 0 {
+		return fmt.Errorf("the mode %04o does not let the owner read %s, choose a mode such as 0644", mode, target)
+	}
+
+	return nil
+}
+
+func (p *plan) changeFile(kind string, target place, current, wanted *runtypes.FileContent) {
+	if areEqual(current, wanted) {
+		return
 	}
 
 	action := "change"
-	if current == nil {
+
+	switch {
+	case current == nil:
 		action = "create"
+	case wanted == nil:
+		action = "remove"
 	}
 
-	p.shown = append(p.shown, runtypes.ShownChange{Action: action, Target: target.String(), Before: current, After: &wanted})
-	p.files = append(p.files, fileChange{place: target, old: current, new: &wanted})
-
-	return nil
+	p.shown = append(p.shown, runtypes.ShownChange{Action: action + kind, Target: target.String(), Before: current, After: wanted})
+	p.files = append(p.files, fileChange{place: target, old: current, new: wanted})
 }
 
 func (p *plan) finish() error {
@@ -178,7 +214,7 @@ func (p *plan) finish() error {
 
 	p.shown = append(directories, p.shown...)
 
-	return nil
+	return p.saveTheRecord()
 }
 
 func newRun() string { return fmt.Sprintf("%s-%d", tool, time.Now().UnixNano()) }
@@ -213,12 +249,12 @@ func (p *plan) log() (journalLog, error) {
 
 	for _, change := range p.files {
 		for _, directory := range directoriesAbove(change.place) {
-			seen, err := look(directory)
+			isThere, err := exists(directory)
 			if err != nil {
 				return log, err
 			}
 
-			if seen.exists {
+			if isThere {
 				break
 			}
 
@@ -292,12 +328,24 @@ func (j journal) recover() (runtypes.RunReport, error) {
 		}
 
 		kept, err := part.finish(*log)
-		*part.count, report.Kept = len(log.Files), kept
+		*part.count, report.Kept = j.numberOfChanges(*log), kept
 
 		return report, err
 	}
 
 	return report, nil
+}
+
+func (j journal) numberOfChanges(log journalLog) int {
+	count, record := 0, j.place(recordName).path()
+
+	for _, file := range log.Files {
+		if file.Place.path() != record {
+			count++
+		}
+	}
+
+	return count
 }
 
 func (j journal) refuseALogThatCannotBeRead() error {
@@ -312,9 +360,9 @@ func (j journal) refuseALogThatCannotBeRead() error {
 
 func (j journal) holdsAStoppedRun() (bool, error) {
 	for _, name := range []string{stagePart, swapPart, donePart} {
-		seen, err := look(j.place(name))
-		if seen.exists || err != nil {
-			return seen.exists, err
+		isThere, err := exists(j.place(name))
+		if isThere || err != nil {
+			return isThere, err
 		}
 	}
 
@@ -403,19 +451,19 @@ func (j journal) readLog(name string) (*journalLog, error) {
 
 	log := &journalLog{}
 	if err := json.Unmarshal(seen.content.Content, log); err != nil {
-		return nil, damaged(p, err)
+		return nil, damaged("log", p, err)
 	}
 
 	hasOtherVersion := log.Version != 0 && log.Version != journalVersion
 	hasOtherTool := log.Run != "" && !strings.HasPrefix(log.Run, tool+"-")
 
 	if hasOtherVersion || hasOtherTool {
-		return nil, fmt.Errorf("another version of %s wrote %s. Start the version that wrote the log", tool, p)
+		return nil, writtenByAnotherVersion("log", p)
 	}
 
 	asWritten, err := json.Marshal(log)
 	if err != nil || len(log.Files) == 0 || !bytes.Equal(asWritten, seen.content.Content) {
-		return nil, damaged(p, errors.New("a run never writes this text"))
+		return nil, damaged("log", p, errors.New("a run never writes this text"))
 	}
 
 	places := slices.Clone(log.Directories)
@@ -425,15 +473,19 @@ func (j journal) readLog(name string) (*journalLog, error) {
 
 	for _, logged := range places {
 		if _, err := newPlace(logged.Root, logged.Name); err != nil {
-			return nil, damaged(p, err)
+			return nil, damaged("log", p, err)
 		}
 	}
 
 	return log, nil
 }
 
-func damaged(log place, reason error) error {
-	return fmt.Errorf("%s is damaged. Compare each file that the log names with your copy, then delete the log: %w", log, reason)
+func writtenByAnotherVersion(record string, file place) error {
+	return fmt.Errorf("another version of %s wrote %s. Start the version that wrote the %s", tool, file, record)
+}
+
+func damaged(record string, file place, reason error) error {
+	return fmt.Errorf("%s is damaged. Compare each file that the %s names with your copy, then delete the %s: %w", file, record, record, reason)
 }
 
 func (j journal) stage(log journalLog, p *plan) error {
@@ -444,6 +496,10 @@ func (j journal) stage(log journalLog, p *plan) error {
 	}
 
 	for _, change := range p.files {
+		if change.new == nil {
+			continue
+		}
+
 		if err := writeNewFile(log.hidden(change.place), change.new.Mode, change.new.Content); err != nil {
 			return err
 		}
@@ -484,10 +540,13 @@ func (j journal) swap(log journalLog) error {
 	for _, file := range log.Files {
 		var err error
 
-		if file.Old == "" {
-			err = renameWithoutReplacing(log.hidden(file.Place), file.Place)
-		} else {
-			err = exchange(file.Place, log.hidden(file.Place))
+		switch hidden := log.hidden(file.Place); {
+		case file.Old == "":
+			err = renameWithoutReplacing(hidden, file.Place)
+		case file.New == "":
+			err = renameWithoutReplacing(file.Place, hidden)
+		default:
+			err = exchange(file.Place, hidden)
 		}
 
 		if err != nil {
@@ -650,22 +709,22 @@ func flipBack(file loggedFile, hidden place) error {
 }
 
 func flip(target, hidden place) error {
-	shown, err := look(target)
+	isShown, err := exists(target)
 	if err != nil {
 		return err
 	}
 
-	aside, err := look(hidden)
+	isAside, err := exists(hidden)
 	if err != nil {
 		return err
 	}
 
 	switch {
-	case shown.exists && aside.exists:
+	case isShown && isAside:
 		return exchange(target, hidden)
-	case shown.exists:
+	case isShown:
 		return renameWithoutReplacing(target, hidden)
-	case aside.exists:
+	case isAside:
 		return renameWithoutReplacing(hidden, target)
 	default:
 		return nil

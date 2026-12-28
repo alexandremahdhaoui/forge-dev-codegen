@@ -180,7 +180,9 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 {{- end }}
 {{- range $port := .Ports }}
 	var {{ .Var }} {{ .Type }}
-
+{{ if .ReadsSetting }}
+	{{ .Var }}, err = {{ template "adapter" index .Adapters 0 }}
+{{- else }}
 	switch config.{{ .Key }} {
 {{- range .Adapters }}
 	case {{ quote .Name }}:
@@ -189,11 +191,12 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 			return {{ $building.Before }}fmt.Errorf("reading the parameter {{ .Name }}: the time is not above 0"){{ $building.After }}
 		}
 {{ end }}
-		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}}{{ range .Needs }}, {{ . }}{{ end }})
+		{{ $port.Var }}, err = {{ template "adapter" . }}
 {{- end }}
 	default:
 		err = fmt.Errorf("unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret")
 	}
+{{- end }}
 
 	if err != nil {
 		return {{ $building.Before }}fmt.Errorf("building {{ .Name }}: %w", err){{ $building.After }}
@@ -212,6 +215,8 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 {{- end }}
 	{{ .Var }} := {{ .Package }}.New{{ if .IsPreview }}Preview{{ end }}({{ .Package }}.ControllerPorts{ {{- template "assignments" .Ports }}})
 {{- end }}
+
+{{- define "adapter" }}{{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}}{{ range .Needs }}, {{ . }}{{ end }}){{ end }}
 
 {{- define "assignments" }}{{ range $i, $a := . }}{{ if $i }}, {{ end }}{{ .Name }}: {{ .Value }}{{ end }}{{ end }}
 

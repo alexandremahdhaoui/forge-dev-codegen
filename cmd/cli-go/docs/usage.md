@@ -59,8 +59,7 @@ commands:
 ```
 
 `cli.yaml` names no language, so Rust and Go read the same keys. The guide of
-`cli-rust-clap` explains each key. The value `enabled: true` below `mcp` has Go
-code only.
+`cli-rust-clap` explains each key.
 
 A command with `formatting` prints the same text in both languages, letter by
 letter, for each of the formats `json`, `name`, `table` and `yaml`. `hexagonal-go`
@@ -81,7 +80,8 @@ name, the description and the parameters of the command.
 Both keys are required, and `mcp` holds no other key. The generator refuses
 `readOnly: true` on a command whose method carries `changes: true`. The
 generator also refuses `enabled: true` when the controller of the command uses
-the port kind `editFile`, because an agent has no editor and no terminal.
+the port kind `editFile`, because an agent has no editor and no terminal. A
+parameter or a setting with the name `mcp` is refused in a program with a tool.
 
 An agent also reads three hints about each tool. The generator works out the
 hints from the ports of the controller, and an unknown port gives the careful
@@ -113,12 +113,16 @@ writes a row into a store, the row is gone after the preview, and no event is se
   question. The permissions of the agent decide if the agent may call the tool.
   The answer holds each change below the key `changes`, with the same text as in
   the terminal. The key `warnings` holds each file that an earlier or a failed
-  run kept. An error with the text `The command stopped before its end` also holds
+  run kept, and each text that the controller announces. An error with the text `The command stopped before its end` also holds
   the list of changes. An error with the text `Nothing changed` or
   `Stopped: all changes were undone` holds no list.
 - Two changes at the same time do not wait long for each other. The second one can
   answer `Nothing changed: another run is active`, and the agent can call the tool
   again.
+- A canceled call never leaves half of its files changed. A program in Go stops the
+  reading at once, completes the files of a change that has begun, and starts no
+  further program. Before the version `2026-07-28` of the protocol, a program in Go
+  still answers a canceled call.
 - A command with `preview` answers the same list and changes nothing.
 - The input of a tool never names a secret parameter. The program reads the
   secret from its variable or from the config file, and a missing secret gives
@@ -141,7 +145,8 @@ writes a row into a store, the row is gone after the preview, and no event is se
 
 A command that changes something prints the list of changes and asks one
 question. The flag `--force` skips the question. A command with `preview` prints
-the list and changes nothing.
+the list and changes nothing. A list that removes files ends with their number,
+for example `2 files will be removed`.
 
 A command refuses an empty word in a list with exit code 1, as in `show a ""`.
 Without this rule, a script with an empty variable would run the command as if

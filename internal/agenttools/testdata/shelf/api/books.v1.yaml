@@ -1,0 +1,31 @@
+openapi: 3.1.0
+info:
+  title: Books API
+  version: 1.0.0
+paths:
+  /books/{title}:
+    get:
+      operationId: getBook
+      parameters:
+        - name: title
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The book
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookOfTheServer"
+components:
+  schemas:
+    BookOfTheServer:
+      type: object
+      required:
+        - price
+      properties:
+        price:
+          type: number
+          format: double

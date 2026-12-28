@@ -1,0 +1,5 @@
+name: shelf
+kind: cli
+description: Look up books
+wiring:
+  specPath: ./cli.yaml

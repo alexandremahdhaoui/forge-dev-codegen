@@ -20,6 +20,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -39,6 +40,7 @@ type commandView struct {
 	ExitCode   int
 	Formats    bool
 	SelectedBy *controllers.Field
+	Tool       *toolView
 }
 
 type cellView struct {
@@ -46,12 +48,19 @@ type cellView struct {
 	Changes   bool
 	Commands  []commandView
 	Formatted []controllers.Type
+	Tools     []toolView
+	Answers   []answerView
 }
 
-func viewOf(declared []commands.Command, program controllers.Spec) cellView {
+func viewOf(declared []commands.Command, tool cellmanifest.Tool, program controllers.Spec) (cellView, error) {
 	v := cellView{Header: header, Changes: program.Changes()}
+	answers := answerWriter{program: program}
 
 	for _, c := range declared {
+		if err := v.addTool(c, declared, tool); err != nil {
+			return cellView{}, err
+		}
+
 		if c.Preview != "" || c.Method.Changes {
 			continue
 		}
@@ -65,6 +74,10 @@ func viewOf(declared []commands.Command, program controllers.Spec) cellView {
 			List:       c.Method.Answer != nil && c.Method.Answer.Kind == controllers.List,
 			ExitCode:   c.ExitCode,
 			Formats:    c.Formatting != nil,
+		}
+
+		if c.IsTool() {
+			view.Tool = answers.addAnswerTo(&v.Tools[len(v.Tools)-1], c.Method.Answer)
 		}
 
 		for _, t := range c.Formatted {
@@ -85,7 +98,9 @@ func viewOf(declared []commands.Command, program controllers.Spec) cellView {
 		v.Commands = append(v.Commands, view)
 	}
 
-	return v
+	v.Answers = answers.written
+
+	return v, nil
 }
 
 func printedLine(line *commands.Line) *lineView {

@@ -17,7 +17,6 @@ package cligo
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"go/format"
 	"maps"
@@ -32,7 +31,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -223,7 +221,7 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 
 		command := commandView{
 			Name: c.Name, Pascal: goname.Exported(c.Name), Package: goname.Word(c.Controller.Name) + "controller",
-			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: isTool(c),
+			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: c.IsTool(),
 		}
 		imports[module+"/internal/controller/"+command.Package] = true
 
@@ -269,22 +267,12 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 	return v, nil
 }
 
-func isTool(c commands.Command) bool { return c.MCP != nil && c.MCP.Enabled }
-
 func (v *view) addTool(c commands.Command, declared []commands.Command, tool cellmanifest.Tool) error {
-	if !isTool(c) {
+	if !c.IsTool() {
 		return nil
 	}
 
-	called := c
-
-	for _, other := range declared {
-		if other.Name == c.Preview {
-			called = other
-		}
-	}
-
-	schema, err := schemaOf(called, tool)
+	schema, err := c.InputOfTheTool(declared, tool)
 	if err != nil {
 		return err
 	}
@@ -301,49 +289,6 @@ func goFormat(format string) string {
 	}
 
 	return strings.Join(parts, "%v")
-}
-
-func schemaOf(c commands.Command, tool cellmanifest.Tool) (string, error) {
-	properties, required := map[string]any{}, []string{}
-
-	for _, name := range c.Listed {
-		parameter := tool.Parameters[name]
-		if parameter["x-secret"] == true {
-			continue
-		}
-
-		property := map[string]any{"x-flag": program.FlagName(name)}
-
-		for _, key := range []string{"additionalProperties", "default", "description", "enum", "items", "minLength", "type"} {
-			if value, given := parameter[key]; given {
-				property[key] = value
-			}
-		}
-
-		if text, isText := property["default"].(string); isText && strings.Contains(text, "{") {
-			delete(property, "default")
-		}
-
-		if parameter["default"] == nil {
-			required = append(required, name)
-		}
-
-		properties[name] = property
-	}
-
-	slices.Sort(required)
-
-	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
-	if len(required) > 0 {
-		schema["required"] = required
-	}
-
-	text, err := json.Marshal(schema)
-	if err != nil {
-		return "", fmt.Errorf("writing the input of the tool %q: %w", c.Name, err)
-	}
-
-	return string(text), nil
 }
 
 func emit(v view, tool cellmanifest.Tool) ([]File, error) {

@@ -18,9 +18,15 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{"quote": configgen.Quote}).Parse(`
+var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{
+	"quote": configgen.Quote, "snake": rustname.Snake,
+	"internalError": func() string { return controllers.InternalError.Type },
+	"unavailable":   func() string { return controllers.Unavailable.Type },
+}).Parse(`
 {{- define "driver" -}}
 {{ .Header }}
 
@@ -29,14 +35,16 @@ var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{"qu
 {{ if .Formatted }}pub mod zz_generated_data;
 {{ end }}pub mod zz_generated_program;
 pub mod zz_generated_screen;
-{{ if .Commands }}
+{{ if .Tools }}pub mod zz_generated_tools;
+{{ end }}{{ if .Commands }}
 use std::sync::Arc;
 {{ end }}
 {{ if .Changes }}pub use zz_generated_changes as changes;
 {{ end }}pub use zz_generated_command_line as command_line;
 pub use zz_generated_program as program;
 pub use zz_generated_screen as screen;
-{{ if .Commands }}
+{{ if .Tools }}pub use zz_generated_tools as tools;
+{{ end }}{{ if .Commands }}
 use zz_generated_screen::{DriverError, Screen};
 {{ end }}
 {{- $changes := .Changes }}
@@ -119,6 +127,18 @@ impl {{ .Pascal }}Driver {
 {{ end }}
         Ok({{ if .ExitCode }}if answer.is_empty() { 0 } else { {{ .ExitCode }} }{{ else }}0{{ end }})
     }
+{{- $command := . }}
+{{- with .Tool }}
+
+    pub fn answer(&self{{ if $command.Input }}, input: {{ $command.Input }}{{ end }}) -> tools::Answer {
+        {{ if .Answer }}let answer = {{ end }}self
+            .controller
+            .{{ $command.Method }}({{ if $command.Input }}input{{ end }})
+            .map_err(|error| self.screen.error(None, &error).to_string())?;
+
+        self.screen.answer({{ if .Answer }}tools::answer_of_the_tool_{{ .Snake }}(answer){{ else }}tools::record([]){{ end }})
+    }
+{{- end }}
 }
 {{ end }}
 {{- end -}}

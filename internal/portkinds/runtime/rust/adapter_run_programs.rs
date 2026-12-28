@@ -16,11 +16,23 @@ const DEFAULT_DIRECTORIES: &str = "/bin:/usr/bin";
 #[derive(Default)]
 pub struct Programs {
     lock: Option<File>,
+    print_to_stderr: bool,
 }
 
 impl Programs {
-    pub fn that_hold(lock: File) -> Self {
-        Self { lock: Some(lock) }
+    pub fn that_hold(lock: File, print_to_stderr: bool) -> Self {
+        Self {
+            lock: Some(lock),
+            print_to_stderr,
+        }
+    }
+
+    pub fn visible_output(&self) -> Stdio {
+        if self.print_to_stderr {
+            std::io::stderr().into()
+        } else {
+            Stdio::inherit()
+        }
     }
 
     pub fn command<S: AsRef<OsStr>>(&self, program: &Path, arguments: &[S]) -> Result<Command, Cause> {

@@ -214,7 +214,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"an exit code that says nothing":            {greets, strings.Replace(greets, "greet", "list", 1) + "    exitCodeWhenPrinted: 0\n", `command "greet": exitCodeWhenPrinted is 0, the codes are 1 to 125, because 0 means the same as no key and a shell uses the others itself`},
 		"a preview that also lists parameters":      {greets, "    preview: write\n", `command "greet": it carries preview, so everything else than the description and mcp comes from the command "write"`},
 		"a preview that also calls a method":        {lists, "    preview: write\n", `command "greet": it carries preview, so everything else than the description and mcp comes from the command "write"`},
-		"a tool for agents":                         {greets, greets + "    mcp:\n      enabled: true\n      readOnly: true\n", `command "greet": mcp says enabled: true, and cli-rust-clap writes no tool for agents yet, write enabled: false`},
+		"a tool for agents without its crate":       {greets, greets + "    mcp:\n      enabled: true\n      readOnly: true\n", `a tool for agents needs the crates serde_json`},
 		"a port of a command":                       {lists, lists + "    ports:\n      - GreetingStore\n", `command "greet": unknown key "ports", ` + commandKeys},
 		"an error of the commands":                  {"commands:", "errors:\n  noName: a\ncommands:", `unknown key "errors", ` + documentKeys},
 		"an unknown key of the document":            {"parameters:\n  homeDir", "version: 1\nparameters:\n  homeDir", `unknown key "version", ` + documentKeys},

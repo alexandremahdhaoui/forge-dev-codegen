@@ -36,7 +36,22 @@ const mostComparedPairs = 1_000_000
 
 type samePair struct{ old, new int }
 
+func (s *Screen) announce(text string) error {
+	shown := printable(s.hide(text))
+	if s.record != nil {
+		s.warn(shown)
+
+		return nil
+	}
+
+	return s.write(shown + "\n")
+}
+
 func (s *Screen) show(change runtypes.ShownChange) error {
+	if change.IsAnnouncement() {
+		return s.announce(change.Action)
+	}
+
 	lines := []string{printable(s.hide(change.Action + " " + change.Target))}
 	before, after := s.lines(change.Before), s.lines(change.After)
 	same, isExact := sameLines(before, after)

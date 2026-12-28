@@ -238,7 +238,7 @@ func TestARowThatRustCannotReadIsRefused(t *testing.T) {
 
 		for want, row := range map[string]storestypes.ChatLine{
 			`putting chat_line "line-1": encoding chat_line "line-1": the field mood: it is "", and the values are ["calm" "very-loud"]`: withoutAMood,
-			`encoding chat_line "k` + "\ufffd" + `": invalid UTF-8 in a text`:                                                            wrongKey,
+			`encoding chat_line "k\xFF": invalid UTF-8 in a text`:                                                                        wrongKey,
 			`encoding chat_line "line-2": invalid UTF-8 in a text`:                                                                       wrongName,
 			`encoding chat_line "line-3": invalid UTF-8 in a text`:                                                                       wrongText,
 		} {

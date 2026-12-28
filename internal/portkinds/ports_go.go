@@ -93,6 +93,10 @@ func (p Port) goMethods(types string) []goMethod {
 			return goSchemaOf(types, schema).Name
 		}
 
+		if setting, held := p.settings[name]; held {
+			return setting.Go
+		}
+
 		return name
 	}
 
@@ -158,10 +162,16 @@ func (p Port) GoFiles(place GoPlace) ([]File, error) {
 
 func (p Port) GoAdapters() []cellmanifest.Adapter {
 	adapters := make([]cellmanifest.Adapter, 0, len(p.adapters))
+	settings := map[string]string{}
+
+	for setting, held := range p.settings {
+		settings[goname.Exported(setting)] = held.exprInGo()
+	}
+
 	for _, adapter := range p.adapters {
 		adapters = append(adapters, cellmanifest.Adapter{
 			Name: rustname.AdapterName(p.Name, adapter.kind), Type: goname.Exported(adapter.kind), Module: "adapter",
-			Implements: p.Name, Config: adapter.config, Fallible: true,
+			Implements: p.Name, Config: adapter.config, Settings: settings, Fallible: true,
 		})
 	}
 

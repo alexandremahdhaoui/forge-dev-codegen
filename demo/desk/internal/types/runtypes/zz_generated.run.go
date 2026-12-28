@@ -72,12 +72,20 @@ func (WriteFileChange) isAChange() {}
 
 type Change interface{ isAChange() }
 
+type Announcement struct{ Text string }
+
+func (Announcement) isAChange() {}
+
 type ShownChange struct {
 	Action string
 	Target string
 	Before *FileContent
 	After  *FileContent
 }
+
+func (a Announcement) Shown() ShownChange { return ShownChange{Action: a.Text} }
+
+func (c ShownChange) IsAnnouncement() bool { return c.Target == "" }
 
 type RunReport struct {
 	TakenBack int

@@ -1,0 +1,30 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+type reason struct{ number unix.Errno }
+
+func (r reason) Error() string {
+	text := r.number.Error()
+
+	return fmt.Sprintf("%s%s (os error %d)", strings.ToUpper(text[:1]), text[1:], int(r.number))
+}
+
+func (r reason) Unwrap() error { return r.number }
+
+func reasonOf(err error) error {
+	var number unix.Errno
+	if errors.As(err, &number) {
+		return reason{number: number}
+	}
+
+	return err
+}

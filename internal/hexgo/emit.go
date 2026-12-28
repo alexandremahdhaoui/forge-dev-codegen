@@ -27,7 +27,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -110,10 +109,6 @@ func generate(opts Options) ([]File, error) {
 	spec, err := controllers.Go.Read(opts.SrcDir)
 	if err != nil {
 		return nil, err
-	}
-
-	if err := refuseBlocksWithoutGoCode(spec); err != nil {
-		return nil, refusal.In(refusal.Controllers, err)
 	}
 
 	if err := refuseMissingClients(spec, opts.Cells); err != nil {
@@ -217,14 +212,6 @@ func (w *writer) planOf(opts Options, wiring program.Wiring) (program.Plan, erro
 	})
 }
 
-func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
-	if spec.Login != nil && slices.Contains(spec.Login.Adapters, crateports.ClientAdapterKind) {
-		return refusal.At(fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret"), "login", "adapters")
-	}
-
-	return nil
-}
-
 func (w *writer) packageOf(place string) string { return w.module + "/" + place }
 
 func (w *writer) typesPackage() string { return goname.Word(w.binary) + "types" }
@@ -313,26 +300,6 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 	}
 
 	return nil
-}
-
-func (w *writer) addLogin() error {
-	if w.spec.Login == nil {
-		return nil
-	}
-
-	verifier, err := crateports.TicketVerifier(portkinds.Go, w.spec.Login.Adapters)
-	if err != nil {
-		return fmt.Errorf("login: %w", err)
-	}
-
-	if err := w.addKindPort(verifier); err != nil {
-		return fmt.Errorf("login: %w", err)
-	}
-
-	return w.render(path.Join(controllerPlace(controllers.Authentication), filePrefix+"controller.go"), "authentication.go.tmpl", map[string]string{
-		"Header": header, "Types": w.packageOf(w.typesPlace()), "Subject": w.typesPackage(), "Verifier": w.packageOf(adapterPlace(crateports.TicketVerifierPort)),
-		"LoginRefused": w.fieldsOf(controllers.LoginRefused),
-	})
 }
 
 func (w *writer) addFunctions() error {

@@ -21,6 +21,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -461,6 +462,75 @@ func compareTheClientsWithoutAServer(t *testing.T, inGo, inRust *program) {
 	for _, url := range []string{"http://" + programtest.FreeAddress(t), "no address", "", "ftp://127.0.0.1", "http://[::1", "http://127.0.0.1:99999"} {
 		calls := call("findNote", "1").then(call("writeNote", "1")).then(call("watchPlaces"))
 		compared.check(t, fmt.Sprintf("the address %q", url), inGo.ask(t, url, calls), inRust.ask(t, url, calls))
+	}
+}
+
+func onlyTheTimeLimitEndsAConnectionOfAClient(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	silent := programtest.SilentServer(t)
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+
+		client := dial(t, p.players)
+		if _, err := io.WriteString(client, request("GET", "/places/a", "")); err != nil {
+			t.Fatal(err)
+		}
+
+		if limit := programtest.LimitOfTheConnection(t, p.process.Pid, silent); limit != longerThanEachHiddenLimit {
+			t.Errorf("a connection of the %s client ends after %s without an answer, want %s", p.language, limit, longerThanEachHiddenLimit)
+		}
+
+		_ = client.Close()
+	}
+}
+
+func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	refused := func(status, errorType string) string {
+		return answer(status, `{"type":"`+errorType+`","message":"a text of the login server"}`)
+	}
+
+	remove := "DELETE /notes/a HTTP/1.1\r\nhost: a\r\nconnection: close\r\nauthorization: Bearer the/ticket\r\n\r\n"
+
+	for name, test := range map[string]struct{ answer, want string }{
+		"a person":                          {answer("200 OK", `{"name":"linus"}`), "noteIsUnknown"},
+		"an answer of another form":         {answer("200 OK", `{"name":1}`), "internalError"},
+		"a refused ticket":                  {refused("401 Unauthorized", "loginRefused"), "loginRefused"},
+		"a ticket that is not valid":        {refused("400 Bad Request", "requestNotValid"), "loginRefused"},
+		"a refusal of the login server":     {refused("403 Forbidden", "personIsBlocked"), "loginRefused"},
+		"a login server with no place left": {refused("503 Service Unavailable", "unavailable"), "unavailable"},
+		"a login server with another path":  {refused("404 Not Found", "pathNotFound"), "internalError"},
+		"a login server that needs a login": {refused("401 Unauthorized", "loginMissing"), "internalError"},
+		"a login server that never answers": {silence, "internalError"},
+	} {
+		told, pause := map[*program]string{}, time.Duration(0)
+		if test.answer == silence {
+			pause = time.Second
+		}
+
+		for _, p := range []*program{inGo, inRust} {
+			server := startFake(t, pause, test.answer)
+			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, "--places-client-time-limit=1500ms")
+			told[p] = send(t, p.notes, remove) + server.requests()
+
+			if !strings.Contains(told[p], `\"type\":\"`+test.want+`\"`) {
+				t.Errorf("%s: the %s program tells %s, want the type %s", name, p.language, told[p], test.want)
+			}
+
+			printed := string(must(os.ReadFile(p.stderr)))
+			if strings.Contains(printed, "the/ticket") {
+				t.Errorf("%s: the %s program prints the ticket\n%s", name, p.language, printed)
+			}
+		}
+
+		if told[inGo] != told[inRust] {
+			t.Errorf("%s\nGo   %s\nRust %s", name, told[inGo], told[inRust])
+		}
+
+		t.Log(name + ": " + told[inGo])
 	}
 }
 

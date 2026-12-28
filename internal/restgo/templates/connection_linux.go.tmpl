@@ -1,0 +1,28 @@
+{{ .Header }}
+
+//go:build linux
+
+package {{ .Package }}
+
+import (
+	"errors"
+	"math"
+	"syscall"
+	"time"
+)
+
+const tcpUserTimeout = 18
+
+func endWithoutAnAnswerAfter(limit time.Duration) func(network, address string, connection syscall.RawConn) error {
+	milliseconds := int(min(limit.Milliseconds(), math.MaxInt32))
+
+	return func(_, _ string, connection syscall.RawConn) error {
+		var refused error
+
+		err := connection.Control(func(socket uintptr) {
+			refused = syscall.SetsockoptInt(int(socket), syscall.IPPROTO_TCP, tcpUserTimeout, milliseconds)
+		})
+
+		return errors.Join(err, refused)
+	}
+}

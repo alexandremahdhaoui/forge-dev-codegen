@@ -555,7 +555,7 @@ and its adapters. A declaration has the keys `kind`, `name`, `adapters` and
 
 | Kind | Port | Adapters |
 |---|---|---|
-| `countUp` | returns the next number, starts at one and never fails | `memory` |
+| `countUp` | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again | `memory` |
 | `createUuid` | `create` returns a new uuid of version 4 as a text and never fails | `system` returns random uuids and needs the crate `uuid` with the feature `v4`, `memory` returns `00000000-0000-4000-8000-000000000001` first and counts up |
 | `readClock` | `now` returns the current instant, and `elapsed` returns the time since an instant | `system` reads the clock of the machine, `memory` starts at a configured moment and moves one step for each call |
 | `readConfig` | `get` returns the value of one entry of the block `settings` and never fails | `setting` |
@@ -1113,6 +1113,7 @@ stderr.
 | 4194304 bytes | gRPC server | a call with a longer message gets the code `OutOfRange` | one line |
 | 2 times `openRequests` | gRPC server | more calls on one connection wait in the client | only the library knows this, no log line |
 | 16384 bytes | gRPC server | a call with more bytes of headers is refused | only the library knows this, no log line |
+| 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
 | 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
@@ -1126,14 +1127,15 @@ stderr.
 | 60 seconds | adapter `jwks` | a token is still valid for this time after its end, because two clocks can differ | nothing is dropped, no log line |
 | 10 MB | adapter `jwks` in Go | the adapter refuses a larger set of keys | the cause of the error |
 | 2048 and 8192 bits | adapter `jwks` in Go | the adapter refuses a token when the RSA key of its signature is shorter than 2048 bits or longer than 8192 bits | the caller gets an error that says that the signature does not match the key |
-| 100 and 200 milliseconds | client for REST or gRPC in Rust | the client repeats a call that only reads at most two times, after these pauses | the caller gets the error of the last call |
-| about 30 seconds | event stream of a REST client in Rust | the client notices a server that does not answer any more after `timeLimit`, but not earlier than this time | one line |
+| 100 and 200 milliseconds | client for REST, and client for gRPC in Rust | the client repeats a call that only reads at most two times, after these pauses | the caller gets the error of the last call |
+| about 30 seconds | event stream of a REST client | the client notices a server that does not answer any more after `timeLimit`, but not earlier than this time | one line |
 | 60 seconds and 5 seconds | metrics and spans | the program sends metrics and spans to the collector after these times | nothing is dropped, no log line |
 | 5 seconds | metrics at the end of a program | a program that stops waits at most this time for its last metrics, and then drops them. A shorter `timeLimit` of the collector ends the wait earlier | one line |
 | 2048 spans | spans | the program drops more spans that wait for the collector | one line |
 | 25 seconds and 2 seconds | tools of another program | a call fails after 25 seconds. A program that does not end after 2 more seconds is killed | the caller gets the error `TooSlow` |
 | 10,000,000 bytes | tools of another program and `readProgramOutput` | a larger answer or output is refused | the caller gets an error with this number |
 | 10 seconds | `readProgramOutput` | the program is stopped after this time | the caller gets an error with this time |
+| 10 seconds | `gitFetch` in Go | git is killed when it does not end in this time after Ctrl-C or SIGTERM | the caller gets an error with the signal |
 
 ## Errors on request
 

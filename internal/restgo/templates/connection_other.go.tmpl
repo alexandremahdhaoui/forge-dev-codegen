@@ -1,0 +1,14 @@
+{{ .Header }}
+
+//go:build !linux
+
+package {{ .Package }}
+
+import (
+	"syscall"
+	"time"
+)
+
+func endWithoutAnAnswerAfter(time.Duration) func(network, address string, connection syscall.RawConn) error {
+	return nil
+}

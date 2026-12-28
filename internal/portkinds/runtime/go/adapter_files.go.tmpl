@@ -92,7 +92,7 @@ func openDirectory(p place) (*os.File, error) {
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("opening the directory %s: %w", texts.Quoted(p.Root), err)
+		return nil, fmt.Errorf("opening the directory %s: %w", texts.Quoted(p.Root), reasonOf(err))
 	}
 
 	directory := os.NewFile(uintptr(open), p.Root)
@@ -126,12 +126,12 @@ func openBelow(directory *os.File, reached place, part string) (*os.File, error)
 	case errors.Is(err, unix.ENOENT):
 		return nil, nil
 	case !errors.Is(err, unix.ENOTDIR) && !errors.Is(err, unix.ELOOP):
-		return nil, fmt.Errorf("opening %s: %w", reached, err)
+		return nil, fmt.Errorf("opening %s: %w", reached, reasonOf(err))
 	}
 
 	var facts unix.Stat_t
 	if err := unix.Fstatat(int(directory.Fd()), part, &facts, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return nil, fmt.Errorf("inspecting %s: %w", reached, err)
+		return nil, fmt.Errorf("inspecting %s: %w", reached, reasonOf(err))
 	}
 
 	return nil, inTheWay(reached, kindOf(uint32(facts.Mode)), "directory")
@@ -146,24 +146,46 @@ func openParent(p place) (*os.File, error) {
 	return directory, err
 }
 
-func look(p place) (found, error) {
+func inspect(p place) (*os.File, unix.Stat_t, error) {
+	var facts unix.Stat_t
+
 	directory, err := openDirectory(p.directory())
+	if directory == nil || err != nil {
+		return nil, facts, err
+	}
+
+	err = unix.Fstatat(int(directory.Fd()), p.leaf(), &facts, unix.AT_SYMLINK_NOFOLLOW)
+	if err == nil {
+		return directory, facts, nil
+	}
+
+	_ = directory.Close()
+
+	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENAMETOOLONG) {
+		return nil, facts, nil
+	}
+
+	return nil, facts, fmt.Errorf("inspecting %s: %w", p, reasonOf(err))
+}
+
+func exists(p place) (bool, error) {
+	directory, _, err := inspect(p)
+	if directory == nil || err != nil {
+		return false, err
+	}
+
+	_ = directory.Close()
+
+	return true, nil
+}
+
+func look(p place) (found, error) {
+	directory, facts, err := inspect(p)
 	if directory == nil || err != nil {
 		return found{}, err
 	}
 
 	defer func() { _ = directory.Close() }()
-
-	var facts unix.Stat_t
-
-	err = unix.Fstatat(int(directory.Fd()), p.leaf(), &facts, unix.AT_SYMLINK_NOFOLLOW)
-	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENAMETOOLONG) {
-		return found{}, nil
-	}
-
-	if err != nil {
-		return found{}, fmt.Errorf("inspecting %s: %w", p, err)
-	}
 
 	seen := found{exists: true, kind: kindOf(uint32(facts.Mode)), number: uint64(facts.Ino), owner: facts.Uid}
 	if seen.kind != "file" {
@@ -172,7 +194,7 @@ func look(p place) (found, error) {
 
 	open, err := unix.Openat(int(directory.Fd()), p.leaf(), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return found{}, fmt.Errorf("opening %s: %w", p, err)
+		return found{}, fmt.Errorf("opening %s: %w", p, reasonOf(err))
 	}
 
 	file := os.NewFile(uintptr(open), p.path())
@@ -181,11 +203,11 @@ func look(p place) (found, error) {
 
 	content, err := io.ReadAll(file)
 	if err != nil {
-		return found{}, fmt.Errorf("reading %s: %w", p, err)
+		return found{}, fmt.Errorf("reading %s: %w", p, reasonOf(err))
 	}
 
 	if err := unix.Fstat(open, &facts); err != nil {
-		return found{}, fmt.Errorf("inspecting %s: %w", p, err)
+		return found{}, fmt.Errorf("inspecting %s: %w", p, reasonOf(err))
 	}
 
 	seen.content = &runtypes.FileContent{Mode: uint32(facts.Mode) & 0o7777, Content: content}

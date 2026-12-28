@@ -31,8 +31,10 @@ const shortestLine = 8
 func Escape(text string) string {
 	var escaped strings.Builder
 
-	for _, letter := range text {
+	for at, letter := range text {
 		switch {
+		case letter == unicode.ReplacementChar && !strings.HasPrefix(text[at:], string(unicode.ReplacementChar)):
+			fmt.Fprintf(&escaped, `\x%02X`, text[at])
 		case letter == '"' || letter == '\\':
 			escaped.WriteRune('\\')
 			escaped.WriteRune(letter)

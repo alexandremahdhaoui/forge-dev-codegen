@@ -100,7 +100,7 @@ func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.La
 		return nil, err
 	}
 
-	names := []string{"client", "values"}
+	names := []string{"client", "connection_linux", "connection_other", "values"}
 	if slices.ContainsFunc(calls, func(c callView) bool { return c.Stream }) {
 		names = append(names, "events")
 	}

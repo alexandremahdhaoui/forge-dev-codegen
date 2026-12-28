@@ -34,7 +34,7 @@ func writeNewFile(p place, mode uint32, content []byte) error {
 
 	open, err := unix.Openat(int(parent.Fd()), p.leaf(), unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
-		return fmt.Errorf("creating %s: %w", p, err)
+		return fmt.Errorf("creating %s: %w", p, reasonOf(err))
 	}
 
 	file := os.NewFile(uintptr(open), p.path())
@@ -46,19 +46,19 @@ func fillFile(file *os.File, p place, mode uint32, content []byte) error {
 	half := len(content) / 2
 
 	if _, err := file.Write(content[:half]); err != nil {
-		return fmt.Errorf("writing %s: %w", p, err)
+		return fmt.Errorf("writing %s: %w", p, reasonOf(err))
 	}
 
 	if _, err := file.Write(content[half:]); err != nil {
-		return fmt.Errorf("writing %s: %w", p, err)
+		return fmt.Errorf("writing %s: %w", p, reasonOf(err))
 	}
 
 	if err := unix.Fchmod(int(file.Fd()), mode); err != nil {
-		return fmt.Errorf("setting the mode of %s: %w", p, err)
+		return fmt.Errorf("setting the mode of %s: %w", p, reasonOf(err))
 	}
 
 	if err := file.Sync(); err != nil {
-		return fmt.Errorf("syncing %s: %w", p, err)
+		return fmt.Errorf("syncing %s: %w", p, reasonOf(err))
 	}
 
 	return nil
@@ -73,7 +73,7 @@ func syncDirectory(directory place) error {
 	defer func() { _ = open.Close() }()
 
 	if err := open.Sync(); err != nil {
-		return fmt.Errorf("syncing %s: %w", directory, err)
+		return fmt.Errorf("syncing %s: %w", directory, reasonOf(err))
 	}
 
 	return nil
@@ -101,13 +101,13 @@ func renameWith(action string, from, to place, flags uint) error {
 	case errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOSYS), errors.Is(err, unix.ENOTSUP), errors.Is(err, unix.EOPNOTSUPP):
 		return fmt.Errorf("the file system of %s cannot %s files safely, move this target to another file system", from.directory(), action)
 	default:
-		return fmt.Errorf("changing %s to %s: %w", from, to, err)
+		return fmt.Errorf("changing %s to %s: %w", from, to, reasonOf(err))
 	}
 }
 
 func removeIfPresent(p place) error {
-	seen, err := look(p)
-	if !seen.exists || err != nil {
+	isThere, err := exists(p)
+	if !isThere || err != nil {
 		return err
 	}
 
@@ -123,7 +123,7 @@ func removeWith(p place, flags int) error {
 	defer func() { _ = parent.Close() }()
 
 	if err := unix.Unlinkat(int(parent.Fd()), p.leaf(), flags); err != nil {
-		return fmt.Errorf("removing %s: %w", p, err)
+		return fmt.Errorf("removing %s: %w", p, reasonOf(err))
 	}
 
 	return nil
@@ -138,15 +138,15 @@ func createDirectory(p place) error {
 	defer func() { _ = parent.Close() }()
 
 	if err := unix.Mkdirat(int(parent.Fd()), p.leaf(), 0o777); err != nil {
-		return fmt.Errorf("creating %s: %w", p, err)
+		return fmt.Errorf("creating %s: %w", p, reasonOf(err))
 	}
 
 	return nil
 }
 
 func removeDirectoryIfEmpty(p place) error {
-	seen, err := look(p)
-	if !seen.exists || err != nil {
+	isThere, err := exists(p)
+	if !isThere || err != nil {
 		return err
 	}
 

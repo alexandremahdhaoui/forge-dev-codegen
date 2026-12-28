@@ -1,0 +1,37 @@
+[workspace]
+
+[package]
+name = "desk"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "desk"
+path = "src/bin/zz_generated_desk.rs"
+
+[features]
+default = ["layer-main"]
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
+layer-controller = ["layer-port", "layer-controller-port"]
+layer-adapter = ["layer-port", "dep:rustix", "dep:sha2"]
+layer-driver = ["layer-controller-port", "dep:clap"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:serde-saphyr", "dep:tokio"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+clap = { version = "4", optional = true }
+rustix = { version = "1.1", features = ["fs", "process"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", optional = true }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = { version = "0.11", optional = true }
+thiserror = "2"
+tokio = { version = "1", features = ["full"], optional = true }
+
+[dev-dependencies]
+mockall = "0.15"
+
+[lints.rust]
+warnings = "deny"

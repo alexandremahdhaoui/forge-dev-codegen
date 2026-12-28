@@ -13,7 +13,10 @@
 # limitations under the License.
 
 crates:
-  system: []
+  system:
+    - golang.org/x/sys
+helpers:
+  - endings
 owns:
   - os.StartProcess
   - os/exec.Command

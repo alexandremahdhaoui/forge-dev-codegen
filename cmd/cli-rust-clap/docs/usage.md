@@ -432,6 +432,7 @@ argument `false`.
 | `zz_generated_data.rs` | the conversion of each answer with `formatting` |
 | `zz_generated_program.rs` | the types that describe the program to the parser |
 | `zz_generated_screen.rs` | the output, the question and the hiding of secrets |
+| `zz_generated_tools.rs` | the protocol and the list of the tools, in a program with a tool for agents |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
 A driver receives the trait of a controller and names no port and no adapter.
@@ -503,6 +504,37 @@ only the names of the variables.
 | 2 | the command line names something unknown or holds a word that is not valid UTF-8 |
 | `exitCodeWhenPrinted` | the command worked and printed at least one line |
 
+### Tools for agents
+
+A command with `enabled: true` below the key `mcp` is also a tool for an agent such
+as Claude Code. The agent starts the program with the flag `--mcp` and calls the
+tool through the protocol MCP, the Model Context Protocol:
+
+```sh
+claude mcp add memo -- memo --mcp
+```
+
+The guide of `cli-go` explains the keys, the hints, the answers and the errors. A
+program in Rust gives the same answers as a program in Go. These rules belong to
+Rust:
+
+- The file `zz_generated_tools.rs` contains the protocol. The program needs only the
+  crate `serde_json` for its tools, with the feature `float_roundtrip`.
+- The program speaks the version `2026-07-28` of the protocol and the four older
+  versions from `2024-11-05` to `2025-11-25`. An agent that asks for another version
+  gets an error with the list of these versions.
+- An agent can send several questions as one JSON list. The program then writes their
+  answers as one list, after the last tool of the list has ended.
+- Each call of a tool runs in its own thread, so a slow tool does not stop another
+  tool.
+- A canceled call gets no answer in any version of the protocol, and the tool still
+  completes its work. A program in Go does this differently, and the guide of `cli-go`
+  explains how.
+- The program ends when the agent closes the input and each running tool has its
+  end.
+- An answer that contains a number without a form in JSON, such as `NaN`, is an error
+  of the tool.
+
 ### What it refuses
 
 - an unknown key, a key without a value and a key that appears twice
@@ -524,9 +556,10 @@ only the names of the variables.
 - a parameter `homeDir` without `x-env: HOME`
 - an argument that the path of the config file depends on
 - the command names `serve` and `help`
-- `enabled: true` below the key `mcp`, because only the Go generator `cli-go`
-  writes tools for agents. The guide of `cli-go` explains the key
 - `readOnly: true` below `mcp` on a command that changes something
+- `enabled: true` below `mcp` on a command whose controller uses the port kind
+  `editFile`, because an agent has no editor and no terminal
+- a parameter or a setting with the name `mcp` in a program with a tool for agents
 
 ## A dispatcher
 

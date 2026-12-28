@@ -323,6 +323,8 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("clients and redirects to another server", func(t *testing.T) { compareTheRedirectsToAnotherServer(t, inGo, inRust) })
 	t.Run("clients without a server", func(t *testing.T) { compareTheClientsWithoutAServer(t, inGo, inRust) })
 	t.Run("programs with a client", func(t *testing.T) { compareProgramsWithAClient(t, inGo, inRust) })
+	t.Run("the connection of a client", func(t *testing.T) { onlyTheTimeLimitEndsAConnectionOfAClient(t, inGo, inRust) })
+	t.Run("a login through a client", func(t *testing.T) { compareTheLoginThroughAClient(t, inGo, inRust) })
 	t.Run("errors on request", func(t *testing.T) { compareTheInjection(t, inGo, inRust) })
 	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 }

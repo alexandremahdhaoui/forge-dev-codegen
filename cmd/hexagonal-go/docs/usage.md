@@ -103,6 +103,11 @@ A method with `changes: true` gets the argument `changes`. The method adds each
 change to the list, and the generated code performs the list after the answer
 of the user.
 
+A controller explains a dangerous change with `changes.Announce(TEXT)`. The
+command prints the text on its own line before the list, also with `--force` and
+in a preview. The text is no change, so a list with only such texts prints
+`Nothing to do`. An agent reads the text below the key `warnings`.
+
 ### Methods that only read
 
 A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets
@@ -122,7 +127,7 @@ ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field 
 |---|---|
 | store | `Get`, `GetBy...` and `Page...` |
 | feed of a store | `Subscribe` |
-| `ports.Reads` | each function, except the functions of `callEngineTool` and `readProgramOutput` |
+| `ports.Reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
 | `runConcreteFunctions` and `callTool` | none |
 | each other port with a kind, such as `readClock` | each function |
 
@@ -235,6 +240,32 @@ The adapter `secret` accepts one ticket. The settings are
 `ticketVerifierSecretSecret` for the ticket and `ticketVerifierSecretId` for the
 `Id` of the `Subject`. The secret needs at least 8 characters.
 
+The adapter `client` asks another program through a client cell. In this example
+the cell provides the port `IdentityClient`:
+
+```yaml
+login:
+  adapters:
+    - client
+    - secret
+  spec:
+    client:
+      port: IdentityClient
+      rpc: verifyTicket
+      request:
+        token: token
+      reply:
+        id: accountId
+```
+
+`rpc` is the `operationId` of the method. `request` maps each field of the request
+to `token`, and `reply` maps the field `id` of the `Subject` to a field of the
+answer. A program with both adapters chooses one of them with
+`ports.TicketVerifier.default` in `wiring.yaml`, for example
+`ticket_verifier_client`. The guide of `hexagonal-rust` describes how the errors of
+the other program become `loginRefused`, `unavailable` or `internalError`. The rules
+are the same in Go.
+
 The port kind `verifyToken` checks the token of another service, for example of a
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
 `secret` and `jwks`. The rules are the same in Go. The package of the port has an
@@ -285,10 +316,18 @@ A port kind is an adapter that the generator writes completely.
 | Kind | Setting | Does |
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
+| `readFiles` | `directory` | reads every file below the path with its path, its mode and its content |
+| `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
+| `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
+| `removeManagedFile` | `directory` | removes one file that the program wrote |
+| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
+| `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
+| `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
 | `createUuid` | none | creates a random uuid of version 4 |
 | `verifyToken` | `subject`, `jwks` | checks a token and returns its owner |
@@ -326,6 +365,39 @@ controllers:
 
 A controller calls `Clock.Now`, `Clock.Elapsed` and `Ids.Create`.
 
+A controller reads a value that an operator can change through `readConfig`. The
+key `setting` names the entry of `settings`, and this entry has the type, the
+default and the description:
+
+```yaml
+settings:
+  noteLimit:
+    type: integer
+    default: 80
+    description: Number of characters that a reader gets
+types:
+  Page:
+    text: string
+controllers:
+  Note:
+    ports:
+      - kind: readConfig
+        name: NoteLimit
+        adapters:
+          - setting
+        spec:
+          setting: noteLimit
+    methods:
+      show:
+        answer: Page
+```
+
+The controller calls `ports.NoteLimit.Get(ctx)`. The operator changes the value
+through the key `noteLimit`, and the port adds no other key. A string and an `enum`
+arrive as `string`, an integer as `int64` and a boolean as `bool`. A string with
+`format: duration` arrives as `int64` in milliseconds. The generator refuses a list,
+a map and the path of a directory or of a program by name.
+
 The other kinds belong to commands and use a setting of the program:
 
 ```yaml
@@ -358,9 +430,29 @@ command that changes something puts every file back before it starts. The progra
 stops when the log of the stopped run is damaged. The error names the log and
 says what to compare before you delete the log.
 
+`readFiles` answers `nil` when the directory is missing, and a list without an
+entry when the directory contains no file.
+
+`editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`, in
+the same way as git. The key `program` is a shell such as `sh`, because these
+variables can contain arguments, for example `code --wait`. The editor needs the
+terminal of the user, so give the command no key `mcp`.
+
+A managed file is a file that the program wrote with `writeManagedFile`. The file
+`written.json` in the state directory lists each managed file with its checksum and
+its `Owner`. The owner is a name that the controller chooses, for example the
+repository from which the file comes. `removeOtherManagedFiles` gets the known
+owners in `Owners`. The command stops when an installed file has another owner, and
+the error lists the files of this owner.
+
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
+
+`gitFetch` returns the hash of the newest commit of the branch and changes no file in
+the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
+every new commit needs a signature of one of these keys. The error names the first
+commit without an allowed signature. After Ctrl-C or SIGTERM git gets 10 seconds to end.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the
@@ -370,7 +462,7 @@ request to end lives up to 10 seconds longer.
 start. An exit code above 0 is an answer and no error. The port stops the program
 after 10 seconds or after 10000000 bytes of one output, and answers an error.
 
-`readFile`, `writeFile` and `readProgramOutput` need the library `golang.org/x/sys`, and
+The kinds for files and programs need the library `golang.org/x/sys`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
 needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
 library of a port kind.

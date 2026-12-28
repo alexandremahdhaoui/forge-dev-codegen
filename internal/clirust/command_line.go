@@ -81,6 +81,11 @@ const FORCE: &str = "force";
 {{- if .Formatted }}
 const OUTPUT: &str = "output";
 {{- end }}
+{{- if .Tools }}
+const TOOLS: &str = "mcp";
+
+pub const SERVE_TOOLS: &str = "--mcp";
+{{- end }}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Usage {
@@ -100,6 +105,12 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
         eprintln!("{}: unknown argument \"--\", see --help", program.name);
         return Err(2);
     }
+{{- if .Tools }}
+
+    if let Some(at) = place_of_the_tools(program, &arguments) {
+        return tools_with(program, &arguments, at);
+    }
+{{- end }}
 
     let parse = |usage| {
         let line = std::iter::once(program.name).chain(arguments.iter().map(String::as_str));
@@ -147,6 +158,44 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
 {{- end }}
     })
 }
+{{- if .Tools }}
+
+fn place_of_the_tools(program: &'static Program, words: &[String]) -> Option<usize> {
+    let mut at = 0;
+
+    while let Some(name) = words.get(at)?.strip_prefix("--") {
+        if name == TOOLS {
+            return Some(at);
+        }
+
+        at += if program.flags.iter().any(|flag| flag.name == name && !flag.switch) { 2 } else { 1 };
+    }
+
+    None
+}
+
+fn tools_with(program: &'static Program, words: &[String], at: usize) -> Result<Invocation, i32> {
+    if at + 1 < words.len() {
+        eprintln!(
+            "{}: --{TOOLS} takes no words behind it, put a flag of the whole tool in front of it",
+            program.name
+        );
+        return Err(2);
+    }
+
+    let matches = tool(program, Usage::Parsed)
+        .subcommand_required(false)
+        .arg_required_else_help(false)
+        .try_get_matches_from(std::iter::once(program.name).chain(words[..at].iter().map(String::as_str)))
+        .map_err(|error| explain(program, words, &error))?;
+
+    Ok(Invocation {
+        command: SERVE_TOOLS.to_string(),
+        arguments: program.flags.iter().flat_map(|flag| given(flag.name, &matches)).collect(),
+        ..Invocation::default()
+    })
+}
+{{- end }}
 {{- if .Formatted }}
 
 fn chosen_format(command: &Command, words: &clap::ArgMatches) -> String {
@@ -254,6 +303,15 @@ fn tool(program: &'static Program, usage: Usage) -> clap::Command {
         .arg_required_else_help(true)
         .disable_help_subcommand(true)
         .args(program.flags.iter().map(general))
+{{- if .Tools }}
+        .arg(
+            clap::Arg::new(TOOLS)
+                .long(TOOLS)
+                .help("Offer the commands to an agent through the protocol MCP")
+                .help_heading("General options")
+                .action(clap::ArgAction::SetTrue),
+        )
+{{- end }}
         .subcommands(program.commands.iter().map(|declared| command(declared, usage).args(program.flags.iter().map(general))))
 }
 

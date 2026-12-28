@@ -173,6 +173,10 @@ func ResolveClient(owner string, decl ClientDecl, provided []cellmanifest.Port, 
 		return ClientCall{}, clientRefusal(owner, "port %q serves no rpc %q, it serves %s", decl.Port, decl.Rpc, list(port.RpcNames()))
 	}
 
+	if rpc.Stream {
+		return ClientCall{}, clientRefusal(owner, "rpc %q of port %q answers a stream, and a login needs exactly one answer", decl.Rpc, decl.Port)
+	}
+
 	request, err := mapRequest(owner, decl, rpc.Request, sources)
 	if err != nil {
 		return ClientCall{}, err

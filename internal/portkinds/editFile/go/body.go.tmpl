@@ -1,0 +1,58 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const startTheEditor = `eval "${VISUAL:-${EDITOR:-vi}} \"\$1\""`
+
+func editFile(ctx context.Context, directory, shell string, request runtypes.EditFile) ([]byte, error) {
+	target, err := newPlace(directory, request.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := contentToEdit(target.path()); err != nil {
+		return nil, err
+	}
+
+	if err := refuseAMissingProgram(shell, ""); err != nil {
+		return nil, err
+	}
+
+	command := exec.CommandContext(context.WithoutCancel(ctx), shell, "-c", startTheEditor, "sh", target.path())
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+
+	err = runWithoutStoppingIt(command)
+
+	var ended *exec.ExitError
+	if errors.As(err, &ended) {
+		return nil, fmt.Errorf("the editor ended with %s, set VISUAL or EDITOR to choose another editor", endOf(ended.ProcessState))
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("starting the editor: %w", reasonOf(err))
+	}
+
+	return contentToEdit(target.path())
+}
+
+func contentToEdit(path string) ([]byte, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", texts.Quoted(path), reasonOf(err))
+	}
+
+	return content, nil
+}
+{{ end -}}
