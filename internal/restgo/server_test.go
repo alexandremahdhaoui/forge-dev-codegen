@@ -97,9 +97,11 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 			t.Parallel()
 
 			programtest.Server{
-				Prefix:  "GAME",
-				Hold:    hold,
-				Command: func() *exec.Cmd { return exec.Command(built.bin, append(settings(), "--driver-players=false")...) },
+				Prefix: "GAME",
+				Hold:   hold,
+				Command: func() *exec.Cmd {
+					return exec.Command(built.bin, append(settings(t.TempDir()), "--driver-players=false")...)
+				},
 			}.Check(t)
 		})
 	}
@@ -126,7 +128,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 
 			var stderr strings.Builder
 
-			command := exec.Command(built.bin, append(settings("--health-addr="+programtest.FreeAddress(t)), test.words...)...)
+			command := exec.Command(built.bin, append(settings(t.TempDir(), "--health-addr="+programtest.FreeAddress(t)), test.words...)...)
 			command.Stderr = &stderr
 
 			if err := command.Run(); err == nil || stderr.String() != test.want {
@@ -221,8 +223,12 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"a login without a time limit": {
-			"ports:\n  GoogleVerifier:\n    timeLimit: 10s\n", "",
+			"  GoogleVerifier:\n    timeLimit: 10s\n", "",
 			`port "GoogleVerifier" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier`,
+		},
+		"a server without a time limit for its metrics": {
+			"    default: observability_directory\n    timeLimit: 5s\n", "    default: observability_directory\n",
+			`port "Observability" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability`,
 		},
 		"a server without a limit of open requests": {
 			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",

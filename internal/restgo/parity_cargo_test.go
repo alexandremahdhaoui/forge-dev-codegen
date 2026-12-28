@@ -52,18 +52,20 @@ type program struct {
 	bin      string
 	stderr   string
 	process  *os.Process
+
+	observability string
 }
 
-func settings(more ...string) []string {
-	return append([]string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}, more...)
+func settings(observability string, more ...string) []string {
+	return append([]string{"--observability-directory-path=" + observability, "--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}, more...)
 }
 
 func (p *program) start(t *testing.T, more ...string) {
 	t.Helper()
 
-	p.health = programtest.FreeAddress(t)
+	p.health, p.observability = programtest.FreeAddress(t), t.TempDir()
 
-	command := exec.Command(p.bin, settings(more...)...)
+	command := exec.Command(p.bin, settings(p.observability, more...)...)
 	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}
 
 	p.stderr = filepath.Join(t.TempDir(), "stderr")
@@ -291,6 +293,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		}
 	})
 
+	t.Run("recorded requests", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
