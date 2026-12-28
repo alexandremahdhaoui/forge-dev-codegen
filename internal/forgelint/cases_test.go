@@ -61,6 +61,7 @@ const (
 	quotedTitle    = refuses + "    stderr: \"memo: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
 	noText         = refuses + "    stderr: \"memo: Nothing changed: the memo \\\"today\\\" has no text\\n\"\n"
 	refusesNoText  = "write_refuses_a_memo_without_a_text:\n  run:\n    - write\n    - --api-token=blue-key\n    - --text=\n  expect:\n" + noText
+	fridayInMemory = "    - friday\n    - --memos-storage=memory\n  expect:\n"
 	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memosStorage: memory\\ntitle: friday\\n\"\n"
 )
 
@@ -68,7 +69,7 @@ var filesOfTheDemo = []string{program, commands, cases, "src/driver/cli/forge-de
 
 type edit struct{ file, before, after string }
 
-var withoutTheArgument = edit{cases, "    - friday\n  expect:\n" + printsTheBank, "    - friday\n  expect:\n" + refuses}
+var withoutTheArgument = edit{cases, fridayInMemory + printsTheBank, fridayInMemory + refuses}
 
 func toolWith(t *testing.T, edits ...edit) string {
 	t.Helper()

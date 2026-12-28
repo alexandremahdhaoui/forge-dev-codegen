@@ -200,7 +200,7 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 		}
 	}
 
-	expect("stores: loading the configuration: resolving hotel_storage_sqlite_path when hotel_storage is sqlite: set it with --hotel-storage-sqlite-path, STORES_HOTEL_STORAGE_SQLITE_PATH or the config file\n", 1, "rest")
+	expect("stores: loading the configuration: resolving hotel_storage_sqlite_path when hotel_storage is sqlite: set it with --hotel-storage-sqlite-path, STORES_HOTEL_STORAGE_SQLITE_PATH or the config file: required config key has no value\n", 1, "rest")
 	expect("stores: building ChatLineStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret\n", 1, "rest", "--hotel-storage=postgres")
 	expect("", 0, "rest", "--hotel-storage-sqlite-path="+hotel)
 	expect("", 0, "file", "--records-storage-sqlite-path="+records)
