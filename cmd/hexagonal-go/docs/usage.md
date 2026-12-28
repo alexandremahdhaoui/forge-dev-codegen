@@ -327,6 +327,7 @@ A port kind is an adapter that the generator writes completely.
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 | `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
+| `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
 | `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
@@ -471,6 +472,11 @@ built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommi
 	Message: "Save the settings",
 })
 ```
+
+`gitBuildMerge` joins the commits `Ours` and `Theirs` and returns the merged commit
+like `gitBuildCommit`. The port answers the newer commit when it already contains the
+other one. A conflict is an error that names each file with a conflict, and the
+working directory stays without marks.
 
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
