@@ -256,6 +256,12 @@ func (c *LiveCheck) Faults(t *testing.T, metrics ...string) []string {
 	return slices.Compact(faults)
 }
 
+func isOwnErrorType(id string, finding map[string]any) bool {
+	context, _ := finding["context"].(map[string]any)
+
+	return id == "undefined_enum_variant" && context["attribute_key"] == "error.type"
+}
+
 func collect(value any, faults, metrics *[]string) {
 	switch held := value.(type) {
 	case []any:
@@ -267,7 +273,7 @@ func collect(value any, faults, metrics *[]string) {
 			*metrics = append(*metrics, fmt.Sprint(metric["name"]))
 		}
 
-		if id, isFinding := held["id"].(string); isFinding && held["level"] != nil && !slices.Contains(hints, id) {
+		if id, isFinding := held["id"].(string); isFinding && held["level"] != nil && !slices.Contains(hints, id) && !isOwnErrorType(id, held) {
 			*faults = append(*faults, fmt.Sprintf("%s: %v", id, held["message"]))
 		}
 

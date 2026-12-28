@@ -84,6 +84,7 @@ func TestWeaverFindsWhatTheListOfMeasurementsDoesNotName(t *testing.T) {
 		want string
 	}{
 		"a right metric":          {messageWith(metric, "{request}", known, method, scheme), ""},
+		"a status as error type":  {messageWith(metric, "{request}", known, method, scheme, attributeOf(7, "error.type", "501")), ""},
 		"a user id":               {messageWith(metric, "{request}", known, method, scheme, attributeOf(7, "userId", "ada")), "'userId' does not exist"},
 		"a missing attribute":     {messageWith(metric, "{request}", known, method), "'url.scheme'"},
 		"another unit":            {messageWith(metric, "s", known, method, scheme), "Unit"},
