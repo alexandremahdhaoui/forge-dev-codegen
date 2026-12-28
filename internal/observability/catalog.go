@@ -98,7 +98,7 @@ func groups() []group {
 	return []group{
 		{
 			MetricName: durationOfHTTPRequests, Instrument: histogram, Unit: seconds,
-			Brief: "The time from the begin of a REST request to the begin of its answer",
+			Brief: "The time from the start of a REST request to the start of its answer",
 			Attributes: []attribute{
 				present(operation), present("http.request.method"), present("url.scheme"),
 				presentWhen("http.route", "an operation has the path of the request"),
@@ -113,7 +113,7 @@ func groups() []group {
 		},
 		{
 			MetricName: durationOfCalls, Instrument: histogram, Unit: seconds,
-			Brief: "The time from the begin of a gRPC call to its answer",
+			Brief: "The time from the start of a gRPC call to its answer",
 			Attributes: []attribute{
 				present(operation), present("rpc.system.name"), present("rpc.method"),
 				presentWhen("rpc.status_code", "the server answered"),

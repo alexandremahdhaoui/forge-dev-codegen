@@ -56,7 +56,7 @@ groups:
     requirement_level:
       conditionally_required: the status is 500 or higher, or the request ended without
         an answer
-  brief: The time from the begin of a REST request to the begin of its answer
+  brief: The time from the start of a REST request to the start of its answer
   id: metric.http.server.request.duration
   instrument: histogram
   metric_name: http.server.request.duration

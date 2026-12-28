@@ -57,6 +57,7 @@ type LiveCheck struct {
 	command *exec.Cmd
 	report  bytes.Buffer
 	log     bytes.Buffer
+	ended   chan error
 }
 
 func download(address, checksum string) ([]byte, error) {
@@ -172,8 +173,19 @@ func portOf(address string) string {
 func Start(t *testing.T, measurements string) *LiveCheck {
 	t.Helper()
 
+	check, err := start(t, measurements)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return check
+}
+
+func start(t *testing.T, measurements string) (*LiveCheck, error) {
+	t.Helper()
+
 	receiver, admin := programtest.FreeAddress(t), programtest.FreeAddress(t)
-	check := &LiveCheck{URL: "http://" + receiver, admin: "http://" + admin}
+	check := &LiveCheck{URL: "http://" + receiver, admin: "http://" + admin, ended: make(chan error, 1)}
 
 	check.command = exec.Command(program(t), "registry", "live-check", "--registry", registryOf(t, measurements),
 		"--input-source", "otlp", "--otlp-grpc-address", "127.0.0.1", "--otlp-grpc-port", "0", "--otlp-http-port", portOf(receiver),
@@ -181,21 +193,32 @@ func Start(t *testing.T, measurements string) *LiveCheck {
 	check.command.Stdout, check.command.Stderr = &check.report, &check.log
 
 	if err := check.command.Start(); err != nil {
-		t.Fatal(err)
+		return nil, fmt.Errorf("starting weaver: %w", err)
 	}
+
+	go func() { check.ended <- check.command.Wait() }()
 
 	t.Cleanup(func() { _ = check.command.Process.Kill() })
 
-	for end := time.Now().Add(longestStart); ; time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(longestStart); ; {
 		answer, err := http.Get(check.admin + "/health")
 		if err == nil {
 			_ = answer.Body.Close()
 
-			return check
+			return check, nil
 		}
 
 		if time.Now().After(end) {
-			t.Fatalf("weaver does not listen after %s: %v", longestStart, err)
+			_ = check.command.Process.Kill()
+			ending := <-check.ended
+
+			return nil, fmt.Errorf("weaver does not listen after %s: %w\nweaver ended with %v\n%s", longestStart, err, ending, check.log.String())
+		}
+
+		select {
+		case err := <-check.ended:
+			return nil, fmt.Errorf("weaver ended before it listened: %v\n%s", err, check.log.String())
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 }
@@ -210,7 +233,7 @@ func (c *LiveCheck) Faults(t *testing.T, metrics ...string) []string {
 
 	_ = answer.Body.Close()
 
-	if err := c.command.Wait(); err != nil {
+	if err := <-c.ended; err != nil {
 		t.Fatalf("weaver ends with %v\n%s", err, c.log.String())
 	}
 
