@@ -14,7 +14,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json,State};
@@ -22,7 +23,8 @@ use axum::http::StatusCode;
 use axum::routing;
 use axum::Router;
 
-use crate::controller::{MemoController, ControllerError};
+use crate::controller::{MemoController, ControllerError, ObservabilityController};
+use crate::types::observability;
 use crate::types::request_ids::{with_ids, RequestIds};
 
 mod zz_generated_connection;
@@ -287,13 +289,68 @@ const OPERATIONS: [&str; 1] = [
     "createMemo",
 ];
 
-struct Started<const AT: usize>(RunningRequest);
+const ROUTES: [&str; 1] = [
+    "/memos",
+];
+
+struct ActiveRequest {
+    operation: &'static str,
+    method: String,
+    observability_controller: Arc<dyn ObservabilityController>,
+    now: fn() -> (SystemTime, Instant),
+    _running: RunningRequest,
+}
+
+impl ActiveRequest {
+    fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState) -> Self {
+        let active = Self {
+            operation,
+            method: method.to_string(),
+            observability_controller: state.observability_controller.clone(),
+            now: state.now,
+            _running: RunningRequest::new(operation, &state.running),
+        };
+
+        log_a_loss(operation, active.observability_controller.begin(&active.counted()));
+
+        active
+    }
+
+    fn counted(&self) -> observability::ActiveRequest {
+        observability::ActiveRequest {
+            time: (self.now)().0,
+            operation: self.operation,
+            method: self.method.clone(),
+        }
+    }
+}
+
+impl Drop for ActiveRequest {
+    fn drop(&mut self) {
+        log_a_loss(self.operation, self.observability_controller.end(&self.counted()));
+    }
+}
+
+fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
+    if let Err(error) = written {
+        eprintln!("losing metrics or traces of {operation}: {error:?}");
+    }
+}
+
+#[derive(Clone, Default)]
+struct ChosenRoute(Arc<OnceLock<usize>>);
+
+struct Started<const AT: usize>(ActiveRequest);
 
 impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(_: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        Ok(Self(RunningRequest::new(OPERATIONS[AT], &state.running)))
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
+        if let Some(chosen) = parts.extensions.get::<ChosenRoute>() {
+            let _ = chosen.0.set(AT);
+        }
+
+        Ok(Self(ActiveRequest::new(OPERATIONS[AT], &parts.method, state)))
     }
 }
 
@@ -302,6 +359,9 @@ struct HttpState {
     running: Running,
     open_requests: u32,
     free: Arc<tokio::sync::Semaphore>,
+    random_number: fn() -> u64,
+    now: fn() -> (SystemTime, Instant),
+    observability_controller: Arc<dyn ObservabilityController>,
     memo_controller: Arc<dyn MemoController>,
 }
 
@@ -318,23 +378,65 @@ impl HttpState {
 pub struct HttpDriver {
     config: HttpDriverConfig,
     state: HttpState,
-    random_number: fn() -> u64,
     listener: Option<tokio::net::TcpListener>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
     wrap: Option<fn(Router) -> Router>,
 }
 
-async fn with_request_ids(
-    random_number: fn() -> u64,
-    request: axum::extract::Request,
+struct RecordedRequest {
+    state: HttpState,
+    started_at: SystemTime,
+    started: Instant,
+    method: String,
+    route: ChosenRoute,
+    status: Option<StatusCode>,
+    ids: Arc<RequestIds>,
+}
+
+impl Drop for RecordedRequest {
+    fn drop(&mut self) {
+        let chosen = self.route.0.get();
+        let request = observability::Request {
+            started_at: self.started_at,
+            duration: (self.state.now)().1.saturating_duration_since(self.started),
+            operation: chosen.map(|at| OPERATIONS[*at]),
+            method: std::mem::take(&mut self.method),
+            route: chosen.map(|at| ROUTES[*at]),
+            status: self.status.map(|status| status.as_u16()),
+            trace_id: self.ids.trace_id.clone(),
+            span_id: self.ids.span_id.clone(),
+            parent_span_id: self.ids.parent_span_id.clone(),
+        };
+
+        log_a_loss(request.operation.unwrap_or("an unknown path"), self.state.observability_controller.record(&request));
+    }
+}
+
+async fn recorded(
+    state: HttpState,
+    mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let trace_parent = request
         .headers()
         .get("traceparent")
         .and_then(|sent| sent.to_str().ok());
-    let ids = Arc::new(RequestIds::after(trace_parent, random_number));
+    let ids = Arc::new(RequestIds::after(trace_parent, state.random_number));
+    let route = ChosenRoute::default();
+    let (started_at, started) = (state.now)();
+    let mut record = RecordedRequest {
+        state,
+        started_at,
+        started,
+        method: request.method().to_string(),
+        route: route.clone(),
+        status: None,
+        ids: ids.clone(),
+    };
+    request.extensions_mut().insert(route);
+
     let mut response = with_ids(Some(ids.clone()), next.run(request)).await;
+    record.status = Some(response.status());
 
     if let Ok(request_id) = ids.request_id.parse() {
         response.headers_mut().insert("x-request-id", request_id);
@@ -384,16 +486,24 @@ impl axum::extract::FromRequest<HttpState> for RequestText {
 }
 
 impl HttpDriver {
-    pub fn new(config: HttpDriverConfig, random_number: fn() -> u64, memo_controller: Arc<dyn MemoController>) -> Self {
+    pub fn new(
+        config: HttpDriverConfig,
+        random_number: fn() -> u64,
+        now: fn() -> (SystemTime, Instant),
+        memo_controller: Arc<dyn MemoController>,
+        observability_controller: Arc<dyn ObservabilityController>,
+    ) -> Self {
         Self {
             state: HttpState {
                 running: Running::default(),
                 open_requests: config.open_requests,
                 free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
+                random_number,
+                now,
+                observability_controller,
                 memo_controller,
             },
             config,
-            random_number,
             listener: None,
             stop: None,
             wrap: None,
@@ -488,11 +598,11 @@ impl HttpDriver {
             router = wrap(router);
         }
 
-        let random_number = self.random_number;
+        let state = self.state.clone();
 
         router = router
             .layer(axum::middleware::from_fn(with_an_end_after_an_unread_text))
-            .layer(axum::middleware::from_fn(move |request, next| with_request_ids(random_number, request, next)));
+            .layer(axum::middleware::from_fn(move |request, next| recorded(state.clone(), request, next)));
 
         let listener = self.listener.ok_or(HttpDriverError::NotBound {
             address: address.clone(),

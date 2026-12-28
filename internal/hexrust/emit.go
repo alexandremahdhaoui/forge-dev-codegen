@@ -279,7 +279,7 @@ func generate(opts Options, wiring program.Wiring) ([]File, error) {
 	for _, step := range []func() error{
 		w.addTypes, w.addTransaction, w.addStores, w.addKindPorts, w.addFunctions, w.addConcreteFunctions,
 		func() error { return w.addToolPorts(wiring.Binary) },
-		w.addRequestIDs, w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting,
+		w.addRequestIDs, w.addObservability, w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting,
 		func() error { return w.addLogin(clients) },
 		func() error { return w.addInjection(wiring) },
 		w.addControllers,

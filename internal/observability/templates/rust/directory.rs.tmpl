@@ -2,7 +2,7 @@
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, SystemTimeError, UNIX_EPOCH};
 
 use crate::port::observability::{Observability, ObservabilityError};
@@ -41,7 +41,7 @@ pub enum ObservabilityDirectoryError {
 }
 
 pub struct ObservabilityDirectoryConfig {
-    pub path: String,
+    pub path: PathBuf,
     pub service: String,
     pub version: String,
 }
@@ -88,14 +88,14 @@ struct SpanLine<'a> {
 
 impl ObservabilityDirectory {
     pub fn new(config: ObservabilityDirectoryConfig) -> Result<Self, ObservabilityDirectoryError> {
-        if config.path.is_empty() {
+        if config.path.as_os_str().is_empty() {
             return Err(ObservabilityDirectoryError::Empty);
         }
 
-        let directory = Path::new(&config.path);
+        let directory = config.path.as_path();
 
         create(directory).map_err(|source| ObservabilityDirectoryError::Create {
-            path: config.path.clone(),
+            path: directory.display().to_string(),
             source,
         })?;
 

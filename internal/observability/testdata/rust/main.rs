@@ -217,7 +217,7 @@ fn open(
     if time_limit.is_empty() {
         return Ok(Arc::new(ObservabilityDirectory::new(
             ObservabilityDirectoryConfig {
-                path: place.to_string(),
+                path: place.into(),
                 service,
                 version,
             },

@@ -28,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -539,6 +540,10 @@ func planDriver(p *plan, w *writer, name string, wired program.WiringDriver, pro
 		dp.Controllers = append(dp.Controllers, rustname.Snake(trait))
 	}
 
+	if dp.Traces {
+		dp.Controllers = append(dp.Controllers, rustname.Snake(observability.Controller))
+	}
+
 	p.Keys = append(p.Keys, specKey{
 		Key:         program.DriverEnabledKey(name),
 		Owner:       fmt.Sprintf("driver %q", name),
@@ -555,6 +560,10 @@ func planDriver(p *plan, w *writer, name string, wired program.WiringDriver, pro
 func planControllers(p *plan, w *writer, changesOf map[string]bool, imports map[string]bool) {
 	if _, needed := changesOf[rustname.Snake(authenticationController)]; needed {
 		p.addController(controllerPlan{Trait: authenticationController, Ports: []string{crateports.TicketVerifierPort}}, imports)
+	}
+
+	if _, needed := changesOf[rustname.Snake(observability.Controller)]; needed {
+		p.addController(controllerPlan{Trait: observability.Controller, Ports: []string{observability.Port}}, imports)
 	}
 
 	for _, c := range w.spec.Controllers {
@@ -588,7 +597,7 @@ func planControllers(p *plan, w *writer, changesOf map[string]bool, imports map[
 
 func (p *plan) addController(cp controllerPlan, imports map[string]bool) {
 	cp.Impl = cp.Trait + "WithPorts"
-	if cp.Trait == authenticationController {
+	if cp.Trait == authenticationController || cp.Trait == observability.Controller {
 		cp.Impl = cp.Trait + "Impl"
 	}
 
@@ -770,7 +779,7 @@ func planPort(
 		}
 
 		pp.Candidates = append(pp.Candidates, cp)
-		pp.ReadsSetting = len(byName[name].Adapter.Settings) > 0
+		pp.ReadsSetting = len(names) == 1 && len(byName[name].Adapter.Settings) > 0
 	}
 
 	if pp.ReadsSetting {

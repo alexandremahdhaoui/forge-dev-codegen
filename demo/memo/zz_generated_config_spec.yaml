@@ -117,6 +117,47 @@ components:
           - preview
           - write
           x-env: MEMO_MOOD
+        observability:
+          default: observability_collector
+          description: Which Observability adapter to build, one of observability_collector,
+            observability_directory
+          type: string
+          x-commands:
+          - serve
+          x-env: MEMO_OBSERVABILITY
+          x-flag: observability
+        observability_collector_time_limit:
+          default: 5s
+          description: Longest time of one call of observability_collector together
+            with all repeated calls
+          format: duration
+          type: string
+          x-commands:
+          - serve
+          x-env: MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT
+          x-flag: observability-collector-time-limit
+        observability_collector_url:
+          description: The url of the OpenTelemetry collector that receives metrics
+            and traces, such as http://collector:4318
+          type: string
+          x-commands:
+          - serve
+          x-env: MEMO_OBSERVABILITY_COLLECTOR_URL
+          x-flag: observability-collector-url
+          x-required-when:
+            equals: observability_collector
+            key: observability
+        observability_directory_path:
+          description: The directory that receives the files metrics.jsonl and traces.jsonl
+          minLength: 1
+          type: string
+          x-commands:
+          - serve
+          x-env: MEMO_OBSERVABILITY_DIRECTORY_PATH
+          x-flag: observability-directory-path
+          x-required-when:
+            equals: observability_directory
+            key: observability
         rest_addr:
           default: 127.0.0.1:0
           description: The host and port the http driver binds

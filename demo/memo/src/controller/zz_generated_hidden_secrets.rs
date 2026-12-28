@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use crate::controller::ControllerError;
 use crate::controller::MemoController;
+use crate::controller::ObservabilityController;
 use crate::controller::ShowController;
 use crate::controller::WriteController;
 use crate::types::draft::Draft;
@@ -146,6 +147,37 @@ impl WriteController for WriteControllerWithHiddenSecrets {
     fn save(&self, input: Draft, changes: &mut WriteChanges) -> Result<(), ControllerError> {
         self.controller
             .save(input, changes)
+            .map_err(|error| error.with_hidden(&self.secrets))
+    }
+}
+
+pub struct ObservabilityControllerWithHiddenSecrets {
+    controller: Arc<dyn ObservabilityController>,
+    secrets: HiddenSecrets,
+}
+
+impl ObservabilityControllerWithHiddenSecrets {
+    pub fn new(controller: Arc<dyn ObservabilityController>, secrets: HiddenSecrets) -> Self {
+        Self { controller, secrets }
+    }
+}
+
+impl ObservabilityController for ObservabilityControllerWithHiddenSecrets {
+    fn begin(&self, request: &crate::types::observability::ActiveRequest) -> Result<(), ControllerError> {
+        self.controller
+            .begin(request)
+            .map_err(|error| error.with_hidden(&self.secrets))
+    }
+
+    fn end(&self, request: &crate::types::observability::ActiveRequest) -> Result<(), ControllerError> {
+        self.controller
+            .end(request)
+            .map_err(|error| error.with_hidden(&self.secrets))
+    }
+
+    fn record(&self, request: &crate::types::observability::Request) -> Result<(), ControllerError> {
+        self.controller
+            .record(request)
             .map_err(|error| error.with_hidden(&self.secrets))
     }
 }
