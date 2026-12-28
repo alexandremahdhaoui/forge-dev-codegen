@@ -92,8 +92,8 @@ func TestANameThatDoesNotExistIsRefusedWithItsLine(t *testing.T) {
 			want: "forge-dev-codegen has no engine hexagonal-ruby",
 		},
 		"a port kind": {
-			text: "The kind `readFiles` reads a file.",
-			want: "readFiles is no port kind and no key of a generator, correct the name or list it under namesOfOtherRepositories",
+			text: "The kind `readFilez` reads a file.",
+			want: "readFilez is no port kind and no key of a generator, correct the name or list it under namesOfOtherRepositories",
 		},
 		"a key": {
 			text: "The key `layout.cellz` lists the cells.",
