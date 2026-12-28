@@ -1,0 +1,5 @@
+name: desk
+kind: cli
+description: Keep notes in files
+wiring:
+  specPath: ./cli.yaml

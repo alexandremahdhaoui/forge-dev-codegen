@@ -32,6 +32,7 @@ impl Impossible for RunProgramChange {
         let mut command = programs.command(&self.program, &self.request.arguments)?;
         command.envs(self.request.environment.iter().map(|variable| (&variable.name, &variable.value)));
         let status = command
+            .stdout(programs.visible_output())
             .status()
             .map_err(|error| Cause::of(format!("starting {}", self.program.display()), error))?;
         if status.success() {

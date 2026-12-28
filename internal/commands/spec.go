@@ -142,6 +142,10 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		mistakes = append(mistakes, inCommand(name, err))
 	}
 
+	if slices.ContainsFunc(s.Commands, Command.IsTool) {
+		mistakes = append(mistakes, refuseTheNameOfTheTools(d, program))
+	}
+
 	for _, c := range s.Commands {
 		called := c
 		if c.Preview != "" {

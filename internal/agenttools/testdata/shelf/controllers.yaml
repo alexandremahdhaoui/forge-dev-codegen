@@ -1,0 +1,34 @@
+types:
+  Book:
+    authors:
+      list: string
+    isLent: boolean
+    moods:
+      list:
+        list: Mood
+    note:
+      optional: string
+    price: number
+    shelves:
+      map:
+        optional: Place
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Place:
+    row: integer
+  Title:
+    title: string
+controllers:
+  Shelf:
+    ports:
+      - BooksClient
+    methods:
+      divide:
+        answer: Book
+      lookUp:
+        input: Title
+        answer: Book
+      panic: {}
+      rest: {}

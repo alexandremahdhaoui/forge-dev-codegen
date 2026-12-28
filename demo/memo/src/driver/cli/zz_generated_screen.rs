@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
+
 use crate::types::run::ShownChange;
 
 #[derive(Debug, thiserror::Error)]
@@ -51,7 +52,7 @@ impl Screen {
         }
     }
 
-    pub fn error(&self, action: Option<&str>, error: &dyn std::error::Error) -> DriverError {
+    pub fn error(&self, action: Option<&str>, error: &(dyn std::error::Error + 'static)) -> DriverError {
         let mut parts: Vec<String> = action.into_iter().map(str::to_string).collect();
         let mut source = Some(error);
 

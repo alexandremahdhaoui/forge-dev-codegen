@@ -1,0 +1,33 @@
+parameters:
+  title:
+    type: string
+    description: Title of the book
+commands:
+  divide:
+    description: Answer a number that JSON cannot write
+    calls: Shelf.divide
+    print: "{price}"
+    mcp:
+      enabled: true
+      readOnly: true
+  look-up:
+    description: Look up a book on the server
+    arguments:
+      - title
+    calls: Shelf.lookUp
+    print: "{price}"
+    mcp:
+      enabled: true
+      readOnly: true
+  panic:
+    description: Stop with a panic
+    calls: Shelf.panic
+    mcp:
+      enabled: true
+      readOnly: true
+  rest:
+    description: Do nothing
+    calls: Shelf.rest
+    mcp:
+      enabled: true
+      readOnly: true

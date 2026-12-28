@@ -20,10 +20,13 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const (
@@ -75,6 +78,74 @@ func readMCP(raw json.RawMessage) (*MCP, error) {
 	}
 
 	return mcp, errors.Join(mistakes...)
+}
+
+func (c Command) IsTool() bool { return c.MCP != nil && c.MCP.Enabled }
+
+func (c Command) InputOfTheTool(declared []Command, tool cellmanifest.Tool) (string, error) {
+	called := c
+
+	for _, other := range declared {
+		if other.Name == c.Preview {
+			called = other
+		}
+	}
+
+	properties, required := map[string]any{}, []string{}
+
+	for _, name := range called.Listed {
+		parameter := tool.Parameters[name]
+		if parameter["x-secret"] == true {
+			continue
+		}
+
+		property := map[string]any{"x-flag": program.FlagName(name)}
+
+		for _, key := range []string{"additionalProperties", "default", "description", "enum", "items", "minLength", "type"} {
+			if value, given := parameter[key]; given {
+				property[key] = value
+			}
+		}
+
+		if text, isText := property["default"].(string); isText && strings.Contains(text, "{") {
+			delete(property, "default")
+		}
+
+		if parameter["default"] == nil {
+			required = append(required, name)
+		}
+
+		properties[name] = property
+	}
+
+	slices.Sort(required)
+
+	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+
+	text, err := json.Marshal(schema)
+	if err != nil {
+		return "", fmt.Errorf("writing the input of the tool %q: %w", c.Name, err)
+	}
+
+	return string(text), nil
+}
+
+func refuseTheNameOfTheTools(d document, program controllers.Spec) error {
+	mistakes := []error{}
+
+	if _, taken := d.Parameters[mcpKey]; taken {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("parameter %q: the name is reserved, the generator adds the flag --%s to every program with a tool for agents", mcpKey, mcpKey), "parameters", mcpKey))
+	}
+
+	if _, taken := program.Settings.Properties[mcpKey]; taken {
+		err := fmt.Errorf("the setting %s of %s has the name of the flag --%s, which the generator adds to every program with a tool for agents, rename the setting", mcpKey, controllers.File, mcpKey)
+		mistakes = append(mistakes, refusal.In(refusal.Controllers, err, "settings", mcpKey))
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func (c Command) refuseAWrongPromise() error {

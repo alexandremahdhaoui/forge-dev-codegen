@@ -1,0 +1,4 @@
+name: shelf
+kind: rest
+openapi:
+  specPath: ../../../api/books.v1.yaml

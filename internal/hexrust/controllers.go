@@ -751,6 +751,8 @@ use std::error::Error;
 
 use crate::types::run::{RunReport, ShownChange};
 
+pub const UNFINISHED: &str = "The command stopped before its end";
+
 #[derive(Debug, thiserror::Error)]
 #[error("{result}")]
 pub struct ChangesError {
@@ -785,6 +787,10 @@ impl ChangesError {
             source: Box::new(source),
         }
     }
+
+    pub fn is_unfinished(&self) -> bool {
+        self.result == UNFINISHED
+    }
 }
 {{ end -}}
 
@@ -793,7 +799,7 @@ impl ChangesError {
 
 use std::sync::Arc;
 
-use crate::controller::changes::{ChangesError, CheckedChanges, StateController};
+use crate::controller::changes::{ChangesError, CheckedChanges, StateController, UNFINISHED};
 use crate::port::run::{CheckedRun, Run, RunError};
 use crate::types::run::{Change, RunReport, ShownChange};
 
@@ -808,7 +814,7 @@ impl From<RunError> for ChangesError {
         let (result, kept) = match &error {
             RunError::Busy | RunError::Refused { .. } => ("Nothing changed", Vec::new()),
             RunError::WentBack { report, .. } => ("Stopped", report.kept.clone()),
-            RunError::Stopped { .. } | RunError::NotSent { .. } => ("The command stopped before its end", Vec::new()),
+            RunError::Stopped { .. } | RunError::NotSent { .. } => (UNFINISHED, Vec::new()),
         };
 
         Self {

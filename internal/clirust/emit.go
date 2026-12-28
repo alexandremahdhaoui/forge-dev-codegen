@@ -23,7 +23,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -91,13 +90,18 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, fmt.Errorf("reading the commands: %w", err)
 	}
 
-	for _, c := range declared {
-		if c.MCP != nil && c.MCP.Enabled {
-			return nil, refusal.At(fmt.Errorf("command %q: mcp says enabled: true, and cli-rust-clap writes no tool for agents yet, write enabled: false", c.Name), "commands", c.Name, "mcp", "enabled")
+	v, err := viewOf(declared, tool, program)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(v.Tools) > 0 {
+		if err := portkinds.CheckCratesOf(root, "a tool for agents", []string{"serde_json"}); err != nil {
+			return nil, err
 		}
 	}
 
-	return emit(viewOf(declared, program), layout.Cell, tool)
+	return emit(v, layout.Cell, tool)
 }
 
 func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {
@@ -113,6 +117,10 @@ func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {
 
 	if len(v.Formatted) > 0 {
 		names["zz_generated_data.rs"] = "data"
+	}
+
+	if len(v.Tools) > 0 {
+		names["zz_generated_tools.rs"] = "tools"
 	}
 
 	files := make([]File, 0, len(names)+1)

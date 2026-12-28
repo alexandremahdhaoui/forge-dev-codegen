@@ -202,9 +202,11 @@ fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
         table: Arc::new(menu::adapter::table_formatter::TableFormatter::default()),
         yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
     }));
+    let driver = tool::DishesDriver::new(archive_controller, formatting, screen);
+
     let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
 
-    Ok(tool::DishesDriver::new(archive_controller, formatting, screen).run(format)?)
+    Ok(driver.run(format)?)
 }
 
 fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
@@ -220,7 +222,9 @@ fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
 
     let screen = tool::screen::Screen::new(None);
 
-    Ok(tool::GuestsDriver::new(menu_controller, screen).run()?)
+    let driver = tool::GuestsDriver::new(menu_controller, screen);
+
+    Ok(driver.run()?)
 }
 
 fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
@@ -242,9 +246,11 @@ fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
         table: Arc::new(menu::adapter::table_formatter::TableFormatter::default()),
         yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
     }));
+    let driver = tool::MenusDriver::new(archive_controller, formatting, screen);
+
     let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
 
-    Ok(tool::MenusDriver::new(archive_controller, formatting, screen).run(format)?)
+    Ok(driver.run(format)?)
 }
 
 fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {

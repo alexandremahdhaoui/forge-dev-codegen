@@ -410,9 +410,9 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
+    let driver = tool::changes::ChangesDriver::new(changes, state, screen);
 
-    tool::changes::ChangesDriver::new(changes, state, screen)
-        .preview(&input)?;
+    driver.preview(&input)?;
 
     Ok(0)
 }
@@ -478,7 +478,9 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     let screen = tool::screen::Screen::new(None);
     let input = memo::types::title::Title { title: config.title.clone() };
 
-    Ok(tool::ShowDriver::new(show_controller, state, screen).run(input)?)
+    let driver = tool::ShowDriver::new(show_controller, state, screen);
+
+    Ok(driver.run(input)?)
 }
 
 fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
@@ -502,9 +504,9 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
+    let driver = tool::changes::ChangesDriver::new(changes, state, screen);
 
-    tool::changes::ChangesDriver::new(changes, state, screen)
-        .perform(&input, force)?;
+    driver.perform(&input, force)?;
 
     Ok(0)
 }

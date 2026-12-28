@@ -34,7 +34,7 @@ it fills, then the library that fills it.
 |---|---|---|
 | cli-go | cli x go | the standard library, and the MCP Go SDK for the tools of agents |
 | cli-go-cobra | cli x go | github.com/spf13/cobra |
-| cli-rust-clap | cli x rust | clap, thiserror |
+| cli-rust-clap | cli x rust | clap, thiserror, and serde_json for the tools of agents |
 | cli-python-typer | cli x python | typer |
 | cli-typescript-commander | cli x typescript | commander |
 | rest-rust-axum | rest-api x rust | axum |

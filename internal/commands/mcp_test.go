@@ -139,6 +139,38 @@ controllers:
 	}
 }
 
+func TestTheNameOfTheFlagForAgentsIsReservedInAProgramWithATool(t *testing.T) {
+	const program = `
+settings:
+  mcp:
+    type: string
+    default: a
+    description: Text
+controllers:
+  Reader:
+    methods:
+      read: {}
+`
+
+	spec, err := controllers.Parse([]byte(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const tool = "    mcp:\n      enabled: true\n      readOnly: true\n"
+
+	_, err = parse([]byte("parameters:\n  mcp:\n    type: string\n    default: a\n    description: Text\ncommands:\n  read:\n    description: Read\n    calls: Reader.read\n"+tool), "hotel", spec)
+
+	for _, want := range []string{
+		`parameter "mcp": the name is reserved, the generator adds the flag --mcp to every program with a tool for agents`,
+		`the setting mcp of controllers.yaml has the name of the flag --mcp, which the generator adds to every program with a tool for agents, rename the setting`,
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
 func TestAWrongReadOnlyNamesTheMethodAndWhatItDoes(t *testing.T) {
 	const program = `
 settings:

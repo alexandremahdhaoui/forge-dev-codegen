@@ -59,8 +59,7 @@ commands:
 ```
 
 `cli.yaml` names no language, so Rust and Go read the same keys. The guide of
-`cli-rust-clap` explains each key. The value `enabled: true` below `mcp` has Go
-code only.
+`cli-rust-clap` explains each key.
 
 A command with `formatting` prints the same text in both languages, letter by
 letter, for each of the formats `json`, `name`, `table` and `yaml`. `hexagonal-go`
@@ -81,7 +80,8 @@ name, the description and the parameters of the command.
 Both keys are required, and `mcp` holds no other key. The generator refuses
 `readOnly: true` on a command whose method carries `changes: true`. The
 generator also refuses `enabled: true` when the controller of the command uses
-the port kind `editFile`, because an agent has no editor and no terminal.
+the port kind `editFile`, because an agent has no editor and no terminal. A
+parameter or a setting with the name `mcp` is refused in a program with a tool.
 
 An agent also reads three hints about each tool. The generator works out the
 hints from the ports of the controller, and an unknown port gives the careful

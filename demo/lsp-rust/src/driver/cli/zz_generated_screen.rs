@@ -16,6 +16,7 @@
 
 use std::io::Write;
 
+
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub struct DriverError(String);
@@ -54,7 +55,7 @@ impl Screen {
         }
     }
 
-    pub fn error(&self, action: Option<&str>, error: &dyn std::error::Error) -> DriverError {
+    pub fn error(&self, action: Option<&str>, error: &(dyn std::error::Error + 'static)) -> DriverError {
         let mut parts: Vec<String> = action.into_iter().map(str::to_string).collect();
         let mut source = Some(error);
 

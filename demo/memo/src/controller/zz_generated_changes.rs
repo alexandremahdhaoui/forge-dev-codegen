@@ -18,6 +18,8 @@ use std::error::Error;
 
 use crate::types::run::{RunReport, ShownChange};
 
+pub const UNFINISHED: &str = "The command stopped before its end";
+
 #[derive(Debug, thiserror::Error)]
 #[error("{result}")]
 pub struct ChangesError {
@@ -51,5 +53,9 @@ impl ChangesError {
             kept: Vec::new(),
             source: Box::new(source),
         }
+    }
+
+    pub fn is_unfinished(&self) -> bool {
+        self.result == UNFINISHED
     }
 }
