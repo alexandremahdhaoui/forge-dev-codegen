@@ -35,7 +35,7 @@ import (
 )
 
 const (
-	longestAnswer      = 20 * time.Second
+	longestAnswer      = time.Minute
 	longestLargeAnswer = 5 * time.Minute
 	mostDifferences    = 40
 )

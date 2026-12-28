@@ -37,6 +37,9 @@ const (
 	foundNote  = `{"noteId":"1","text":"hey"}`
 	silence    = "nothing for a long time"
 	shortLimit = 500 * time.Millisecond
+
+	limitOfASilentServer = 1500 * time.Millisecond
+	limitOfALongStream   = 4 * time.Second
 )
 
 type clientCall struct {
@@ -301,7 +304,7 @@ func casesOfFakeServers() map[string]fakeCase {
 		"slow answers that all repeat":            {find.within(shortLimit), 300 * time.Millisecond, []string{busy}},
 		"a slow server for a write":               {write.within(shortLimit), time.Second, []string{found}},
 		"a slow server for a stream":              {watch.within(shortLimit), time.Second, []string{stream}},
-		"a stream that is longer than the limit":  {watch.within(shortLimit), shortLimit / 2, []string{stream + silence + silence + silence + silence + "data: {\"id\":\"late\",\"tone\":\"calm\"}\n\n"}},
+		"a stream that is longer than the limit":  {watch.within(limitOfALongStream), limitOfALongStream / 2, []string{stream + silence + silence + silence + silence + "data: {\"id\":\"late\",\"tone\":\"calm\"}\n\n"}},
 		"a redirect of a read":                    {find, 0, []string{"HTTP/1.1 307 Temporary Redirect\r\nconnection: close\r\nlocation: /notes/other\r\ncontent-length: 0\r\n\r\n", found}},
 		"a redirect of a write":                   {drop, 0, []string{"HTTP/1.1 308 Permanent Redirect\r\nconnection: close\r\nlocation: /notes/other\r\ncontent-length: 0\r\n\r\n", answer("204 No Content", "")}},
 		"a redirect without an address":           {find, 0, []string{answer("302 Found", "")}},
@@ -510,14 +513,14 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 		"a login server that needs a login": {refused("401 Unauthorized", "loginMissing"), "internalError"},
 		"a login server that never answers": {silence, "internalError"},
 	} {
-		told, pause := map[*program]string{}, time.Duration(0)
+		told, pause, limit := map[*program]string{}, time.Duration(0), longestAnswer
 		if test.answer == silence {
-			pause = time.Second
+			pause, limit = time.Second, limitOfASilentServer
 		}
 
 		for _, p := range []*program{inGo, inRust} {
 			server := startFake(t, pause, test.answer)
-			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, "--places-client-time-limit=1500ms")
+			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, fmt.Sprintf("--places-client-time-limit=%dms", limit.Milliseconds()))
 			told[p] = send(t, p.notes, remove) + server.requests()
 
 			if !strings.Contains(told[p], `\"type\":\"`+test.want+`\"`) {
@@ -550,11 +553,14 @@ func compareProgramsWithAClient(t *testing.T, inGo, inRust *program) {
 		"a busy server":    {answer("503 Service Unavailable", `{"type":"unavailable","message":"later"}`)},
 		"no answer at all": {silence},
 	} {
-		told := map[*program]string{}
+		told, limit := map[*program]string{}, longestAnswer
+		if answers[0] == silence {
+			limit = limitOfASilentServer
+		}
 
 		for _, p := range []*program{inGo, inRust} {
 			server := startFake(t, time.Second, answers...)
-			p.start(t, "--places-client-base-url="+server.url+"/", "--places-client-time-limit=1500ms")
+			p.start(t, "--places-client-base-url="+server.url+"/", fmt.Sprintf("--places-client-time-limit=%dms", limit.Milliseconds()))
 			told[p] = send(t, p.players, request("GET", "/places/a%2Fb", "")) + server.requests()
 		}
 

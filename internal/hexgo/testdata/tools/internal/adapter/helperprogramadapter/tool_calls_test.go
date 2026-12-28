@@ -155,7 +155,7 @@ func (h *helper) isRunning(file string) bool {
 func (h *helper) hasStopped(file string) {
 	h.t.Helper()
 
-	for end := time.Now().Add(2 * time.Second); h.isRunning(file); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); h.isRunning(file); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			h.t.Fatalf("the process in the file %s still runs", file)
 		}

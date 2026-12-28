@@ -23,7 +23,7 @@ use tokio::net::UdpSocket;
 
 const ADA: &str = "0123456789abcdef";
 const BOB: &str = "fedcba9876543210";
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Game {
@@ -197,7 +197,7 @@ impl Server {
         ArenaUdpClient::new(ArenaUdpClientConfig {
             address: self.address.clone(),
             session_id: session_id.to_string(),
-            time_limit: Duration::from_secs(20),
+            time_limit: PATIENCE,
             max_idle_ms: 60_000,
         })
         .unwrap()

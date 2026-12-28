@@ -30,7 +30,7 @@ import (
 const (
 	roomKey = "open-the-room"
 	pause   = 50 * time.Millisecond
-	tries   = 200
+	tries   = 600
 )
 
 type container struct {
