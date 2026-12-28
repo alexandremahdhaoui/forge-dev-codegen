@@ -167,7 +167,10 @@ fn attributes_of_the_call(call: &Call) -> Attributes {
     let mut attributes = Attributes::from([
         ("operation", text(call.operation.unwrap_or("unknown"))),
         ("rpc.system.name", text("grpc")),
-        ("rpc.method", text(call.method.as_deref().unwrap_or("_OTHER"))),
+        (
+            "rpc.method",
+            text(call.method.as_deref().unwrap_or("_OTHER")),
+        ),
     ]);
 
     match call.status {
