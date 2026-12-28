@@ -151,10 +151,11 @@ var _ = template.Must(templates.Parse(`
 {{- define "tools" -}}
 {{ .Header }}
 
-use std::collections::{BTreeMap, HashSet};
-use std::io::{BufRead, Write};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::Scope;
 
 use serde_json::{json, Map, Number, Value};
 
@@ -165,6 +166,8 @@ pub type Call = fn(&[String]) -> Answer;
 
 const NEW_VERSION: &str = "2026-07-28";
 const OLD_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const LONGEST_LINE: u64 = 16 * 1024 * 1024;
 
 const KEY_OF_THE_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const KEY_OF_THE_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
@@ -218,8 +221,18 @@ struct Server<'a, Run: Fn(Call, &[String]) -> Answer + Sync> {
     tools: &'a [Tool],
     general: &'a [String],
     run: Run,
-    running: Mutex<HashSet<String>>,
-    output: Mutex<std::io::Stdout>,
+    is_wanted: Mutex<HashMap<String, bool>>,
+    output: Output,
+}
+
+struct Output {
+    name: &'static str,
+    stdout: Mutex<std::io::Stdout>,
+}
+
+struct Answers<'a> {
+    output: &'a Output,
+    list: Option<Mutex<Vec<Value>>>,
 }
 
 pub fn serve(
@@ -233,76 +246,144 @@ pub fn serve(
         tools,
         general,
         run,
-        running: Mutex::default(),
-        output: Mutex::new(std::io::stdout()),
+        is_wanted: Mutex::default(),
+        output: Output {
+            name: program.name,
+            stdout: Mutex::new(std::io::stdout()),
+        },
     };
     let mut input = std::io::stdin().lock();
     let mut is_greeted = false;
 
     std::thread::scope(|scope| loop {
         let mut line = Vec::new();
+        input.by_ref().take(LONGEST_LINE).read_until(b'\n', &mut line)?;
 
-        if input.read_until(b'\n', &mut line)? == 0 {
+        if line.is_empty() {
             return Ok(());
+        }
+
+        if line.len() as u64 == LONGEST_LINE && !line.ends_with(b"\n") {
+            return Err(std::io::Error::other(format!("a line of the agent has more than {LONGEST_LINE} bytes")));
         }
 
         if line.trim_ascii().is_empty() {
             continue;
         }
 
-        let question = match message_of(&line) {
+        let answers = |list| {
+            Arc::new(Answers {
+                output: &server.output,
+                list,
+            })
+        };
+
+        match serde_json::from_slice(&line) {
+            Ok(Value::Array(messages)) if !messages.is_empty() => {
+                let answers = answers(Some(Mutex::default()));
+
+                for message in &messages {
+                    server.receive(scope, message, &answers, &mut is_greeted);
+                }
+            }
+            Ok(message) => server.receive(scope, &message, &answers(None), &mut is_greeted),
+            Err(error) => answers(None).refuse(&Value::Null, refusal(NO_JSON, format!("the line is no JSON: {error}"))),
+        }
+    })
+}
+
+impl Output {
+    fn write(&self, answer: &Value) {
+        let mut stdout = locked(&self.stdout);
+
+        let written = writeln!(stdout, "{answer}").and_then(|()| stdout.flush());
+
+        if let Err(error) = written {
+            eprintln!("{}: writing an answer for the agent: {error}", self.name);
+        }
+    }
+}
+
+impl Answers<'_> {
+    fn add(&self, answer: Value) {
+        match &self.list {
+            Some(list) => locked(list).push(answer),
+            None => self.output.write(&answer),
+        }
+    }
+
+    fn refuse(&self, id: &Value, refusal: Refusal) {
+        let mut answer = json!({"jsonrpc": "2.0", "error": {"code": refusal.code, "message": refusal.message}});
+
+        if !id.is_null() {
+            answer["id"] = id.clone();
+        }
+
+        if !refusal.data.is_null() {
+            answer["error"]["data"] = refusal.data;
+        }
+
+        self.add(answer);
+    }
+}
+
+impl Drop for Answers<'_> {
+    fn drop(&mut self) {
+        let answers = self.list.take().map(|list| list.into_inner().unwrap_or_else(PoisonError::into_inner));
+
+        if let Some(answers) = answers.filter(|answers| !answers.is_empty()) {
+            self.output.write(&Value::Array(answers));
+        }
+    }
+}
+
+impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
+    fn receive<'scope, 'env>(
+        &'env self,
+        scope: &'scope Scope<'scope, 'env>,
+        message: &Value,
+        answers: &Arc<Answers<'env>>,
+        is_greeted: &mut bool,
+    ) {
+        let question = match message_of(message) {
             Ok(Message::Question(question)) => question,
-            Ok(Message::Cancellation(id)) => {
-                server.forget(&id);
-                continue;
-            }
-            Ok(Message::Ignored) => continue,
-            Err((id, refusal)) => {
-                server.refuse(&id, refusal);
-                continue;
-            }
+            Ok(Message::Cancellation(id)) => return self.cancel(&id),
+            Ok(Message::Ignored) => return,
+            Err((id, refusal)) => return answers.refuse(&id, refusal),
         };
 
         let is_new = match speaks_the_new_version(&question.parameters) {
             Ok(is_new) => is_new,
-            Err(refusal) => {
-                server.refuse(&question.id, refusal);
-                continue;
-            }
+            Err(refusal) => return answers.refuse(&question.id, refusal),
         };
 
-        if question.method == "initialize" && !is_new {
-            is_greeted = true;
-        }
+        *is_greeted |= question.method == "initialize" && !is_new;
 
-        if question.method != "tools/call" || !(is_new || is_greeted) {
-            match server.answer(&question, is_new, is_greeted) {
-                Ok(result) => server.reply(&question.id, result, is_new),
-                Err(refusal) => server.refuse(&question.id, refusal),
-            }
-            continue;
+        if question.method != "tools/call" || !(is_new || *is_greeted) {
+            return match self.answer(&question, is_new, *is_greeted) {
+                Ok(result) => self.reply(answers, &question.id, result, is_new),
+                Err(refusal) => answers.refuse(&question.id, refusal),
+            };
         }
 
         let id = question.id.clone();
 
-        let started = server.tool_of(&question).and_then(|tool| {
-            let server = &server;
+        let started = self.tool_of(&question).and_then(|tool| {
+            let answers = Arc::clone(answers);
 
             std::thread::Builder::new()
-                .spawn_scoped(scope, move || server.call(tool, &question, is_new))
+                .spawn_scoped(scope, move || self.call(tool, &question, &answers, is_new))
                 .map_err(|error| {
-                    server.forget(&id);
+                    self.finish(&id);
                     refusal(INTERNAL_ERROR, format!("starting a thread for the tool {}: {error}", tool.name))
                 })
         });
 
         if let Err(refusal) = started {
-            server.refuse(&id, refusal);
+            answers.refuse(&id, refusal);
         }
-    })
-}
+    }
 
-impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
     fn answer(&self, question: &Question, is_new: bool, is_greeted: bool) -> Result<Value, Refusal> {
         let method = question.method.as_str();
 
@@ -326,7 +407,7 @@ impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
                 INVALID_REQUEST,
                 format!("{method:?} needs a question initialize before it, or the key {KEY_OF_THE_VERSION} in _meta"),
             )),
-            "tools/list" if !question.parameters["cursor"].is_null() => {
+            "tools/list" if ![Value::Null, json!("")].contains(&question.parameters["cursor"]) => {
                 Err(refusal(INVALID_PARAMETERS, "the cursor is unknown, all tools are in the first answer"))
             }
             "tools/list" => {
@@ -356,14 +437,18 @@ impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
             .find(|tool| name == tool.name)
             .ok_or_else(|| refusal(INVALID_PARAMETERS, format!("unknown tool {name}")))?;
 
-        if !locked(&self.running).insert(question.id.to_string()) {
+        let mut is_wanted = locked(&self.is_wanted);
+
+        if is_wanted.contains_key(&question.id.to_string()) {
             return Err(refusal(INVALID_REQUEST, format!("the id {} belongs to a call that still runs", question.id)));
         }
+
+        is_wanted.insert(question.id.to_string(), true);
 
         Ok(tool)
     }
 
-    fn call(&self, tool: &Tool, question: &Question, is_new: bool) {
+    fn call(&self, tool: &Tool, question: &Question, answers: &Answers, is_new: bool) {
         let answered = catch_unwind(AssertUnwindSafe(|| {
             let mut arguments = self.general.to_vec();
             arguments.extend(
@@ -374,7 +459,7 @@ impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
             (self.run)(tool.call, &arguments)
         }));
 
-        if !self.forget(&question.id) {
+        if !self.finish(&question.id) {
             return;
         }
 
@@ -383,48 +468,30 @@ impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
         match answered {
             Ok(Ok(answer)) => {
                 let result = json!({"content": text(answer.to_string()), "structuredContent": answer});
-                self.reply(&question.id, result, is_new);
+                self.reply(answers, &question.id, result, is_new);
             }
-            Ok(Err(reason)) => self.reply(&question.id, json!({"content": text(reason), "isError": true}), is_new),
-            Err(_) => self.refuse(&question.id, refusal(INTERNAL_ERROR, format!("the tool {} stopped with a panic", tool.name))),
+            Ok(Err(reason)) => self.reply(answers, &question.id, json!({"content": text(reason), "isError": true}), is_new),
+            Err(_) => answers.refuse(&question.id, refusal(INTERNAL_ERROR, format!("the tool {} stopped with a panic", tool.name))),
         }
     }
 
-    fn forget(&self, id: &Value) -> bool {
-        locked(&self.running).remove(&id.to_string())
+    fn cancel(&self, id: &Value) {
+        if let Some(is_wanted) = locked(&self.is_wanted).get_mut(&id.to_string()) {
+            *is_wanted = false;
+        }
     }
 
-    fn reply(&self, id: &Value, mut result: Value, is_new: bool) {
+    fn finish(&self, id: &Value) -> bool {
+        locked(&self.is_wanted).remove(&id.to_string()).unwrap_or_default()
+    }
+
+    fn reply(&self, answers: &Answers, id: &Value, mut result: Value, is_new: bool) {
         if is_new {
             result["resultType"] = json!("complete");
             result["_meta"] = json!({KEY_OF_THE_SERVER: self.about()});
         }
 
-        self.write(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
-    }
-
-    fn refuse(&self, id: &Value, refusal: Refusal) {
-        let mut answer = json!({"jsonrpc": "2.0", "error": {"code": refusal.code, "message": refusal.message}});
-
-        if !id.is_null() {
-            answer["id"] = id.clone();
-        }
-
-        if !refusal.data.is_null() {
-            answer["error"]["data"] = refusal.data;
-        }
-
-        self.write(&answer);
-    }
-
-    fn write(&self, answer: &Value) {
-        let mut output = locked(&self.output);
-
-        let written = writeln!(output, "{answer}").and_then(|()| output.flush());
-
-        if let Err(error) = written {
-            eprintln!("{}: writing an answer for the agent: {error}", self.program.name);
-        }
+        answers.add(json!({"jsonrpc": "2.0", "id": id, "result": result}));
     }
 }
 
@@ -459,9 +526,7 @@ fn unknown(method: &str) -> Refusal {
     refusal(UNKNOWN_METHOD, format!("unknown method {method:?}"))
 }
 
-fn message_of(line: &[u8]) -> Result<Message, (Value, Refusal)> {
-    let message: Value =
-        serde_json::from_slice(line).map_err(|error| (Value::Null, refusal(NO_JSON, format!("the line is no JSON: {error}"))))?;
+fn message_of(message: &Value) -> Result<Message, (Value, Refusal)> {
     let id = message.get("id").filter(|id| id.is_string() || id.is_i64() || id.is_u64());
     let invalid = |reason: &str| Err((id.cloned().unwrap_or_default(), refusal(INVALID_REQUEST, reason)));
 

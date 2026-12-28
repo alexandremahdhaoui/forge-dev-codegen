@@ -523,9 +523,13 @@ Rust:
 - The program speaks the version `2026-07-28` of the protocol and the four older
   versions from `2024-11-05` to `2025-11-25`. An agent that asks for another version
   gets an error with the list of these versions.
+- An agent can send several questions as one JSON list. The program then writes their
+  answers as one list, after the last tool of the list has ended.
 - Each call of a tool runs in its own thread, so a slow tool does not stop another
-  tool. A call that the agent cancels gets no answer, but the tool still completes
-  its work.
+  tool.
+- A canceled call gets no answer in any version of the protocol, and the tool still
+  completes its work. A program in Go does this differently, and the guide of `cli-go`
+  explains how.
 - The program ends when the agent closes the input and each running tool has its
   end.
 - An answer that contains a number without a form in JSON, such as `NaN`, is an error

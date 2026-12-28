@@ -119,6 +119,10 @@ writes a row into a store, the row is gone after the preview, and no event is se
 - Two changes at the same time do not wait long for each other. The second one can
   answer `Nothing changed: another run is active`, and the agent can call the tool
   again.
+- A canceled call never leaves half of its files changed. A program in Go stops the
+  reading at once, completes the files of a change that has begun, and starts no
+  further program. Before the version `2026-07-28` of the protocol, a program in Go
+  still answers a canceled call.
 - A command with `preview` answers the same list and changes nothing.
 - The input of a tool never names a secret parameter. The program reads the
   secret from its variable or from the config file, and a missing secret gives

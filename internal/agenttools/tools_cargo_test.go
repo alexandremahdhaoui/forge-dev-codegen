@@ -92,13 +92,11 @@ type program struct {
 	bin      string
 }
 
-func buildDesks(t *testing.T) []program {
+func buildDesks(t *testing.T, change func(inGo, inRust string)) []program {
 	t.Helper()
 
 	built := t.TempDir()
 	inGo := goprogramtest.Copy(t, desk)
-	goprogramtest.Build(t, inGo)
-	goprogramtest.Go(t, inGo, "build", "-o", filepath.Join(built, "go", "desk"), "./cmd/desk")
 
 	inRust := programtest.Copy(t, "testdata/desk")
 	for source, target := range map[string]string{
@@ -115,6 +113,9 @@ func buildDesks(t *testing.T) []program {
 		programtest.Change(t, inRust, "src/driver/cli/cli.yaml", removed, "")
 	}
 
+	change(inGo, inRust)
+	goprogramtest.Build(t, inGo)
+	goprogramtest.Go(t, inGo, "build", "-o", filepath.Join(built, "go", "desk"), "./cmd/desk")
 	programtest.Build(t, inRust)
 
 	target := t.TempDir()
@@ -235,13 +236,15 @@ func (c *conversation) end(t *testing.T) string {
 func TestAnAgentUsesAProgramInRustLikeAProgramInGo(t *testing.T) {
 	t.Parallel()
 
-	desks := buildDesks(t)
+	desks := buildDesks(t, func(string, string) {})
 
 	t.Run("the list of the tools", func(t *testing.T) { compareTheListOfTheTools(t, desks) })
 	t.Run("the answers of the tools", func(t *testing.T) { compareTheAnswersOfTheTools(t, desks) })
 	t.Run("a question with a mistake", func(t *testing.T) { checkTheQuestionsWithAMistake(t, desks) })
 	t.Run("two questions at the same time", func(t *testing.T) { checkTwoQuestionsAtTheSameTime(t, desks) })
 	t.Run("a canceled question", func(t *testing.T) { checkACanceledQuestion(t, desks) })
+	t.Run("a list of questions", func(t *testing.T) { checkAListOfQuestions(t, desks) })
+	t.Run("a line that is too long", func(t *testing.T) { checkALineThatIsTooLong(t, desks) })
 	t.Run("words behind the flag", func(t *testing.T) { compareTheWordsBehindTheFlag(t, desks) })
 }
 
@@ -397,7 +400,7 @@ func compareTheAnswersOfTheTools(t *testing.T, desks []program) {
 		{withPin, "write", map[string]any{"title": "a", "text": "other", "labels": map[string]any{"z": "1", "b": "2"}, "tags": []any{"x", "y"}, "importance": 7}, `3 lines are not shown because they may contain a secret`, false, true},
 		{nil, "show", map[string]any{"title": "a"}, `"tags":["x","y"]`, false, true},
 	} {
-		told := map[string]string{}
+		told, readsWithoutTheSecret := map[string]string{}, call.environment == nil && !call.isError
 
 		for _, p := range desks {
 			home, name := homes[p.language], p.language+strings.Join(call.environment, " ")
@@ -411,7 +414,7 @@ func compareTheAnswersOfTheTools(t *testing.T, desks []program) {
 			}
 
 			text := strings.ReplaceAll(result.Content[0].(*mcp.TextContent).Text, home, "HOME")
-			if result.IsError != call.isError || !strings.Contains(text, call.want) || call.environment != nil && strings.Contains(text, secretPin) {
+			if result.IsError != call.isError || !strings.Contains(text, call.want) || !readsWithoutTheSecret && strings.Contains(text, secretPin) {
 				t.Errorf("%s %v in %s answers %s\nwant %s", call.tool, call.input, p.language, text, call.want)
 			}
 
@@ -489,6 +492,7 @@ func checkTheQuestionsWithAMistake(t *testing.T, desks []program) {
 		}{
 			{`no JSON`, -32700, nil},
 			{`[]`, -32600, nil},
+			{`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"cursor":"b",` + aboutTheAgent + `}}`, -32602, 4.0},
 			{`7`, -32600, nil},
 			{`{"id":1,"method":"ping"}`, -32600, 1.0},
 			{`{"jsonrpc":"2.0","id":1}`, -32600, 1.0},
@@ -555,7 +559,7 @@ func waitFor(t *testing.T, file string) {
 	t.Fatalf("%s does not appear", file)
 }
 
-func talkWithAWaitingTool(t *testing.T, p program) (*conversation, string) {
+func talkWithAWaitingTool(t *testing.T, p program, about string) (*conversation, string) {
 	t.Helper()
 
 	home := t.TempDir()
@@ -563,10 +567,14 @@ func talkWithAWaitingTool(t *testing.T, p program) (*conversation, string) {
 
 	editor, gate := waitingEditor(t)
 	c := p.talk(t, home, "DESK_EDITOR_PROGRAM="+editor)
-	c.say(t, greeting)
-	c.hear(t)
-	c.say(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	c.say(t, `{"jsonrpc":"2.0","id":"slow","method":"tools/call","params":{"name":"open","arguments":{"title":"a"}}}`)
+
+	if about == "" {
+		c.say(t, greeting)
+		c.hear(t)
+		c.say(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	}
+
+	c.say(t, `{"jsonrpc":"2.0","id":"slow","method":"tools/call","params":{"name":"open","arguments":{"title":"a"}`+about+`}}`)
 	waitFor(t, gate+".reached")
 
 	return c, gate
@@ -576,7 +584,7 @@ func checkTwoQuestionsAtTheSameTime(t *testing.T, desks []program) {
 	t.Helper()
 
 	for _, p := range desks {
-		c, gate := talkWithAWaitingTool(t, p)
+		c, gate := talkWithAWaitingTool(t, p, "")
 
 		c.say(t, `{"jsonrpc":"2.0","id":"quick","method":"ping"}`)
 
@@ -605,20 +613,96 @@ func checkTwoQuestionsAtTheSameTime(t *testing.T, desks []program) {
 func checkACanceledQuestion(t *testing.T, desks []program) {
 	t.Helper()
 
-	for _, p := range desks {
-		c, gate := talkWithAWaitingTool(t, p)
+	inGo, inRust := desks[0], desks[1]
+
+	for _, test := range []struct {
+		program program
+		about   string
+	}{{inGo, "," + aboutTheAgent}, {inRust, "," + aboutTheAgent}, {inRust, ""}} {
+		p := test.program
+		c, gate := talkWithAWaitingTool(t, p, test.about)
 
 		c.say(t, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"slow","reason":"too slow"}}`)
-		c.say(t, `{"jsonrpc":"2.0","id":"quick","method":"ping"}`)
-
-		if answer := c.hear(t); answer["id"] != "quick" {
-			t.Errorf("the %s program answers %v after a canceled question", p.language, answer)
-		}
-
 		programtest.Write(t, filepath.Dir(gate), "gate", "")
 
-		if rest := c.end(t); strings.Contains(rest, `"result"`) {
+		for isActive := true; isActive; {
+			c.say(t, `{"jsonrpc":"2.0","id":"next","method":"tools/call","params":{"name":"open","arguments":{"title":"a"}`+test.about+`}}`)
+
+			line, err := c.answers.ReadString('\n')
+			if err != nil || !strings.Contains(line, `"next"`) {
+				t.Fatalf("the %s program answers %q after a canceled question: %v", p.language, line, err)
+			}
+
+			isActive = strings.Contains(line, "another run is active")
+		}
+
+		if rest := c.end(t); rest != "" {
 			t.Errorf("the %s program answers the canceled question with %q", p.language, rest)
+		}
+	}
+}
+
+func checkAListOfQuestions(t *testing.T, desks []program) {
+	t.Helper()
+
+	for _, p := range desks {
+		home := t.TempDir()
+		programtest.Write(t, home, "notes/a.txt", "importance: 1\n")
+
+		c := p.talk(t, home)
+		c.say(t, strings.Replace(greeting, "2025-06-18", "2025-03-26", 1))
+		c.hear(t)
+		c.say(t, `[{"jsonrpc":"2.0","method":"notifications/initialized"}]`)
+		c.say(t, `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lines","arguments":{"title":"a"}}},{"jsonrpc":"2.0","id":2,"method":"ping"},{"jsonrpc":"2.0","id":3,"method":"tools/sing"},{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"cursor":""}}]`)
+
+		line, err := c.answers.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var answers []map[string]any
+		if err := json.Unmarshal([]byte(line), &answers); err != nil {
+			t.Fatalf("the %s program prints %q: %v", p.language, line, err)
+		}
+
+		kinds := map[any]string{}
+
+		for _, answer := range answers {
+			for _, kind := range []string{"result", "error"} {
+				if answer[kind] != nil {
+					kinds[answer["id"]] = kind
+				}
+			}
+		}
+
+		if want := map[any]string{1.0: "result", 2.0: "result", 3.0: "error", 4.0: "result"}; len(answers) != len(want) || !maps.Equal(kinds, want) {
+			t.Errorf("the %s program answers a list with %q", p.language, line)
+		}
+
+		if rest := c.end(t); rest != "" {
+			t.Errorf("the %s program prints %q after the list", p.language, rest)
+		}
+	}
+}
+
+func checkALineThatIsTooLong(t *testing.T, desks []program) {
+	t.Helper()
+
+	reasons := map[string]string{
+		"Go":   "inbound JSON-RPC frame exceeded the configured maximum line length",
+		"Rust": "a line of the agent has more than 16777216 bytes",
+	}
+
+	for _, p := range desks {
+		c := p.talk(t, t.TempDir())
+		_, _ = io.WriteString(c.input, `{"jsonrpc":"2.0","id":1,"method":"`+strings.Repeat("a", 17<<20))
+		_ = c.input.Close()
+
+		rest, _ := io.ReadAll(c.answers)
+		_ = c.command.Wait()
+
+		if code, text := c.command.ProcessState.ExitCode(), c.errors.String(); code != 1 || len(rest) > 0 || !strings.HasPrefix(text, "desk: serving the tools: "+reasons[p.language]) {
+			t.Errorf("the %s program ends with %d after a long line and prints %q and %q", p.language, code, rest, text)
 		}
 	}
 }
