@@ -16,7 +16,6 @@
 
 use std::cell::RefCell;
 use std::future::Future;
-use std::hash::{BuildHasher, RandomState};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -35,7 +34,8 @@ pub struct RequestIds {
 }
 
 impl RequestIds {
-    pub fn after(trace_parent: Option<&str>) -> Self {
+    pub fn after(trace_parent: Option<&str>, random_number: fn() -> u64) -> Self {
+        let random_id = || format!("{:016x}", random_number() | 1);
         let (trace_id, parent_span_id, trace_flags) = match trace_parent.and_then(parts_of) {
             Some([trace_id, span_id, flags]) => (trace_id.to_string(), Some(span_id.to_string()), flags.to_string()),
             None => (random_id() + &random_id(), None, "01".to_string()),
@@ -97,8 +97,4 @@ fn parts_of(trace_parent: &str) -> Option<[&str; 3]> {
     let is_id = |text: &str, length: usize| is_hex(text, length) && text.bytes().any(|byte| byte != b'0');
 
     (version == "00" && is_id(trace_id, 32) && is_id(span_id, 16) && is_hex(flags, 2)).then_some([trace_id, span_id, flags])
-}
-
-fn random_id() -> String {
-    format!("{:016x}", RandomState::new().hash_one(()) | 1)
 }

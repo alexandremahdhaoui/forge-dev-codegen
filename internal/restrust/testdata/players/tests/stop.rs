@@ -22,7 +22,7 @@ async fn driver() -> (HttpDriver, String) {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, players, slips);
+    let mut driver = HttpDriver::new(config, || 1, players, slips);
     driver.bind().await.unwrap();
 
     let address = format!("127.0.0.1:{}", driver.local_port().unwrap());

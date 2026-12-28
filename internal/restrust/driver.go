@@ -171,7 +171,7 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	}
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Wraps: true, Calls: called,
+		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
 			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
@@ -679,17 +679,22 @@ impl HttpState {
 pub struct HttpDriver {
     config: HttpDriverConfig,
     state: HttpState,
+    random_number: fn() -> u64,
     listener: Option<tokio::net::TcpListener>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
     wrap: Option<fn(Router) -> Router>,
 }
 
-async fn with_request_ids(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+async fn with_request_ids(
+    random_number: fn() -> u64,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
     let trace_parent = request
         .headers()
         .get("` + wire.TraceHeader + `")
         .and_then(|sent| sent.to_str().ok());
-    let ids = Arc::new(RequestIds::after(trace_parent));
+    let ids = Arc::new(RequestIds::after(trace_parent, random_number));
     let mut response = with_ids(Some(ids.clone()), next.run(request)).await;
 
     if let Ok(request_id) = ids.request_id.parse() {
@@ -742,7 +747,7 @@ impl axum::extract::FromRequest<HttpState> for RequestText {
 {{- end }}
 
 impl HttpDriver {
-    pub fn new(config: HttpDriverConfig{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
+    pub fn new(config: HttpDriverConfig, random_number: fn() -> u64{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
         Self {
             state: HttpState {
                 running: Running::default(),
@@ -753,6 +758,7 @@ impl HttpDriver {
 {{- end }}
             },
             config,
+            random_number,
             listener: None,
             stop: None,
             wrap: None,
@@ -828,9 +834,11 @@ impl HttpDriver {
             router = wrap(router);
         }
 
+        let random_number = self.random_number;
+
         router = router
             .layer(axum::middleware::from_fn(with_an_end_after_an_unread_text))
-            .layer(axum::middleware::from_fn(with_request_ids));
+            .layer(axum::middleware::from_fn(move |request, next| with_request_ids(random_number, request, next)));
 
         let listener = self.listener.ok_or(HttpDriverError::NotBound {
             address: address.clone(),
