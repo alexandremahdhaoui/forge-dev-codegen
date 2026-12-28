@@ -52,10 +52,7 @@ func dial(t *testing.T, address string) *net.TCPConn {
 func completeAnswersAfterTheEndOfTheRequest(t *testing.T, p *program) string {
 	t.Helper()
 
-	const (
-		clients            = 3
-		longestLargeAnswer = 5 * time.Minute
-	)
+	const clients = 3
 
 	for _, letter := range strings.Split("abcdefghij", "") {
 		send(t, p.notes, request("POST", "/notes", `{"links":{},"text":"`+strings.Repeat(letter, 1_000_000)+`","tone":"calm"}`))

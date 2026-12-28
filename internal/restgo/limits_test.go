@@ -88,6 +88,10 @@ func readSlowly(t *testing.T, p *program) func() {
 	}
 
 	reader := dial(t, p.notes)
+	if err := reader.SetDeadline(time.Now().Add(longestLargeAnswer)); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := io.WriteString(reader, request("GET", "/authors/guest/notes", "")); err != nil {
 		t.Fatal(err)
 	}
