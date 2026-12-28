@@ -50,8 +50,9 @@ type Message struct {
 type Source struct {
 	Field
 
-	Place string
-	Expr  string
+	Message string
+	Place   string
+	Expr    string
 }
 
 type Program interface {
@@ -63,7 +64,8 @@ type Converter struct {
 	Messages map[string]Message
 	Path     func(typeName string) string
 
-	used map[pair]bool
+	used   map[pair]bool
+	hidden map[string]map[string]bool
 }
 
 type pair struct {
@@ -140,6 +142,8 @@ func (c *Converter) Input(sources []Source, typeName string, renames map[string]
 			code += ".map_err(" + fault(s.Name) + ")?"
 		}
 
+		c.hide(s.Message, s.Field, f)
+
 		assignments = append(assignments, Assignment{Ident: f.Ident, Code: code})
 	}
 
@@ -185,6 +189,8 @@ func (c *Converter) Output(expr, typeName, message string, renames map[string]st
 		if fails {
 			code += ".map_err(" + fault(target.Name) + ")?"
 		}
+
+		c.hide(message, target, f)
 
 		assignments = append(assignments, Assignment{Ident: target.Ident, Code: code})
 	}
@@ -531,7 +537,7 @@ func (c *Converter) conversion(p pair) (Conversion, error) {
 
 	sources := make([]Source, 0, len(m.Fields))
 	for _, f := range m.Fields {
-		sources = append(sources, Source{Field: f, Place: m.Name + "." + f.Name, Expr: "v." + f.Ident})
+		sources = append(sources, Source{Field: f, Message: p.message, Place: m.Name + "." + f.Name, Expr: "v." + f.Ident})
 	}
 
 	fields, err := c.Input(sources, p.typeName, nil, nested)

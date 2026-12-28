@@ -17,6 +17,8 @@ package grpcrust
 import (
 	"bytes"
 	"fmt"
+	"strconv"
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -102,11 +104,6 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	script, err := c.buildScript(layer == "driver")
-	if err != nil {
-		return nil, err
-	}
-
 	manifest.Version, manifest.Cell, manifest.Generator, manifest.BuildScript = cellmanifest.Version, c.name, Generator, BuildScriptFile
 
 	body, err := cellmanifest.Marshal(manifest)
@@ -115,7 +112,6 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	return append(files,
-		File{Path: BuildScriptFile, Content: script},
 		File{Path: c.protoFile(), Content: header + "\n" + string(doc)},
 		File{Path: cellmanifest.FileName, Content: string(body)},
 	), nil
@@ -125,9 +121,15 @@ func (c cell) protoFile() string {
 	return "zz_generated_" + rustname.Snake(c.service.Name) + ".proto"
 }
 
-func (c cell) buildScript(server bool) (string, error) {
+func (c cell) buildScript(server bool, hidden []string) (string, error) {
+	paths := []string{}
+	for _, message := range hidden {
+		paths = append(paths, strconv.Quote("."+c.spec.Package+"."+message))
+	}
+
 	return render("build", map[string]any{
 		"Header": header, "Cell": c.name, "Directory": c.directory, "Proto": c.protoFile(), "Server": server, "Client": !server,
+		"WithoutDebug": strings.Join(paths, ", "),
 	})
 }
 
@@ -142,12 +144,17 @@ func (c cell) filesOf(name string, view any, converter *wire.Converter) ([]File,
 		return nil, err
 	}
 
-	wires, err := render("wire", map[string]any{"Header": header, "Conversions": conversions})
+	wires, err := render("wire", map[string]any{"Header": header, "Conversions": conversions, "Debugs": converter.HidingDebugs()})
 	if err != nil {
 		return nil, err
 	}
 
-	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, nil
+	script, err := c.buildScript(name == "driver", converter.MessagesWithHiddenFields())
+	if err != nil {
+		return nil, err
+	}
+
+	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}, {Path: BuildScriptFile, Content: script}}, nil
 }
 
 func (c cell) rpc(r Rpc) rpcView {
@@ -194,6 +201,10 @@ const ERROR_TYPE: &str = "type";
 
 {{ .Rust }}
 {{- end }}
+{{- range .Debugs }}
+
+{{ . }}
+{{- end }}
 {{ end -}}
 
 {{- define "build" -}}
@@ -206,6 +217,9 @@ pub fn build_{{ .Cell }}(out_dir: &std::path::Path) -> Result<(), Box<dyn std::e
         .out_dir(out_dir)
         .build_client({{ .Client }})
         .build_server({{ .Server }})
+{{- if .WithoutDebug }}
+        .skip_debug([{{ .WithoutDebug }}])
+{{- end }}
         .compile_fds(file_descriptors)?;
 
     Ok(())
