@@ -15,11 +15,71 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
+
+func deliveryBelow(t *testing.T, goMod string) GenerateInput {
+	t.Helper()
+
+	root := t.TempDir()
+	cell := filepath.Join(root, "containers")
+
+	if err := os.Mkdir(cell, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if goMod != "" {
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return GenerateInput{
+		Name: "demo", Kind: "delivery", Language: "go", SrcDir: cell,
+		Layout: map[string]interface{}{"repo": "demo", "binaries": []interface{}{map[string]interface{}{"name": "greet"}}},
+	}
+}
+
+func TestTheImageThatBuildsAGoProgramHasTheGoVersionOfItsModule(t *testing.T) {
+	for version, image := range map[string]string{
+		"1.27.5": "FROM docker.io/library/golang:1.27.5-alpine AS build",
+		"1.28":   "FROM docker.io/library/golang:1.28-alpine AS build",
+	} {
+		output, err := generate(deliveryBelow(t, "module example.test/demo\n\ngo "+version+"\n"))
+		if err != nil {
+			t.Fatalf("go %s: %v", version, err)
+		}
+
+		if len(output.Files) != 1 || !strings.Contains(output.Files[0].Content, "\n"+image+"\n") {
+			t.Errorf("go %s: the file has no line %q: %+v", version, image, output.Files)
+		}
+
+		if want := []string{"../go.mod"}; !slices.Equal(output.Reads, want) {
+			t.Errorf("go %s: the engine reads %v, want %v", version, output.Reads, want)
+		}
+	}
+}
+
+func TestAGoProgramWithoutAGoVersionGetsNoImage(t *testing.T) {
+	for goMod, want := range map[string]string{
+		"":                           "no go.mod lies in CELL or above it",
+		"module example.test/demo\n": "ROOT/go.mod names no Go version, add a line such as go 1.27.5",
+	} {
+		input := deliveryBelow(t, goMod)
+		want = strings.NewReplacer("CELL", input.SrcDir, "ROOT", filepath.Dir(input.SrcDir)).Replace(want)
+
+		if _, err := generate(input); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("go.mod %q: got %v, want %q", goMod, err, want)
+		}
+	}
+}
 
 func TestEachMistakeInTheConfigIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
 	const wrongLayout = `

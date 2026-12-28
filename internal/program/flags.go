@@ -26,6 +26,7 @@ import (
 )
 
 type Flag struct {
+	Key      string
 	Name     string
 	Value    string
 	Switch   bool
@@ -73,6 +74,7 @@ func ArgumentOf(key configgen.Key) Flag {
 	}
 
 	return Flag{
+		Key:      key.Name,
 		Name:     key.Flag,
 		Value:    strings.ToUpper(strings.ReplaceAll(key.Flag, "-", "_")),
 		Required: key.Required,

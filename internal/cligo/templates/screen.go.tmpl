@@ -33,7 +33,16 @@ func (s *Screen) print(text string) error {
 		return nil
 	}
 
+{{- if .Formatted }}
+
+	return s.printFormatted(s.hide(text))
+}
+
+func (s *Screen) printFormatted(text string) error {
+{{- else }}
+
 	text = s.hide(text)
+{{- end }}
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}

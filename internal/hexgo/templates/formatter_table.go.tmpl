@@ -1,0 +1,123 @@
+{{ .Header }}
+
+package formatteradapter
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	{{ quote .Types }}
+)
+
+const missing = "<none>"
+
+type Column struct {
+	Title string
+	Place []string
+}
+
+type tableFormatter struct {
+	columns []Column
+}
+
+func NewTable(columns ...Column) Formatter { return &tableFormatter{columns: columns} }
+
+func (f *tableFormatter) Text(data any) (string, error) {
+	items := formattingtypes.Items(data)
+	columns := f.columns
+
+	if len(columns) == 0 {
+		columns = columnsOf(items)
+	}
+
+	if len(columns) == 0 || len(items) == 0 {
+		return "", nil
+	}
+
+	titles := make([]string, 0, len(columns))
+	for _, column := range columns {
+		titles = append(titles, column.Title)
+	}
+
+	rows := [][]string{titles}
+	for _, item := range items {
+		rows = append(rows, cellsOf(item, columns))
+	}
+
+	return aligned(rows), nil
+}
+
+func columnsOf(items []any) []Column {
+	names := map[string]bool{}
+
+	for _, item := range items {
+		fields, _ := item.(map[string]any)
+		for name, value := range fields {
+			if _, isOneValue := formattingtypes.InOneLine(value); isOneValue {
+				names[name] = true
+			}
+		}
+	}
+
+	columns := make([]Column, 0, len(names))
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		columns = append(columns, Column{Title: titleOf(name), Place: []string{name}})
+	}
+
+	return columns
+}
+
+func titleOf(field string) string {
+	title := ""
+
+	for _, letter := range field {
+		if unicode.IsUpper(letter) {
+			title += " "
+		}
+
+		title += strings.ToUpper(string(letter))
+	}
+
+	return title
+}
+
+func cellsOf(item any, columns []Column) []string {
+	cells := make([]string, 0, len(columns))
+
+	for _, column := range columns {
+		cell, isOneValue := formattingtypes.InOneLine(formattingtypes.At(item, column.Place))
+		if !isOneValue {
+			cell = missing
+		}
+
+		cells = append(cells, cell)
+	}
+
+	return cells
+}
+
+func aligned(rows [][]string) string {
+	widths := make([]int, len(rows[0]))
+
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+
+	var text strings.Builder
+
+	for _, row := range rows {
+		cells := make([]string, 0, len(row))
+		for i, cell := range row {
+			cells = append(cells, cell+strings.Repeat(" ", widths[i]-utf8.RuneCountInString(cell)))
+		}
+
+		text.WriteString(strings.TrimRightFunc(strings.Join(cells, "   "), unicode.IsSpace) + "\n")
+	}
+
+	return text.String()
+}

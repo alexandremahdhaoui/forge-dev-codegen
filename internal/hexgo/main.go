@@ -61,6 +61,8 @@ type mainCommand struct {
 	Tool        string
 	ReadsConfig bool
 	Injection   *mainInjection
+	Formatting  *cellmanifest.Formatting
+	Formatters  []assignment
 }
 
 type mainPort struct {
@@ -205,7 +207,8 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 		Name: name, About: planned.About, Pascal: goname.Exported(name),
 		Loader:    "Load" + goname.Exported(w.binary) + goname.Exported(name) + "Config",
 		Arguments: planned.Arguments, Flags: planned.Flags, Asks: planned.Asks(), IsPreview: planned.IsPreview(),
-		InputType: "struct{}",
+		InputType:  "struct{}",
+		Formatting: planned.Declared.Formatting, Formatters: w.formattersOf(planned.Declared.Formatting, imports),
 	}
 
 	if method.Changes {
