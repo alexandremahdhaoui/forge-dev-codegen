@@ -2,7 +2,7 @@
 
 module github.com/alexandremahdhaoui/forge-dev-codegen
 
-go 1.26.5
+go 1.27.5
 
 require (
 	github.com/alexandremahdhaoui/forge v0.63.0
