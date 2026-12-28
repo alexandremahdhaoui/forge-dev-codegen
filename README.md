@@ -245,9 +245,8 @@ terminal of the user. An agent has no terminal, so the generator refuses
 
 A kind has code for a language when its directory in `internal/portkinds`
 holds a directory with the name of the language, `rust` or `go`. For example,
-`writeFile` has code for both languages, and `readFiles`, `editFile`,
-`writeManagedFile` and `removeOtherManagedFiles` have code for Rust only. The
-function `changes.announce` also exists for Rust only.
+`writeFile` and `writeManagedFile` have code for both languages, and `gitPush`
+has code for Rust only.
 
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state

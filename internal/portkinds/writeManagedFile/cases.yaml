@@ -121,3 +121,33 @@
         mode: "0644"
         content: second
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it
+- name: a list of written files that this version cannot read is refused and no file changes
+  calls:
+    - given:
+        - mkdir directory state
+        - |
+          printf '{"version":2,"files":"in another form"}' > state/written.json
+      takes: &new
+        path: file
+        owner: first list
+        mode: "0644"
+        content: new
+      refuses: another version of sample-tool wrote SANDBOX/state/written.json. Start the version that wrote the list
+    - given:
+        - |
+          printf '{"version":1,"files":[' > state/written.json
+      takes: *new
+      refuses: SANDBOX/state/written.json is damaged. Compare each file that the list names with your copy, then delete the list
+    - given:
+        - |
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other"}]}' "$PWD/directory" > state/written.json
+      takes: *new
+      refuses: SANDBOX/state/written.json is damaged. Compare each file that the list names with your copy, then delete the list
+    - given:
+        - |
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"../file"},"checksum":"0644 other","owner":"first list"}]}' "$PWD/directory" > state/written.json
+      takes: *new
+      refuses: "\"../file\" does not name a file below SANDBOX/directory"
+      then:
+        - run: "ls -A directory"
+          prints: ""

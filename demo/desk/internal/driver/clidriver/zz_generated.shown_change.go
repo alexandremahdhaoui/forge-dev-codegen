@@ -37,13 +37,14 @@ const mostComparedPairs = 1_000_000
 type samePair struct{ old, new int }
 
 func (s *Screen) announce(text string) error {
+	shown := printable(s.hide(text))
 	if s.record != nil {
-		s.warn(text)
+		s.warn(shown)
 
 		return nil
 	}
 
-	return s.write(printable(s.hide(text)) + "\n")
+	return s.write(shown + "\n")
 }
 
 func (s *Screen) show(change runtypes.ShownChange) error {

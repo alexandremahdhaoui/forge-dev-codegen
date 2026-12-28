@@ -167,7 +167,13 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 		return nil, refused(err)
 	}
 
-	checked := &checkedRun{run: r{{ if .Journal }}, plan: &plan{}{{ end }}}
+{{ if .Journal }}
+	empty, err := newPlan(r.stateDir)
+	if err != nil {
+		return nil, refused(err)
+	}
+{{ end }}
+	checked := &checkedRun{run: r{{ if .Journal }}, plan: empty{{ end }}}
 
 	for _, change := range changes {
 		var err error

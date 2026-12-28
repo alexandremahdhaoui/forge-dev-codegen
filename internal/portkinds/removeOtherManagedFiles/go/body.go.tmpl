@@ -1,0 +1,22 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import {{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+
+func planRemoveOtherManagedFiles(p *plan, change runtypes.RemoveOtherManagedFilesChange) error {
+	kept := []place{}
+
+	for _, path := range change.Request.Keep {
+		target, err := newPlace(change.Directory, path)
+		if err != nil {
+			return err
+		}
+
+		kept = append(kept, target)
+	}
+
+	return p.removeOtherManaged(change.Directory, kept, change.Request.Owners)
+}
+{{ end -}}

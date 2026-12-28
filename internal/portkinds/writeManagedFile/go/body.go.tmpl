@@ -1,0 +1,16 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import {{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+
+func planWriteManagedFile(p *plan, change runtypes.WriteManagedFileChange) error {
+	target, err := newPlace(change.Directory, change.Request.Path)
+	if err != nil {
+		return err
+	}
+
+	return p.writeManaged(target, runtypes.FileContent{Mode: change.Request.Mode, Content: change.Request.Content}, change.Request.Owner)
+}
+{{ end -}}

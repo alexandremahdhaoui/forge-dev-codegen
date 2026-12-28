@@ -2,6 +2,8 @@ package runs_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -21,6 +23,9 @@ const (
 	edited      = "edit of a person"
 	commitStart = "step rename "
 	commitEnd   = "run.done"
+	apply       = "apply"
+	manage      = "manage"
+	record      = "written.json"
 )
 
 func TestMain(m *testing.M) {
@@ -46,9 +51,15 @@ func act(ctx context.Context, action, home, state string) error {
 	}
 
 	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: home})
-	changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "changed", Known: &runtypes.FileContent{Mode: 0o600, Content: []byte("old text")}, Content: []byte("new text"), Mode: 0o644})
-	changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "one/two/created", Content: []byte("created text"), Mode: 0o600})
-	changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "program", Known: &runtypes.FileContent{Mode: 0o755, Content: []byte("old program")}, Content: []byte("new program"), Mode: 0o700})
+
+	if action == manage {
+		changes.WriteManagedFileInHomeDir(runtypes.WriteManagedFile{Path: "managed", Content: []byte("new managed"), Mode: 0o600, Owner: "list"})
+		changes.RemoveOtherManagedFilesInHomeDir(runtypes.RemoveOtherManagedFiles{Keep: []string{"managed"}, Owners: []string{"list"}})
+	} else {
+		changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "changed", Known: &runtypes.FileContent{Mode: 0o600, Content: []byte("old text")}, Content: []byte("new text"), Mode: 0o644})
+		changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "one/two/created", Content: []byte("created text"), Mode: 0o600})
+		changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "program", Known: &runtypes.FileContent{Mode: 0o755, Content: []byte("old program")}, Content: []byte("new program"), Mode: 0o700})
+	}
 
 	checked, err := run.Check(ctx, changes.List())
 	if err != nil {
@@ -84,6 +95,58 @@ func newSandbox(t *testing.T) sandbox {
 	}
 
 	return s
+}
+
+func newManagedSandbox(t *testing.T) sandbox {
+	t.Helper()
+
+	s := newSandbox(t)
+	entries := []string{}
+
+	for _, name := range []string{"managed", "unused"} {
+		content := []byte("old " + name)
+		if err := os.WriteFile(filepath.Join(s.home, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		entries = append(entries, fmt.Sprintf(`{"place":{"root":%q,"name":%q},"checksum":"0600 %x","owner":"list"}`, s.home, name, sha256.Sum256(content)))
+	}
+
+	if err := os.Mkdir(s.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	list := `{"version":1,"files":[` + strings.Join(entries, ",") + `]}`
+	if err := os.WriteFile(filepath.Join(s.state, record), []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return s
+}
+
+func newSandboxFor(t *testing.T, action string) sandbox {
+	t.Helper()
+
+	if action == manage {
+		return newManagedSandbox(t)
+	}
+
+	return newSandbox(t)
+}
+
+func (s sandbox) snapshot() map[string]string {
+	s.t.Helper()
+
+	files := snapshot(s.t, s.home)
+
+	list, err := os.ReadFile(filepath.Join(s.state, record))
+	if err == nil {
+		files[record] = strings.ReplaceAll(string(list), s.home, "HOME")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		s.t.Fatal(err)
+	}
+
+	return files
 }
 
 func (s sandbox) start(action string, variables ...string) (string, error) {
@@ -149,7 +212,7 @@ func (s sandbox) hasNoRunLeft() {
 	}
 
 	for _, entry := range entries {
-		if entry.Name() != "lock" {
+		if entry.Name() != "lock" && entry.Name() != record {
 			s.t.Errorf("the state directory still holds %s", entry.Name())
 		}
 	}
@@ -170,10 +233,16 @@ func stepsOf(out string) []string {
 func statesAndSteps(t *testing.T) (before, after map[string]string, steps []string, commit int) {
 	t.Helper()
 
-	s := newSandbox(t)
-	before = snapshot(t, s.home)
+	return statesAndStepsOf(t, apply)
+}
 
-	out, err := s.start("apply", "TRACE=1")
+func statesAndStepsOf(t *testing.T, action string) (before, after map[string]string, steps []string, commit int) {
+	t.Helper()
+
+	s := newSandboxFor(t, action)
+	before = s.snapshot()
+
+	out, err := s.start(action, "TRACE=1")
 	if err != nil {
 		t.Fatalf("applying: %v\n%s", err, out)
 	}
@@ -185,17 +254,17 @@ func statesAndSteps(t *testing.T) (before, after map[string]string, steps []stri
 		return strings.HasPrefix(step, commitStart) && strings.HasSuffix(step, commitEnd)
 	})
 
-	if commit == 0 || maps.Equal(before, snapshot(t, s.home)) {
+	if commit == 0 || maps.Equal(before, s.snapshot()) {
 		t.Fatalf("the run has no commit or changes nothing: %q", steps)
 	}
 
-	return before, snapshot(t, s.home), steps, commit
+	return before, s.snapshot(), steps, commit
 }
 
 func (s sandbox) holds(want map[string]string) {
 	s.t.Helper()
 
-	if got := snapshot(s.t, s.home); !maps.Equal(got, want) {
+	if got := s.snapshot(); !maps.Equal(got, want) {
 		s.t.Errorf("got  %q\nwant %q", got, want)
 	}
 
@@ -213,17 +282,28 @@ func eachStep(t *testing.T, count int, work func(t *testing.T, step int)) {
 	}
 }
 
+func eachStepOfEachAction(t *testing.T, work func(t *testing.T, action string, step int, isCommitted bool, want map[string]string)) {
+	t.Helper()
+
+	for _, action := range []string{apply, manage} {
+		before, after, steps, commit := statesAndStepsOf(t, action)
+
+		t.Run(action, func(t *testing.T) {
+			eachStep(t, len(steps), func(t *testing.T, step int) {
+				if step > commit {
+					work(t, action, step, true, after)
+				} else {
+					work(t, action, step, false, before)
+				}
+			})
+		})
+	}
+}
+
 func TestAKillAtEachStepEndsInTheStateBeforeOrAfterAlsoWhenTheRecoveryIsKilled(t *testing.T) {
-	before, after, steps, commit := statesAndSteps(t)
-
-	eachStep(t, len(steps), func(t *testing.T, step int) {
-		want := before
-		if step > commit {
-			want = after
-		}
-
-		s := newSandbox(t)
-		if out, err := s.start("apply", fmt.Sprint("KILL_AT=", step)); err == nil {
+	eachStepOfEachAction(t, func(t *testing.T, action string, step int, _ bool, want map[string]string) {
+		s := newSandboxFor(t, action)
+		if out, err := s.start(action, fmt.Sprint("KILL_AT=", step)); err == nil {
 			t.Fatalf("the run was not killed\n%s", out)
 		}
 
@@ -231,8 +311,8 @@ func TestAKillAtEachStepEndsInTheStateBeforeOrAfterAlsoWhenTheRecoveryIsKilled(t
 		s.holds(want)
 
 		for second := 1; second <= recovery; second++ {
-			s := newSandbox(t)
-			_, _ = s.start("apply", fmt.Sprint("KILL_AT=", step))
+			s := newSandboxFor(t, action)
+			_, _ = s.start(action, fmt.Sprint("KILL_AT=", step))
 
 			if out, err := s.start("recover", fmt.Sprint("KILL_AT=", second)); err == nil {
 				t.Fatalf("the recovery was not killed at %d\n%s", second, out)
@@ -245,26 +325,26 @@ func TestAKillAtEachStepEndsInTheStateBeforeOrAfterAlsoWhenTheRecoveryIsKilled(t
 }
 
 func TestAFailureAtEachStepEndsInTheStateBeforeOrAfter(t *testing.T) {
-	before, after, steps, commit := statesAndSteps(t)
-
-	eachStep(t, len(steps), func(t *testing.T, step int) {
-		s := newSandbox(t)
-		if out, err := s.start("apply", fmt.Sprint("FAIL_AT=", step)); err == nil || !strings.Contains(out, "injected failure") {
+	eachStepOfEachAction(t, func(t *testing.T, action string, step int, isCommitted bool, want map[string]string) {
+		s := newSandboxFor(t, action)
+		if out, err := s.start(action, fmt.Sprint("FAIL_AT=", step)); err == nil || !strings.Contains(out, "injected failure") {
 			t.Fatalf("the run hides the failure: %v\n%s", err, out)
 		}
 
-		if step <= commit {
-			s.holds(before)
-
-			return
+		if isCommitted {
+			s.recover()
 		}
 
-		s.recover()
-		s.holds(after)
+		s.holds(want)
 	})
 }
 
 func (s sandbox) keepsTheEdit(out string) {
+	s.t.Helper()
+	s.keepsTheEditOf("changed", out)
+}
+
+func (s sandbox) keepsTheEditOf(name, out string) {
 	s.t.Helper()
 
 	for path, held := range snapshot(s.t, s.home) {
@@ -272,7 +352,7 @@ func (s sandbox) keepsTheEdit(out string) {
 			continue
 		}
 
-		if path != "/changed" && !strings.Contains(out, filepath.Base(path)) {
+		if path != "/"+name && !strings.Contains(out, filepath.Base(path)) {
 			s.t.Errorf("the edit stands in %s and the output does not say so\n%s", path, out)
 		}
 
@@ -282,8 +362,27 @@ func (s sandbox) keepsTheEdit(out string) {
 	s.t.Errorf("the edit is lost\n%s", out)
 }
 
-func (s sandbox) edits(form string, step int) []string {
-	return []string{"EDIT=" + form, fmt.Sprint("EDIT_AT=", step), "EDITED_FILE=" + filepath.Join(s.home, "changed")}
+func (s sandbox) edits(form string, step int) []string { return s.editsOf("changed", form, step) }
+
+func (s sandbox) editsOf(name, form string, step int) []string {
+	return []string{"EDIT=" + form, fmt.Sprint("EDIT_AT=", step), "EDITED_FILE=" + filepath.Join(s.home, name)}
+}
+
+func TestAnEditOfAManagedFileAtEachStepIsNeverLostAlsoWhenTheRunIsKilledAtTheNextStep(t *testing.T) {
+	_, _, steps, _ := statesAndStepsOf(t, manage)
+
+	eachStep(t, len(steps), func(t *testing.T, step int) {
+		for _, name := range []string{"managed", "unused"} {
+			for _, form := range []string{"by rename", "in place"} {
+				for _, kill := range []int{0, step + 1} {
+					s := newManagedSandbox(t)
+					out, _ := s.start(manage, append(s.editsOf(name, form, step), fmt.Sprint("KILL_AT=", kill))...)
+					s.keepsTheEditOf(name, out+s.recover())
+					s.hasNoRunLeft()
+				}
+			}
+		}
+	})
 }
 
 func TestAnEditAtEachStepIsNeverLostAlsoWhenTheRunIsKilledAfterIt(t *testing.T) {
@@ -502,6 +601,37 @@ func TestANameThatTheLogCannotHoldIsRefusedBeforeAnyChange(t *testing.T) {
 
 	if after := snapshot(t, s.home); !maps.Equal(before, after) {
 		t.Errorf("a refused name changed the directory: %q", after)
+	}
+}
+
+func TestTwoChangesOfOneFileAreRefusedAlsoWhenOneOfThemChangesNothing(t *testing.T) {
+	s := newManagedSandbox(t)
+	before := s.snapshot()
+
+	same := func(changes *runtypes.SampleChanges) {
+		changes.WriteManagedFileInHomeDir(runtypes.WriteManagedFile{Path: "managed", Content: []byte("old managed"), Mode: 0o600, Owner: "list"})
+	}
+	other := func(changes *runtypes.SampleChanges) {
+		changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "managed", Known: &runtypes.FileContent{Mode: 0o600, Content: []byte("old managed")}, Content: []byte("new managed"), Mode: 0o600})
+	}
+
+	for _, both := range [][]func(*runtypes.SampleChanges){{same, other}, {other, same}} {
+		changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: s.home})
+		for _, add := range both {
+			add(changes)
+		}
+
+		run := runadapter.New(s.state)
+		_, err := run.Check(t.Context(), changes.List())
+		run.Release()
+
+		if err == nil || !strings.HasSuffix(err.Error(), "two changes name "+filepath.Join(s.home, "managed")) {
+			t.Errorf("the two changes are refused with %v", err)
+		}
+	}
+
+	if after := s.snapshot(); !maps.Equal(before, after) {
+		t.Errorf("a refused list changed the files: %q", after)
 	}
 }
 

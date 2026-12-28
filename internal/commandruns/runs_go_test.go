@@ -31,12 +31,15 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 		t.Fatal(err)
 	}
 
+	declared := []portkinds.CommandPort{}
+	for _, kind := range []string{"writeFile", "writeManagedFile", "removeOtherManagedFiles"} {
+		declared = append(declared, portkinds.CommandPort{Kind: kind, Settings: map[string]string{"directory": "homeDir"}})
+	}
+
 	ports, err := table.ResolveCommands(portkinds.Go, portkinds.CommandCell{
 		Tool:       "sample-tool",
 		Parameters: []portkinds.Parameter{{Name: "homeDir", Format: cellmanifest.FormatDirectory}},
-		Commands: []portkinds.Command{{Name: "sample", Ports: []portkinds.CommandPort{
-			{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
-		}}},
+		Commands:   []portkinds.Command{{Name: "sample", Ports: declared}},
 	})
 	if err != nil {
 		t.Fatal(err)

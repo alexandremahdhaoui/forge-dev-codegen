@@ -291,6 +291,9 @@ A port kind is an adapter that the generator writes completely.
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
+| `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
+| `removeManagedFile` | `directory` | removes one file that the program wrote |
+| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
@@ -363,6 +366,13 @@ command that changes something puts every file back before it starts. The progra
 stops when the log of the stopped run is damaged. The error names the log and
 says what to compare before you delete the log.
 
+A managed file is a file that the program wrote with `writeManagedFile`. The file
+`written.json` in the state directory lists each managed file with its checksum and
+its `Owner`. The owner is a name that the controller chooses, for example the
+repository from which the file comes. `removeOtherManagedFiles` gets the known
+owners in `Owners`. The command stops when an installed file has another owner, and
+the error lists the files of this owner.
+
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
@@ -375,7 +385,7 @@ request to end lives up to 10 seconds longer.
 start. An exit code above 0 is an answer and no error. The port stops the program
 after 10 seconds or after 10000000 bytes of one output, and answers an error.
 
-`readFile`, `writeFile` and `readProgramOutput` need the library `golang.org/x/sys`, and
+The kinds for files and `readProgramOutput` need the library `golang.org/x/sys`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
 needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
 library of a port kind.

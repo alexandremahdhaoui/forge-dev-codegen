@@ -215,7 +215,7 @@ func (c CommandPorts) goRuntimeFiles(data goData) []string {
 	}
 
 	if data.Journal {
-		for _, file := range []string{"files", "journal", "rename_darwin", "rename_linux", "writes"} {
+		for _, file := range []string{"files", "journal", "managed", "rename_darwin", "rename_linux", "writes"} {
 			names[file] = true
 		}
 	}
