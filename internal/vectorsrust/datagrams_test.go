@@ -72,10 +72,10 @@ func TestAVectorOfADatagramThatCannotHappenIsRefusedByName(t *testing.T) {
 		"a hello before the hello":              {open + hello, "Hello opens the session itself, drop session and hello"},
 		"a status":                              {measure + noReply + "\nexpectedStatus: 200", "a datagram has no expectedStatus"},
 		"a body":                                {measure + noReply + "\nexpectedBody: {}", "a datagram has no expectedBody, the test compares the answer with controllerReply"},
-		"a message of a refusal":                {measure + "\nexpectedError: Semantic\nexpectedErrorSubstring: closed", "a refusal sends no datagram, so nobody reads its message"},
+		"a message of a refusal":                {measure + "\nexpectedError: placeIsClosed\nexpectedErrorSubstring: closed", "a refusal sends no datagram, so nobody reads its message"},
 		"a ticket":                              {measure + noReply + "\nbearer: open", "a datagram has no bearer"},
 		"the seed of a counter":                 {count + hello + "\nseed: 7" + event, `unknown key "seed"`},
-		"another error of a refused input":      {wildMove + "\nexpectedError: Semantic", "so expectedError is Invalid, not Semantic"},
+		"another error of a refused input":      {wildMove + "\nexpectedError: placeIsClosed", "so expectedError is requestNotValid, not placeIsClosed"},
 		"a reply after a refusal of the driver": {wildMove + noReply, "drop controllerReply"},
 		"a hello that the message lacks":        {leave + "\nhello:\n  word: open" + noReply, `hello: no field has the name "word", the fields are secret`},
 	} {

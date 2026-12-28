@@ -34,12 +34,12 @@ impl AccountMethods for AccountControllerImpl {
 
     fn refuse(&self, input: Refusal) -> Result<(), ControllerError> {
         Err(match input.reason.as_str() {
-            "Authentication" => ControllerError::ticket_is_missing(),
-            "Authorization" => ControllerError::account_is_of_another(),
-            "NotFound" => ControllerError::account_is_unknown("one"),
-            "Invalid" => ControllerError::reason_is_invalid(),
-            "Semantic" => ControllerError::account_is_closed(),
-            "RateLimited" => ControllerError::calls_are_too_many(),
+            "ticketIsMissing" => ControllerError::ticket_is_missing(),
+            "accountIsOfAnother" => ControllerError::account_is_of_another(),
+            "accountIsUnknown" => ControllerError::account_is_unknown("one"),
+            "reasonIsInvalid" => ControllerError::reason_is_invalid(),
+            "accountIsClosed" => ControllerError::account_is_closed(),
+            "callsAreTooMany" => ControllerError::calls_are_too_many(),
             _ => ControllerError::reason_is_missing(),
         })
     }

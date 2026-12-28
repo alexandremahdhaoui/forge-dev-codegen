@@ -25,7 +25,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -33,28 +32,22 @@ const chainSeparator = ": "
 
 var errorValue = regexp.MustCompile(`\{([a-z][A-Za-z0-9]*)\}`)
 
+const (
+	firstStatusOfAnError = 400
+	lastStatusOfAnError  = 599
+)
+
+var functionsOfAnError = []string{"error_type", "http_status"}
+
 type DeclaredError struct {
-	Name    string
-	Message string
-	Kind    taxonomy.Member
+	Name       string
+	Message    string
+	HTTPStatus int
 }
 
 type declaredError struct {
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
-}
-
-func ErrorKinds() []string {
-	kinds := []string{}
-	for _, member := range taxonomy.Detailed("") {
-		kinds = append(kinds, errorKind(member))
-	}
-
-	return kinds
-}
-
-func errorKind(member taxonomy.Member) string {
-	return strings.ToLower(member.Variant[:1]) + member.Variant[1:]
+	HTTPStatus *int   `json:"httpStatus"`
+	Message    string `json:"message"`
 }
 
 func (s *Spec) readErrors(d document) error {
@@ -75,8 +68,8 @@ func (s *Spec) readErrors(d document) error {
 }
 
 func errorOf(name string, raw json.RawMessage) (DeclaredError, error) {
-	if name == "kind" {
-		return DeclaredError{}, fmt.Errorf("the name is reserved, the generator writes the function kind")
+	if err := refuseAReservedName(name); err != nil {
+		return DeclaredError{}, err
 	}
 
 	var d declaredError
@@ -88,12 +81,34 @@ func errorOf(name string, raw json.RawMessage) (DeclaredError, error) {
 		return DeclaredError{}, fmt.Errorf("it has no message, a person reads the message")
 	}
 
-	kind, known := find(taxonomy.Detailed(""), func(m taxonomy.Member) bool { return errorKind(m) == d.Kind })
-	if !known {
-		return DeclaredError{}, fmt.Errorf("its kind is %q, a server turns the kind into a status, the kinds are %s", d.Kind, list(ErrorKinds()))
+	declared := DeclaredError{Name: name, Message: d.Message}
+	if d.HTTPStatus == nil {
+		return declared, nil
 	}
 
-	return DeclaredError{Name: name, Message: d.Message, Kind: kind}, nil
+	if *d.HTTPStatus < firstStatusOfAnError || *d.HTTPStatus > lastStatusOfAnError {
+		return DeclaredError{}, refusal.At(fmt.Errorf("httpStatus is %d, and the status of an error is a number from %d to %d", *d.HTTPStatus, firstStatusOfAnError, lastStatusOfAnError), "httpStatus")
+	}
+
+	declared.HTTPStatus = *d.HTTPStatus
+
+	return declared, nil
+}
+
+func refuseAReservedName(name string) error {
+	snake := rustname.Snake(name)
+
+	if slices.Contains(functionsOfAnError, snake) {
+		return fmt.Errorf("the name is reserved, the generator writes the function %s", snake)
+	}
+
+	for own := range ServerErrors() {
+		if rustname.Snake(own) == snake {
+			return fmt.Errorf("the name is reserved, a server gives the error %s itself", own)
+		}
+	}
+
+	return nil
 }
 
 func (e DeclaredError) Values() []string {

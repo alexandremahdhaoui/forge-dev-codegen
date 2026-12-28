@@ -216,7 +216,7 @@ func TestCheckReadsTheCurrentDirectoryWhenNoRootDirectoryIsNamed(t *testing.T) {
 
 	t.Chdir(root)
 
-	comparison, err := drift.Check(drift.Options{})
+	comparison, err := checkWithTheStub("")
 	if err != nil {
 		t.Fatalf("checking the current directory: %v", err)
 	}
@@ -299,19 +299,19 @@ for turn in $(seq 1000); do test -e .forge/second-ended && break; sleep 0.01; do
 	first := make(chan answer, 1)
 
 	go func() {
-		comparison, err := drift.Check(drift.Options{RootDir: root})
+		comparison, err := checkWithTheStub(root)
 		first <- answer{comparison, err}
 	}()
 
-	for {
-		if _, err := os.Stat(filepath.Join(root, ".forge", "first-wrote")); err == nil {
-			break
+	for !exists(filepath.Join(root, ".forge", "first-wrote")) {
+		select {
+		case ended := <-first:
+			t.Fatalf("expected the first check to wait for the second one, got %v and the error %v", ended.comparison.Findings, ended.err)
+		case <-time.After(5 * time.Millisecond):
 		}
-
-		time.Sleep(5 * time.Millisecond)
 	}
 
-	second, err := drift.Check(drift.Options{RootDir: root})
+	second, err := checkWithTheStub(root)
 	if err == nil || !strings.Contains(err.Error(), "another run of generated-drift works in") {
 		t.Errorf("expected the second check to be refused, got %v and the error %v", second.Findings, err)
 	}
@@ -333,7 +333,7 @@ for turn in $(seq 1000); do test -e .forge/second-ended && break; sleep 0.01; do
 func TestCheckWrapsAFailedBuildWithTheRootDirectoryAndTheBuildOutput(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t, "echo hexagonal-rust exploded >&2; exit 1")
 
-	_, err := drift.Check(drift.Options{RootDir: root})
+	_, err := checkWithTheStub(root)
 	if err == nil {
 		t.Fatal("expected a failed build to be an error")
 	}
@@ -354,7 +354,7 @@ func TestCheckWrapsAFailedBuildWithTheRootDirectoryAndTheBuildOutput(t *testing.
 func TestCheckNamesTheForgeItRanWhenTheBuildFails(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t, "exit 1")
 
-	_, err := drift.Check(drift.Options{RootDir: root})
+	_, err := checkWithTheStub(root)
 	if err == nil {
 		t.Fatal("expected a failed build to be an error")
 	}
@@ -383,7 +383,7 @@ func TestCheckRefusesARootDirectoryGitDoesNotKnow(t *testing.T) {
 
 	write(t, filepath.Join(root, "forge.yaml"), forgeYAML)
 
-	_, err := drift.Check(drift.Options{RootDir: root})
+	_, err := checkWithTheStub(root)
 	if err == nil {
 		t.Fatal("expected a directory outside a git repository to be refused")
 	}
@@ -396,7 +396,7 @@ func TestCheckRefusesARootDirectoryGitDoesNotKnow(t *testing.T) {
 func TestCheckWrapsAFailureToListTheFilesAfterTheBuild(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t, "rm -rf .git")
 
-	_, err := drift.Check(drift.Options{RootDir: root})
+	_, err := checkWithTheStub(root)
 	if err == nil {
 		t.Fatal("expected a build that unmakes the git repository to be an error")
 	}
@@ -414,7 +414,7 @@ func TestCheckWrapsAFileItCannotOpenToDigestWithItsPath(t *testing.T) {
 	write(t, secret, "generated\n")
 	sealFile(t, secret)
 
-	_, err := drift.Check(drift.Options{RootDir: root})
+	_, err := checkWithTheStub(root)
 	if err == nil {
 		t.Fatal("expected a file that cannot be opened to be an error")
 	}
@@ -428,10 +428,19 @@ func TestCheckWrapsAFileItCannotOpenToDigestWithItsPath(t *testing.T) {
 	}
 }
 
+func checkWithTheStub(root string) (drift.Comparison, error) {
+	stub, err := drift.ResolveForge("")
+	if err != nil {
+		return drift.Comparison{}, err
+	}
+
+	return drift.Check(drift.Options{RootDir: root, Forge: stub})
+}
+
 func checkOK(t *testing.T, root string) []drift.Finding {
 	t.Helper()
 
-	comparison, err := drift.Check(drift.Options{RootDir: root})
+	comparison, err := checkWithTheStub(root)
 	if err != nil {
 		t.Fatalf("checking %q: %v", root, err)
 	}
@@ -537,6 +546,12 @@ func read(t *testing.T, path string) string {
 	}
 
 	return string(content)
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+
+	return err == nil
 }
 
 func sealFile(t *testing.T, path string) {

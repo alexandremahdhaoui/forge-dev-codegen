@@ -22,11 +22,10 @@ func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Contro
 	return &Driver{config: config, open: make(chan struct{}, config.OpenRequests), running: map[string]int{}, operations: []operation{
 {{- range .Operations }}
 		{
-			id:      {{ quote .ID }},
-			method:  {{ quote .Method }},
-			path:    {{ quote .Path }},
-			status:  {{ .Status }},
-			invalid: {{ .Invalid }},
+			id:     {{ quote .ID }},
+			method: {{ quote .Method }},
+			path:   {{ quote .Path }},
+			status: {{ .Status }},
 {{- if .Parameters }}
 			parameters: []parameter{
 {{- range .Parameters }}

@@ -303,6 +303,7 @@ func (w *writer) addLogin() error {
 
 	return w.render(path.Join(controllerPlace(controllers.Authentication), filePrefix+"controller.go"), "authentication.go.tmpl", map[string]string{
 		"Header": header, "Types": w.packageOf(w.typesPlace()), "Subject": w.typesPackage(), "Verifier": w.packageOf(adapterPlace(crateports.TicketVerifierPort)),
+		"LoginRefused": w.fieldsOf(controllers.LoginRefused),
 	})
 }
 

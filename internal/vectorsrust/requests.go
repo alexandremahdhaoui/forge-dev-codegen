@@ -19,23 +19,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
 const (
-	unauthenticated = "Unauthenticated"
-	firstSuccess    = 200
-	firstRedirect   = 300
+	firstSuccess  = 200
+	firstRedirect = 300
 )
 
 type restView struct {
@@ -46,20 +42,31 @@ type restView struct {
 	Status   int
 	Stream   bool
 	Expected string
+	Error    string
 	Message  string
 }
 
 type request struct {
 	vector
 
-	op      restapi.Operation
-	call    wire.BoundCall
-	refused string
-	input   string
+	op       restapi.Operation
+	call     wire.BoundCall
+	expected controllers.DeclaredError
+	refused  string
+	input    string
 }
 
 func (p program) requestOf(test testView, d driver, v vector) (testView, error) {
 	r := request{vector: v, op: d.operations[v.Operation], call: d.calls[v.Operation]}
+
+	if v.ExpectedError != "" {
+		expected, err := p.errorNamed(v.ExpectedError, controllers.RequestNotValid, controllers.LoginMissing, controllers.LoginRefused)
+		if err != nil {
+			return test, err
+		}
+
+		r.expected = expected
+	}
 
 	if err := errors.Join(r.refuseSession(), r.checkForm()); err != nil {
 		return test, err
@@ -113,7 +120,9 @@ func (r request) replies() bool {
 	return len(r.ControllerReply) > 0 && string(r.ControllerReply) != "null"
 }
 
-func (r request) isRefusedTicket() bool { return r.ExpectedError == unauthenticated }
+func (r request) isRefusedTicket() bool {
+	return r.ExpectedError == controllers.LoginMissing.Type || r.ExpectedError == controllers.LoginRefused.Type
+}
 
 func (r request) checkForm() error {
 	succeeds := r.ExpectedStatus >= firstSuccess && r.ExpectedStatus < firstRedirect
@@ -123,8 +132,8 @@ func (r request) checkForm() error {
 		return errors.New("it needs expectedStatus, the status of HTTP that the driver answers")
 	case r.replies() && r.ExpectedError != "":
 		return errors.New("controllerReply and expectedError exclude each other, a controller answers or refuses")
-	case !r.replies() && r.ExpectedErrorSubstring == "":
-		return errors.New("it needs controllerReply, or expectedErrorSubstring for a refusal")
+	case !r.replies() && r.ExpectedError == "":
+		return errors.New("it needs controllerReply, or expectedError for a refusal")
 	case r.replies() && !succeeds:
 		return fmt.Errorf("controllerReply is present and expectedStatus is %d, a refusal has no reply", r.ExpectedStatus)
 	case !r.replies() && succeeds:
@@ -135,18 +144,16 @@ func (r request) checkForm() error {
 		return errors.New("subject belongs to the ticket in bearer, and bearer is missing")
 	case r.isRefusedTicket() && r.Subject != "":
 		return errors.New("a refused ticket has no subject, drop subject or name another error")
-	case r.isRefusedTicket() && r.ExpectedStatus != http.StatusUnauthorized:
-		return fmt.Errorf("expectedError %s answers %d and expectedStatus is %d", unauthenticated, http.StatusUnauthorized, r.ExpectedStatus)
-	case r.op.Auth && r.ExpectedStatus == http.StatusUnauthorized && r.ExpectedError == "":
-		return fmt.Errorf("a 401 of %s has two possible reasons, name one in expectedError: %s when the ticket is refused, Authentication when the controller refuses", r.op.ID, unauthenticated)
+	case r.ExpectedError == controllers.LoginMissing.Type && r.Bearer != "":
+		return fmt.Errorf("the request has a ticket, so expectedError is %s, not %s", controllers.LoginRefused.Type, r.ExpectedError)
+	case r.ExpectedError == controllers.LoginRefused.Type && r.Bearer == "":
+		return fmt.Errorf("the request has no ticket, so expectedError is %s, not %s", controllers.LoginMissing.Type, r.ExpectedError)
 	case r.op.Auth && !r.isRefusedTicket() && r.Subject == "":
 		return fmt.Errorf("%s reads a ticket, so it needs bearer and subject, the id of the person that the ticket names", r.op.ID)
 	case r.replies() && r.op.Stream && len(r.ExpectedBody) == 0:
 		return errors.New("it needs expectedBody, the first event of the stream")
-	case r.ExpectedError != "" && !r.isRefusedTicket():
-		_, err := kindNamed(r.ExpectedError)
-
-		return err
+	case !r.replies() && r.ExpectedStatus != r.expected.HTTPStatus:
+		return refusal.At(fmt.Errorf("expectedError %s answers %d and expectedStatus is %d", r.ExpectedError, r.expected.HTTPStatus, r.ExpectedStatus), "expectedStatus")
 	default:
 		return nil
 	}
@@ -169,7 +176,7 @@ func (r request) fields(document *restapi.Spec) ([]wire.Field, map[string]json.R
 }
 
 func (r request) view(held map[string]json.RawMessage) (restView, error) {
-	v := restView{Method: r.op.Method, URI: r.op.Path, Bearer: r.Bearer, Status: r.ExpectedStatus, Stream: r.op.Stream, Message: r.ExpectedErrorSubstring}
+	v := restView{Method: r.op.Method, URI: r.op.Path, Bearer: r.Bearer, Status: r.ExpectedStatus, Stream: r.op.Stream, Error: r.ExpectedError, Message: r.ExpectedErrorSubstring}
 
 	query := url.Values{}
 	body := map[string]json.RawMessage{}
@@ -304,83 +311,29 @@ func (r *request) readInput(v values, document *restapi.Spec, fields []wire.Fiel
 }
 
 func (r request) answer(p program, d driver) (expectation, error) {
-	if r.refused != "" {
-		return neverCalled(r.call), r.checkRefusal()
+	if !r.replies() {
+		return p.refusedOutcome(r.vector, r.expected, r.call, r.input, r.refused)
 	}
 
 	called := p.calledWith(r.call, r.Subject, r.input)
 
-	if r.replies() {
-		if r.ExpectedStatus != r.op.Status {
-			return called, refusal.At(fmt.Errorf("%s answers %d, not %d", r.op.ID, r.op.Status, r.ExpectedStatus), "expectedStatus")
-		}
-
-		reply, err := p.valuesOf(d).reply(r.ControllerReply, r.call, r.op.Response)
-		if err != nil {
-			return called, below("controllerReply", err)
-		}
-
-		called.Answer = "Ok(" + reply + ")"
-		if r.op.Stream {
-			called.Answer = "Ok(support::stream_of(" + reply + "))"
-		}
-
-		return called, nil
+	if r.refused != "" {
+		return called, refusal.At(fmt.Errorf("the driver refuses the input before the controller runs, because %s, drop controllerReply", r.refused), "controllerReply")
 	}
 
-	kind, err := r.kind()
+	if r.ExpectedStatus != r.op.Status {
+		return called, refusal.At(fmt.Errorf("%s answers %d, not %d", r.op.ID, r.op.Status, r.ExpectedStatus), "expectedStatus")
+	}
+
+	reply, err := p.valuesOf(d).reply(r.ControllerReply, r.call, r.op.Response)
 	if err != nil {
-		return called, err
+		return called, below("controllerReply", err)
 	}
 
-	called.Answer, err = p.refusalOf(kind, r.ExpectedErrorSubstring)
-
-	return called, err
-}
-
-func (r request) checkRefusal() error {
-	refused := "the driver refuses the input before the controller runs, because " + r.refused
-
-	switch {
-	case r.replies():
-		return refusal.At(errors.New(refused+", drop controllerReply"), "controllerReply")
-	case r.ExpectedError != "":
-		return refusal.At(errors.New(refused+", drop expectedError"), "expectedError")
-	case r.ExpectedStatus != r.op.InvalidStatus:
-		return refusal.At(fmt.Errorf("%s, so expectedStatus is %d, not %d", refused, r.op.InvalidStatus, r.ExpectedStatus), "expectedStatus")
-	default:
-		return nil
-	}
-}
-
-func (r request) statusOf(kind taxonomy.Member) int {
-	if kind.RestStatus == 0 {
-		return r.op.InvalidStatus
+	called.Answer = "Ok(" + reply + ")"
+	if r.op.Stream {
+		called.Answer = "Ok(support::stream_of(" + reply + "))"
 	}
 
-	return kind.RestStatus
-}
-
-func (r request) kind() (taxonomy.Member, error) {
-	if r.ExpectedError != "" {
-		kind, err := kindNamed(r.ExpectedError)
-		if err == nil && r.statusOf(kind) != r.ExpectedStatus {
-			return kind, refusal.At(fmt.Errorf("expectedError %s answers %d and expectedStatus is %d", r.ExpectedError, r.statusOf(kind), r.ExpectedStatus), "expectedStatus")
-		}
-
-		return kind, err
-	}
-
-	if r.ExpectedStatus == r.op.InvalidStatus {
-		return taxonomy.Member{}, fmt.Errorf("the driver accepts the input, so the controller refuses it, add expectedError: %s", taxonomy.Invalid().Variant)
-	}
-
-	kinds := taxonomy.Detailed("")
-
-	at := slices.IndexFunc(kinds, func(kind taxonomy.Member) bool { return r.statusOf(kind) == r.ExpectedStatus })
-	if at == -1 {
-		return taxonomy.Member{}, refusal.At(fmt.Errorf("expectedStatus %d belongs to no kind of an error, the kinds are %s", r.ExpectedStatus, taxonomy.RestStatusList()), "expectedStatus")
-	}
-
-	return kinds[at], nil
+	return called, nil
 }

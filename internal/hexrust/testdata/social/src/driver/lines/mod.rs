@@ -95,7 +95,7 @@ impl LineDriver {
 
                 let answer = self
                     .answer(&words)
-                    .unwrap_or_else(|error| format!("{:?}: {}", error.kind(), chain(&error)));
+                    .unwrap_or_else(|error| format!("{}: {}", error.error_type(), chain(&error)));
 
                 stream
                     .write_all(format!("{answer}\n").as_bytes())

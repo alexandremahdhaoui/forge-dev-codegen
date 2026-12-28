@@ -70,7 +70,9 @@ func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
 		"an unknown setting of a port": {"          directory: memoDir\n      - MemoStore\n", "          directory: noDir\n      - MemoStore\n", `57: port 0: `},
 		"a port that nobody declares":  {"      - MemoStore\n    methods:\n      find:\n", "      - OtherStore\n    methods:\n      find:\n", `57: controller "Show": port OtherStore is not declared`},
 		"a controller without methods": {"    methods:\n      find:\n        input: Title\n        answer: Memo\n", "", `56: controller "Show": it has no methods`},
-		"a wrong kind of an error":     {"    kind: invalid\n", "    kind: wrong\n", `79: error "memoHasNoText": its kind is "wrong"`},
+		"a kind of an error":           {"    httpStatus: 400\n", "    kind: invalid\n", `80: unknown key "kind", the keys are httpStatus, message`},
+		"an error without a status":    {"    httpStatus: 400\n", "", `79: error "memoHasNoText": it has no httpStatus`},
+		"a status that is no error":    {"    httpStatus: 400\n", "    httpStatus: 200\n", `80: httpStatus is 200, and the status of an error is a number from 400 to 599`},
 		"an error without a message":   {"    message: 'no memo has the title \"{title}\"'\n", "", `82: error "memoIsUnknown": it has no message`},
 		"a login that nobody needs":    {"errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n", `78: login: no method carries subject: true`},
 		"a setting that nobody uses": {
@@ -82,7 +84,7 @@ func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
 			`63: no driver calls Show.search, remove the method`,
 		},
 		"an empty block": {
-			"errors:\n  memoHasNoText:\n    kind: invalid\n    message: 'the memo \"{title}\" has no text'\n  memoIsUnknown:\n    kind: notFound\n    message: 'no memo has the title \"{title}\"'\n",
+			"errors:\n  memoHasNoText:\n    httpStatus: 400\n    message: 'the memo \"{title}\" has no text'\n  memoIsUnknown:\n    httpStatus: 404\n    message: 'no memo has the title \"{title}\"'\n",
 			"errors: {}\n", `78: errors is empty, leave the key out`,
 		},
 	} {

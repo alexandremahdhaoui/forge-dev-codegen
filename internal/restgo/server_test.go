@@ -170,6 +170,52 @@ func TestAWrongServerIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestATypeThatTwoOperationsUseIsRefusedLikeInRust(t *testing.T) {
+	t.Parallel()
+
+	const (
+		note  = "components schemas Note"
+		links = note + " properties links"
+		pages = note + " properties pages"
+	)
+
+	for name, test := range map[string]struct{ place, value, want string }{
+		"a map without the type of its values": {links, "type: object", "outside it is any JSON value, and in controllers.yaml it is map of string"},
+		"a map without a type":                 {links, "description: the links", "outside it is any JSON value, and in controllers.yaml it is map of string"},
+		"a map with other values":              {links, "type: object\nadditionalProperties:\n  type: integer", "outside it is integer, and in controllers.yaml it is string"},
+		"a list instead of a map":              {links, "type: array\nitems:\n  type: string", "outside it is list of string, and in controllers.yaml it is map of string"},
+		"a named type instead of a map":        {links, "$ref: \"#/components/schemas/FoundNote\"", "outside it is FoundNote, and in controllers.yaml it is map of string"},
+		"a number that can be null":            {pages, "type:\n  - integer\n  - \"null\"", "outside it is optional of integer, and in controllers.yaml it is integer"},
+		"a property that can be missing":       {note + " required", "- id\n- author\n- links\n- text\n- tone", "outside it is optional of integer, and in controllers.yaml it is integer"},
+		"a property without a field":           {note + " properties color", "type: string", "Note.color has no field in Note"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			refusals := map[string]string{}
+
+			for language, generate := range map[string]func(root string) (map[string]string, error){
+				"go": func(root string) (map[string]string, error) {
+					return goprogramtest.GenerateServer(t, root, "internal/driver/restdriver")
+				},
+				"rust": func(root string) (map[string]string, error) { return programtest.GenerateCell(t, root, "driver/rest") },
+			} {
+				root := goprogramtest.Copy(t, "testdata/"+language)
+				goprogramtest.DeclarePlayers(t, root)
+				programtest.Set(t, root, "api/notes.v1.yaml", test.place, test.value)
+
+				if _, err := generate(root); err != nil {
+					refusals[language] = err.Error()
+				}
+			}
+
+			if refusals["go"] != refusals["rust"] || !strings.Contains(refusals["go"], test.want) {
+				t.Errorf("Go   %s\nRust %s\nwant %s", refusals["go"], refusals["rust"], test.want)
+			}
+		})
+	}
+}
+
 func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 	t.Parallel()
 

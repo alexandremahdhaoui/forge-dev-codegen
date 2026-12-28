@@ -119,6 +119,34 @@ fn list(author: &str, after: Option<&str>, limit: Option<i64>) -> ListNotesReque
     }
 }
 
+#[track_caller]
+fn refused(error: NotesClientError, wanted_type: &str, wanted: &str) {
+    match error {
+        NotesClientError::Refused { error_type, message, .. } => assert_eq!((error_type.as_str(), message.as_str()), (wanted_type, wanted)),
+        other => panic!("wanted the refusal {wanted_type}, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_in_the_path_never_reaches_another_path() {
+    let bob = client(&serve().await, "ticket-of-bob");
+    bob.write_note(write("1")).unwrap();
+
+    for text in ["a b/ü", "../1", "?after=1", "#1", "%2e%2e", "a+b", "\\1"] {
+        let id = bob.write_note(write(text)).unwrap().id;
+        assert_eq!(bob.find_note(find(&id)).unwrap().note_id, id);
+    }
+
+    for id in ["bob-1?after=1", "bob-1#1", "x/../bob-1", "bob%2D1"] {
+        refused(bob.find_note(find(id)).unwrap_err(), "noteIsUnknown", &format!("no note has the id \"{id}\""));
+    }
+
+    for id in [".", ".."] {
+        let message = format!("validating \"noteId\": the value \"{id}\" is not allowed in a path");
+        refused(bob.find_note(find(id)).unwrap_err(), "requestNotValid", &message);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_writes_finds_lists_and_drops_a_note() {
     let bob = client(&serve().await, "ticket-of-bob");
@@ -141,7 +169,7 @@ async fn a_client_writes_finds_lists_and_drops_a_note() {
     bob.drop_note(DropNoteRequest { note_id: "bob-1".to_string() }).unwrap();
 
     let error = bob.find_note(find("bob-1")).unwrap_err();
-    assert!(matches!(&error, NotesClientError::NotFound { message, .. } if message == r#"no note has the id "bob-1""#), "{error:?}");
+    refused(error, "noteIsUnknown", r#"no note has the id "bob-1""#);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -162,8 +190,8 @@ async fn a_stream_gives_every_note_of_its_author() {
 async fn a_ticket_is_checked_before_the_controller_runs() {
     let url = serve().await;
 
-    let refused = client(&url, "wrong").write_note(write("1")).unwrap_err();
-    assert!(matches!(&refused, NotesClientError::Authentication { message, .. } if message == "verifying the ticket: refused: it is unknown"), "{refused:?}");
+    let unknown = client(&url, "wrong").write_note(write("1")).unwrap_err();
+    refused(unknown, "loginRefused", "verifying the ticket: refused: it is unknown");
 
     let broken = client(&url, "broken").write_note(write("1")).unwrap_err();
     assert!(matches!(&broken, NotesClientError::Runtime { message, .. } if message == "internal error"), "{broken:?}");
@@ -171,34 +199,36 @@ async fn a_ticket_is_checked_before_the_controller_runs() {
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
     let another = client(&url, "ticket-of-ada").drop_note(DropNoteRequest { note_id: "bob-1".to_string() }).unwrap_err();
-    assert!(matches!(another, NotesClientError::Authorization { .. }), "{another:?}");
+    refused(another, "noteIsOfAnother", "the note belongs to another person");
 
     let without = reqwest::Client::new().delete(format!("{url}/notes/bob-1")).send().await.unwrap();
     assert_eq!(without.status().as_u16(), 401);
+    assert_eq!(
+        without.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "type": "loginMissing", "status": 401, "message": "missing bearer token in the authorization header" })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_kind_of_an_error_has_its_status_and_its_type() {
+async fn every_error_has_its_own_status_and_its_name_as_the_type() {
     let url = serve().await;
 
-    for (reason, status, kind, message) in [
-        ("invalid", 422, "validation", "the reason is invalid"),
-        ("stale", 409, "semantic", "the reason is stale"),
-        ("many", 429, "rateLimiting", "too many reasons"),
-        ("other", 501, "runtime", "no code handles the reason"),
+    for (reason, status, error_type, message) in [
+        ("invalid", 422, "reasonIsInvalid", "the reason is invalid"),
+        ("stale", 409, "reasonIsStale", "the reason is stale"),
+        ("many", 429, "reasonsAreTooMany", "too many reasons"),
+        ("other", 501, "reasonIsMissing", "no code handles the reason"),
     ] {
         let response = reqwest::Client::new().post(format!("{url}/refusals?reason={reason}")).send().await.unwrap();
 
         assert_eq!(response.status().as_u16(), status);
-        assert_eq!(response.json::<serde_json::Value>().await.unwrap(), serde_json::json!({ "type": kind, "message": message }));
+        assert_eq!(
+            response.json::<serde_json::Value>().await.unwrap(),
+            serde_json::json!({ "type": error_type, "status": status, "message": message })
+        );
+
+        refused(client(&url, "").refuse(RefuseRequest { reason: reason.to_string() }).unwrap_err(), error_type, message);
     }
-
-    let refuse = |reason: &str| client(&url, "").refuse(RefuseRequest { reason: reason.to_string() }).unwrap_err();
-
-    assert!(matches!(refuse("invalid"), NotesClientError::Invalid { .. }));
-    assert!(matches!(refuse("stale"), NotesClientError::Semantic { .. }));
-    assert!(matches!(refuse("many"), NotesClientError::RateLimited { .. }));
-    assert!(matches!(refuse("other"), NotesClientError::NotImplemented { .. }));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -212,11 +242,11 @@ async fn a_busy_database_has_the_status_503_and_keeps_its_details_in_the_program
     assert_eq!(response.status().as_u16(), 503);
     assert_eq!(
         response.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "type": "unavailable", "message": "the database is busy, try again" })
+        serde_json::json!({ "type": "unavailable", "status": 503, "message": "the database is busy, try again" })
     );
 
-    let refused = client(&url, "ticket-of-bob").write_note(write("1")).unwrap_err();
-    assert!(matches!(&refused, NotesClientError::Unavailable { .. }), "{refused:?}");
+    let busy = client(&url, "ticket-of-bob").write_note(write("1")).unwrap_err();
+    refused(busy, "unavailable", "the database is busy, try again");
 
     drop(transaction);
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
@@ -228,7 +258,7 @@ async fn a_query_parameter_is_refused_by_name() {
 
     for (method, path, status, message) in [
         ("GET", "/authors/bob/notes?limit=many", 400, r#"validating "limit": the value is not an integer"#),
-        ("POST", "/refusals", 422, r#"validating "reason": the query parameter is required"#),
+        ("POST", "/refusals", 400, r#"validating "reason": the query parameter is required"#),
     ] {
         let response = reqwest::Client::new()
             .request(method.parse().unwrap(), format!("{url}{path}"))

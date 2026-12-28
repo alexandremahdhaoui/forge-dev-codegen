@@ -119,7 +119,7 @@ func (d *LinesDriver) Run(ctx context.Context, input desktypes.Title) (int, erro
 func (d *LinesDriver) Answer(ctx context.Context, input desktypes.Title) (any, error) {
 	answer, err := d.controller.Lines(ctx, input)
 	if err != nil {
-		return nil, d.screen.Explain(err)
+		return nil, d.screen.explainToAnAgent(err)
 	}
 
 	return d.screen.answer(map[string]any{"items": listOf(answer, func(value desktypes.Line) LineAnswer { return newLineAnswer(value) })})
@@ -153,7 +153,7 @@ func (d *ShowDriver) Run(ctx context.Context, input desktypes.Title) (int, error
 func (d *ShowDriver) Answer(ctx context.Context, input desktypes.Title) (any, error) {
 	answer, err := d.controller.Show(ctx, input)
 	if err != nil {
-		return nil, d.screen.Explain(err)
+		return nil, d.screen.explainToAnAgent(err)
 	}
 
 	return d.screen.answer(newNoteAnswer(answer))

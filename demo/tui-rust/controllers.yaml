@@ -62,5 +62,4 @@ controllers:
         answer: Step
 errors:
   boardIsTooSmall:
-    kind: semantic
     message: the board has no place for the player

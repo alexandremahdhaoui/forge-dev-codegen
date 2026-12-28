@@ -73,6 +73,9 @@ type storeView struct {
 	Row                string
 	Fields             []fieldView
 	HasSecret          bool
+	HasPersonalData    bool
+	AuditPutSQL        string
+	AuditDeleteSQL     string
 	HoldsDigestsSQL    string
 	Key                string
 	KeyIdent           string
@@ -88,6 +91,8 @@ type storeView struct {
 	SchemaError        string
 	Order              string
 	OrderIdent         string
+	ShownOrder         string
+	HidesOrder         bool
 	OrderBySQL         string
 	Cursor             string
 	Stamped            bool
@@ -114,6 +119,7 @@ type keyedLookup struct {
 	controllers.Lookup
 	idents  []string
 	secrets []bool
+	hidden  []bool
 	types   []string
 }
 
@@ -123,6 +129,7 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 	name := store.Prefix()
 
 	key, _ := row.Field(store.Key)
+	statements := storeddl.StatementsOf(spec, store)
 
 	v := storeView{
 		Name:               name,
@@ -134,6 +141,9 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 		Row:                row.Name,
 		Fields:             held.Fields,
 		HasSecret:          held.HasSecret,
+		HasPersonalData:    len(spec.PathsOfPersonalData(row)) > 0,
+		AuditPutSQL:        rustLiteral(statements.AuditPutSQL),
+		AuditDeleteSQL:     rustLiteral(statements.AuditDeleteSQL),
 		Key:                store.Key,
 		KeyIdent:           key.Ident,
 		KeySQL:             rustLiteral(storeddl.Identifier(store.Key)),
@@ -180,6 +190,13 @@ func (v *storeView) addOrder(row controllers.Type, store controllers.Store) {
 
 	v.Order = order.Name
 	v.OrderIdent = order.Ident
+	v.ShownOrder = "v." + order.Ident + ".clone()"
+
+	if order.PersonalData {
+		v.HidesOrder = true
+		v.ShownOrder = `"hidden".to_string()`
+	}
+
 	v.Cursor = v.Name + "Cursor"
 	v.Stamped = order.Format == controllers.FormatDateTime
 	v.PageAfter = "Option<" + v.Cursor + ">"
@@ -195,6 +212,7 @@ func (v *storeView) addLookups(spec controllers.Spec, row controllers.Type, stor
 			f, _ := row.Field(name)
 			lookup.idents = append(lookup.idents, f.Ident)
 			lookup.secrets = append(lookup.secrets, f.Secret)
+			lookup.hidden = append(lookup.hidden, f.IsHidden())
 
 			takes, hasValues := "&str", spec.HasValues(f)
 			if hasValues {
@@ -215,7 +233,7 @@ func (v *storeView) addLookups(spec controllers.Spec, row controllers.Type, stor
 		if declared.Answers == controllers.AnswersOne {
 			uniques = append(uniques, declared.By)
 			v.HasOneLookup = true
-			v.ShowsRow = v.ShowsRow || slices.Contains(lookup.secrets, false)
+			v.ShowsRow = v.ShowsRow || slices.Contains(lookup.hidden, false)
 		} else {
 			pages = append(pages, declared.By)
 		}
@@ -284,7 +302,7 @@ func (l keyedLookup) shown(read func(i int) string) string {
 	parts := make([]string, 0, len(l.idents))
 
 	for i := range l.idents {
-		if l.secrets[i] {
+		if l.hidden[i] {
 			parts = append(parts, `"hidden"`)
 
 			continue

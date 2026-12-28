@@ -60,7 +60,7 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 			map[string]any{"title": "a", "greetings": []string{}, "labels": map[string]string{}},
 			`{` + hidden + `"greetings":[],"labels":{},"number":"hidden","text":"a is hidden"}`, false,
 		},
-		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "the vault says hidden", true},
+		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "vaultIsClosed: the vault says hidden", true},
 		"a refusal of an adapter":     {wrong, map[string]any{"title": "a"}, "building Safe: opening the adapter plain of Safe: the password hidden opens nothing", true},
 		"a name with an equal sign": {
 			right,

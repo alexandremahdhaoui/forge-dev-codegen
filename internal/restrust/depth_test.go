@@ -64,7 +64,7 @@ paths:
       responses:
         "204":
           description: Every pattern matched
-        "422":
+        "400":
           description: Refused
 components:
   schemas:

@@ -19,7 +19,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -44,7 +43,6 @@ type clientView struct {
 	Trait    string
 	Struct   string
 	Messages string
-	Runtime  string
 	Types    []string
 	Rpcs     []clientRpc
 	Waits    bool
@@ -66,7 +64,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	module := "types::" + base + "_messages"
 	v := clientView{
 		Header: header, Cell: c.name, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "UdpClient", Messages: module,
-		Runtime: taxonomy.Runtime("").Variant, Sessions: c.hello != "",
+		Sessions: c.hello != "",
 	}
 	converter := wire.Mirror(grpcrust.MessagesIn(c.module, c.spec), func(name string) string { return "crate::" + module + "::" + name })
 
@@ -326,7 +324,7 @@ async fn send_heartbeat(address: &str, heartbeat: &[u8]) -> Result<(), Error> {
 
 {{ end -}}
 fn failed(operation: &str, error: Error) -> {{ .Trait }}Error {
-    {{ .Trait }}Error::{{ .Runtime }} {
+    {{ .Trait }}Error::Runtime {
         operation: operation.to_string(),
         message: error.to_string(),
         source: Some(Box::new(error)),

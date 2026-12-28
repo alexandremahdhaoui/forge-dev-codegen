@@ -16,6 +16,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -45,9 +46,10 @@ const (
 	SubjectType  = "Subject"
 	StoredPrefix = "Stored"
 
-	enumKey   = "enum"
-	secretKey = "x-secret"
-	formatKey = "format"
+	enumKey         = "enum"
+	secretKey       = "x-secret"
+	formatKey       = "format"
+	personalDataKey = "personalData"
 )
 
 var (
@@ -64,12 +66,15 @@ type Type struct {
 }
 
 type Field struct {
-	Name   string
-	Ident  string
-	Shape  Shape
-	Secret bool
-	Format string
+	Name         string
+	Ident        string
+	Shape        Shape
+	Secret       bool
+	PersonalData bool
+	Format       string
 }
+
+func (f Field) IsHidden() bool { return f.Secret || f.PersonalData }
 
 type Shape struct {
 	Kind Kind
@@ -81,6 +86,33 @@ func (t Type) IsEnum() bool { return t.Values != nil }
 
 func (t Type) HoldsSecret() bool {
 	return slices.ContainsFunc(t.Fields, func(f Field) bool { return f.Secret })
+}
+
+func (t Type) HidesAField() bool { return slices.ContainsFunc(t.Fields, Field.IsHidden) }
+
+func (s *Spec) PathsOfPersonalData(row Type) []string {
+	paths := []string{}
+
+	for _, f := range row.Fields {
+		shape := f.Shape
+		for shape.Kind == Optional {
+			shape = *shape.Item
+		}
+
+		switch {
+		case f.PersonalData:
+			paths = append(paths, f.Name)
+		case shape.Kind == Named:
+			t, _ := s.Type(shape.Type)
+			for _, path := range s.PathsOfPersonalData(t) {
+				paths = append(paths, f.Name+"."+path)
+			}
+		case s.holderOf(shape, func(held Field) bool { return held.PersonalData }, nil) != "":
+			paths = append(paths, f.Name)
+		}
+	}
+
+	return paths
 }
 
 func (t Type) Field(name string) (Field, bool) {
@@ -312,7 +344,7 @@ func fieldOf(name string, raw json.RawMessage) (Field, error) {
 	f := Field{Name: name, Ident: rustname.RustIdent(name)}
 
 	var held map[string]json.RawMessage
-	if json.Unmarshal(raw, &held) == nil && held[string(Named)] != nil {
+	if json.Unmarshal(raw, &held) == nil && (held[string(Named)] != nil || held[personalDataKey] != nil) {
 		err := f.readLongForm(raw)
 
 		return f, err
@@ -325,17 +357,32 @@ func fieldOf(name string, raw json.RawMessage) (Field, error) {
 }
 
 func (f *Field) readLongForm(raw json.RawMessage) error {
-	held, err := keysOf(raw, formatKey, string(Named), secretKey)
+	held, err := keysOf(raw, formatKey, personalDataKey, string(Named), secretKey)
 	if err != nil {
 		return err
 	}
 
-	var declared, format string
-	if json.Unmarshal(held[string(Named)], &declared) != nil || declared != string(String) {
+	if held[string(Named)] == nil {
+		return errors.New("it has no type, add a line such as type: string")
+	}
+
+	if f.Shape, err = shapeOf(held[string(Named)]); err != nil {
+		return err
+	}
+
+	if personal, given := held[personalDataKey]; given {
+		if string(personal) != "true" {
+			return fmt.Errorf("personalData is %s, the only value is true, remove the key when the field holds no personal data", personal)
+		}
+
+		f.PersonalData = true
+	}
+
+	if f.Shape.Kind != String && (held[secretKey] != nil || held[formatKey] != nil) {
 		return fmt.Errorf("x-secret and format belong to type: string, and the type is %s", held[string(Named)])
 	}
 
-	f.Shape = Shape{Kind: String}
+	var format string
 
 	if secret, given := held[secretKey]; given {
 		if string(secret) != "true" {
@@ -356,8 +403,8 @@ func (f *Field) readLongForm(raw json.RawMessage) error {
 	switch {
 	case f.Secret && f.Format != "":
 		return fmt.Errorf("it carries x-secret and format, a secret is a random text")
-	case !f.Secret && f.Format == "":
-		return fmt.Errorf("it carries only the type, write %s: string", f.Name)
+	case !f.IsHidden() && f.Format == "":
+		return fmt.Errorf("it carries only the type, write %s: %s", f.Name, f.Shape)
 	default:
 		return nil
 	}

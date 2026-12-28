@@ -29,7 +29,7 @@ func (c *controller) Authenticate(ctx context.Context, ticket string) ({{ .Subje
 
 	var failed *ticketverifieradapter.TicketVerifierError
 	if errors.As(err, &failed) && failed.Cause == nil {
-		return subject, &{{ .Subject }}.Error{Kind: {{ .Subject }}.ErrorKindAuthentication, Message: "verifying the ticket: refused: " + failed.Refusal}
+		return subject, &{{ .Subject }}.Error{ {{- .LoginRefused }}, Message: "verifying the ticket: refused: " + failed.Refusal}
 	}
 
 	return subject, err

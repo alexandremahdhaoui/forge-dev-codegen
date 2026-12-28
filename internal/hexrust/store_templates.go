@@ -21,7 +21,7 @@ var storeTemplates = template.Must(template.New("stores").Parse(`
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("{{ .Name }}")
 {{- range .Fields }}
-            .field("{{ .Ident }}", {{ if .Secret }}&format_args!("hidden"){{ else }}&self.{{ .Ident }}{{ end }})
+            .field("{{ .Ident }}", {{ if .Hidden }}&format_args!("hidden"){{ else }}&self.{{ .Ident }}{{ end }})
 {{- end }}
             .finish()
     }
@@ -176,11 +176,22 @@ impl {{ .Store.Name }}Column {
     }
 }
 {{ end }}
-{{ if .Store.Cursor }}#[derive(Debug, Clone, PartialEq, Eq)]
+{{ if .Store.Cursor }}#[derive({{ if not .Store.HidesOrder }}Debug, {{ end }}Clone, PartialEq, Eq)]
 pub struct {{ .Store.Cursor }} {
     pub order: String,
     pub key: String,
 }
+{{- if .Store.HidesOrder }}
+
+impl std::fmt::Debug for {{ .Store.Cursor }} {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("{{ .Store.Cursor }}")
+            .field("order", &format_args!("hidden"))
+            .field("key", &self.key)
+            .finish()
+    }
+}
+{{- end }}
 
 impl From<&{{ .Store.Row }}> for {{ .Store.Cursor }} {
     fn from(row: &{{ .Store.Row }}) -> Self {
@@ -249,11 +260,13 @@ pub trait {{ .Event.Port }}: Send + Sync {
 {{- if .Stamped }}
         if !holds_the_utc_millisecond_form(&v.{{ .OrderIdent }}) {
             return Err({{ .Name }}SqliteError::Stamp {
-                value: v.{{ .OrderIdent }}.clone(),
+                value: {{ .ShownOrder }},
             });
         }
 {{ end }}
 {{- end -}}
+
+{{- define "cause_of_a_row" }}source{{ if .HasPersonalData }}: without_the_row(source){{ end }}{{ end -}}
 
 {{- define "sqlite_body" }}
         let after = serde_json::to_string(v).map_err(|source| {{ .Name }}SqliteError::Json {
@@ -453,7 +466,7 @@ impl {{ $s.Struct }} {
             .collect::<Result<Vec<{{ $s.Row }}>, serde_json::Error>>()
             .map_err(|source| {{ $s.Name }}SqliteError::Json {
                 id: id.to_string(),
-                source,
+                {{ template "cause_of_a_row" $s }},
             })
     }
 {{- end }}
@@ -469,7 +482,7 @@ impl {{ $s.Struct }} {
             })?;
             let held = serde_json::from_str(before).map_err(|source| {{ $s.Name }}SqliteError::Json {
                 id: v.{{ $s.KeyIdent }}.clone(),
-                source,
+                {{ template "cause_of_a_row" $s }},
             })?;
 
             Ok(rejoined(v.clone(), held))
@@ -513,7 +526,7 @@ impl {{ $s.Struct }} {
         .map_err(sql)?;
 {{- end }}
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), '{{ $s.Snake }}', ?1, 'put', ?2, ?3)",
+            "{{ $s.AuditPutSQL }}",
             (&id, &before, &after),
         )
         .map_err(sql)?;
@@ -537,7 +550,7 @@ impl {{ $s.Struct }} {
         tx.execute("DELETE FROM {{ $s.TableSQL }} WHERE {{ $s.KeySQL }} = ?1", [id])
             .map_err(sql)?;
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), '{{ $s.Snake }}', ?1, 'delete', ?2, NULL)",
+            "{{ $s.AuditDeleteSQL }}",
             (id, &before),
         )
         .map_err(sql)?;
@@ -564,7 +577,7 @@ impl {{ $s.Struct }} {
             .transpose()
             .map_err(|source| {{ $s.Name }}SqliteError::Json {
                 id: id.to_string(),
-                source,
+                {{ template "cause_of_a_row" $s }},
             })
     }
 }
@@ -640,7 +653,11 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 {{- end }}
 {{- end }}
 }
-{{ if $s.Stamped }}
+{{ if $s.HasPersonalData }}
+fn without_the_row(_: serde_json::Error) -> serde_json::Error {
+    serde::de::Error::custom("the row holds personal data, so the cause is not shown")
+}
+{{ end }}{{ if $s.Stamped }}
 {{ template "stamp_check" }}
 {{ end }}{{ if $s.HasSecret }}
 {{ template "digests" $s }}
@@ -776,7 +793,7 @@ impl {{ $s.MemoryStruct }} {
 {{- if $s.Stamped }}
         if !holds_the_utc_millisecond_form(&v.{{ $s.OrderIdent }}) {
             return Err({{ $s.Name }}MemoryError::Stamp {
-                value: v.{{ $s.OrderIdent }}.clone(),
+                value: {{ $s.ShownOrder }},
             });
         }
 {{ end }}

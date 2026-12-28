@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"slices"
 	"strings"
 	"text/template"
 
@@ -29,6 +30,7 @@ type fieldView struct {
 	Type    string
 	Renamed bool
 	Secret  bool
+	Hidden  bool
 	Serde   string
 }
 
@@ -48,6 +50,18 @@ type typeView struct {
 	Refusal     string
 }
 
+func (v typeView) HidesAField() bool {
+	return slices.ContainsFunc(v.Fields, func(f fieldView) bool { return f.Hidden })
+}
+
+func (v typeView) WithoutSecrets() typeView {
+	return typeView{
+		Name:   controllers.StoredPrefix + v.Name,
+		Fields: slices.DeleteFunc(slices.Clone(v.Fields), func(f fieldView) bool { return f.Secret }),
+		Stored: true,
+	}
+}
+
 func viewOfType(t controllers.Type, stored bool) typeView {
 	v := typeView{Name: t.Name, Snake: t.Snake, Stored: stored, HasSecret: t.HoldsSecret()}
 	v.Refusal = "the value is not one of " + strings.Join(t.Values, ", ")
@@ -63,6 +77,7 @@ func viewOfType(t controllers.Type, stored bool) typeView {
 			Type:    f.Shape.Rust(func(name string) string { return "super::" + rustname.Snake(name) + "::" + name }),
 			Renamed: rustname.Snake(f.Name) != f.Name,
 			Secret:  f.Secret,
+			Hidden:  f.IsHidden(),
 		}
 
 		if f.Shape.Kind == controllers.Optional {
@@ -147,32 +162,27 @@ impl std::str::FromStr for {{ .Name }} {
 {{- end }}
 {{- end -}}
 
-{{- define "struct" }}
+{{- define "fields" }}
 {{- $stored := .Stored }}
-#[derive({{ if not .HasSecret }}Debug, {{ end }}Clone, PartialEq{{ template "serde" . }})]
+#[derive({{ if not .HidesAField }}Debug, {{ end }}Clone, PartialEq{{ template "serde" . }})]
 pub struct {{ .Name }} {
 {{- range .Fields }}
 {{- if $stored }}{{ template "serde_field" . }}{{ end }}
     pub {{ .Ident }}: {{ .Type }},
 {{- end }}
 }
-{{- if .HasSecret }}
+{{- if .HidesAField }}
 
 impl std::fmt::Debug for {{ .Name }} {
 {{- template "hiding_debug" . }}
 }
 {{- end }}
-{{- if and .HasSecret $stored }}
+{{- end -}}
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Stored{{ .Name }} {
-{{- range .Fields }}
-{{- if not .Secret }}
-{{- template "serde_field" . }}
-    pub {{ .Ident }}: {{ .Type }},
-{{- end }}
-{{- end }}
-}
+{{- define "struct" }}
+{{- template "fields" . }}
+{{- if and .HasSecret .Stored }}
+{{ template "fields" .WithoutSecrets }}
 
 impl From<{{ .Name }}> for Stored{{ .Name }} {
     fn from(v: {{ .Name }}) -> Self {

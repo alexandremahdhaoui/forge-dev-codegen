@@ -35,7 +35,7 @@ async fn carry(request: Request, next: Next) -> Response {
     match sent.as_deref().map(wish_of).transpose() {
         Ok(wish) => Carried::new(wish, next.run(request)).await,
         Err(error) => {
-            let answer = serde_json::json!({"type": "validation", "message": error.to_string()});
+            let answer = serde_json::json!({"type": "requestNotValid", "status": 400, "message": error.to_string()});
 
             (StatusCode::BAD_REQUEST, Json(answer)).into_response()
         }

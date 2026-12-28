@@ -184,13 +184,10 @@ controllers:
         changes: true
 errors:
   chatIsUnknown:
-    kind: notFound
     message: 'no chat has the reference "{reference}"'
   noteIsUnknown:
-    kind: notFound
     message: 'no note has the title "{title}"'
   requestIsYours:
-    kind: authorization
     message: a person cannot accept a request of the same person
 login:
   adapters:

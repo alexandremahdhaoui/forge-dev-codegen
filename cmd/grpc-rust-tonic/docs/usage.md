@@ -78,20 +78,28 @@ method with `stream` and a method with `changes: true` are refused too.
 `GrpcDriver` has the same functions as the driver of rest-rust, and `announce`
 prints `LISTENING_GRPC <port>`.
 
-| Kind in controllers.yaml | gRPC code |
-|---|---|
-| none, the failure of an adapter | `Internal` |
-| `authentication` | `Unauthenticated` |
-| `authorization` | `PermissionDenied` |
-| `notFound` | `NotFound` |
-| `invalid` | `InvalidArgument` |
-| `semantic` | `FailedPrecondition` |
-| `rateLimited` | `ResourceExhausted` |
-| `unavailable`, or a database that is busy for more than 5 seconds | `Unavailable` |
-| `notImplemented` | `Unimplemented` |
+The key `httpStatus` of an entry below `errors` in `controllers.yaml` decides the
+gRPC code of the error:
 
-The status carries the message of the error. The failure of an adapter carries
-the text `internal error`. The driver prints the whole cause of such a failure and
+| `httpStatus` | gRPC code |
+|---|---|
+| 400 and 422 | `InvalidArgument` |
+| 401 | `Unauthenticated` |
+| 403 | `PermissionDenied` |
+| 404 | `NotFound` |
+| 409 | `FailedPrecondition` |
+| 429 | `ResourceExhausted` |
+| 501 | `Unimplemented` |
+| 503 | `Unavailable` |
+
+The generator refuses any other `httpStatus` in a program with a gRPC server.
+
+The status carries the message of the error. The metadata of the status carries
+the name of the error under the key `type`, for example `memoIsUnknown`. The server
+gives three errors itself. `requestNotValid` has the code `InvalidArgument`,
+`internalError` has the code `Internal`, and `unavailable` has the code
+`Unavailable`. The failure of an adapter is an `internalError` with the text
+`internal error`. The driver prints the whole cause of such a failure and
 of a busy database to stderr.
 
 The key `openRequests` in `wiring.yaml` is required for each server. It is the
@@ -147,9 +155,10 @@ controller lists the port under `ports` and never sees gRPC. A client has no key
 The configuration key `endpoint` holds the address of the other program and has
 no default. The key is required only while the wiring picks this adapter.
 
-`IdentityClientError` has one variant for each kind of the table above and
-carries the name of the rpc and the message of the server. A code outside of the
-table and a failure of the network are `Runtime` and keep their cause.
+`IdentityClientError` has two variants, and both hold the name of the rpc and the
+message. `Refused` also holds the `error_type`, which the other server sends in the
+metadata key `type`. A failure of the network, the type `internalError` and an
+answer without this key are `Runtime`.
 
 The client repeats a failed rpc only when the proto document marks the rpc as
 reading. `idempotency_level` is an official option of Protocol Buffers:

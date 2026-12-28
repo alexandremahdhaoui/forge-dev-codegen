@@ -56,7 +56,8 @@ A UDP controller never sees a network address. The controller answers a type or 
 
 ## Behavior that changed
 
-- A REST driver never repeats a sent value in its answer. The answer to a wrong body has the type `validation` and names the place of the first wrong value.
+- A REST driver never repeats a sent value in its answer. The answer to a wrong body has the type `requestNotValid` and names the place of the first wrong value.
+- An entry of `errors` has the keys `httpStatus` and `message`, and the key `kind` is gone. A server answers with the name of the entry in `type`. A wrong request always gets the status 400.
 - A SQLite file of a store and its journal files have the mode 0600 on Unix. The program changes the mode of an existing file at the start. The start fails when the file belongs to another user and has another mode. A directory and a file that is no SQLite database keep their mode, and the program refuses them.
 - The path of a SQLite file is a plain path or `:memory:`. The program refuses a URI.
 - The program creates an index for each page lookup of a store at the next start.

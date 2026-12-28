@@ -66,6 +66,8 @@ func (o Operation) CheckCall(call wire.BoundCall) error {
 	}
 }
 
+func (p Param) IsAText() bool { return p.Kind == "string" }
+
 func (o Operation) IsARead() bool { return o.Method == http.MethodGet && !o.Stream }
 
 func (o Operation) PathWith(placeholder string) string {
