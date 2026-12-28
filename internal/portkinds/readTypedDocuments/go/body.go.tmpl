@@ -230,14 +230,24 @@ func documentsIn(file documenttypes.Source) ([]*yaml.Node, error) {
 	return roots, nil
 }
 
-var beforeAValue = regexp.MustCompile(`^([&!][^ \t]*[ \t]+)*`)
+var (
+	lineBreak    = regexp.MustCompile(`\r\n|\r|\n`)
+	beforeAValue = regexp.MustCompile(`^([&!]\S*|\s+|#.*)*`)
+)
 
 func findingOf(file documenttypes.Source, wrong wrongValue) documenttypes.Finding {
-	line := []rune(strings.Split(file.Text, "\n")[wrong.line-1])
-	before := beforeAValue.FindString(string(line[wrong.column-1:]))
+	lines := lineBreak.Split(strings.TrimPrefix(file.Text, "\uFEFF"), -1)[wrong.line-1:]
+	lines[0] = string([]rune(lines[0])[wrong.column-1:])
+
+	line, column := wrong.line, wrong.column
+
+	before := beforeAValue.FindString(strings.Join(lines, "\n"))
+	if last := strings.LastIndex(before, "\n"); last >= 0 {
+		line, column, before = line+strings.Count(before, "\n"), 1, before[last+1:]
+	}
 
 	return documenttypes.Finding{
-		Path: file.Path, Line: wrong.line, Column: wrong.column + utf8.RuneCountInString(before),
+		Path: file.Path, Line: line, Column: column + utf8.RuneCountInString(before),
 		Rule: documenttypes.RuleWrongType, Message: wrong.message,
 	}
 }
