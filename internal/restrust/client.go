@@ -33,7 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-var cratesOfAClient = []string{"reqwest", "serde", "serde_json", "tokio"}
+var cratesOfAClient = []string{"reqwest", "serde", "serde_json", "thiserror", "tokio"}
 
 type clientOperation struct {
 	ID         string
@@ -437,9 +437,11 @@ const clientTemplate = `
 {{ if .Auth }}
 use std::sync::Arc;
 {{ end }}
+use reqwest::redirect::{Action, Attempt, Policy};
 {{- if or .HasAnswer .HasStream }}
 use serde::de::DeserializeOwned;
-{{ end }}
+{{- end }}
+
 use crate::{{ .Port }}::{{ "{" }}{{ .Trait }}, {{ .Error }}{{ "}" }};
 {{- if .Auth }}
 use crate::port::token_source::TokenSource;
@@ -478,9 +480,37 @@ impl SystemWithoutTcpUserTimeout for reqwest::ClientBuilder {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("stopped a redirect from {from} to {to}")]
+struct StoppedRedirect {
+    from: String,
+    to: String,
+}
+
+fn stay_on_one_server(attempt: Attempt<'_>) -> Action {
+    let to = attempt.url().origin().ascii_serialization();
+    let from = attempt.previous().first().map(|url| url.origin().ascii_serialization());
+
+    match from {
+        Some(from) if from != to => attempt.error(StoppedRedirect { from, to }),
+        _ => Policy::default().redirect(attempt),
+    }
+}
+
+fn stopped_redirect(error: &reqwest::Error) -> Option<String> {
+    let first: Option<&(dyn std::error::Error + 'static)> = Some(error);
+
+    std::iter::successors(first, |error| error.source())
+        .find_map(|error| error.downcast_ref::<StoppedRedirect>())
+        .map(StoppedRedirect::to_string)
+}
+
 impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config{{ if .Auth }}, token_source: Arc<dyn TokenSource>{{ end }}) -> Self {
-        let client = reqwest::Client::builder().tcp_user_timeout(config.time_limit).build();
+        let client = reqwest::Client::builder()
+            .tcp_user_timeout(config.time_limit)
+            .redirect(Policy::custom(stay_on_one_server))
+            .build();
 
         Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
@@ -608,6 +638,17 @@ async fn answer<W: DeserializeOwned>(
 
 {{ end -}}
 fn transport(operation: &str, source: reqwest::Error) -> Failure<{{ $.Error }}> {
+    if let Some(message) = stopped_redirect(&source) {
+        return Failure {
+            may_pass: false,
+            error: {{ $.Error }}::Runtime {
+                operation: operation.to_string(),
+                message,
+                source: None,
+            },
+        };
+    }
+
     Failure {
         may_pass: !source.is_builder(),
         error: {{ $.Error }}::Runtime {

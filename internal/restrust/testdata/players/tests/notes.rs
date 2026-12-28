@@ -321,6 +321,52 @@ fn server_that_answers(answers: &'static [&'static str]) -> (String, Arc<std::sy
     (url, asked)
 }
 
+fn redirect_to(address: &str) -> &'static str {
+    let answer = format!("HTTP/1.1 307 Temporary Redirect\r\nconnection: close\r\nlocation: {address}\r\ncontent-length: 0\r\n\r\n");
+
+    Box::leak(answer.into_boxed_str())
+}
+
+fn server_with(answers: Vec<&'static str>) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    server_that_answers(Box::leak(answers.into_boxed_slice()))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_never_follows_a_redirect_to_another_server() {
+    const DONE: &str = "HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n";
+
+    let count = |asked: &std::sync::atomic::AtomicUsize| asked.load(std::sync::atomic::Ordering::SeqCst);
+    let drop_note = |url: &str| client(url, "ticket-of-bob").drop_note(DropNoteRequest { note_id: "1".to_string() });
+
+    let (url, asked) = server_with(vec![redirect_to("/notes/2"), redirect_to("/notes/3"), DONE]);
+    drop_note(&url).unwrap();
+    assert_eq!(count(&asked), 3);
+
+    let (other, asked_other) = server_with(vec![FOUND]);
+    let secure = other.replace("http:", "https:");
+
+    for (address, wanted) in [
+        (format!("{other}/notes/1?secret=1"), other.as_str()),
+        (format!("{secure}/notes/1"), &secure),
+        ("http://sub.example.org:80/notes/1".to_string(), "http://sub.example.org"),
+        ("//127.0.0.1/notes/1".to_string(), "http://127.0.0.1"),
+    ] {
+        let (url, asked) = server_with(vec![redirect_to("/notes/2"), redirect_to(&address)]);
+        let error = drop_note(&url.replace("//", "//user:password@")).unwrap_err();
+
+        assert_eq!(error.to_string(), format!("calling \"dropNote\": stopped a redirect from {url} to {wanted}"));
+        assert!(matches!(error, NotesClientError::Runtime { source: None, .. }), "{error:?}");
+
+        client(&url, "").find_note(find("1")).unwrap_err();
+        assert_eq!(count(&asked), 3, "a stopped redirect runs twice");
+    }
+
+    assert_eq!(count(&asked_other), 0);
+
+    let (url, _) = server_with(vec![redirect_to("http://[::1")]);
+    assert_eq!(drop_note(&url).unwrap_err().to_string(), "calling \"dropNote\": 307 Temporary Redirect: ");
+}
+
 fn silent_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
