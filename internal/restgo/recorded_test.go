@@ -24,9 +24,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const (
@@ -62,13 +66,7 @@ func recordedBy(t *testing.T, p *program) []string {
 		send(t, p.notes, sent)
 	}
 
-	if err := p.process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-
-	if state, err := p.process.Wait(); err != nil || !state.Success() {
-		t.Errorf("%s ends with %v and %v", p.language, state, err)
-	}
+	p.end(t)
 
 	recorded := []string{}
 
@@ -171,11 +169,7 @@ func checkTheTraceOfAClient(t *testing.T, inGo, inRust *program) {
 			t.Fatalf("the %s server answers %s", p.language, answer)
 		}
 
-		if err := p.process.Signal(syscall.SIGTERM); err != nil {
-			t.Fatal(err)
-		}
-
-		_, _ = p.process.Wait()
+		p.end(t)
 
 		var span map[string]any
 		if err := json.Unmarshal(must(os.ReadFile(filepath.Join(p.observability, "traces.jsonl"))), &span); err != nil {
@@ -184,6 +178,110 @@ func checkTheTraceOfAClient(t *testing.T, inGo, inRust *program) {
 
 		if got, want := sent.Load(), fmt.Sprintf("00-%s-%s-00", sentTrace, span["spanId"]); got != want {
 			t.Errorf("the %s client sends the traceparent %v, want %s", p.language, got, want)
+		}
+	}
+}
+
+func (p *program) end(t *testing.T) string {
+	t.Helper()
+
+	if err := p.process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if state, err := p.process.Wait(); err != nil || !state.Success() {
+		t.Errorf("%s ends with %v and %v", p.language, state, err)
+	}
+
+	return string(must(os.ReadFile(p.stderr)))
+}
+
+func checkTheSentData(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	for _, p := range []*program{inGo, inRust} {
+		var (
+			lock sync.Mutex
+			sent = map[string]string{}
+		)
+
+		collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+
+			lock.Lock()
+			defer lock.Unlock()
+
+			sent[r.URL.Path] += string(body)
+
+			w.Header().Set("Content-Type", "application/x-protobuf")
+		}))
+		t.Cleanup(collector.Close)
+
+		p.start(t, "--observability=observability_collector", "--observability-collector-url="+collector.URL)
+
+		for _, request := range requestsWithSecrets() {
+			send(t, p.notes, request)
+		}
+
+		askForALogin(t, p.players)
+
+		log := p.end(t)
+
+		lock.Lock()
+
+		for path, names := range map[string][]string{
+			"/v1/metrics": {"http.server.request.duration", "http.server.active_requests", "writeNote", "/notes/{noteId}", "0.1.0"},
+			"/v1/traces":  {"POST /notes", "writeNote", "0.1.0"},
+		} {
+			for _, name := range names {
+				if !strings.Contains(sent[path], name) {
+					t.Errorf("the %s server sends no %q to %s", p.language, name, path)
+				}
+			}
+		}
+
+		for place, content := range map[string]string{"the metrics": sent["/v1/metrics"], "the traces": sent["/v1/traces"], "the log": log} {
+			for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, "guest"} {
+				if strings.Contains(content, secret) {
+					t.Errorf("%s of the %s server contain %q", place, p.language, secret)
+				}
+			}
+		}
+
+		lock.Unlock()
+	}
+}
+
+func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const timeLimit = 2 * time.Second
+
+	for _, p := range []*program{inGo, inRust} {
+		silent := "http://" + programtest.SilentServer(t)
+		p.start(t, "--observability=observability_collector", "--observability-collector-url="+silent, "--observability-collector-time-limit="+timeLimit.String())
+
+		asked := time.Now()
+
+		if answer := send(t, p.notes, request("GET", "/notes/unknown", "")); !strings.HasPrefix(answer, "404 ") {
+			t.Errorf("the %s server without a collector answers %s", p.language, answer)
+		}
+
+		if took := time.Since(asked); took >= timeLimit {
+			t.Errorf("the %s server without a collector answers after %s", p.language, took)
+		}
+
+		asked = time.Now()
+		log := p.end(t)
+
+		if took := time.Since(asked); took > 2*timeLimit {
+			t.Errorf("the %s server without a collector stops after %s", p.language, took)
+		}
+
+		for _, lost := range []string{"losing the last metrics, ", "losing 1 spans, "} {
+			if !strings.Contains(log, lost) {
+				t.Errorf("the log of the %s server has no line %q\n%s", p.language, lost, log)
+			}
 		}
 	}
 }
