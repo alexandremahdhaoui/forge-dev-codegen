@@ -264,10 +264,11 @@ the directory decides who can read the file. The key `path` holds a plain path o
 
 A changed or deleted row gets overwritten with zeros in the file, because the
 adapter sets `PRAGMA secure_delete = ON`. A deletion therefore writes more bytes.
-Copies of deleted text can still stay in four cases:
+Copies of deleted text can still stay in five cases:
 
 | Place | Reason | What removes the text |
 |---|---|---|
+| the table `audit` | each change writes the old row and the new row into the table, with every field that has no `personalData: true` | mark the field with `personalData: true`, so that new rows of `audit` miss the field. An operator must delete the older rows of `audit` and run `VACUUM` afterwards |
 | a database file from before this setting | a program without this setting deleted the text and did not overwrite it, for example an older version of your program or another program. The adapter never overwrites this old text later | run `VACUUM` once, for example `sqlite3 hotel.db VACUUM` while the program does not run |
 | every database file | SQLite moves rows between pages when a table grows or shrinks, and leaves old copies in the unused part of a page. A measurement found 1 of 840 changed or deleted texts in tables with 60 rows, and 30 of 8400 in tables with 600 rows | `VACUUM`, which writes the whole file again |
 | the file with the ending `-wal` | another program switched the file to the journal mode WAL. At the start, the adapter switches the file back and writes one line to stderr. When another program has the file open, the file stays in WAL, and the line says so | the next start of the program while no other program has the file open |
