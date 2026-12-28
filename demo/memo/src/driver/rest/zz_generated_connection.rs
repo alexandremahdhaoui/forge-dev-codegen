@@ -25,7 +25,9 @@ use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::Extension;
 use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
+
+use super::RunningRequest;
 
 const MOST_UNREAD_BYTES: usize = 262_144;
 
@@ -37,12 +39,16 @@ pub type OfTheRequest = Option<Extension<ConnectInfo<Connection>>>;
 struct Methods {
     running: usize,
     reader: Option<Waker>,
+    unsent: Vec<Arc<RunningRequest>>,
 }
 
 #[derive(Clone, Default)]
 pub struct Connection(Arc<Mutex<Methods>>);
 
-pub struct RunningMethod(Connection);
+pub struct RunningMethod {
+    connection: Connection,
+    request: Arc<RunningRequest>,
+}
 
 impl Connection {
     fn methods(&self) -> MutexGuard<'_, Methods> {
@@ -50,17 +56,18 @@ impl Connection {
     }
 }
 
-pub fn keep_open(connection: OfTheRequest) -> Option<RunningMethod> {
+pub fn keep_open(connection: OfTheRequest, request: Arc<RunningRequest>) -> Option<RunningMethod> {
     let Extension(ConnectInfo(connection)) = connection?;
     connection.methods().running += 1;
 
-    Some(RunningMethod(connection))
+    Some(RunningMethod { connection, request })
 }
 
 impl Drop for RunningMethod {
     fn drop(&mut self) {
-        let mut methods = self.0.methods();
+        let mut methods = self.connection.methods();
         methods.running -= 1;
+        methods.unsent.push(self.request.clone());
 
         if let Some(reader) = methods.reader.take() {
             reader.wake();
@@ -128,7 +135,10 @@ impl AsyncWrite for Client {
         let flushed = ready!(Pin::new(&mut self.stream).poll_flush(context));
 
         if std::mem::take(&mut self.is_sending) {
-            if let Some(reader) = self.connection.methods().reader.take() {
+            let mut methods = self.connection.methods();
+            methods.unsent.clear();
+
+            if let Some(reader) = methods.reader.take() {
                 reader.wake();
             }
         }
@@ -156,18 +166,60 @@ impl AsyncWrite for Client {
             }
         }
 
-        end.as_mut().poll(context).map(Ok)
+        ready!(end.as_mut().poll(context));
+
+        if client.discarded > 0 {
+            eprintln!(
+                "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
+                client.discarded
+            );
+        }
+
+        Poll::Ready(Ok(()))
     }
 }
 
-pub struct Clients(pub TcpListener);
+const PAUSE_AFTER_A_FAILED_ACCEPT: std::time::Duration = std::time::Duration::from_secs(1);
+
+pub struct Accepting {
+    listener: tokio::net::TcpListener,
+    pause: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl Accepting {
+    pub fn on(listener: tokio::net::TcpListener) -> Self {
+        Self { listener, pause: None }
+    }
+
+    fn poll_accept(&mut self, context: &mut std::task::Context<'_>) -> std::task::Poll<(tokio::net::TcpStream, std::net::SocketAddr)> {
+        use std::io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
+
+        loop {
+            if let Some(pause) = &mut self.pause {
+                std::task::ready!(std::future::Future::poll(pause.as_mut(), context));
+                self.pause = None;
+            }
+
+            match std::task::ready!(self.listener.poll_accept(context)) {
+                Ok(accepted) => return std::task::Poll::Ready(accepted),
+                Err(error) if matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset) => {}
+                Err(error) => {
+                    eprintln!("accepting no connection for {PAUSE_AFTER_A_FAILED_ACCEPT:?}: {error}");
+                    self.pause = Some(Box::pin(tokio::time::sleep(PAUSE_AFTER_A_FAILED_ACCEPT)));
+                }
+            }
+        }
+    }
+}
+
+pub struct Clients(pub Accepting);
 
 impl Listener for Clients {
     type Io = Client;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Client, SocketAddr) {
-        let (stream, address) = Listener::accept(&mut self.0).await;
+        let (stream, address) = std::future::poll_fn(|context| self.0.poll_accept(context)).await;
         let client = Client {
             stream,
             connection: Connection::default(),
@@ -181,7 +233,7 @@ impl Listener for Clients {
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.0.local_addr()
+        self.0.listener.local_addr()
     }
 }
 

@@ -627,8 +627,10 @@ adapter refuses a symmetric key, because everybody can read a published key. The
 adapter keeps the keys for the `max-age` of the response, at least 60 seconds and
 at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds.
 The adapter loads the keys only once in this time, also when a token has an
-unknown key id. After a failed load, the adapter waits 60 seconds before the next
-one. Until a load works again, each login fails with the text
+unknown key id. A token that is signed with a new key is therefore refused until the
+next load, and the program logs one line with the time until this load. After a
+failed load, the adapter waits 60 seconds before the next one. Until a load works
+again, each login fails with the text
 `the login server is not available, try again` and the type `unavailable`. A REST
 server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
@@ -1047,7 +1049,8 @@ when a connected server is unreachable for about one minute.
 requests. It is the largest number of requests that the driver works on at the same
 time, and the driver answers 503 to the others. The guide of rest-rust describes
 which requests count. A driver for UDP and a driver of your own have no
-`openRequests`.
+`openRequests`, so they have no `limits` either. The generator refuses `limits`
+without a value.
 
 `envPrefix` is optional and starts the name of each environment variable of the
 program. Without the key, `binary` in capital letters starts each name. Two
@@ -1073,6 +1076,51 @@ drivers:
 A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the
 setting. A setting with `x-env` keeps the name in `x-env`.
+
+## Fixed numbers
+
+`timeLimit` and `openRequests` are the numbers that you choose. The programs also
+contain numbers that no setting changes. The table names every fixed number that a
+user or an operator can notice, for programs in Go and in Rust. A log line goes to
+stderr.
+
+| Number | Where | Effect | Log line |
+|---|---|---|---|
+| 30 seconds | REST server in Go | the server ends a connection when the headers of a request do not arrive in this time. The server in Rust waits without an end | one line |
+| 1 MB | REST server and health checks in Go | a request with more bytes of headers gets status 431 | only the library knows this, no log line |
+| 100 headers and 417792 bytes | REST server in Rust | a request with more headers gets status 431. A request also gets status 431 when the server has read 417792 bytes and the headers have not ended. One read can add many bytes, so a request with a few more bytes of headers can still pass | only the library knows this, no log line |
+| 65534 bytes | REST server in Rust | a request with a longer address gets status 414 | only the library knows this, no log line |
+| 2097152 bytes | REST server | a request with a longer text gets status 413 | one line |
+| 500 milliseconds and 262144 bytes | REST server | the server answers before it has read the whole text. It then drops at most this number of bytes and ends the connection after this time | Rust: one line when the client keeps the connection open. Go: only the library knows this, no log line |
+| 1 second | REST server in Rust and gRPC server | the server accepts no connection for this time when accepting fails, for example because the program has too many open files | one line for each pause |
+| 5 milliseconds to 1 second | REST server and health checks in Go | the same pause. The library starts with 5 milliseconds and doubles the pause each time | one line for each pause |
+| 65535 connections | REST server in Rust and gRPC server | more connections cannot wait until the server accepts them. The setting `net.core.somaxconn` of Linux can lower the number | only the operating system knows this, no log line |
+| 15 seconds | event stream of a REST server | the server sends a comment frame after this time without an event. The server in Rust notices only then that a client went away | nothing is dropped, no log line |
+| about 150 seconds | REST server in Go | the server ends the connection of a client whose machine does not answer any more. For the server in Rust, Linux decides, and this can take many minutes | only the library knows this, no log line |
+| 4194304 bytes | gRPC server | a call with a longer message gets the code `OutOfRange` | one line |
+| 2 times `openRequests` | gRPC server | more calls on one connection wait in the client | only the library knows this, no log line |
+| 16384 bytes | gRPC server | a call with more bytes of headers is refused | only the library knows this, no log line |
+| 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
+| 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
+| 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
+| 1 second | health checks | a check that takes longer gets no answer | one line |
+| 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
+| 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |
+| 508 bytes | UDP server | the server drops a longer datagram | one line for each cause and network address |
+| 256 | UDP server | the server remembers this number of causes that it logged, and then starts again | the same cause can appear again |
+| 50 milliseconds and 100 failures | UDP server | the server pauses when receiving fails, and the program ends after 100 failures in a row | one line for each pause, and the error of the program |
+| 60 seconds and 365 days | adapter `jwks` | the adapter keeps the public keys for at least 60 seconds and at most 365 days. It refuses a token with a key id that is not among them | one line with the time until the next load |
+| 60 seconds | adapter `jwks` | a token is still valid for this time after its end, because two clocks can differ | nothing is dropped, no log line |
+| 10 MB | adapter `jwks` in Go | the adapter refuses a larger set of keys | the cause of the error |
+| 2048 and 8192 bits | adapter `jwks` in Go | the adapter refuses a token when the RSA key of its signature is shorter than 2048 bits or longer than 8192 bits | the caller gets an error that says that the signature does not match the key |
+| 100 and 200 milliseconds | client for REST or gRPC in Rust | the client repeats a call that only reads at most two times, after these pauses | the caller gets the error of the last call |
+| about 30 seconds | event stream of a REST client in Rust | the client notices a server that does not answer any more after `timeLimit`, but not earlier than this time | one line |
+| 60 seconds and 5 seconds | metrics and spans | the program sends metrics and spans to the collector after these times | nothing is dropped, no log line |
+| 5 seconds | metrics at the end of a program | a program that stops waits at most this time for its last metrics, and then drops them. A shorter `timeLimit` of the collector ends the wait earlier | one line |
+| 2048 spans | spans | the program drops more spans that wait for the collector | one line |
+| 25 seconds and 2 seconds | tools of another program | a call fails after 25 seconds. A program that does not end after 2 more seconds is killed | the caller gets the error `TooSlow` |
+| 10,000,000 bytes | tools of another program and `readProgramOutput` | a larger answer or output is refused | the caller gets an error with this number |
+| 10 seconds | `readProgramOutput` | the program is stopped after this time | the caller gets an error with this time |
 
 ## Errors on request
 
@@ -1252,8 +1300,9 @@ of tui-rust restores the terminal. Main drops every other driver at its next awa
 A driver written by hand gets the same message with `drains: true` in its cell
 manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
 when a controller still works. Main then logs one line for each HTTP or gRPC request
-and for each event stream that still runs. The line contains the operation and the
-limit of 5 seconds. A server that fails while the program stops gives
+and for each event stream that still runs. An HTTP request runs until its complete
+answer is sent, so a client that reads a large answer slowly also gives a line. The
+line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
@@ -1275,6 +1324,7 @@ interface have no health checks.
 
 The health checks have their own thread, so a controller that blocks every thread
 of the servers does not stop the answers. An answer never holds the cause of a no.
+The program logs one line for each check that it ends without an answer.
 The program ends with an error when another program uses the address. Two servers
 on one machine therefore need two addresses, for example
 `MEMO_HEALTH_ADDR=127.0.0.1:0` for a free port. The name `health` is not free for

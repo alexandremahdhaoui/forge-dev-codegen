@@ -52,6 +52,7 @@ var templateFiles embed.FS
 
 var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{
 	"quote":           configgen.Quote,
+	"clients":         func() string { return wire.Clients },
 	"internalError":   func() string { return controllers.InternalError.Type },
 	"requestNotValid": func() string { return controllers.RequestNotValid.Type },
 	"unavailable":     func() string { return controllers.Unavailable.Type },

@@ -85,6 +85,76 @@ impl Drop for RunningRequest {
     }
 }`
 
+	Accepting = `const PAUSE_AFTER_A_FAILED_ACCEPT: std::time::Duration = std::time::Duration::from_secs(1);
+
+pub struct Accepting {
+    listener: tokio::net::TcpListener,
+    pause: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl Accepting {
+    pub fn on(listener: tokio::net::TcpListener) -> Self {
+        Self { listener, pause: None }
+    }
+
+    fn poll_accept(&mut self, context: &mut std::task::Context<'_>) -> std::task::Poll<(tokio::net::TcpStream, std::net::SocketAddr)> {
+        use std::io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
+
+        loop {
+            if let Some(pause) = &mut self.pause {
+                std::task::ready!(std::future::Future::poll(pause.as_mut(), context));
+                self.pause = None;
+            }
+
+            match std::task::ready!(self.listener.poll_accept(context)) {
+                Ok(accepted) => return std::task::Poll::Ready(accepted),
+                Err(error) if matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset) => {}
+                Err(error) => {
+                    eprintln!("accepting no connection for {PAUSE_AFTER_A_FAILED_ACCEPT:?}: {error}");
+                    self.pause = Some(Box::pin(tokio::time::sleep(PAUSE_AFTER_A_FAILED_ACCEPT)));
+                }
+            }
+        }
+    }
+}`
+
+	Clients = `type clients struct {
+	net.Listener
+
+	line string
+}
+
+func (c clients) Accept() (net.Conn, error) {
+	connection, err := c.Listener.Accept()
+	if tcp, isTCP := connection.(*net.TCPConn); isTCP {
+		return &client{TCPConn: tcp, line: c.line}, err
+	}
+
+	return connection, err
+}
+
+type client struct {
+	*net.TCPConn
+
+	line      string
+	isAwaited atomic.Bool
+}
+
+func (c *client) SetReadDeadline(end time.Time) error {
+	c.isAwaited.Store(end.After(time.Now()))
+
+	return c.TCPConn.SetReadDeadline(end)
+}
+
+func (c *client) Read(into []byte) (int, error) {
+	count, err := c.TCPConn.Read(into)
+	if errors.Is(err, os.ErrDeadlineExceeded) && c.isAwaited.CompareAndSwap(true, false) {
+		_, _ = fmt.Fprintln(os.Stderr, c.line)
+	}
+
+	return count, err
+}`
+
 	clientSuffix = "_client"
 )
 

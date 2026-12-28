@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -49,6 +50,7 @@ var templateFiles embed.FS
 var templates = template.Must(template.New("hexgo").Funcs(template.FuncMap{
 	"quote":    configgen.Quote,
 	"exported": goname.Exported,
+	"clients":  func() string { return wire.Clients },
 }).ParseFS(templateFiles, "templates/*.tmpl"))
 
 type Options struct {

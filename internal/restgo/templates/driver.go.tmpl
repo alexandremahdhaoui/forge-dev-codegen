@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -135,7 +136,11 @@ func write(w http.ResponseWriter, status int, text string) {
 	}
 
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text)
+
+	if text != "" {
+		_, _ = io.WriteString(w, text)
+		_ = http.NewResponseController(w).Flush()
+	}
 }
 
 func (d *Driver) Bind(ctx context.Context) error {
@@ -176,9 +181,10 @@ func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
 
 func (d *Driver) Serve(ctx context.Context) error {
 	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
+	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", longestWaitForHeaders)
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(d.listener) }()
+	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
 
 	select {
 	case err := <-ended:
@@ -196,6 +202,8 @@ func (d *Driver) Serve(ctx context.Context) error {
 
 	return nil
 }
+
+{{ clients }}
 
 func (d *Driver) start(operation string) func() {
 	d.lock.Lock()
@@ -293,6 +301,8 @@ func (o operation) fits(asked []string) bool {
 }
 
 func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, asked []string) {
+	defer d.start(o.id)()
+
 	inPath := map[string]string{}
 
 	for i, part := range strings.Split(o.path, "/") {
@@ -316,8 +326,6 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	answer, err := d.run(o, w, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
-		defer d.start(o.id)()
-
 		events(w, r)
 
 		return
@@ -366,8 +374,6 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 }
 {{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
-	defer d.start(o.id)()
-
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}

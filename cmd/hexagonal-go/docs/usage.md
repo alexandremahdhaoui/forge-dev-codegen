@@ -170,8 +170,10 @@ Each server prints `LISTENING PORT` after it opened its address. After SIGTERM o
 Ctrl-C the server accepts no new request and finishes the open requests. After 5
 seconds the server closes every connection that is still open, for example an
 event stream. The server logs one line for each request and each event stream that
-still runs at this moment. The line contains the operation and the limit of 5
-seconds.
+still runs at this moment. A request runs until its complete answer is sent, so a
+client that reads a large answer slowly also gives a line. The line contains the
+operation and the limit of 5 seconds. The guide of `hexagonal-rust` lists every fixed
+number of the programs in Go and Rust in one table.
 
 A program with a server answers health checks over HTTP on the setting
 `healthAddr`:
