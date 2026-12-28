@@ -17,6 +17,7 @@ crates:
     - golang.org/x/sys
 helpers:
   - files
+  - reasons
 owns:
   - io/ioutil.ReadFile
   - os.Lstat

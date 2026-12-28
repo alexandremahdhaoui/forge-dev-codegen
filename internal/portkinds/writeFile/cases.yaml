@@ -29,6 +29,27 @@
           prints: "600"
         - run: "ls -A state directory/deep"
           prints: "directory/deep:\nfile\n\nstate:\nlock"
+- name: a mode that its owner cannot read is refused before any change and the next run works
+  calls:
+    - given:
+        - "mkdir directory"
+      takes:
+        path: file
+        mode: "0200"
+        content: hello
+      refuses: "refusing the changes: the mode 0200 does not let the owner read SANDBOX/directory/file, choose a mode such as 0644"
+      then:
+        - run: "ls -A directory"
+          prints: ""
+    - takes:
+        path: file
+        mode: "0400"
+        content: hello
+      shows:
+        - "create SANDBOX/directory/file: nothing becomes hello"
+      then:
+        - run: "cat directory/file"
+          prints: hello
 - name: a log that no run writes stops the program and stays in its place
   calls:
     - given:

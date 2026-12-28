@@ -208,7 +208,7 @@ func (c CommandPorts) goRuntimeFiles(data goData) []string {
 	}
 
 	if data.Changes {
-		names["run"] = true
+		names["reasons"], names["run"] = true, true
 	}
 
 	if len(data.Impossibles) > 0 {

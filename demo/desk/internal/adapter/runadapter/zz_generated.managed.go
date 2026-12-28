@@ -27,8 +27,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"example.org/desk/internal/types/runtypes"
+	"example.org/desk/internal/util/texts"
 )
 
 const (
@@ -171,6 +173,10 @@ func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner str
 		return err
 	}
 
+	if !utf8.ValidString(owner) {
+		return fmt.Errorf(`the owner "%s" is not written in UTF-8`, texts.Escape(owner))
+	}
+
 	checksum := fingerprintOf(&wanted)
 	p.written[target] = recordedFile{checksum: checksum, owner: owner}
 
@@ -230,12 +236,12 @@ func (p *plan) removeOtherManaged(directory string, kept []place, owners []strin
 			continue
 		}
 
-		seen, err := look(target)
+		isThere, err := exists(target)
 		if err != nil {
 			return err
 		}
 
-		if seen.exists {
+		if isThere {
 			withoutOwner[owner] = append(withoutOwner[owner], target.String())
 		} else {
 			unused = append(unused, target)

@@ -42,6 +42,7 @@ files:
   - internal/adapter/runadapter/zz_generated.paths.go
   - internal/adapter/runadapter/zz_generated.programs.go
   - internal/adapter/runadapter/zz_generated.read_file.go
+  - internal/adapter/runadapter/zz_generated.reasons.go
   - internal/adapter/runadapter/zz_generated.rename_darwin.go
   - internal/adapter/runadapter/zz_generated.rename_linux.go
   - internal/adapter/runadapter/zz_generated.run.go

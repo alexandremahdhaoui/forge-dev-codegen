@@ -43,6 +43,7 @@ const (
 	donePart  = "run.done"
 
 	privateMode = 0o600
+	readByUser  = 0o400
 	longestName = 255
 )
 
@@ -160,6 +161,10 @@ func refuseAModeThatNoFileNeeds(target place, mode uint32) error {
 		return fmt.Errorf("%o is no mode for %s", mode, target)
 	}
 
+	if mode&readByUser == 0 {
+		return fmt.Errorf("the mode %04o does not let the owner read %s, choose a mode such as 0644", mode, target)
+	}
+
 	return nil
 }
 
@@ -244,12 +249,12 @@ func (p *plan) log() (journalLog, error) {
 
 	for _, change := range p.files {
 		for _, directory := range directoriesAbove(change.place) {
-			seen, err := look(directory)
+			isThere, err := exists(directory)
 			if err != nil {
 				return log, err
 			}
 
-			if seen.exists {
+			if isThere {
 				break
 			}
 
@@ -355,9 +360,9 @@ func (j journal) refuseALogThatCannotBeRead() error {
 
 func (j journal) holdsAStoppedRun() (bool, error) {
 	for _, name := range []string{stagePart, swapPart, donePart} {
-		seen, err := look(j.place(name))
-		if seen.exists || err != nil {
-			return seen.exists, err
+		isThere, err := exists(j.place(name))
+		if isThere || err != nil {
+			return isThere, err
 		}
 	}
 
@@ -704,22 +709,22 @@ func flipBack(file loggedFile, hidden place) error {
 }
 
 func flip(target, hidden place) error {
-	shown, err := look(target)
+	isShown, err := exists(target)
 	if err != nil {
 		return err
 	}
 
-	aside, err := look(hidden)
+	isAside, err := exists(hidden)
 	if err != nil {
 		return err
 	}
 
 	switch {
-	case shown.exists && aside.exists:
+	case isShown && isAside:
 		return exchange(target, hidden)
-	case shown.exists:
+	case isShown:
 		return renameWithoutReplacing(target, hidden)
-	case aside.exists:
+	case isAside:
 		return renameWithoutReplacing(hidden, target)
 	default:
 		return nil

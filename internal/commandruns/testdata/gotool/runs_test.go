@@ -604,6 +604,86 @@ func TestANameThatTheLogCannotHoldIsRefusedBeforeAnyChange(t *testing.T) {
 	}
 }
 
+func (s sandbox) checks(add func(*runtypes.SampleChanges)) error {
+	s.t.Helper()
+
+	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: s.home})
+	add(changes)
+
+	run := runadapter.New(s.state)
+	defer run.Release()
+
+	_, err := run.Check(s.t.Context(), changes.List())
+
+	return err
+}
+
+func TestAModeThatItsOwnerCannotReadIsRefusedBeforeAnyChange(t *testing.T) {
+	s := newManagedSandbox(t)
+	before := s.snapshot()
+
+	for mode, shown := range map[uint32]string{0: "0000", 0o200: "0200", 0o044: "0044"} {
+		want := "the mode " + shown + " does not let the owner read " + filepath.Join(s.home, "file") + ", choose a mode such as 0644"
+
+		for name, add := range map[string]func(*runtypes.SampleChanges){
+			"writeFile": func(changes *runtypes.SampleChanges) {
+				changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "file", Content: []byte("text"), Mode: mode})
+			},
+			"writeManagedFile": func(changes *runtypes.SampleChanges) {
+				changes.WriteManagedFileInHomeDir(runtypes.WriteManagedFile{Path: "file", Content: []byte("text"), Mode: mode, Owner: "list"})
+			},
+		} {
+			if err := s.checks(add); err == nil || !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("%s with the mode %s is refused with %v", name, shown, err)
+			}
+		}
+	}
+
+	if after := s.snapshot(); !maps.Equal(before, after) {
+		t.Errorf("a refused mode changed the files: %q", after)
+	}
+}
+
+func TestAnOwnerThatTheRecordCannotHoldIsRefusedBeforeAnyChange(t *testing.T) {
+	s := newManagedSandbox(t)
+	before := s.snapshot()
+
+	err := s.checks(func(changes *runtypes.SampleChanges) {
+		changes.WriteManagedFileInHomeDir(runtypes.WriteManagedFile{Path: "file", Content: []byte("text"), Mode: 0o600, Owner: "bad\xff"})
+	})
+	if err == nil || !strings.HasSuffix(err.Error(), `the owner "bad\xFF" is not written in UTF-8`) {
+		t.Errorf("the owner is refused with %v", err)
+	}
+
+	if after := s.snapshot(); !maps.Equal(before, after) {
+		t.Errorf("a refused owner changed the files: %q", after)
+	}
+}
+
+func TestAHiddenCopyThatNobodyCanReadNeverStopsTheRecovery(t *testing.T) {
+	before, _, steps, _ := statesAndSteps(t)
+	swap := lastStep(t, steps, "step rename", "/run.stage to")
+
+	eachStep(t, swap, func(t *testing.T, step int) {
+		s := newSandbox(t)
+		_, _ = s.start("apply", fmt.Sprint("KILL_AT=", step))
+
+		hidden, err := filepath.Glob(filepath.Join(s.home, ".*sample-tool-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, file := range hidden {
+			if err := os.Chmod(file, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		s.recover()
+		s.holds(before)
+	})
+}
+
 func TestTwoChangesOfOneFileAreRefusedAlsoWhenOneOfThemChangesNothing(t *testing.T) {
 	s := newManagedSandbox(t)
 	before := s.snapshot()

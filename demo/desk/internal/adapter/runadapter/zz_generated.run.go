@@ -102,14 +102,14 @@ func (r *run) takeLock(ctx context.Context) error {
 	}
 
 	if err := os.MkdirAll(r.stateDir, 0o700); err != nil {
-		return refused(fmt.Errorf("creating %s: %w", texts.Quoted(r.stateDir), err))
+		return refused(fmt.Errorf("creating %s: %w", texts.Quoted(r.stateDir), reasonOf(err)))
 	}
 
 	path := filepath.Join(r.stateDir, "lock")
 
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
-		return refused(fmt.Errorf("opening %s: %w", texts.Quoted(path), err))
+		return refused(fmt.Errorf("opening %s: %w", texts.Quoted(path), reasonOf(err)))
 	}
 
 	if err := lockWhenNoPreviewReads(ctx, file); err != nil {
@@ -119,7 +119,7 @@ func (r *run) takeLock(ctx context.Context) error {
 			return &RunError{Reason: "another run is active"}
 		}
 
-		return refused(fmt.Errorf("locking %s: %w", texts.Quoted(path), err))
+		return refused(fmt.Errorf("locking %s: %w", texts.Quoted(path), reasonOf(err)))
 	}
 
 	r.lock = file
