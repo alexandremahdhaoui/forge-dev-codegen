@@ -30,6 +30,16 @@ const (
 
 	documentOfRooms = `openapi: 3.1.0
 paths:
+  /rooms:
+    get:
+      operationId: watchRooms
+      responses:
+        "200":
+          description: One event for each new room
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/Room"
   /rooms/{id}:
     get:
       operationId: findRoom
@@ -139,6 +149,11 @@ func TestAClientThatNoProgramCanUseIsRefusedByName(t *testing.T) {
 		"a client that needs a token": {
 			"api/rooms.v1.yaml", "      operationId: findRoom\n", "      operationId: findRoom\n      x-auth: bearer\n",
 			`consumes port "TokenSource" and no cell provides an adapter for it`,
+		},
+		"a login through a stream": {
+			"controllers.yaml", "controllers:\n  FrontDesk:\n",
+			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: HotelRoomsClient\n      rpc: watchRooms\n      request: {}\n      reply:\n        id: guestURL\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  FrontDesk:\n",
+			`login: declaring the client adapter of TicketVerifier: rpc "watchRooms" of port "HotelRoomsClient" answers a stream, and a login needs exactly one answer`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

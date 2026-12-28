@@ -63,15 +63,24 @@ impl<'a> Git<'a> {
 
     pub fn finish(&self, arguments: &[&str]) -> Result<Output, Cause> {
         run_programs::finish(run_programs::in_its_own_group(self.command(arguments)?))
+            .map_err(|source| self.failed(arguments, source))
     }
 
     pub fn bytes(&self, arguments: &[&str]) -> Result<Vec<u8>, Cause> {
-        run_programs::answer(run_programs::in_its_own_group(self.command(arguments)?))
-            .map_err(|source| self.failed(arguments, source))
+        self.bytes_or_refusal(arguments, None)
     }
 
     pub fn text(&self, arguments: &[&str]) -> Result<String, Cause> {
         self.read(arguments, self.bytes(arguments)?)
+    }
+
+    fn bytes_or_refusal(&self, arguments: &[&str], unknown_name: Option<String>) -> Result<Vec<u8>, Cause> {
+        let output = self.finish(arguments)?;
+        match (output.status.code(), unknown_name) {
+            (Some(0), _) => Ok(output.stdout),
+            (Some(1 | 2), Some(refusal)) => Err(Cause::new(refusal)),
+            _ => Err(self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), &output))),
+        }
     }
 
     pub fn in_the_terminal(&self, arguments: &[&str]) -> Result<(), Cause> {
@@ -90,22 +99,22 @@ impl<'a> Git<'a> {
 
     pub fn commit(&self, name: &str) -> Result<String, Cause> {
         refuse_an_option(name)?;
-        self.text(&["rev-parse", "--verify", "--quiet", &format!("{name}^{{ "{{commit}}" }}")])
-            .map_err(|_| Cause::new(format!("{} names no commit in {}", quoted(name), quoted_path(self.repository))))
+        let commit = format!("{name}^{{ "{{commit}}" }}");
+        let arguments = ["rev-parse", "--verify", "--quiet", &commit];
+        let refusal = format!("{} names no commit in {}", quoted(name), quoted_path(self.repository));
+        self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal))?)
     }
 
     pub fn branch(&self, name: &str) -> Result<String, Cause> {
         let reference = format!("refs/heads/{name}");
-        self.bytes(&["check-ref-format", &reference])
-            .map_err(|_| Cause::new(format!("{name:?} names no branch")))?;
+        self.bytes_or_refusal(&["check-ref-format", &reference], Some(format!("{name:?} names no branch")))?;
         Ok(reference)
     }
 
     pub fn refuse_an_unknown_remote(&self, name: &str) -> Result<(), Cause> {
         refuse_an_option(name)?;
-        self.bytes(&["remote", "get-url", name])
-            .map(|_| ())
-            .map_err(|_| Cause::new(format!("{} names no remote of {}", quoted(name), quoted_path(self.repository))))
+        let refusal = format!("{} names no remote of {}", quoted(name), quoted_path(self.repository));
+        self.bytes_or_refusal(&["remote", "get-url", name], Some(refusal)).map(|_| ())
     }
 
     pub fn refuse_a_commit_that_git_refuses(&self, commit: &str) -> Result<(), Cause> {

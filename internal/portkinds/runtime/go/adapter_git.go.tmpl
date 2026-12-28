@@ -26,7 +26,25 @@ var variablesOfAnotherRepository = []string{
 	"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_WORK_TREE",
 }
 
+var codesOfAnUnknownName = []int{1, 2}
+
 type git struct{ program, repository string }
+
+type endOfGitError struct {
+	code int
+	text string
+}
+
+func (e endOfGitError) Error() string { return e.text }
+
+func whenTheNameIsUnknown(cause, refusal error) error {
+	var ended endOfGitError
+	if errors.As(cause, &ended) && slices.Contains(codesOfAnUnknownName, ended.code) {
+		return refusal
+	}
+
+	return cause
+}
 
 func newGit(program, repository string) (git, error) {
 	if err := refuseARelativePath(repository); err != nil {
@@ -78,7 +96,8 @@ func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
 
 	var ended *exec.ExitError
 	if errors.As(err, &ended) {
-		err = fmt.Errorf("%s ended with %s: %s", g.program, endOf(ended.ProcessState), strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD")))
+		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
+		err = endOfGitError{ended.ExitCode(), fmt.Sprintf("%s ended with %s: %s", g.program, endOf(ended.ProcessState), message)}
 	} else {
 		err = fmt.Errorf("starting %s: %w", g.program, reasonOf(err))
 	}
@@ -123,7 +142,7 @@ func (g git) commit(ctx context.Context, name string) (string, error) {
 
 	commit, err := g.text(ctx, "rev-parse", "--verify", "--quiet", name+"^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository))
+		return "", whenTheNameIsUnknown(err, fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository)))
 	}
 
 	return commit, nil
@@ -132,7 +151,7 @@ func (g git) commit(ctx context.Context, name string) (string, error) {
 func (g git) branch(ctx context.Context, name string) (string, error) {
 	reference := "refs/heads/" + name
 	if _, err := g.bytes(ctx, "check-ref-format", reference); err != nil {
-		return "", fmt.Errorf(`"%s" names no branch`, texts.Escape(name))
+		return "", whenTheNameIsUnknown(err, fmt.Errorf(`"%s" names no branch`, texts.Escape(name)))
 	}
 
 	return reference, nil

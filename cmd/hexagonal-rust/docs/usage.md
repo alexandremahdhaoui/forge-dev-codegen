@@ -554,7 +554,7 @@ and its adapters. A declaration has the keys `kind`, `name`, `adapters` and
 
 | Kind | Port | Adapters |
 |---|---|---|
-| `countUp` | returns the next number, starts at one and never fails | `memory` |
+| `countUp` | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again | `memory` |
 | `createUuid` | `create` returns a new uuid of version 4 as a text and never fails | `system` returns random uuids and needs the crate `uuid` with the feature `v4`, `memory` returns `00000000-0000-4000-8000-000000000001` first and counts up |
 | `readClock` | `now` returns the current instant, and `elapsed` returns the time since an instant | `system` reads the clock of the machine, `memory` starts at a configured moment and moves one step for each call |
 | `readConfig` | `get` returns the value of one entry of the block `settings` and never fails | `setting` |

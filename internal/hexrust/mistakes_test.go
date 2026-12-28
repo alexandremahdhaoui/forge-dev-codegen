@@ -62,6 +62,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a type with the name of the streams": {specFile, "types EventStream", "a: string", "two declarations of controllers.yaml both give the file src/types/zz_generated_event_stream.rs, rename one of them"},
 		"a login through a missing client":    {specFile, login + " port", "WorldClient", `declaring the client adapter of TicketVerifier: port "WorldClient" is provided by no cell, the cells provide IdentityClient`},
 		"a login through a missing rpc":       {specFile, login + " rpc", "VerifyAll", `port "IdentityClient" serves no rpc "VerifyAll", it serves VerifyTicket`},
+		"a login through a stream":            {clientFile, port + " rpcs 0 stream", "true", `rpc "VerifyTicket" of port "IdentityClient" answers a stream, and a login needs exactly one answer`},
 		"an unknown request field":            {specFile, login + " request", "ticket: token", `request field "ticket" is not a field of VerifyTicketRequest, which declares token`},
 		"a missing request field":             {specFile, login + " request", "", `request field "token" of VerifyTicketRequest is not mapped, every request field names its source`},
 		"an unknown source":                   {specFile, login + " request token", "bearer", `request field "token" maps source "bearer", the sources are token`},
