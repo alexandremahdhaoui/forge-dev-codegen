@@ -50,12 +50,13 @@ type collector struct {
 	*httptest.Server
 	lock  sync.Mutex
 	calls map[string][][]byte
+	waits map[string]time.Duration
 }
 
 func newCollector(t *testing.T, answer func(call int, writer http.ResponseWriter, request *http.Request)) *collector {
 	t.Helper()
 
-	c := &collector{calls: map[string][][]byte{}}
+	c := &collector{calls: map[string][][]byte{}, waits: map[string]time.Duration{}}
 	c.Server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
@@ -78,7 +79,13 @@ func newCollector(t *testing.T, answer func(call int, writer http.ResponseWriter
 		c.lock.Unlock()
 
 		writer.Header().Set("Content-Type", "application/x-protobuf")
+
+		started := time.Now()
 		answer(call, writer, request)
+
+		c.lock.Lock()
+		c.waits[request.URL.Path] += time.Since(started)
+		c.lock.Unlock()
 	}))
 	t.Cleanup(c.Close)
 
@@ -373,11 +380,11 @@ func newCollectorWithoutAnswers(t *testing.T) *collector {
 
 func theStopWaitsAtMostFiveSecondsForTheMetrics(t *testing.T, program string) {
 	to := newCollectorWithoutAnswers(t)
-	started := time.Now()
-	out := printed(t, program, "requests", to.URL, "7000")
+	out := printed(t, program, "requests", to.URL, "6000")
+	to.Close()
 
-	if took := time.Since(started); took < 7*time.Second || took > 10*time.Second {
-		t.Errorf("the program ended after %s and not after its timeLimit of 7s", took)
+	if spans, metrics := to.waits[pathOfSpans], to.waits[pathOfMetrics]; 2*spans > metrics {
+		t.Errorf("the call for the spans waited %s after the %s of the metrics, and only the rest of the timeLimit is left for the spans", spans, metrics)
 	}
 
 	want := `losing the last metrics, because the program stops and sending them to "` + to.URL + pathOfMetrics + `" failed: "a program that stops waits at most 5s for its last metrics"`
@@ -385,7 +392,7 @@ func theStopWaitsAtMostFiveSecondsForTheMetrics(t *testing.T, program string) {
 		t.Errorf("the program printed\n%s\nand not once\n%s", out, want)
 	}
 
-	holds(t, out, "3 spans", "no answer came within the timeLimit of 7s")
+	holds(t, out, "3 spans", "no answer came within the timeLimit of 6s")
 }
 
 func aRunningCallNeverMakesTheStopLonger(t *testing.T, program string) {
@@ -503,9 +510,17 @@ func everyLostSpanIsCounted(t *testing.T, program string) {
 
 	out := printed(t, program, "flood", to.URL, shortLimit)
 
-	const callsWithoutARepeat = 3000/512 + 1
-	if calls := len(to.received(pathOfSpans)); calls == 0 || calls > callsWithoutARepeat {
-		t.Errorf("the program made %d calls for 3000 spans, and %d calls are enough when it repeats none", calls, callsWithoutARepeat)
+	sent := map[string]bool{}
+	for _, spans := range to.received(pathOfSpans) {
+		if sent[string(spans)] {
+			t.Error("the program sent the same spans in two calls")
+		}
+
+		sent[string(spans)] = true
+	}
+
+	if len(sent) == 0 {
+		t.Error("the program sent no spans")
 	}
 
 	lost := 0

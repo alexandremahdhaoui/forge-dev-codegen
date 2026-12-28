@@ -497,6 +497,8 @@ async fn each_session_sends_at_most_one_event_after_the_next_hello() {
                 );
             }
         }
+
+        assert!(is_welcome, "hello {hellos} got events and no answer");
     }
 }
 
