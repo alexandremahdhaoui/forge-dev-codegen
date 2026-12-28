@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use super::zz_generated_screen::{DriverError, Screen};
 use crate::controller::changes::{ChangesController, ChangesError, CheckedChanges, StateController};
-use crate::types::run::RunReport;
+use crate::types::run::{RunReport, ShownChange};
 
 pub struct ChangesDriver<Input: Send + Sync + 'static> {
     controller: Arc<dyn ChangesController<Input>>,
@@ -50,25 +50,21 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
         self.report("The last command stopped before its end.", &recovered);
 
         let checked = self.show(input)?;
-        let count = checked.show().len();
+        let count = number_of_changes(checked.as_ref());
 
-        if count == 0 {
-            return self.screen.print("Nothing to do");
-        }
-
-        if !force {
+        if count > 0 && !force {
             self.screen.ask(count)?;
         }
 
         let done = checked.perform().map_err(|error| self.explain(error))?;
         self.keep(&done.kept);
-        self.screen.print("Done")
+        self.screen.print(if count == 0 { "Nothing to do" } else { "Done" })
     }
 
     pub fn preview(&self, input: &Input) -> Result<(), DriverError> {
         self.screen.warn(self.state.warning());
 
-        if self.show(input)?.show().is_empty() {
+        if number_of_changes(self.show(input)?.as_ref()) == 0 {
             return self.screen.print("Nothing to do");
         }
 
@@ -78,8 +74,18 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
     fn show(&self, input: &Input) -> Result<Box<dyn CheckedChanges>, DriverError> {
         let checked = self.controller.check(input).map_err(|error| self.explain(error))?;
 
-        for change in checked.show() {
-            self.screen.show(&change)?;
+        let changes = checked.show();
+
+        for change in &changes {
+            self.screen.show(change)?;
+        }
+
+        let is_removed = |change: &&ShownChange| change.mode_before.is_some() && change.mode_after.is_none();
+
+        match changes.iter().filter(is_removed).count() {
+            0 => {}
+            1 => self.screen.print("1 file will be removed")?,
+            count => self.screen.print(format!("{count} files will be removed"))?,
         }
 
         Ok(checked)
@@ -106,6 +112,10 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
         self.keep(&error.kept);
         self.screen.error(None, &error)
     }
+}
+
+fn number_of_changes(checked: &dyn CheckedChanges) -> usize {
+    checked.show().iter().filter(|change| !change.is_announcement()).count()
 }
 {{ end -}}
 

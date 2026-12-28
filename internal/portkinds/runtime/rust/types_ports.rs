@@ -28,6 +28,10 @@ impl {{ .Command.Name }}Changes {
     pub fn into_list(self) -> Vec<Change> {
         self.changes
     }
+
+    pub fn announce(&mut self, text: impl Into<String>) {
+        self.changes.push(Change::Announcement(text.into()));
+    }
 {{- range .Command.Changes }}
 
     pub fn {{ .Function }}(&mut self, request: {{ .Kind }}) {

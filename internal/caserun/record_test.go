@@ -31,20 +31,21 @@ func TestARecordThatNoGeneratedProgramReadsIsDamaged(t *testing.T) {
 		"a text after the document":   `{"version":1,"files":[]} more`,
 		"a missing list":              `{"version":1}`,
 		"a list that is null":         `{"version":1,"files":null}`,
-		"a missing checksum":          `{"version":1,"files":[{"place":` + place + `}]}`,
-		"a checksum that is null":     `{"version":1,"files":[{"place":` + place + `,"checksum":null}]}`,
-		"a missing place":             `{"version":1,"files":[{"checksum":"0600 0"}]}`,
+		"a missing checksum":          `{"version":1,"files":[{"place":` + place + `,"owner":""}]}`,
+		"a checksum that is null":     `{"version":1,"files":[{"place":` + place + `,"checksum":null,"owner":""}]}`,
+		"a missing owner":             `{"version":1,"files":[{"place":` + place + `,"checksum":""}]}`,
+		"a missing place":             `{"version":1,"files":[{"checksum":"0600 0","owner":""}]}`,
 		"a key in upper case":         `{"VERSION":1,"files":[]}`,
 		"an unknown key":              `{"version":1,"files":[],"more":1}`,
-		"an unknown key of a file":    `{"version":1,"files":[{"place":` + place + `,"checksum":"","more":1}]}`,
+		"an unknown key of a file":    `{"version":1,"files":[{"place":` + place + `,"checksum":"","owner":"","more":1}]}`,
 		"a key that is there twice":   `{"version":1,"version":1,"files":[]}`,
-		"a byte that is no text":      "{\"version\":1,\"files\":[{\"place\":{\"root\":\"/tmp\",\"name\":\"\xff\"},\"checksum\":\"\"}]}",
-		"a relative root":             `{"version":1,"files":[{"place":{"root":"tmp","name":"gone"},"checksum":""}]}`,
-		"a name above the root":       `{"version":1,"files":[{"place":{"root":"/tmp","name":"../gone"},"checksum":""}]}`,
-		"a way back inside of a name": `{"version":1,"files":[{"place":{"root":"/tmp","name":"a/../gone"},"checksum":""}]}`,
-		"an absolute name":            `{"version":1,"files":[{"place":{"root":"/tmp","name":"/gone"},"checksum":""}]}`,
-		"an empty name":               `{"version":1,"files":[{"place":{"root":"/tmp","name":""},"checksum":""}]}`,
-		"the root as a name":          `{"version":1,"files":[{"place":{"root":"/tmp","name":"."},"checksum":""}]}`,
+		"a byte that is no text":      "{\"version\":1,\"files\":[{\"place\":{\"root\":\"/tmp\",\"name\":\"\xff\"},\"checksum\":\"\",\"owner\":\"\"}]}",
+		"a relative root":             `{"version":1,"files":[{"place":{"root":"tmp","name":"gone"},"checksum":"","owner":""}]}`,
+		"a name above the root":       `{"version":1,"files":[{"place":{"root":"/tmp","name":"../gone"},"checksum":"","owner":""}]}`,
+		"a way back inside of a name": `{"version":1,"files":[{"place":{"root":"/tmp","name":"a/../gone"},"checksum":"","owner":""}]}`,
+		"an absolute name":            `{"version":1,"files":[{"place":{"root":"/tmp","name":"/gone"},"checksum":"","owner":""}]}`,
+		"an empty name":               `{"version":1,"files":[{"place":{"root":"/tmp","name":""},"checksum":"","owner":""}]}`,
+		"the root as a name":          `{"version":1,"files":[{"place":{"root":"/tmp","name":"."},"checksum":"","owner":""}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			differing, err := filesThatDifferFromTheRecord(written(t, text))
@@ -87,7 +88,7 @@ func TestARecordAgreesOnlyWithTheSameModeAndTheSameContent(t *testing.T) {
 		"a missing file without a checksum": {"c", "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			record := written(t, fmt.Sprintf(`{"files":[{"checksum":%q,"place":{"name":%q,"root":%q}}],"version":1}`, test.checksum, test.file, root))
+			record := written(t, fmt.Sprintf(`{"files":[{"checksum":%q,"owner":"first list","place":{"name":%q,"root":%q}}],"version":1}`, test.checksum, test.file, root))
 
 			differing, err := filesThatDifferFromTheRecord(record)
 			if err != nil {
