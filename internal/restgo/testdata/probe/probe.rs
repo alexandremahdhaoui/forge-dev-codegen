@@ -4,12 +4,16 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
+use players::adapter::injection::Injection;
 use players::adapter::notes_client::{NotesRestClient, NotesRestClientConfig};
+use players::adapter::notes_client_injected::NotesClientInjected;
 use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
+use players::adapter::places_client_injected::PlacesClientInjected;
 use players::port::notes_client::NotesClient;
 use players::port::places_client::PlacesClient;
 use players::port::token_source::{TokenSource, TokenSourceError};
 use players::types::event_stream::{Events, NoEvent};
+use players::types::injection;
 use players::types::notes_messages::{
     DropNoteRequest, FindNoteRequest, ListNotesRequest, Note, RefuseRequest, WatchNotesRequest, WriteNoteRequest,
 };
@@ -68,15 +72,25 @@ async fn main() {
     };
     let time_limit = Duration::from_millis(time_limit.parse().unwrap());
     let token = Arc::new(Token(token.clone()));
-    let notes = NotesRestClient::new(NotesRestClientConfig { base_url: base_url.clone(), time_limit }, token);
-    let places = PlacesRestClient::new(PlacesRestClientConfig { base_url: base_url.clone(), time_limit });
+    let mut notes: Arc<dyn NotesClient + Send + Sync> =
+        Arc::new(NotesRestClient::new(NotesRestClientConfig { base_url: base_url.clone(), time_limit }, token));
+    let mut places: Arc<dyn PlacesClient + Send + Sync> =
+        Arc::new(PlacesRestClient::new(PlacesRestClientConfig { base_url: base_url.clone(), time_limit }));
+
+    if let Ok(wish) = std::env::var(injection::VARIABLE) {
+        let injected = Arc::new(Injection::default());
+
+        injection::keep(Some(injection::wish_of(&wish).unwrap()));
+        notes = Arc::new(NotesClientInjected::new(notes, injected.clone()));
+        places = Arc::new(PlacesClientInjected::new(places, injected));
+    }
 
     for call in calls.split(|word| word == "then") {
-        play(&notes, &places, &call[0], &call[1..]);
+        play(&*notes, &*places, &call[0], &call[1..]);
     }
 }
 
-fn play(notes: &NotesRestClient, places: &PlacesRestClient, operation: &str, input: &[String]) {
+fn play(notes: &dyn NotesClient, places: &dyn PlacesClient, operation: &str, input: &[String]) {
     let text = |at: usize| input.get(at).cloned().unwrap_or_default();
     let write = |text: String, pages: Option<i64>| WriteNoteRequest {
         links: [("a", "1"), ("ü b", "")].map(|(name, link)| (name.to_string(), link.to_string())).into(),

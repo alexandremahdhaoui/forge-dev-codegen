@@ -14,6 +14,7 @@ import (
 	"example.org/players/internal/adapter/placesclientadapter"
 	"example.org/players/internal/types/notesclienttypes"
 	"example.org/players/internal/types/placesclienttypes"
+	"example.org/players/internal/util/injection"
 )
 
 func note(note notesclienttypes.Note) string {
@@ -112,6 +113,11 @@ func main() {
 	}
 	notes := must(notesclientadapter.NewRest(ctx, notesclientadapter.RestConfig{BaseUrl: baseURL, TimeLimit: limit}, tokenOf))
 	places := must(placesclientadapter.NewRest(ctx, placesclientadapter.RestConfig{BaseUrl: baseURL, TimeLimit: limit}))
+
+	if wish := must(injection.ReadVariable()); wish != nil {
+		injected := injection.New(wish)
+		notes, places = notesclientadapter.NewNotesClientInjected(notes, injected), placesclientadapter.NewPlacesClientInjected(places, injected)
+	}
 
 	for calls, isLast := words[3:], false; !isLast; {
 		end := slices.Index(calls, "then")

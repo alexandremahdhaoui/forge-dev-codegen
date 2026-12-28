@@ -3,11 +3,11 @@
 package injection
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -64,12 +64,34 @@ func (e *Injected) Error() string {
 type object map[string]json.RawMessage
 
 func objectOf(raw json.RawMessage, names ...string) (object, error) {
-	var read object
-	if err := json.Unmarshal(raw, &read); err != nil || read == nil {
-		return nil, errors.New("the value is not an object")
+	errNoObject := errors.New("the value is not an object")
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+
+	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
+		return nil, errNoObject
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(read)) {
+	read := object{}
+
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return nil, errNoObject
+		}
+
+		name, _ := key.(string)
+
+		if _, isTwice := read[name]; isTwice {
+			return nil, fmt.Errorf("duplicate field `%s`", name)
+		}
+
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, errNoObject
+		}
+
+		read[name] = value
+
 		if !slices.Contains(names, name) {
 			expected, separator := "one of `", "`, `"
 			if len(names) == 2 {
@@ -231,7 +253,7 @@ func (r *rule) readCalls(raw json.RawMessage) error {
 		return errWrongCalls
 	}
 
-	if read.has("first") {
+	if _, isPresent := read["first"]; isPresent {
 		err = read.read("first", &r.first)
 	} else {
 		err = errors.Join(read.read("rate", &r.rate), read.read("seed", &r.seed))
