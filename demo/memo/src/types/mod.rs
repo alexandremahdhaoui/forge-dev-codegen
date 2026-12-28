@@ -25,6 +25,7 @@ pub mod zz_generated_draft;
 pub mod zz_generated_injection;
 pub mod zz_generated_memo;
 pub mod zz_generated_mood;
+pub mod zz_generated_request_ids;
 pub mod zz_generated_run;
 pub mod zz_generated_show_ports;
 pub mod zz_generated_title;
@@ -37,6 +38,8 @@ pub use zz_generated_injection as injection;
 pub use zz_generated_memo as memo;
 
 pub use zz_generated_mood as mood;
+
+pub use zz_generated_request_ids as request_ids;
 
 pub use zz_generated_run as run;
 

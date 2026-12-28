@@ -34,7 +34,6 @@ provides:
     module: driver::rest
     name: rest
     protocol: TCP
-    traces: true
     type: HttpDriver
     wraps: true
 version: "1"

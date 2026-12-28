@@ -71,6 +71,7 @@ files:
   - src/types/zz_generated_injection.rs
   - src/types/zz_generated_memo.rs
   - src/types/zz_generated_mood.rs
+  - src/types/zz_generated_request_ids.rs
   - src/types/zz_generated_run.rs
   - src/types/zz_generated_show_ports.rs
   - src/types/zz_generated_title.rs

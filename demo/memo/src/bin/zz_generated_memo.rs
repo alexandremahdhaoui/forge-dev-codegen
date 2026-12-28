@@ -371,10 +371,6 @@ fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
     }
 }
 
-fn random_number() -> u64 {
-    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
-}
-
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
@@ -580,7 +576,6 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
         rest_driver.stop_with(stopped.clone());
         rest_driver.list_running_in(running.clone());
-        rest_driver.trace_with(random_number);
 
         if injection.is_some() {
             rest_driver.wrap_with(memo::driver::injection::with_injection);
