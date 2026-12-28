@@ -1074,9 +1074,10 @@ setting. A setting with `x-env` keeps the name in `x-env`.
 
 ## Metrics and traces
 
-A program with a server of `rest-rust`, `rest-go` or `grpc-rust-tonic` records metrics
-and traces of each request. A trace is the path of one request through several programs. A span is
-the part of a trace in one program. No key switches the recording off.
+A program with a server of `rest-rust`, `rest-go`, `grpc-rust-tonic` or `udp-rust`
+records metrics and traces of its requests. A trace is the path of one request through
+several programs. A span is the part of a trace in one program. No key switches the
+recording off.
 
 The generator adds the port `Observability` to such a program, and `wiring.yaml`
 picks its adapter:
@@ -1106,6 +1107,8 @@ HELLO_OBSERVABILITY_DIRECTORY_PATH=/tmp/hello
 | `http.server.request.duration` | histogram in seconds | `operation`, `http.request.method`, `url.scheme`, `http.route`, `http.response.status_code`, `error.type` |
 | `http.server.active_requests` | counter that goes up and down | `operation`, `http.request.method`, `url.scheme` |
 | `rpc.server.call.duration` | histogram in seconds | `operation`, `rpc.system.name`, `rpc.method`, `rpc.status_code`, `error.type` |
+| `udp.server.message.duration` | histogram in seconds | `operation`, `error.type` |
+| `udp.server.sessions` | counter that goes up and down | none |
 
 `operation` is the `operationId` of the OpenAPI document or the name of the rpc in the
 proto document. A request without an operation has the operation `unknown` and no
@@ -1118,6 +1121,10 @@ contains a path, a query, a header or a body of a request.
 |---|---|
 | REST | a status from 500, and a request that ended without an answer |
 | gRPC | the codes `UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and `DATA_LOSS`, and a call that ended without an answer |
+| UDP | a message that the driver cannot read, and a message whose method fails |
+
+A UDP server records a span only for the message that opens a session, because players
+can send thousands of messages in a second.
 
 The duration of a request ends when its answer begins. An event stream stays in
 `http.server.active_requests` until the stream ends.

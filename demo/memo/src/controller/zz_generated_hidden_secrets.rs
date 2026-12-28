@@ -169,6 +169,12 @@ impl ObservabilityController for ObservabilityControllerWithHiddenSecrets {
             .map_err(|error| error.with_hidden(&self.secrets))
     }
 
+    fn count_sessions(&self, request: &crate::types::observability::SessionsChanged) -> Result<(), ControllerError> {
+        self.controller
+            .count_sessions(request)
+            .map_err(|error| error.with_hidden(&self.secrets))
+    }
+
     fn end(&self, request: &crate::types::observability::ActiveRequest) -> Result<(), ControllerError> {
         self.controller
             .end(request)
@@ -184,6 +190,12 @@ impl ObservabilityController for ObservabilityControllerWithHiddenSecrets {
     fn record_call(&self, request: &crate::types::observability::Call) -> Result<(), ControllerError> {
         self.controller
             .record_call(request)
+            .map_err(|error| error.with_hidden(&self.secrets))
+    }
+
+    fn record_message(&self, request: &crate::types::observability::Message) -> Result<(), ControllerError> {
+        self.controller
+            .record_message(request)
             .map_err(|error| error.with_hidden(&self.secrets))
     }
 }

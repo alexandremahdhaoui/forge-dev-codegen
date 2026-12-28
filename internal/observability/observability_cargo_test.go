@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"go/format"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -470,6 +471,36 @@ func eachCallBecomesAMeasurementAndASpan(t *testing.T, binary string) {
 	}
 }
 
+func onlyTheMessageThatOpensASessionBecomesASpan(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "messages", directory)
+
+	common := map[string]any{"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0"}
+	with := func(more map[string]any) map[string]any {
+		maps.Copy(more, common)
+
+		return more
+	}
+
+	wantedMetrics := []map[string]any{
+		with(map[string]any{"name": "udp.server.message.duration", "instrument": "histogram", "unit": "s", "value": 0.048, "attributes": map[string]any{"operation": "Hello"}}),
+		with(map[string]any{"name": "udp.server.message.duration", "instrument": "histogram", "unit": "s", "value": 0.048, "attributes": map[string]any{"operation": "unknown", "error.type": "_OTHER"}}),
+		with(map[string]any{"name": "udp.server.sessions", "instrument": "upDownCounter", "unit": "{session}", "value": -1.0, "attributes": map[string]any{}}),
+	}
+	wantedTraces := []map[string]any{with(map[string]any{
+		"name": "Hello", "durationMs": 48.0, "attributes": map[string]any{"operation": "Hello"},
+		"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
+	})}
+
+	if got := lines(t, directory, "metrics.jsonl"); !reflect.DeepEqual(got, wantedMetrics) {
+		t.Errorf("metrics.jsonl holds\n%v\nand not\n%v", got, wantedMetrics)
+	}
+
+	if got := lines(t, directory, "traces.jsonl"); !reflect.DeepEqual(got, wantedTraces) {
+		t.Errorf("traces.jsonl holds\n%v\nand not\n%v", got, wantedTraces)
+	}
+}
+
 func onlyTheOwnerReadsTheFiles(t *testing.T, binary string) {
 	directory := filepath.Join(t.TempDir(), "private")
 	succeeds(t, binary, "values", directory)
@@ -559,6 +590,7 @@ func TestTheAdaptersOfEachLanguage(t *testing.T) {
 
 			if language == "rust" {
 				t.Run("a call gives a metric and a span", func(t *testing.T) { eachCallBecomesAMeasurementAndASpan(t, binary) })
+				t.Run("a message gives a metric, and a new session gives a span", func(t *testing.T) { onlyTheMessageThatOpensASessionBecomesASpan(t, binary) })
 			}
 		})
 	}

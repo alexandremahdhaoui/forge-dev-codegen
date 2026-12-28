@@ -15,7 +15,7 @@
 // limitations under the License.
 
 use crate::controller::ControllerError;
-use crate::types::observability::{ActiveRequest, Call, Request};
+use crate::types::observability::{ActiveRequest, Call, Message, Request, SessionsChanged};
 
 #[cfg_attr(test, mockall::automock)]
 pub trait ObservabilityController: Send + Sync {
@@ -23,4 +23,6 @@ pub trait ObservabilityController: Send + Sync {
     fn end(&self, request: &ActiveRequest) -> Result<(), ControllerError>;
     fn record(&self, request: &Request) -> Result<(), ControllerError>;
     fn record_call(&self, call: &Call) -> Result<(), ControllerError>;
+    fn record_message(&self, message: &Message) -> Result<(), ControllerError>;
+    fn count_sessions(&self, changed: &SessionsChanged) -> Result<(), ControllerError>;
 }

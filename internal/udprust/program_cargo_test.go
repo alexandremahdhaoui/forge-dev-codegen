@@ -42,6 +42,7 @@ func checkHealthOverHTTP(t *testing.T, binary string) {
 	server.Env = []string{
 		"HOME=" + t.TempDir(),
 		"ARENA_HEALTH_ADDR=" + address,
+		"ARENA_OBSERVABILITY_DIRECTORY_PATH=" + t.TempDir(),
 		"ARENA_ENTRY_VERIFIER_SECRET_GREETING=welcome",
 		"ARENA_ENTRY_VERIFIER_SECRET_SECRET=only-for-this-test",
 	}

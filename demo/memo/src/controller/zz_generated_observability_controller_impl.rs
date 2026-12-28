@@ -19,7 +19,8 @@ use std::sync::Arc;
 use crate::controller::{ControllerError, ObservabilityController};
 use crate::port::observability::{Observability, ObservabilityError};
 use crate::types::observability::{
-    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Request, Span,
+    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Message, Request,
+    SessionsChanged, Span,
 };
 
 const FIRST_STATUS_OF_A_SERVER_ERROR: u16 = 500;
@@ -118,6 +119,54 @@ impl ObservabilityController for ObservabilityControllerImpl {
                 attributes: attributes_of_the_call(call),
             },
         )
+    }
+
+    fn record_message(&self, message: &Message) -> Result<(), ControllerError> {
+        const METRIC: &str = "udp.server.message.duration";
+
+        let operation = message.operation.unwrap_or("unknown");
+        let mut attributes = Attributes::from([("operation", text(operation))]);
+
+        if message.is_failed {
+            attributes.insert("error.type", text("_OTHER"));
+        }
+
+        let Some(opened) = &message.opened_trace else {
+            return Ok(self.observability.measure(&Measurement {
+                time: message.started_at,
+                name: METRIC,
+                instrument: Instrument::Histogram,
+                unit: "s",
+                value: message.duration.as_secs_f64(),
+                attributes,
+            })?);
+        };
+
+        self.measure_and_trace(
+            METRIC,
+            Span {
+                started_at: message.started_at,
+                duration: message.duration,
+                name: operation.to_string(),
+                trace_id: opened.trace_id.clone(),
+                span_id: opened.span_id.clone(),
+                parent_span_id: None,
+                attributes,
+            },
+        )
+    }
+
+    fn count_sessions(&self, changed: &SessionsChanged) -> Result<(), ControllerError> {
+        self.observability.measure(&Measurement {
+            time: changed.time,
+            name: "udp.server.sessions",
+            instrument: Instrument::UpDownCounter,
+            unit: "{session}",
+            value: changed.by.into(),
+            attributes: Attributes::new(),
+        })?;
+
+        Ok(())
     }
 }
 

@@ -1,7 +1,7 @@
 use std::time::{Instant, SystemTime};
 
 use players::controller::{ControllerError, ObservabilityController};
-use players::types::observability::{ActiveRequest, Call, Request};
+use players::types::observability::{ActiveRequest, Call, Message, Request, SessionsChanged};
 
 pub struct NothingRecorded;
 
@@ -19,6 +19,14 @@ impl ObservabilityController for NothingRecorded {
     }
 
     fn record_call(&self, _: &Call) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
+    fn record_message(&self, _: &Message) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
+    fn count_sessions(&self, _: &SessionsChanged) -> Result<(), ControllerError> {
         Ok(())
     }
 }

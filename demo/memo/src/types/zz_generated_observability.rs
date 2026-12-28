@@ -85,3 +85,24 @@ pub struct Call {
     pub span_id: String,
     pub parent_span_id: Option<String>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub started_at: SystemTime,
+    pub duration: Duration,
+    pub operation: Option<&'static str>,
+    pub is_failed: bool,
+    pub opened_trace: Option<OpenedTrace>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedTrace {
+    pub trace_id: String,
+    pub span_id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionsChanged {
+    pub time: SystemTime,
+    pub by: i32,
+}

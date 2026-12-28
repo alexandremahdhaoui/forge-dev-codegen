@@ -4,7 +4,7 @@ use std::time::{Instant, SystemTime};
 
 use ledger::controller::{AccountController, ControllerError, MeasureController, ObservabilityController};
 use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
-use ledger::types::observability::{ActiveRequest, Call, Request};
+use ledger::types::observability::{ActiveRequest, Call, Message, Request, SessionsChanged};
 
 static LAST_NUMBER: AtomicU64 = AtomicU64::new(1);
 
@@ -27,6 +27,14 @@ impl ObservabilityController for Recorded {
     fn record_call(&self, call: &Call) -> Result<(), ControllerError> {
         self.0.lock().unwrap().push(call.clone());
 
+        Ok(())
+    }
+
+    fn record_message(&self, _: &Message) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
+    fn count_sessions(&self, _: &SessionsChanged) -> Result<(), ControllerError> {
         Ok(())
     }
 }

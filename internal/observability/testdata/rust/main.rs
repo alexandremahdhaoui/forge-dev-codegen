@@ -26,7 +26,8 @@ use sample::controller::{
 };
 use sample::port::observability::Observability;
 use sample::types::observability::{
-    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Request, Span,
+    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Message, OpenedTrace,
+    Request, SessionsChanged, Span,
 };
 
 fn at(milliseconds: u64) -> SystemTime {
@@ -148,6 +149,30 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
             ] {
                 controller(port).record(&request)?;
             }
+        }
+        "messages" => {
+            let message = Message {
+                started_at: at(1_766_685_600_123),
+                duration: Duration::from_millis(48),
+                operation: Some("Hello"),
+                is_failed: false,
+                opened_trace: Some(OpenedTrace {
+                    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736".to_string(),
+                    span_id: "00f067aa0ba902b7".to_string(),
+                }),
+            };
+
+            controller(port).record_message(&message)?;
+            controller(port).record_message(&Message {
+                operation: None,
+                is_failed: true,
+                opened_trace: None,
+                ..message
+            })?;
+            controller(port).count_sessions(&SessionsChanged {
+                time: at(1_766_685_600_123),
+                by: -1,
+            })?;
         }
         "calls" => {
             for (operation, status) in [
