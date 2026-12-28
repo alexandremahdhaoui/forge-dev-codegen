@@ -446,7 +446,8 @@ it runs.
 A store keeps rows of one type under a key. The block `stores` has the same keys
 as in Rust, and the guide of `hexagonal-rust` describes each key and each rule. A
 Go program and a Rust program with the same `controllers.yaml` read and write the
-same SQLite file, also with secrets.
+same SQLite file, also with secrets. Both overwrite a deleted row in the file, and the
+guide of `hexagonal-rust` lists the places where a copy of deleted text can stay.
 
 ```yaml
 types:
