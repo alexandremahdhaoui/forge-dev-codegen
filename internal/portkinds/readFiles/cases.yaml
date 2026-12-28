@@ -1,0 +1,77 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: every file below the path arrives with its path its mode and its content
+  calls:
+    - given:
+        - "mkdir -p directory/set/.config/deep directory/set/empty directory/other"
+        - "printf one > directory/set/.config/deep/file"
+        - "chmod 0640 directory/set/.config/deep/file"
+        - "printf two > directory/set/script"
+        - "chmod 0755 directory/set/script"
+        - "printf three > directory/other/file"
+      takes:
+        path: set
+      answers: ".config/deep/file 0640 one\nscript 0755 two"
+- name: a missing directory answers nothing and an empty directory answers no file
+  calls:
+    - takes:
+        path: set
+      answers: nothing
+    - given:
+        - "mkdir -p directory/set"
+      takes:
+        path: set
+      answers: ""
+- name: the path to the directory may lead through a symlink
+  calls:
+    - given:
+        - "mkdir -p directory work/set"
+        - "printf hello > work/set/file"
+        - "chmod 0644 work/set/file"
+        - "ln -s ../work directory/private"
+      takes:
+        path: private/set
+      answers: "file 0644 hello"
+- name: a symlink below the path is refused
+  calls:
+    - given:
+        - "mkdir -p directory/set/deep other"
+        - "ln -s ../../../other directory/set/deep/link"
+      takes:
+        path: set
+      refuses: SANDBOX/directory/set/deep/link is a symlink, and a file is needed there, move the symlink away and start the command again
+- name: a path that leaves the directory is refused
+  calls:
+    - given:
+        - "mkdir directory outside"
+      takes:
+        path: ../outside
+      refuses: "\"../outside\" does not name a file below SANDBOX/directory"
+- name: a file name in another character encoding is refused
+  calls:
+    - given:
+        - "mkdir -p directory/set"
+        - "printf hello > \"$(printf 'directory/set/caf\\351')\""
+      takes:
+        path: set
+      refuses: "directory/set/caf\\xE9\" is not written in UTF-8, rename the file and start the command again"
+- name: a file in the place of the directory is refused
+  calls:
+    - given:
+        - "mkdir directory"
+        - "touch directory/set"
+      takes:
+        path: set
+      refuses: "listing the directory SANDBOX/directory/set: Not a directory"

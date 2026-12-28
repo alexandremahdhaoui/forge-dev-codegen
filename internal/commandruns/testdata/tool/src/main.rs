@@ -64,6 +64,7 @@ impl Controller {
                     path: path.to_string(),
                     mode: u32::from_str_radix(mode, 8)?,
                     content: content.as_bytes().to_vec(),
+                    owner: "sample".to_string(),
                 }),
                 ["remove", path] => changes.remove_managed_file_in_home_dir(RemoveManagedFile { path: path.to_string() }),
                 ["cron", table] => changes.write_cron_table_with_crontab_program(WriteCronTable {
@@ -154,6 +155,7 @@ impl Controller {
                     path: path.to_string(),
                     mode: 0o444,
                     content: file.content.clone(),
+                    owner: "sample".to_string(),
                 });
             }
         }
