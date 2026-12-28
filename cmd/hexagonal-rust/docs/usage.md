@@ -1124,7 +1124,9 @@ contains a path, a query, a header or a body of a request.
 | UDP | a message that the driver cannot read, and a message whose method fails |
 
 A UDP server records a span only for the message that opens a session, because players
-can send thousands of messages in a second.
+can send thousands of messages in a second. A client that runs inside of another message
+still sends `traceparent`, so the trace of the next server names a parent span that
+nobody recorded.
 
 The duration of a request ends when its answer begins. An event stream stays in
 `http.server.active_requests` until the stream ends.
