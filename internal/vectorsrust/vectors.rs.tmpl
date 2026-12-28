@@ -59,6 +59,26 @@ mod support {
     }
 {{ end }}
 {{- if .Rest }}
+    pub struct NothingRecorded;
+
+    impl {{ .Crate }}::controller::ObservabilityController for NothingRecorded {
+        fn begin(&self, _: &{{ .Crate }}::types::observability::ActiveRequest) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn end(&self, _: &{{ .Crate }}::types::observability::ActiveRequest) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn record(&self, _: &{{ .Crate }}::types::observability::Request) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+    }
+
+    pub fn no_time() -> (std::time::SystemTime, std::time::Instant) {
+        (std::time::UNIX_EPOCH, std::time::Instant::now())
+    }
+
     pub async fn answer(router: axum::Router, request: axum::http::Request<axum::body::Body>) -> (u16, Option<String>, Vec<u8>) {
         let response = tower::ServiceExt::oneshot(router, request).await.expect("an answer");
         let status = response.status().as_u16();
@@ -227,9 +247,12 @@ async fn {{ .Name }}() {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 1,
         },
+        || 1,
+        support::no_time,
 {{- range .Controllers }}
         {{ if .Login }}{{ .Ident }}{{ else }}std::sync::Arc::new({{ .Ident }}){{ end }},
 {{- end }}
+        std::sync::Arc::new(support::NothingRecorded),
     );
 {{- with .Rest }}
     let request = axum::http::Request::builder()

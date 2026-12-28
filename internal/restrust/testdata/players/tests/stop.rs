@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +24,7 @@ async fn driver() -> (HttpDriver, String) {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, || 1, players, slips);
+    let mut driver = HttpDriver::new(config, common::random_number, common::now, players, slips, Arc::new(common::NothingRecorded));
     driver.bind().await.unwrap();
 
     let address = format!("127.0.0.1:{}", driver.local_port().unwrap());

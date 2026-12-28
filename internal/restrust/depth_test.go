@@ -92,6 +92,8 @@ impl DepthMethods for DepthControllerImpl {
 
 const depthTest = `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::Arc;
 
 use players::controller::{DepthControllerPorts, DepthControllerWithPorts};
@@ -104,8 +106,10 @@ async fn every_pattern_at_the_deepest_level_compiles_and_answers() {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 256,
         },
-        || 1,
+        common::random_number,
+        common::now,
         Arc::new(DepthControllerWithPorts::new(DepthControllerPorts {})),
+        Arc::new(common::NothingRecorded),
     );
     driver.bind().await.unwrap();
     let url = format!("http://127.0.0.1:{}/depths", driver.local_port().unwrap());

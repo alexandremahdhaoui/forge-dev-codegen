@@ -1,6 +1,9 @@
 binary: players
 envPrefix: GAME
 ports:
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
   PlacesClient:
     timeLimit: 5s
 drivers:

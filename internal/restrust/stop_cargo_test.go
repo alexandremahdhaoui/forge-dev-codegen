@@ -16,6 +16,7 @@ package restrust_test
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -60,6 +62,107 @@ type running struct {
 	stdout  *bufio.Reader
 	urls    []string
 	stderr  strings.Builder
+
+	observability string
+}
+
+func (r *running) recorded(t *testing.T, file string) []map[string]any {
+	t.Helper()
+
+	content, err := os.ReadFile(filepath.Join(r.observability, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := []map[string]any{}
+
+	for line := range strings.Lines(string(content)) {
+		var recorded map[string]any
+		if err := json.Unmarshal([]byte(line), &recorded); err != nil {
+			t.Fatalf("%s holds the line %q: %v", file, line, err)
+		}
+
+		for _, field := range []string{"time", "service", "version", "spanId"} {
+			if text, _ := recorded[field].(string); text == "" && (field != "spanId" || file == "traces.jsonl") {
+				t.Errorf("a line of %s has no %s: %s", file, field, line)
+			}
+
+			delete(recorded, field)
+		}
+
+		lines = append(lines, recorded)
+	}
+
+	return lines
+}
+
+func checkTheRecordedRequests(t *testing.T, target string) {
+	t.Helper()
+
+	const trace, parent = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+
+	r := start(t, target)
+
+	for _, address := range []string{r.urls[0] + "/places/secret-place?key=secret-key", r.urls[1] + "/secret-path"} {
+		request, err := http.NewRequest(http.MethodGet, address, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		request.Header.Set("traceparent", "00-"+trace+"-"+parent+"-01")
+		request.Header.Set("Authorization", "Bearer secret-ticket")
+
+		answer, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = answer.Body.Close()
+	}
+
+	if code, _ := r.stop(t); code != 0 {
+		t.Fatalf("the program ends with %d and prints %q", code, r.stderr.String())
+	}
+
+	active := map[string]any{"operation": "getPlace", "http.request.method": "GET", "url.scheme": "http"}
+	known := map[string]any{
+		"operation": "getPlace", "http.request.method": "GET", "url.scheme": "http",
+		"http.route": "/places/{name}", "http.response.status_code": 500.0, "error.type": "500",
+	}
+	unknown := map[string]any{"operation": "unknown", "http.request.method": "GET", "url.scheme": "http", "http.response.status_code": 404.0}
+
+	count := func(value float64) map[string]any {
+		return map[string]any{"name": "http.server.active_requests", "instrument": "upDownCounter", "unit": "{request}", "value": value, "attributes": active}
+	}
+	duration := func(attributes map[string]any) map[string]any {
+		return map[string]any{"name": "http.server.request.duration", "instrument": "histogram", "unit": "s", "attributes": attributes}
+	}
+	span := func(name string, attributes map[string]any) map[string]any {
+		return map[string]any{"name": name, "traceId": trace, "parentSpanId": parent, "attributes": attributes}
+	}
+
+	for file, want := range map[string][]map[string]any{
+		"metrics.jsonl": {count(1), count(-1), duration(known), duration(unknown)},
+		"traces.jsonl":  {span("GET /places/{name}", known), span("GET", unknown)},
+	} {
+		got := r.recorded(t, file)
+
+		for _, recorded := range got {
+			for _, measured := range []string{"value", "durationMs"} {
+				if value, isMeasured := recorded[measured].(float64); isMeasured && recorded["instrument"] != "upDownCounter" {
+					if value <= 0 || value > 60_000 {
+						t.Errorf("a line of %s holds the %s %v", file, measured, value)
+					}
+
+					delete(recorded, measured)
+				}
+			}
+		}
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s holds\n%v\nand not\n%v", file, got, want)
+		}
+	}
 }
 
 func start(t *testing.T, target string, words ...string) *running {
@@ -74,11 +177,12 @@ func start(t *testing.T, target string, words ...string) *running {
 func launch(t *testing.T, target, health string, words ...string) *running {
 	t.Helper()
 
-	r := &running{command: exec.Command(filepath.Join(target, "debug", "players"), words...), health: health}
+	r := &running{command: exec.Command(filepath.Join(target, "debug", "players"), words...), health: health, observability: t.TempDir()}
 	r.command.Env = []string{
 		"GAME_HEALTH_ADDR=" + health,
 		"HOME=" + t.TempDir(),
 		"TOKIO_WORKER_THREADS=" + strconv.Itoa(workerThreads),
+		"GAME_OBSERVABILITY_DIRECTORY_PATH=" + r.observability,
 		"GAME_TICKET_VERIFIER_SECRET_ID=tester",
 		"GAME_TICKET_VERIFIER_SECRET_SECRET=only-for-this-test",
 	}
@@ -245,6 +349,8 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("each request gives metrics and a span without its content", func(t *testing.T) { checkTheRecordedRequests(t, target) })
 
 	t.Run("a server works on as many requests as the setting says and stays healthy", func(t *testing.T) { checkManyOpenRequests(t, target) })
 

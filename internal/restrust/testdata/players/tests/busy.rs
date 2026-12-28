@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -103,9 +105,11 @@ fn players_driver_with(slips: Arc<dyn SlipController>) -> players_driver::HttpDr
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
         },
-        || 1,
+        common::random_number,
+        common::now,
         Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
         slips,
+        Arc::new(common::NothingRecorded),
     )
 }
 
@@ -140,7 +144,8 @@ async fn notes(pause: Duration) -> String {
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
         },
-        || 1,
+        common::random_number,
+        common::now,
         Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
             ticket_verifier: Arc::new(Everybody { pause }),
         })),
@@ -148,6 +153,7 @@ async fn notes(pause: Duration) -> String {
             note_event_subscribe: feed,
             note_store: Arc::new(store),
         })),
+        Arc::new(common::NothingRecorded),
     );
     driver.bind().await.unwrap();
 
