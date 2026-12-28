@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -136,7 +137,11 @@ func write(w http.ResponseWriter, status int, text string) {
 	}
 
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text)
+
+	if text != "" {
+		_, _ = io.WriteString(w, text)
+		_ = http.NewResponseController(w).Flush()
+	}
 }
 
 func (d *Driver) Bind(ctx context.Context) error {
@@ -177,9 +182,10 @@ func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
 
 func (d *Driver) Serve(ctx context.Context) error {
 	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
+	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", longestWaitForHeaders)
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(d.listener) }()
+	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
 
 	select {
 	case err := <-ended:
@@ -197,6 +203,8 @@ func (d *Driver) Serve(ctx context.Context) error {
 
 	return nil
 }
+
+{{ clients }}
 
 func (d *Driver) start(ctx context.Context, operation, method string) func() {
 	d.change(operation, 1)

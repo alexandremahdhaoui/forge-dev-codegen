@@ -746,6 +746,7 @@ impl UdpDriver {
                         });
                     }
 
+                    eprintln!("receiving no datagram for {PAUSE_AFTER_A_FAILURE:?}: {source}");
                     tokio::time::sleep(PAUSE_AFTER_A_FAILURE).await;
 
                     continue;
@@ -758,6 +759,12 @@ impl UdpDriver {
 
             if wire::is_health_probe(datagram) {
                 send(&socket, datagram, peer).await;
+
+                continue;
+            }
+
+            if length > wire::MAX_DATAGRAM_LEN {
+                told.drop_from(peer, format!("a datagram is longer than the limit of {} bytes", wire::MAX_DATAGRAM_LEN));
 
                 continue;
             }

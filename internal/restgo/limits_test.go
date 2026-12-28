@@ -16,6 +16,7 @@ package restgo_test
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -23,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,15 +80,134 @@ func requestOfALogin() string {
 	return request("POST", "/tokens", `{"token":"`+token+`"}`)
 }
 
+func readSlowly(t *testing.T, p *program) func() {
+	t.Helper()
+
+	for _, letter := range strings.Split("abcdefghij", "") {
+		send(t, p.notes, request("POST", "/notes", `{"links":{},"text":"`+strings.Repeat(letter, 1_000_000)+`","tone":"calm"}`))
+	}
+
+	reader := dial(t, p.notes)
+	if _, err := io.WriteString(reader, request("GET", "/authors/guest/notes", "")); err != nil {
+		t.Fatal(err)
+	}
+
+	start := make([]byte, len("HTTP/1.1 200"))
+	if _, err := io.ReadFull(reader, start); err != nil || string(start) != "HTTP/1.1 200" {
+		t.Fatalf("%s starts a large answer with %q and the error %v", p.language, start, err)
+	}
+
+	return func() { _ = reader.Close() }
+}
+
+func checkTheLineOfMissingHeaders(t *testing.T, inGo *program) {
+	t.Helper()
+
+	const (
+		line    = "ending a connection: the headers of a request did not arrive within 30s\n"
+		started = "GET /notes HTTP/1.1\r\nHost: a\r\n"
+	)
+
+	inGo.start(t)
+
+	silent, first, second := dial(t, inGo.notes), dial(t, inGo.notes), dial(t, inGo.notes)
+	answered := strings.Replace(request("GET", "/other", ""), "Connection: close\r\n", "", 1)
+
+	for client, sent := range map[*net.TCPConn]string{silent: "", first: started, second: answered + started} {
+		defer func() { _ = client.Close() }()
+
+		if err := client.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(client, sent); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, client := range []*net.TCPConn{silent, first, second} {
+		if _, err := io.Copy(io.Discard, client); err != nil {
+			t.Errorf("a client without headers gets the error %v", err)
+		}
+	}
+
+	if printed := string(must(os.ReadFile(inGo.stderr))); printed != strings.Repeat(line, 3) {
+		t.Errorf("three clients without headers print\n%s\nwant three times\n%s", printed, line)
+	}
+}
+
+func sendAndAwaitTheEnd(t *testing.T, address, text string) {
+	t.Helper()
+
+	client := dial(t, address)
+	t.Cleanup(func() { _ = client.Close() })
+
+	if _, err := io.WriteString(client, text); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := io.Copy(io.Discard, client); err != nil && !errors.Is(err, syscall.ECONNRESET) {
+		t.Errorf("%s does not end the connection: %v", address, err)
+	}
+}
+
+func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	unread := request("POST", "/notes", strings.Repeat("a", 100_000), "Authorization: Bearer another")
+	unread = strings.Replace(unread, "Content-Length: 100000", "Content-Length: 200000", 1)
+
+	drops := map[*program]string{
+		inGo: `\A(ending a health check: it took longer than 1s\n){2}\z`,
+		inRust: `\Aending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
+			`ending a health check: it took longer than 1s\n` +
+			`ending a health check: its request is longer than 8192 bytes\n\z`,
+	}
+
+	for p, wanted := range map[*program]map[string][2]int{
+		inGo: {
+			`http: Accept error: .*too many open files; retrying in .*\n`: {2, 100},
+		},
+		inRust: {
+			`accepting no connection for 1s: Too many open files \(os error 24\)\n`:      {2, 4},
+			`accepting no health check for 100ms: Too many open files \(os error 24\)\n`: {10, 35},
+		},
+	} {
+		p.start(t)
+
+		sendAndAwaitTheEnd(t, p.notes, unread)
+		sendAndAwaitTheEnd(t, p.health, "")
+		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
+
+		if printed := string(must(os.ReadFile(p.stderr))); !regexp.MustCompile(drops[p]).MatchString(printed) {
+			t.Errorf("%s prints %q, want %q", p.language, printed, drops[p])
+		}
+
+		if used := programtest.CPUWithoutAFreeFile(t, p.process.Pid, p.notes, p.health); used > programtest.TimeWithoutAFreeFile/10 {
+			t.Errorf("%s uses the CPU for %s in %s without a free file", p.language, used, programtest.TimeWithoutAFreeFile)
+		}
+
+		printed := string(must(os.ReadFile(p.stderr)))
+
+		for line, count := range wanted {
+			if got := len(regexp.MustCompile(line).FindAllString(printed, -1)); got < count[0] || got > count[1] {
+				t.Errorf("%s prints %d lines %q, want from %d to %d\n%s", p.language, got, line, count[0], count[1], printed)
+			}
+		}
+	}
+}
+
 func linesOfAStop(t *testing.T, p *program) string {
 	t.Helper()
 
-	startWithABlockedLogin(t, p)
+	startWithABlockedLogin(t, p, "--google-verifier-jwks-time-limit=10m")
 
 	tooLong := request("PUT", player, bodyWith(longestBody+1))
 	if answer := send(t, p.players, tooLong); !strings.HasPrefix(answer, "413 ") {
 		t.Errorf("%s answers a text that is too long with %s", p.language, shorten(answer))
 	}
+
+	defer readSlowly(t, p)()
 
 	events := eventsOf(t, p.notes)
 	defer func() { _ = events.Body.Close() }()
@@ -122,6 +243,7 @@ func compareTheLogOfAStop(t *testing.T, inGo, inRust *program) {
 
 	const want = "ending checkToken: it still runs 5s after the stop signal\n" +
 		"ending echoSlip: it still runs 5s after the stop signal\n" +
+		"ending listNotes: it still runs 5s after the stop signal\n" +
 		"ending watchNotes: it still runs 5s after the stop signal\n" +
 		"refusing putPlayer: the text is longer than the limit of 2097152 bytes\n"
 

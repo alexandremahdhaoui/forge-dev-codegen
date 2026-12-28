@@ -34,40 +34,78 @@ import (
 
 const traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 
-func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
-	root := programtest.Copy(t, program)
-	programtest.Build(t, root)
-	target := t.TempDir()
-	programtest.MustCargo(t, root, target, "build")
+type server struct {
+	command  *exec.Cmd
+	address  string
+	health   string
+	recorded string
+	stderr   strings.Builder
+}
 
-	command := exec.Command(filepath.Join(target, "debug", "ledger"))
-	health := programtest.FreeAddress(t)
-	recorded := t.TempDir()
-	command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + health, "LEDGER_OBSERVABILITY_DIRECTORY_PATH=" + recorded}
+func start(t *testing.T, target string) *server {
+	t.Helper()
 
-	stdout, err := command.StdoutPipe()
+	s := &server{command: exec.Command(filepath.Join(target, "debug", "ledger")), health: programtest.FreeAddress(t), recorded: t.TempDir()}
+	s.command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + s.health, "LEDGER_OBSERVABILITY_DIRECTORY_PATH=" + s.recorded}
+	s.command.Stderr = &s.stderr
+
+	stdout, err := s.command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := command.Start(); err != nil {
+	if err := s.command.Start(); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = command.Process.Kill() })
+	t.Cleanup(func() { _ = s.command.Process.Kill() })
 
 	line, err := bufio.NewReader(stdout).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	url := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING_GRPC ")) + "/sample.ledger.v1.Ledger/List"
+	s.address = "127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING_GRPC "))
+
+	programtest.AwaitHealth(t, s.health, "/healthz", programtest.HealthyAnswer)
+	programtest.AwaitHealth(t, s.health, "/readyz", programtest.HealthyAnswer)
+
+	return s
+}
+
+func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *testing.T) {
+	root := programtest.Copy(t, program)
+	programtest.Build(t, root)
+	target := t.TempDir()
+	programtest.MustCargo(t, root, target, "build")
+
+	t.Run("an open call gets its answer after the signal", func(t *testing.T) { checkAnOpenCall(t, start(t, target)) })
+	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
+}
+
+func checkPauses(t *testing.T, s *server) {
+	t.Helper()
+
+	used := programtest.CPUWithoutAFreeFile(t, s.command.Process.Pid, s.address)
+	if used > programtest.TimeWithoutAFreeFile/10 {
+		t.Errorf("the server uses the CPU for %s in %s", used, programtest.TimeWithoutAFreeFile)
+	}
+
+	_ = s.command.Process.Signal(syscall.SIGTERM)
+	_ = s.command.Wait()
+
+	pauses := strings.Count(s.stderr.String(), "accepting no connection for 1s: Too many open files (os error 24)\n")
+	if wanted := int(programtest.TimeWithoutAFreeFile / time.Second); pauses < wanted-1 || pauses > wanted+1 {
+		t.Errorf("the server logs %d pauses in %s and prints %q", pauses, programtest.TimeWithoutAFreeFile, s.stderr.String())
+	}
+}
+
+func checkAnOpenCall(t *testing.T, s *server) {
+	t.Helper()
+
 	body, message := io.Pipe()
 
-	programtest.AwaitHealth(t, health, "/healthz", programtest.HealthyAnswer)
-	programtest.AwaitHealth(t, health, "/readyz", programtest.HealthyAnswer)
-
-	request, err := http.NewRequest(http.MethodPost, url, body)
+	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +116,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 
 		time.Sleep(time.Second)
 
-		_ = command.Process.Signal(syscall.SIGTERM)
+		_ = s.command.Process.Signal(syscall.SIGTERM)
 
 		time.Sleep(time.Second)
 
@@ -113,11 +151,11 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 		t.Errorf("the answer has the request id %q", id)
 	}
 
-	if err := command.Wait(); err != nil {
+	if err := s.command.Wait(); err != nil {
 		t.Error(err)
 	}
 
-	checkTheRecordedCall(t, recorded)
+	checkTheRecordedCall(t, s.recorded)
 }
 
 func checkTheRecordedCall(t *testing.T, directory string) {

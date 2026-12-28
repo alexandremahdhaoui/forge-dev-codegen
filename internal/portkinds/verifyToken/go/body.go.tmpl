@@ -337,7 +337,8 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 
-	if !time.Now().Before(p.nextFetch) {
+	keepsTheKeys := time.Now().Before(p.nextFetch)
+	if !keepsTheKeys {
 		keys, lifetime, err := p.fetch(context.WithoutCancel(ctx))
 		p.keys, p.failure = keys, err
 		p.nextFetch = time.Now().Add(max(lifetime, pauseBetweenFetches))
@@ -353,6 +354,11 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 	}
 
 	key, isKnown := p.keys[kid]
+	if !isKnown && keepsTheKeys {
+		pause := max(0, int(time.Until(p.nextFetch).Seconds()))
+		_, _ = fmt.Fprintf(os.Stderr, "refusing a token for {{ .Port.Name }}: no published key has its key id, and the program loads the keys again in %ds\n", pause)
+	}
+
 	if !isKnown {
 		return key, refused("no published key carries the key id %q", kid)
 	}

@@ -251,4 +251,4 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
 | 600 KB of headers | the server answers as usual | 431 |
 | An address longer than 64 KB | the server answers as usual | 414 |
 | The header `Expect` has an unknown value | 417 | the server answers as usual |
-| The client never finishes the headers | the server closes the connection after 30 seconds | the connection stays open for at least 40 seconds |
+| The client never finishes the headers | the server closes the connection after 30 seconds and logs a line | the connection stays open for at least 40 seconds |

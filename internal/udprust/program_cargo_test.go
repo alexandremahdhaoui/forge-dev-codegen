@@ -77,6 +77,11 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
 	}
 
+	const tooLong = ": a datagram is longer than the limit of 508 bytes\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_datagram_that_breaks_the_frame", "--", "--nocapture"); strings.Count(printed, tooLong) != 1 {
+		t.Errorf("the server does not print exactly one line %q\n%s", tooLong, printed)
+	}
+
 	programtest.CheckLayers(t, root)
 	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
 
@@ -128,6 +133,14 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		}
 
 		programtest.Write(t, root, file, right)
+	}
+
+	const pause = "receiving no datagram for 50ms: the socket broke\n"
+
+	programtest.Change(t, root, driver, "let (length, peer) = match received {", `let (length, peer) = match received.and(Err(std::io::Error::other("the socket broke"))) {`)
+
+	if out, _ := programtest.Cargo(t, root, target, "test", "--test", "arena", "a_datagram_that_breaks_the_frame", "--", "--nocapture"); !strings.Contains(out, pause) {
+		t.Errorf("a server whose socket breaks does not print %q\n%s", pause, out)
 	}
 }
 

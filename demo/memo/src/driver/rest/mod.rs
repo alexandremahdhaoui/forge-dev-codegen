@@ -298,7 +298,7 @@ struct ActiveRequest {
     method: String,
     observability_controller: Arc<dyn ObservabilityController>,
     now: fn() -> (SystemTime, Instant),
-    _running: RunningRequest,
+    unanswered: Arc<RunningRequest>,
 }
 
 impl ActiveRequest {
@@ -308,7 +308,7 @@ impl ActiveRequest {
             method: method.to_string(),
             observability_controller: state.observability_controller.clone(),
             now: state.now,
-            _running: RunningRequest::new(operation, &state.running),
+            unanswered: Arc::new(RunningRequest::new(operation, &state.running)),
         };
 
         log_a_loss(operation, active.observability_controller.begin(&active.counted()));
@@ -609,7 +609,7 @@ impl HttpDriver {
         })?;
 
         let server = axum::serve(
-            zz_generated_connection::Clients(listener),
+            zz_generated_connection::Clients(zz_generated_connection::Accepting::on(listener)),
             router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
         );
         let ended = match self.stop.clone() {
@@ -628,7 +628,7 @@ impl HttpDriver {
 }
 
 async fn create_memo(Started(running): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
-    let _connection = zz_generated_connection::keep_open(connection);
+    let _connection = zz_generated_connection::keep_open(connection, running.unanswered.clone());
     let _open = state.open(running.operation)?;
     let body: MemoWire = read_body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
     let input = crate::types::memo::Memo { id: body.id, text: body.text };
