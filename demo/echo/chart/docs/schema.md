@@ -2,7 +2,7 @@
 
 The Helm chart of the demo server echo, generated from the document of its config.
 
-> Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
+> Full OpenAPI specification: [spec.openapi.yaml](../../spec.openapi.yaml)
 
 ## Fields
 
