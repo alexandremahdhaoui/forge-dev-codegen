@@ -42,8 +42,20 @@ func checkTheFormOfEveryError(t *testing.T, inGo, inRust *program) {
 				refused(400, "requestNotValid", `validating "noteId": the value is not valid UTF-8`),
 			},
 			"a query that is not valid UTF-8": {
-				p.players, request("PUT", player+"&lang=%ff", smallest),
-				refused(400, "requestNotValid", `validating "lang": the value is not one of fr, en`),
+				p.notes, request("GET", "/authors/guest/notes?after=a%ffb", ""),
+				refused(400, "requestNotValid", `validating "after": the value is not valid UTF-8`),
+			},
+			"a required query that is not valid UTF-8": {
+				p.players, request("PUT", "/players/0001?cursor=%e8%aa", smallest),
+				refused(400, "requestNotValid", `validating "cursor": the value is not valid UTF-8`),
+			},
+			"a number in a query that is not valid UTF-8": {
+				p.players, request("PUT", player+"&page=1%ff", smallest),
+				refused(400, "requestNotValid", `validating "page": the value is not valid UTF-8`),
+			},
+			"a text that is not valid UTF-8": {
+				p.players, request("PUT", player, "{\"alias\":\"\xff\",\"homes\":[]}"),
+				refused(400, "requestNotValid", `validating "body": the text is no JSON`),
 			},
 			"a wrong content type": {
 				p.players, request("PUT", player, smallest, "Content-Type: text/plain"),

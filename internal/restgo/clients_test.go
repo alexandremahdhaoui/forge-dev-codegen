@@ -342,7 +342,7 @@ func casesOfFakeServers() map[string]fakeCase {
 		unusual.answers = append(unusual.answers, answer("200 OK", body))
 	}
 
-	for _, body := range []string{`{"type":"runtime"}`, `{"type":1,"message":"m"}`, "\xff\xe4 text", `{"type":"semantic","message":"m\n\"","other":[1]}`} {
+	for _, body := range []string{`{"type":"runtime"}`, `{"type":1,"message":"m"}`, "\xff\xe4 text", "{\"type\":\"semantic\",\"message\":\"a\xffb\"}", `{"type":"semantic","message":"m\n\"","other":[1]}`} {
 		unusual.answers = append(unusual.answers, answer("404 Not Found", body))
 	}
 
@@ -378,6 +378,10 @@ func compareTheClientsWithFakeServers(t *testing.T, inGo, inRust *program) {
 			for _, client := range []*program{inGo, inRust} {
 				server, started := startFake(t, test.pause, test.answers...), time.Now()
 				told[client] = client.ask(t, server.url, test.call) + server.requests()
+
+				if strings.Contains(told[client], "\uFFFD") {
+					t.Errorf("the %s client replaces bytes that are not valid UTF-8\n%s", client.language, told[client])
+				}
 
 				if waited := time.Since(started); strings.Contains(told[client], "timeLimit") && waited < test.call.limit {
 					t.Errorf("the %s client waits only %s", client.language, waited)
