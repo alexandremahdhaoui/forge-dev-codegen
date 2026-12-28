@@ -94,6 +94,15 @@ func (c Command) refuseAWrongPromise() error {
 	return refusal.At(fmt.Errorf("readOnly is true, but %s %s. Write readOnly: false", c.Calls, does), mcpKey, readOnlyKey)
 }
 
+func (m *MCP) refuseAnEditor(called Command) error {
+	opensAnEditor := func(port portkinds.CommandPort) bool { return port.Kind == "editFile" }
+	if m == nil || !m.Enabled || !slices.ContainsFunc(called.Controller.Functions, opensAnEditor) {
+		return nil
+	}
+
+	return fmt.Errorf("enabled is true, but the controller of %s uses editFile, and an agent has no editor and no terminal. Write enabled: false, or move the method to a controller without editFile", called.Calls)
+}
+
 type factsOfAPort struct {
 	needsChanges bool
 	replaces     bool

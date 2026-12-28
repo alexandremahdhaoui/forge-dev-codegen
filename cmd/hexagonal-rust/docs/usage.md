@@ -487,6 +487,7 @@ types:
 | an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
 | an error for a saved row that does not fit its type | no part of the row |
 | the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
+| the answer of a command | the value, because the person at the terminal asked for the answer |
 
 The store itself still keeps the value, and a controller, a client and a subscriber
 of an event still read the value. The table `audit` keeps the old rows that a

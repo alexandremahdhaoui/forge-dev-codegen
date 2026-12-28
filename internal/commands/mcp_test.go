@@ -186,3 +186,66 @@ controllers:
 		}
 	}
 }
+
+func TestAnAgentCallsNoCommandThatOpensAnEditor(t *testing.T) {
+	const program = `
+settings:
+  shellProgram:
+    type: string
+    format: program
+    default: sh
+    description: Shell that starts the editor
+  noteDir:
+    type: string
+    format: directory
+    default: /notes
+    description: Directory of the notes
+controllers:
+  Note:
+    ports:
+      - kind: editFile
+        spec:
+          directory: noteDir
+          program: shellProgram
+      - kind: writeFile
+        spec:
+          directory: noteDir
+    methods:
+      edit:
+        changes: true
+`
+
+	spec, err := controllers.Parse([]byte(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const commands = `commands:
+  edit:
+    description: Edit a note
+    calls: Note.edit
+    mcp:
+      enabled: false
+      readOnly: false
+  show:
+    description: Show the edit
+    preview: edit
+    mcp:
+      enabled: false
+      readOnly: true
+`
+
+	if _, err := parse([]byte(commands), "hotel", spec); err != nil {
+		t.Errorf("enabled: false gives %v", err)
+	}
+
+	for _, name := range []string{"edit", "show"} {
+		above, below, _ := strings.Cut(commands, "  "+name+":\n")
+		content := above + "  " + name + ":\n" + strings.Replace(below, "enabled: false", "enabled: true", 1)
+		want := `command "` + name + `": enabled is true, but the controller of Note.edit uses editFile, and an agent has no editor and no terminal. Write enabled: false, or move the method to a controller without editFile`
+
+		if _, err := parse([]byte(content), "hotel", spec); err == nil || err.Error() != want {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}

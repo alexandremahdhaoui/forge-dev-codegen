@@ -79,7 +79,9 @@ name, the description and the parameters of the command.
 | `readOnly` | `true` when the command changes nothing |
 
 Both keys are required, and `mcp` holds no other key. The generator refuses
-`readOnly: true` on a command whose method carries `changes: true`.
+`readOnly: true` on a command whose method carries `changes: true`. The
+generator also refuses `enabled: true` when the controller of the command uses
+the port kind `editFile`, because an agent has no editor and no terminal.
 
 An agent also reads three hints about each tool. The generator works out the
 hints from the ports of the controller, and an unknown port gives the careful
@@ -140,6 +142,10 @@ writes a row into a store, the row is gone after the preview, and no event is se
 A command that changes something prints the list of changes and asks one
 question. The flag `--force` skips the question. A command with `preview` prints
 the list and changes nothing.
+
+A command refuses an empty word in a list with exit code 1, as in `show a ""`.
+Without this rule, a script with an empty variable would run the command as if
+nobody had typed a word.
 
 A program with a secret parameter never prints an unknown word of the command
 line, because the word can be the secret.
