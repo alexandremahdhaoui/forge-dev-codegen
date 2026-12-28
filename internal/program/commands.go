@@ -23,6 +23,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -40,6 +41,7 @@ type Command struct {
 	Arguments   []Flag
 	Flags       []Flag
 	Loader      configgen.Loader
+	Input       []wire.Parameter
 }
 
 func (c Command) IsPreview() bool { return c.Declared.Preview != "" }
@@ -388,9 +390,9 @@ func (p *planner) commandsReadingSettings(keys []configgen.Key) map[string][]str
 	return readers
 }
 
-func (p *planner) addFlags() {
+func (p *planner) addFlags() error {
 	if p.Merged.Tool == nil {
-		return
+		return nil
 	}
 
 	formats := map[string]map[string]any{}
@@ -425,5 +427,33 @@ func (p *planner) addFlags() {
 				c.Flags = append(c.Flags, FlagOf(key, formats[key.Name]))
 			}
 		}
+
+		if err := p.addInput(c); err != nil {
+			return fmt.Errorf("wiring the command %q: %w", c.Name, err)
+		}
 	}
+
+	return nil
+}
+
+func (p *planner) addInput(c *Command) error {
+	if c.IsServe || c.Language != nil {
+		return nil
+	}
+
+	for _, key := range c.Loader.Config {
+		if slices.Contains(c.Shown.Input, key.Name) {
+			isADirectory := p.Merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
+			c.Input = append(c.Input, wire.Parameter{Key: key, Directory: isADirectory})
+		}
+	}
+
+	_, method, err := p.Spec.Call(c.Shown.Calls)
+	if err != nil {
+		return err
+	}
+
+	_, err = wire.Parameters(p.Spec, "", method.Input, c.Input)
+
+	return err
 }

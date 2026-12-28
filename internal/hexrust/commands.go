@@ -170,7 +170,7 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 			c.Controllers[i].IsPreview = planned.IsPreview() && slices.ContainsFunc(c.Controllers[i].Ports, v.isStore)
 		}
 
-		if c.Input, err = inputOf(v.crate, planned.Shown, planned.Loader.Config, v.writer); err != nil {
+		if c.Input, err = v.inputOf(planned); err != nil {
 			err = fmt.Errorf("wiring the command %q: %w", planned.Name, err)
 		}
 	}
@@ -178,28 +178,20 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 	return c, err
 }
 
-func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w *writer) (string, error) {
-	_, method, err := w.spec.Call(command.Calls)
-	if err != nil {
-		return "", err
-	}
-
-	given := []wire.Parameter{}
-
-	for _, key := range keys {
-		if slices.Contains(command.Input, key.Name) {
-			given = append(given, w.parameterOf(key))
-		}
-	}
-
-	fields, err := wire.Parameters(w.spec, crate, method.Input, given)
+func (v view) inputOf(planned program.Command) (string, error) {
+	_, method, err := v.spec.Call(planned.Shown.Calls)
 	if err != nil || method.Input == "" {
 		return "", err
 	}
 
-	t, _ := w.spec.Type(method.Input)
+	fields, err := wire.Parameters(v.spec, v.crate, method.Input, planned.Input)
+	if err != nil {
+		return "", err
+	}
 
-	return wire.Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields), nil
+	t, _ := v.spec.Type(method.Input)
+
+	return wire.Literal(v.crate+"::types::"+t.Snake+"::"+t.Name, fields), nil
 }
 
 func (w *writer) parameterOf(key configgen.Key) wire.Parameter {

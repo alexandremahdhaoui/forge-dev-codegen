@@ -222,7 +222,7 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 	if method.Input != "" {
 		c.InputType = w.typesPackage() + "." + method.Input
 		imports[w.packageOf(w.typesPlace())] = true
-		c.Input = w.inputOf(planned, tool, method.Input)
+		c.Input = w.inputOf(planned, method.Input)
 	}
 
 	if err := refuseListsOfObjects(keys); err != nil {
@@ -253,17 +253,17 @@ func valueOfAPath(key, format string) string {
 	return "config." + goname.Exported(key)
 }
 
-func (w *writer) inputOf(planned program.Command, tool cellmanifest.Tool, input string) []assignment {
+func (w *writer) inputOf(planned program.Command, input string) []assignment {
 	t, _ := w.spec.Type(input)
 	assignments := []assignment{}
 
-	for _, key := range planned.Loader.Fields() {
-		field, isField := t.Field(key.Name)
-		if !isField || !slices.Contains(planned.Shown.Input, key.Name) {
-			continue
+	for _, key := range planned.Input {
+		field, format := t.Fields[slices.IndexFunc(t.Fields, key.Fills)], ""
+		if key.Directory {
+			format = cellmanifest.FormatDirectory
 		}
 
-		value := valueOfAPath(key.Name, fmt.Sprint(tool.Parameters[key.Name]["format"]))
+		value := valueOfAPath(key.Name, format)
 
 		switch key.Type {
 		case configgen.TypeEnum:

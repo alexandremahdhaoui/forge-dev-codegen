@@ -345,7 +345,6 @@ func (p *planner) readConfig() error {
 	}
 
 	p.Config = config
-	p.addFlags()
 
-	return nil
+	return p.addFlags()
 }
