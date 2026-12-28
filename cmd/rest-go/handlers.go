@@ -44,7 +44,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 
 	files, err := restgo.Generate([]byte(input.OpenapiSpec), restgo.Options{Program: input.Name, SrcDir: input.SrcDir, Layout: input.Layout})
 	if err != nil {
-		return nil, fmt.Errorf("generating the server of %q: %w", input.Name, err)
+		return nil, fmt.Errorf("generating the REST code of %q: %w", input.Name, err)
 	}
 
 	out := make([]GeneratedFile, 0, len(files))
@@ -54,7 +54,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 
 	reads, err := cellreads.OfGoCell(input.SrcDir)
 	if err != nil {
-		return nil, fmt.Errorf("generating the server of %q: %w", input.Name, err)
+		return nil, fmt.Errorf("generating the REST code of %q: %w", input.Name, err)
 	}
 
 	return &GenerateOutput{Files: out, Manifest: true, Reads: reads}, nil

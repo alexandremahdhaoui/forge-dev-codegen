@@ -3,6 +3,7 @@
 package {{ .Package }}
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -16,9 +17,19 @@ import (
 	"unicode/utf8"
 
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
 
 const deepestValue = 127
+
+type invalidValue struct {
+	place string
+	cause error
+}
+
+func (e *invalidValue) Error() string {
+	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
+}
 
 type kind int
 
@@ -225,6 +236,42 @@ func numberIn(value any) (float64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func valueOf(raw []byte) (any, bool) {
+	if !jsonvalues.IsText(raw) {
+		return nil, false
+	}
+
+	var value any
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	if decoder.Decode(&value) != nil {
+		return nil, false
+	}
+
+	return withNumbers(value, 1)
+}
+
+func readableText(text string) string {
+	var readable strings.Builder
+
+	for len(text) > 0 {
+		letter, size := utf8.DecodeRuneInString(text)
+		if letter == utf8.RuneError && size == 1 {
+			for size < len(text) && !utf8.FullRuneInString(text[:size+1]) {
+				size++
+			}
+		}
+
+		readable.WriteRune(letter)
+
+		text = text[size:]
+	}
+
+	return readable.String()
 }
 
 func withNumbers(value any, depth int) (any, bool) {

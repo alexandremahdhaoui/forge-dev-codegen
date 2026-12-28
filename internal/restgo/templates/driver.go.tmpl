@@ -3,9 +3,7 @@
 package {{ .Package }}
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -98,15 +96,6 @@ type rejection struct {
 }
 
 func (r *rejection) Error() string { return r.Message }
-
-type invalidValue struct {
-	place string
-	cause error
-}
-
-func (e *invalidValue) Error() string {
-	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
-}
 
 func refuse(place, fault string) error {
 	return &invalidValue{place: place, cause: errors.New(fault)}
@@ -515,23 +504,6 @@ func (o operation) readBody(raw []byte) (map[string]any, error) {
 	return body, nil
 }
 
-func valueOf(raw []byte) (any, bool) {
-	if !jsonvalues.IsText(raw) {
-		return nil, false
-	}
-
-	var value any
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-
-	if decoder.Decode(&value) != nil {
-		return nil, false
-	}
-
-	return withNumbers(value, 1)
-}
-
 func queryOf(raw string) map[string]string {
 	query := map[string]string{}
 
@@ -565,25 +537,6 @@ func percentDecoded(text string) string {
 	}
 
 	return decoded.String()
-}
-
-func readableText(text string) string {
-	var readable strings.Builder
-
-	for len(text) > 0 {
-		letter, size := utf8.DecodeRuneInString(text)
-		if letter == utf8.RuneError && size == 1 {
-			for size < len(text) && !utf8.FullRuneInString(text[:size+1]) {
-				size++
-			}
-		}
-
-		readable.WriteRune(letter)
-
-		text = text[size:]
-	}
-
-	return readable.String()
 }
 
 func traceAfter(sent string) string {

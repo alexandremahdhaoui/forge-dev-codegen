@@ -117,6 +117,10 @@ func generate(opts Options) ([]File, error) {
 		return nil, refusal.In(refusal.Controllers, err)
 	}
 
+	if err := refuseMissingClients(spec, opts.Cells); err != nil {
+		return nil, err
+	}
+
 	module, err := gomodule.Name(opts.SrcDir)
 	if err != nil {
 		return nil, err
@@ -185,12 +189,6 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
 	if spec.Login != nil && slices.Contains(spec.Login.Adapters, crateports.ClientAdapterKind) {
 		return refusal.At(fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret"), "login", "adapters")
-	}
-
-	for _, c := range spec.Controllers {
-		if clients := spec.PortsOfClients(c); len(clients) > 0 {
-			return refusal.At(fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0]), "controllers", c.Name, "ports")
-		}
 	}
 
 	return nil

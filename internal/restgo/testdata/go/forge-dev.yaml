@@ -8,3 +8,5 @@ layout:
   cells:
     - driver/playersdriver
     - driver/restdriver
+    - adapter/notesclientadapter
+    - adapter/placesclientadapter

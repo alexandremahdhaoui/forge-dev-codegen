@@ -17,7 +17,6 @@ package restgo_test
 import (
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -49,11 +48,18 @@ func withoutEachPart(part any, place string, visit func(removed string)) {
 func TestADocumentWithoutOneOfItsPartsIsRefusedLikeInRust(t *testing.T) {
 	t.Parallel()
 
-	for document, servers := range map[string][2]string{
-		"api/notes.v1.yaml":   {"internal/driver/restdriver", "driver/rest"},
-		"api/players.v1.yaml": {"internal/driver/playersdriver", "driver/players"},
+	for name, test := range map[string]struct {
+		document, inGo, inRust string
+		parts                  int
+	}{
+		"the server of the notes":   {"api/notes.v1.yaml", "internal/driver/restdriver", "driver/rest", 100},
+		"the client of the notes":   {"api/notes.v1.yaml", "internal/adapter/notesclientadapter", "adapter/notes_client", 100},
+		"the server of the players": {"api/players.v1.yaml", "internal/driver/playersdriver", "driver/players", 100},
+		"the client of the places":  {"api/places.v1.yaml", "internal/adapter/placesclientadapter", "adapter/places_client", 30},
 	} {
-		t.Run(path.Base(document), func(t *testing.T) {
+		document := test.document
+
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			inGo, inRust := goprogramtest.Copy(t, "testdata/go"), goprogramtest.Copy(t, "testdata/rust")
@@ -78,15 +84,15 @@ func TestADocumentWithoutOneOfItsPartsIsRefusedLikeInRust(t *testing.T) {
 				goprogramtest.Write(t, inGo, document, string(changed))
 				goprogramtest.Write(t, inRust, document, string(changed))
 
-				_, refusalInGo := goprogramtest.GenerateServer(t, inGo, servers[0])
-				_, refusalInRust := programtest.GenerateCell(t, inRust, servers[1])
+				_, refusalInGo := goprogramtest.GenerateServer(t, inGo, test.inGo)
+				_, refusalInRust := programtest.GenerateCell(t, inRust, test.inRust)
 
 				if fmt.Sprint(refusalInGo) != fmt.Sprint(refusalInRust) {
 					t.Errorf("without %s\nGo   %v\nRust %v", strings.TrimSpace(place), refusalInGo, refusalInRust)
 				}
 			})
 
-			if removed < 100 {
+			if removed < test.parts {
 				t.Errorf("the test removes only %d parts of %s", removed, document)
 			}
 		})

@@ -189,6 +189,24 @@ The method closes the channel after the last event. The server cancels `ctx` whe
 the client disconnects or the program stops. The method must stop sending when
 `ctx` is canceled.
 
+## Clients
+
+A cell such as `adapter/placesclientadapter` adds a client for another program.
+`rest-go` writes the port and the client, and `hexagonal-go` writes the types of the
+requests and replies to `internal/types/placesclienttypes`:
+
+```yaml
+layout:
+  cells:
+    - driver/restdriver
+    - adapter/placesclientadapter
+```
+
+A controller lists the port, for example `PlacesClient`, below `ports`. The key
+`ports.PlacesClient.timeLimit` in `wiring.yaml` is required. A method of a command
+with `readOnly: true` gets only the methods of the client that send a `GET`. The
+guide of `rest-go` describes the client.
+
 ## Login
 
 A program needs the block `login` when a method has `subject: true`:
@@ -572,8 +590,10 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 
-- the adapter `client` of the block `login`, because Go programs have no REST
-  clients yet
+- the adapter `client` of the block `login`, because only Rust programs support it
+  yet
+- a client whose document has `x-auth`, because no generator writes the adapter that
+  gives the token
 - a method that no command and no server calls
 - the key `injectErrors` in `wiring.yaml`, because only Rust programs can make a
   port fail on request
@@ -582,7 +602,7 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 - a reconciler without Kubernetes, because its driver does not exist yet
 - the blocks `controllers`, `errors`, `settings` and `types` beside `reconcilers`,
   because a reconciler declares no port yet
-- a port without a kind
+- a port without a kind and without the cell of a client
 - a port kind without Go code
 - a file of an adapter that is missing or has another signature
 - a method or an adapter whose file name Go would read as a system or as a test

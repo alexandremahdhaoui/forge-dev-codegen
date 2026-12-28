@@ -15,7 +15,7 @@
 name: rest-go
 kind: mcp-server
 version: 0.1.0
-description: Generates the REST server of a Go program from an OpenAPI document. The server uses only the standard library and calls the controllers of the program.
+description: Generates a REST server or a REST client of a Go program from an OpenAPI document. Both use only the standard library. A server calls the controllers of the program, and a client calls another program.
 openapi:
   specPath: ./spec.openapi.yaml
 generate:
@@ -24,6 +24,6 @@ generate:
 layout:
   tools:
     - name: generate
-      description: Generate the REST server of one Go program from an OpenAPI document and controllers.yaml.
+      description: Generate a REST server or a REST client of one Go program from an OpenAPI document and controllers.yaml.
       input: GenerateInput
       output: GenerateOutput

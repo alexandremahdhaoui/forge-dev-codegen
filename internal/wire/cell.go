@@ -94,9 +94,17 @@ func IsClient(cellDir string) bool {
 	return err == nil && filepath.Base(filepath.Dir(absolute)) == filepath.Base(goldenpath.AdapterDirectory)
 }
 
-func (l Layout) Client() (string, error) {
+func (l Layout) RefuseCallsOfAClient() error {
 	if l.Calls != nil {
-		return "", InLayout(fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller"), "calls")
+		return InLayout(fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller"), "calls")
+	}
+
+	return nil
+}
+
+func (l Layout) Client() (string, error) {
+	if err := l.RefuseCallsOfAClient(); err != nil {
+		return "", err
 	}
 
 	base, named := strings.CutSuffix(l.Cell, clientSuffix)
@@ -135,6 +143,8 @@ func Mirror(messages map[string]Message, path func(string) string) *Converter {
 
 	return &Converter{Program: program, Messages: mirrored, Path: path}
 }
+
+func Own(s Shape) controllers.Shape { return own(plain(s)) }
 
 func plain(s Shape) Shape {
 	s.Values, s.Scalar = nil, ""

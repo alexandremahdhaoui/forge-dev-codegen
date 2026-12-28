@@ -78,7 +78,7 @@ func buildThePlayers(t *testing.T, root string) {
 }
 
 func rootOfTheServers() generator {
-	root := goRootOf(players, "driver/playersdriver", "driver/restdriver")
+	root := goRootOf(players, "adapter/notesclientadapter", "adapter/placesclientadapter", "driver/playersdriver", "driver/restdriver")
 	root.prepare = buildThePlayers
 
 	return root

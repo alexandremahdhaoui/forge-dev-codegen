@@ -1,0 +1,88 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"unicode"
+)
+
+func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) (T, error)) (<-chan T, error) {
+	var stream io.ReadCloser
+
+	ctx, end := context.WithCancelCause(ctx)
+
+	err := c.open(ctx, end, asked, func(response *http.Response) *failure {
+		stream = response.Body
+
+		return nil
+	})
+	if err != nil {
+		end(nil)
+
+		return nil, err
+	}
+
+	events := make(chan T)
+
+	go func() {
+		defer end(nil)
+		defer close(events)
+		defer func() { _ = stream.Close() }()
+
+		err := forward(ctx, stream, events, func(data string) (T, error) { return valueIn([]byte(data), body, read) })
+		if err != nil && ctx.Err() == nil {
+			_, _ = fmt.Fprintln(os.Stderr, "reading the event stream: "+err.Error())
+		}
+	}()
+
+	return events, nil
+}
+
+func forward[T any](ctx context.Context, stream io.Reader, events chan<- T, read func(data string) (T, error)) error {
+	lines := bufio.NewReader(stream)
+	frame := []string{}
+
+	for {
+		line, err := lines.ReadString('\n')
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if data, isData := strings.CutPrefix(line, "data:"); isData {
+			frame = append(frame, strings.TrimLeftFunc(readableText(data), unicode.IsSpace))
+		}
+
+		if line != "\n" {
+			continue
+		}
+
+		for _, data := range frame {
+			event, err := read(data)
+			if err != nil {
+				_, _ = fmt.Fprintln(os.Stderr, "dropping an event of the stream: "+err.Error())
+
+				continue
+			}
+
+			select {
+			case events <- event:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+
+		frame = frame[:0]
+	}
+}
