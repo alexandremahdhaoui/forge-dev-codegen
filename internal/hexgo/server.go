@@ -15,18 +15,13 @@
 package hexgo
 
 import (
-	"fmt"
 	"maps"
 	"math"
 	"path"
 	"slices"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -38,7 +33,7 @@ type mainServer struct {
 	Name          string
 	About         string
 	Loader        string
-	Flags         []hexrust.ProgramFlag
+	Flags         []program.Flag
 	Secrets       []string
 	Ports         []mainPort
 	Controllers   []mainController
@@ -130,47 +125,34 @@ func (w *writer) addRequestIDs() error {
 	return w.render(path.Join("internal/util/requestids", filePrefix+"request_ids.go"), "request_ids.go.tmpl", names)
 }
 
-func (w *writer) controllersOf(driver cellmanifest.Driver) ([]string, error) {
-	names, err := w.spec.Traits(driver.Calls)
-	if err != nil {
-		return nil, fmt.Errorf("driver %q: %w", driver.Name, err)
-	}
+func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[string]bool) (*mainServer, error) {
+	server := p.Server()
+	keys := server.Loader.Fields()
 
-	for i := range names {
-		names[i] = strings.TrimSuffix(names[i], "Controller")
-	}
-
-	return names, nil
-}
-
-func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool, imports map[string]bool) (*mainServer, error) {
-	if err := refuseListsOfObjects(planned.Keys); err != nil {
+	if err := refuseListsOfObjects(keys); err != nil {
 		return nil, err
 	}
 
-	s := &mainServer{Name: program.ServeCommand, About: planned.About, Flags: planned.Flags, HealthSources: planned.HealthSources, Secrets: secretsOf(planned.Keys), Traces: w.traces()}
+	s := &mainServer{Name: program.ServeCommand, About: server.About, Flags: server.Flags, HealthSources: p.HealthSources(), Secrets: secretsOf(keys), Traces: w.traces()}
 
 	s.Loader = "Load" + goname.Exported(w.binary) + "Config"
 	if tool.Name != "" {
 		s.Loader = "Load" + goname.Exported(w.binary) + goname.Exported(program.ServeCommand) + "Config"
 	}
 
-	s.Injection = w.injectionOf(planned.Keys, false, imports)
+	s.Injection = w.injectionOf(keys, false, imports)
 
-	for _, port := range planned.Ports {
-		s.Ports = append(s.Ports, w.mainPortOf(port, imports))
+	for _, port := range p.Ports {
+		s.Ports = append(s.Ports, w.mainPortOf(port.Trait, imports))
 	}
 
-	called := []string{}
-
-	for i, wired := range planned.Drivers {
-		driver := w.drivers[slices.IndexFunc(w.drivers, func(d cellmanifest.Driver) bool { return d.Name == wired.Name })]
+	for i, driver := range p.Drivers {
 		place := strings.TrimPrefix(driver.Module, "driver::")
 		imports[w.packageOf("internal/driver/"+place)] = true
 
 		s.Drivers = append(s.Drivers, mainDriver{
-			Name: driver.Name, Var: goname.Unexported(driver.Name) + "Driver", Package: place, Enabled: goname.Exported(wired.EnabledKey),
-			Addr: goname.Exported(program.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
+			Name: driver.Name, Var: goname.Unexported(driver.Name) + "Driver", Package: place, Enabled: goname.Exported(driver.EnabledKey),
+			Addr: goname.Exported(program.ConfigKey(driver.Name, program.AddressField)), Settings: strings.Join(driver.Settings, ", "),
 			IsWrapped: driver.Wraps && s.Injection != nil,
 		})
 
@@ -178,34 +160,20 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 			imports[w.packageOf(injectionDriver)] = true
 		}
 
-		if _, isLimited := driver.Config[cellmanifest.OpenRequestsField]; isLimited {
+		if driver.AnswersRequests() {
 			key := program.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
 			s.Drivers[i].OpenRequests = &limitOfRequests{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
 		}
 
-		names, err := w.controllersOf(driver)
-		if err != nil {
-			return nil, err
-		}
-
-		if driver.Traces {
-			names = append(names, observability.Port)
-		}
-
-		for _, name := range names {
-			s.Drivers[i].Controllers = append(s.Drivers[i].Controllers, controllerVar(name))
-			called = append(called, name)
+		for _, trait := range driver.Controllers {
+			s.Drivers[i].Controllers = append(s.Drivers[i].Controllers, controllerVar(strings.TrimSuffix(trait, "Controller")))
 		}
 	}
 
-	login := controllers.Controller{Name: controllers.Authentication, Ports: []string{crateports.TicketVerifierPort}}
-
-	for _, declared := range append([]controllers.Controller{login, controllerOfObservability}, w.spec.Controllers...) {
-		if slices.Contains(called, declared.Name) {
-			c := w.mainControllerOf(declared, tool, imports)
-			w.importRunsOf(c, imports)
-			s.Controllers = append(s.Controllers, c)
-		}
+	for _, planned := range p.Controllers {
+		c := w.mainControllerOf(planned.Controller, tool, imports)
+		w.importRunsOf(c, imports)
+		s.Controllers = append(s.Controllers, c)
 	}
 
 	imports[w.packageOf(healthPlace)], imports[w.packageOf("internal/util/texts")] = true, true

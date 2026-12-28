@@ -30,7 +30,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
@@ -176,18 +175,46 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 		return fmt.Errorf("%s", strings.Join(w.missing, "\n"))
 	}
 
-	program, err := hexrust.PlanProgram(hexrust.ProgramInput{
-		Service: opts.Service, Version: opts.Version, Description: opts.Description,
-		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters, Drivers: w.drivers,
-		Injected: w.namesOfInjectedPorts(),
-	})
+	planned, err := w.planOf(opts, wiring)
 	if err != nil {
 		return err
 	}
 
-	w.files = append(w.files, File{Path: configgen.SpecFile, Content: program.ConfigSpec})
+	document, err := planned.Document.Content()
+	if err != nil {
+		return err
+	}
 
-	return w.addMain(program, opts.Version, tool)
+	w.files = append(w.files, File{Path: configgen.SpecFile, Content: document})
+
+	return w.addMain(planned, opts.Version, tool)
+}
+
+func (w *writer) planOf(opts Options, wiring program.Wiring) (program.Plan, error) {
+	merged := cellmanifest.Merged{Ports: map[string]cellmanifest.PortEntry{}, Drivers: map[string]cellmanifest.DriverEntry{}}
+	if w.tool.Name != "" {
+		merged.Tool = &cellmanifest.ToolEntry{Tool: w.tool}
+	}
+
+	for _, port := range w.ports {
+		merged.Ports[port.Trait] = cellmanifest.PortEntry{Cell: controllers.File, Port: port}
+	}
+
+	for _, adapter := range w.adapters {
+		merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{Cell: controllers.File, Adapter: adapter})
+	}
+
+	for _, driver := range w.drivers {
+		merged.Drivers[driver.Name] = cellmanifest.DriverEntry{Cell: driver.Name, Driver: driver}
+	}
+
+	spec := w.spec
+	spec.Settings = spec.SettingsOf(w.binary, w.tool.Parameters)
+
+	return program.New(program.Input{
+		Generator: Generator, Version: opts.Version, Description: opts.Description,
+		Spec: spec, Functions: w.functions, Wiring: wiring, Merged: merged, Injected: w.namesOfInjectedPorts(),
+	})
 }
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {

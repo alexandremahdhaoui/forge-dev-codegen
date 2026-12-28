@@ -100,6 +100,31 @@ func TestEveryMissingFileIsNamedAtOnce(t *testing.T) {
 	}
 }
 
+func TestTheRootComparesTheParametersOfACommandWithTheInputOfItsMethod(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct{ input, want string }{
+		"a field without a parameter": {
+			"        input: Draft\n", `wiring the command "open": Draft.importance gets no value, give the command a parameter with this name`,
+		},
+		"a parameter without a field": {
+			"        input: Answer\n", `wiring the command "open": it reads the parameter title, and Answer has no field with this name, the fields are text`,
+		},
+		"a method without an input": {
+			"", `wiring the command "open": it reads the parameter title, and the method takes no input`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := rootAfter(t, func(root string) {
+				goprogramtest.Change(t, root, "controllers.yaml", "      open:\n        input: Title\n", "      open:\n"+test.input)
+			})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("got  %v\nwant %s", err, test.want)
+			}
+		})
+	}
+}
+
 func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
