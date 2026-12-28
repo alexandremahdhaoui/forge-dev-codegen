@@ -33,6 +33,7 @@ files:
   - internal/adapter/otherdeskadapter/zz_generated.system.go
   - internal/adapter/otherdeskadapter/zz_generated.tool_calls.go
   - internal/adapter/runadapter/zz_generated.call_engine_tool.go
+  - internal/adapter/runadapter/zz_generated.endings.go
   - internal/adapter/runadapter/zz_generated.files.go
   - internal/adapter/runadapter/zz_generated.journal.go
   - internal/adapter/runadapter/zz_generated.mail_reads.go

@@ -44,6 +44,25 @@ func shownFile(file *runtypes.FileContent) string {
 }
 `
 
+const listedInGo = `
+func shownFiles(files []runtypes.NamedFile) string {
+	if files == nil {
+		return "nothing"
+	}
+
+	shown := ""
+	for i, file := range files {
+		if i > 0 {
+			shown += "\n"
+		}
+
+		shown += fmt.Sprintf("%s %04o %s", file.Path, file.Mode, file.Content)
+	}
+
+	return shown
+}
+`
+
 const outputInGo = `fmt.Sprintf("exit code %d\nstdout: %s\nstderr: %s", answer.ExitCode, answer.Stdout, answer.Stderr)`
 
 const changedInGo = `
@@ -154,6 +173,10 @@ func goCases(kind portkinds.Kind) string {
 		out += changedInGo
 	}
 
+	if kind.Answers == "optionalFiles" {
+		out += listedInGo
+	}
+
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
 		out += "\tsettings := runtypes.SampleSettings{" + strings.Join(fields, ", ") + "}\n"
@@ -178,7 +201,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"optionalFile": "shownFile(answer)", "bytes": "string(answer)", "programOutput": outputInGo}[kind.Answers]
+			shown := map[string]string{"optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "programOutput": outputInGo}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":

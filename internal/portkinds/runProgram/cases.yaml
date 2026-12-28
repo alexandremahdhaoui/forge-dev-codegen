@@ -50,6 +50,13 @@
         arguments: []
         environment: {}
       refuses: "the files are written and start SANDBOX/program failed, start the command again: SANDBOX/program ended with exit status: 3"
+    - given:
+        - |
+          printf '#!/bin/sh\nkill -9 $$\n' > program
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "SANDBOX/program ended with signal: 9 (SIGKILL)"
 - name: a program that is missing or that nobody may start is refused before any change
   calls:
     - takes:

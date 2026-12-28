@@ -30,6 +30,12 @@ type ProgramOutput struct {
 	Stdout   []byte
 	Stderr   []byte
 }
+{{ end }}{{ if eq .Answers "[]NamedFile" }}
+type NamedFile struct {
+	Path    string
+	Mode    uint32
+	Content []byte
+}
 {{ end }}{{ if .Undo }}
 type {{ .Name }}Change struct {
 {{- range .Settings }}

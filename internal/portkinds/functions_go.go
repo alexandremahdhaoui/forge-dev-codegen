@@ -41,6 +41,7 @@ var goTypes = map[string]string{
 	"bytes":          "[]byte",
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
+	"optionalFiles":  "[]NamedFile",
 	"optionalString": "*string",
 	"programOutput":  "*ProgramOutput",
 	"seconds":        "int64",
@@ -293,8 +294,8 @@ func (c commandPorts) goCommand() goCommand {
 			Answers:  goTypes[function.kind.Answers],
 		}
 
-		if name, isPointer := strings.CutPrefix(entry.Answers, "*"); isPointer && token.IsExported(name) {
-			entry.Answers = "*" + typesInAdapters + name
+		if name := strings.TrimLeft(entry.Answers, "*[]"); token.IsExported(name) {
+			entry.Answers = strings.TrimSuffix(entry.Answers, name) + typesInAdapters + name
 		}
 
 		for _, setting := range sortedKeys(function.kind.Settings) {

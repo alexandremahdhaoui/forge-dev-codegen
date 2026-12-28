@@ -127,7 +127,7 @@ ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field 
 |---|---|
 | store | `Get`, `GetBy...` and `Page...` |
 | feed of a store | `Subscribe` |
-| `ports.Reads` | each function, except the functions of `callEngineTool` and `readProgramOutput` |
+| `ports.Reads` | each function, except the functions of `editFile`, `callEngineTool` and `readProgramOutput` |
 | `runConcreteFunctions` and `callTool` | none |
 | each other port with a kind, such as `readClock` | each function |
 
@@ -290,6 +290,8 @@ A port kind is an adapter that the generator writes completely.
 | Kind | Setting | Does |
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
+| `readFiles` | `directory` | reads every file below the path with its path, its mode and its content |
+| `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `directory` | removes one file that the program wrote |
@@ -366,6 +368,14 @@ command that changes something puts every file back before it starts. The progra
 stops when the log of the stopped run is damaged. The error names the log and
 says what to compare before you delete the log.
 
+`readFiles` answers `nil` when the directory is missing, and a list without an
+entry when the directory contains no file.
+
+`editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`, in
+the same way as git. The key `program` is a shell such as `sh`, because these
+variables can contain arguments, for example `code --wait`. The editor needs the
+terminal of the user, so give the command no key `mcp`.
+
 A managed file is a file that the program wrote with `writeManagedFile`. The file
 `written.json` in the state directory lists each managed file with its checksum and
 its `Owner`. The owner is a name that the controller chooses, for example the
@@ -385,7 +395,7 @@ request to end lives up to 10 seconds longer.
 start. An exit code above 0 is an answer and no error. The port stops the program
 after 10 seconds or after 10000000 bytes of one output, and answers an error.
 
-The kinds for files and `readProgramOutput` need the library `golang.org/x/sys`, and
+The kinds for files and programs need the library `golang.org/x/sys`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
 needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
 library of a port kind.

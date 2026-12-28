@@ -1,0 +1,87 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func readFiles(_ context.Context, directory string, request runtypes.ReadFiles) ([]runtypes.NamedFile, error) {
+	place, err := newPlace(directory, request.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	root, directories, files := place.path(), []string{""}, []runtypes.NamedFile{}
+
+	for len(directories) > 0 {
+		below := directories[0]
+		directories = directories[1:]
+		listed := filepath.Join(root, below)
+
+		entries, err := os.ReadDir(listed)
+		if below == "" && errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("listing the directory %s: %w", texts.Quoted(listed), reasonOf(err))
+		}
+
+		for _, entry := range entries {
+			path := filepath.Join(below, entry.Name())
+			if entry.IsDir() {
+				directories = append(directories, path)
+				continue
+			}
+
+			file, err := fileAt(root, path)
+			if err != nil {
+				return nil, err
+			}
+
+			files = append(files, file)
+		}
+	}
+
+	slices.SortFunc(files, func(one, two runtypes.NamedFile) int { return strings.Compare(one.Path, two.Path) })
+
+	return files, nil
+}
+
+func fileAt(root, path string) (runtypes.NamedFile, error) {
+	if !utf8.ValidString(path) {
+		return runtypes.NamedFile{}, fmt.Errorf(`the name of "%s" is not written in UTF-8, rename the file and start the command again`, texts.Escape(filepath.Join(root, path)))
+	}
+
+	target, err := newPlace(root, path)
+	if err != nil {
+		return runtypes.NamedFile{}, err
+	}
+
+	seen, err := look(target)
+
+	switch {
+	case err != nil:
+		return runtypes.NamedFile{}, err
+	case !seen.exists:
+		return runtypes.NamedFile{}, fmt.Errorf("%s disappeared while the command read the directory, start the command again", target)
+	case seen.content == nil:
+		return runtypes.NamedFile{}, inTheWay(target, seen.kind, "file")
+	default:
+		return runtypes.NamedFile{Path: path, Mode: seen.content.Mode, Content: seen.content.Content}, nil
+	}
+}
+{{ end -}}
