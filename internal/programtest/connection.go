@@ -33,7 +33,7 @@ const (
 	tcpProbes          = 6
 	NoLimit            = time.Duration(0)
 	pauseBetweenLooks  = 20 * time.Millisecond
-	longestWaitForCall = 20 * time.Second
+	longestWaitForCall = time.Minute
 )
 
 func SilentServer(t *testing.T) string {

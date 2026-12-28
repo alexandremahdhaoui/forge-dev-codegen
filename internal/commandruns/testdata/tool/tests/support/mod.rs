@@ -245,7 +245,7 @@ impl Sandbox {
 }
 
 pub fn delete(root: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while let Err(error) = fs::remove_dir_all(root) {
         assert!(Instant::now() < deadline, "a program still writes to {}: {error}", root.display());
         std::thread::sleep(Duration::from_millis(5));

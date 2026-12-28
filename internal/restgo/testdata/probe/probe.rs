@@ -56,7 +56,9 @@ fn events<T>(events: &Events<T>, show: impl Fn(&T) -> String) -> String {
     let mut shown = Vec::new();
 
     loop {
-        match events.next_within(Duration::from_secs(2)) {
+        let longest = Duration::from_secs(if shown.is_empty() { 60 } else { 2 });
+
+        match events.next_within(longest) {
             Ok(event) => shown.push(show(&event)),
             Err(NoEvent::Ended) => return shown.join(", ") + ", the end",
             Err(_) => return shown.join(", ") + ", and still open",

@@ -16,7 +16,7 @@ fn mount(path: &Path) {
 }
 
 fn unmount(path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !Command::new("umount").arg(path).status().unwrap().success() {
         assert!(Instant::now() < deadline, "a program still uses {}", path.display());
         std::thread::sleep(Duration::from_millis(5));

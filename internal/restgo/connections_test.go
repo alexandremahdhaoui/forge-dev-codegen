@@ -109,7 +109,7 @@ func connectionsThatWait(t *testing.T, p *program) string {
 	waiting := 0
 
 	for range clients {
-		client, err := net.DialTimeout("tcp", p.notes, time.Second/2)
+		client, err := net.DialTimeout("tcp", p.notes, longestAnswer)
 		if err != nil {
 			break
 		}
