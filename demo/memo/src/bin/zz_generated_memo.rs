@@ -371,10 +371,6 @@ fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
     }
 }
 
-fn random_number() -> u64 {
-    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
-}
-
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
@@ -566,7 +562,6 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
                 addr: config.rest_addr.clone(),
                 open_requests: u32::try_from(config.rest_open_requests).ok().filter(|limit| *limit > 0).context("reading the parameter rest_open_requests: the number is not from 1 to 4294967295")?,
             },
-            random_number,
             memo_controller.clone(),
         );
 

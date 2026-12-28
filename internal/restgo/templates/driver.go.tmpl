@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -225,7 +226,7 @@ func (d *Driver) logRunning() {
 }
 
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ids := requestids.After(r.Header.Get(requestids.TraceHeader))
+	ids := requestids.After(r.Header.Get(requestids.TraceHeader), rand.Uint64)
 	r = r.WithContext(requestids.With(r.Context(), ids))
 	w.Header().Set(requestids.RequestIDHeader, ids.RequestID)
 

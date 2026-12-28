@@ -52,7 +52,7 @@ async fn serve() -> String {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, || 1, players, slips);
+    let mut driver = HttpDriver::new(config, players, slips);
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}/players/0042?cursor=ab", driver.local_port().unwrap());

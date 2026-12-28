@@ -137,7 +137,6 @@ type driverPlan struct {
 	Settings    []string
 	Controllers []string
 	Drains      bool
-	Traces      bool
 	Listens     bool
 	Wraps       bool
 
@@ -146,10 +145,6 @@ type driverPlan struct {
 
 func (p plan) AnswersRequests() bool {
 	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.AnswersRequests })
-}
-
-func (p plan) Traces() bool {
-	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
 }
 
 func (p plan) Listens() bool {
@@ -506,7 +501,6 @@ func planDriver(p *plan, w *writer, name string, wired program.WiringDriver, pro
 		ConfigType: typePath + "Config",
 		EnabledVar: program.DriverEnabledKey(name),
 		Drains:     entry.Driver.Drains,
-		Traces:     entry.Driver.Traces,
 		Listens:    entry.Driver.Protocol != "",
 		Wraps:      entry.Driver.Wraps,
 	}

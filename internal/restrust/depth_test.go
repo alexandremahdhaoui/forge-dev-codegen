@@ -104,7 +104,6 @@ async fn every_pattern_at_the_deepest_level_compiles_and_answers() {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 256,
         },
-        || 1,
         Arc::new(DepthControllerWithPorts::new(DepthControllerPorts {})),
     );
     driver.bind().await.unwrap();

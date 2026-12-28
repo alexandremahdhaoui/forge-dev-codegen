@@ -103,7 +103,6 @@ fn players_driver_with(slips: Arc<dyn SlipController>) -> players_driver::HttpDr
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
         },
-        || 1,
         Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
         slips,
     )
@@ -140,7 +139,6 @@ async fn notes(pause: Duration) -> String {
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
         },
-        || 1,
         Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
             ticket_verifier: Arc::new(Everybody { pause }),
         })),

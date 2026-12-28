@@ -66,7 +66,7 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, || 1, authentication, Arc::new(notes));
+    let mut driver = HttpDriver::new(config, authentication, Arc::new(notes));
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}", driver.local_port().unwrap());

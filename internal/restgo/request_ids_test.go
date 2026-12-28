@@ -18,6 +18,7 @@ const requestIDsTest = `package requestids
 
 import (
 	"context"
+	"math/rand/v2"
 	"regexp"
 	"testing"
 )
@@ -30,7 +31,7 @@ var (
 
 func TestARequestKeepsTheTraceOfTheClientAndGetsItsOwnIDs(t *testing.T) {
 	sent := "00-" + traceOfClient + "-00f067aa0ba902b7-00"
-	ids, other := After(sent), After(sent)
+	ids, other := After(sent, rand.Uint64), After(sent, rand.Uint64)
 
 	if ids.TraceID != traceOfClient || ids.ParentSpanID != "00f067aa0ba902b7" || ids.TraceFlags != "00" {
 		t.Errorf("the request has the ids %+v", ids)
@@ -54,7 +55,7 @@ func TestAHeaderWithAMistakeStartsANewTrace(t *testing.T) {
 		"01-" + traceOfClient + "-00f067aa0ba902b7-01",
 		"00-" + traceOfClient + "-00f067aa0ba902b7-01-x",
 	} {
-		ids := After(sent)
+		ids := After(sent, rand.Uint64)
 		if !formOfATrace.MatchString(ids.TraceID) || ids.TraceID == traceOfClient || ids.ParentSpanID != "" || ids.TraceFlags != "01" {
 			t.Errorf("the header %q gives the ids %+v", sent, ids)
 		}

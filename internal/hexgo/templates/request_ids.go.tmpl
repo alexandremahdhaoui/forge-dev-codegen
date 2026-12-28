@@ -5,7 +5,6 @@ package requestids
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"regexp"
 	"strings"
 )
@@ -27,7 +26,8 @@ type IDs struct {
 
 type key struct{}
 
-func After(sent string) IDs {
+func After(sent string, randomNumber func() uint64) IDs {
+	randomID := func() string { return fmt.Sprintf("%016x", randomNumber()|1) }
 	ids := IDs{RequestID: randomID(), SpanID: randomID()}
 
 	parts := traceParent.FindStringSubmatch(sent)
@@ -50,8 +50,4 @@ func Of(ctx context.Context) (IDs, bool) {
 	ids, isKnown := ctx.Value(key{}).(IDs)
 
 	return ids, isKnown
-}
-
-func randomID() string {
-	return fmt.Sprintf("%016x", rand.Uint64()|1)
 }
