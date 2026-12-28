@@ -18,7 +18,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,11 +34,13 @@ use demo_tui_rust::types::tick::Tick;
 
 const CHILD: &str = "a_scenario_inside_the_terminal";
 const SCENARIO: &str = "TERMINAL_SCENARIO";
-const PATIENCE: Duration = Duration::from_secs(30);
+const PATIENCE: Duration = Duration::from_secs(10);
 const CLEAR: &str = "\u{1b}[2J";
 const CURSOR_STATE: &str = "\u{1b}[?25";
 const ENTER_SCREEN: &str = "\u{1b}[?1049h";
 const LEAVE_SCREEN: &str = "\u{1b}[?1049l";
+const CUT_LONG_LINES: &str = "\u{1b}[?7l";
+const WRAP_LONG_LINES: &str = "\u{1b}[?7h";
 const NO_TICK: i64 = 600_000;
 const STATUS_ROW: u16 = 7;
 const MESSAGE_ROW: u16 = 8;
@@ -62,6 +64,31 @@ impl Terminal {
         script.env(SCENARIO, scenario);
 
         Self::start(script, &format!("'{}' --exact {CHILD} --ignored --nocapture", test.display()))
+    }
+
+    fn open_with_size(columns: u16, lines: u16) -> Self {
+        let test = std::env::current_exe().expect("the path of this test");
+        let mut script = Command::new("script");
+        script.env(SCENARIO, "board");
+
+        Self::start(
+            script,
+            &format!(
+                "echo TERMINAL=$(tty); stty cols {columns} rows {lines}; '{}' --exact {CHILD} --ignored --nocapture",
+                test.display()
+            ),
+        )
+    }
+
+    fn resize(&self, columns: u16, lines: u16) {
+        let text = String::from_utf8_lossy(&self.seen).into_owned();
+        let resized = Command::new("stty")
+            .args(["-F", setting(&text, "TERMINAL=")])
+            .args(["cols", &columns.to_string(), "rows", &lines.to_string()])
+            .status()
+            .expect("the program stty");
+
+        assert!(resized.success(), "{text:?}");
     }
 
     fn open_the_program(home: &Path) -> Self {
@@ -149,8 +176,7 @@ impl Terminal {
             self.receive(deadline, "the end of the scenario");
         }
 
-        self.script.wait().expect("the end of the terminal");
-        self.seen.extend(self.output.iter().flatten());
+        while self.receives_more(deadline, "the end of the terminal") {}
 
         Closed {
             text: String::from_utf8_lossy(&self.seen).into_owned(),
@@ -158,18 +184,35 @@ impl Terminal {
     }
 
     fn receive(&mut self, deadline: Instant, wanted: &str) {
+        assert!(
+            self.receives_more(deadline, wanted),
+            "the terminal ended before {wanted}: {:?}",
+            String::from_utf8_lossy(&self.seen)
+        );
+    }
+
+    fn receives_more(&mut self, deadline: Instant, wanted: &str) -> bool {
         let left = deadline.saturating_duration_since(Instant::now());
 
         match self.output.recv_timeout(left) {
-            Ok(chunk) => self.seen.extend(chunk),
-            Err(error) => {
-                let _ = self.script.kill();
-                panic!(
-                    "waiting for {wanted}: {error}: {:?}",
-                    String::from_utf8_lossy(&self.seen)
-                );
+            Ok(chunk) => {
+                self.seen.extend(chunk);
+
+                true
             }
+            Err(RecvTimeoutError::Disconnected) => false,
+            Err(RecvTimeoutError::Timeout) => panic!(
+                "{wanted} is missing after {PATIENCE:?}: {:?}",
+                String::from_utf8_lossy(&self.seen)
+            ),
         }
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        let _ = self.script.kill();
+        let _ = self.script.wait();
     }
 }
 
@@ -186,6 +229,8 @@ impl Closed {
         assert_eq!(self.setting("BEFORE="), self.setting("AFTER="));
         assert_eq!(self.text.matches(ENTER_SCREEN).count(), 1, "{:?}", self.text);
         assert_eq!(self.text.matches(LEAVE_SCREEN).count(), 1, "{:?}", self.text);
+        assert_eq!(self.text.matches(CUT_LONG_LINES).count(), 1, "{:?}", self.text);
+        assert_eq!(self.text.matches(WRAP_LONG_LINES).count(), 1, "{:?}", self.text);
     }
 
     fn assert_outcome(&self, outcome: &str) {
@@ -229,6 +274,20 @@ fn row(frame: &str, number: u16) -> String {
         .and_then(|rest| rest.split('\u{1b}').next())
         .unwrap_or_default()
         .to_string()
+}
+
+fn window(frame: &str, columns: usize, lines: u16) -> Vec<String> {
+    (1..=lines)
+        .map(|number| {
+            let line = row(frame, number);
+            let last = line.chars().last().filter(|_| line.chars().count() > columns);
+
+            match last {
+                Some(last) => line.chars().take(columns - 1).chain([last]).collect(),
+                None => line,
+            }
+        })
+        .collect()
 }
 
 enum Behavior {
@@ -340,6 +399,94 @@ fn the_loop_draws_the_first_frame_moves_on_l_and_stops_on_q() {
 
     assert_eq!(row(&moved, 1), " @          ");
     assert_eq!(row(&moved, STATUS_ROW), "@ at 1,0");
+    assert_eq!(closed.frames(), 2);
+    closed.assert_outcome("clean exit");
+    closed.assert_restored();
+}
+
+#[test]
+fn a_test_that_fails_early_leaves_no_program_behind() {
+    let mut terminal = Terminal::open_the_program(&empty_home("a_test_that_fails_early"));
+    terminal.frame(1);
+    let text = String::from_utf8_lossy(&terminal.seen).into_owned();
+    let program = Path::new("/proc").join(setting(&text, "PROGRAM="));
+
+    assert!(program.exists(), "{text:?}");
+    drop(terminal);
+
+    let deadline = Instant::now() + PATIENCE;
+    while program.exists() {
+        assert!(Instant::now() < deadline, "{program:?} still runs without its terminal");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_terminal_of_the_announced_size_shows_the_whole_program() {
+    let mut terminal = Terminal::open_with_size(12, 9);
+
+    assert_eq!(row(&terminal.frame(1), 1), "@           ");
+    terminal.press("q");
+    let closed = terminal.close();
+
+    assert!(closed.text.contains("TUI 12x9\r\n"), "{:?}", closed.text);
+    closed.assert_outcome("clean exit");
+    closed.assert_restored();
+}
+
+#[test]
+fn a_terminal_that_is_too_small_is_refused_with_the_needed_size() {
+    for (columns, lines) in [(12, 8), (11, 9)] {
+        let closed = Terminal::open_with_size(columns, lines).close();
+
+        closed.assert_outcome(&format!(
+            "binding the terminal driver: the program needs 12 columns and 9 lines, and the terminal has {columns} columns and {lines} lines"
+        ));
+        assert!(!closed.text.contains(ENTER_SCREEN), "{:?}", closed.text);
+    }
+}
+
+#[test]
+fn a_window_that_becomes_too_small_shows_the_needed_size_and_comes_back() {
+    let mut terminal = Terminal::open_with_size(12, 9);
+
+    terminal.frame(1);
+    terminal.resize(11, 9);
+    assert_eq!(
+        window(&terminal.frame(2), 11, 9),
+        [
+            "the program",
+            "needs 12",
+            "columns and",
+            "9 lines,",
+            "Control C",
+            "ends it",
+            "",
+            "",
+            "",
+        ]
+    );
+    terminal.resize(11, 2);
+    assert_eq!(window(&terminal.frame(3), 11, 2), ["12x9", ""]);
+    terminal.resize(11, 9);
+    terminal.frame(4);
+    terminal.resize(12, 9);
+    assert_eq!(row(&terminal.frame(5), 1), "@           ");
+    terminal.press("q");
+
+    terminal.close().assert_restored();
+}
+
+#[test]
+fn no_key_reaches_the_program_while_the_window_is_too_small() {
+    let mut terminal = Terminal::open_with_size(12, 9);
+
+    terminal.frame(1);
+    terminal.resize(11, 9);
+    terminal.frame(2);
+    terminal.press("l\rxq\u{3}");
+    let closed = terminal.close();
+
     assert_eq!(closed.frames(), 2);
     closed.assert_outcome("clean exit");
     closed.assert_restored();
