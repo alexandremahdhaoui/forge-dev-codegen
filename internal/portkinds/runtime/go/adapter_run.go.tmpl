@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -47,7 +48,8 @@ type run struct {
 }
 
 type checkedRun struct {
-	run *run
+	run           *run
+	announcements []runtypes.ShownChange
 {{- if .Journal }}
 	plan *plan
 {{- end }}
@@ -171,6 +173,8 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 		var err error
 
 		switch held := change.(type) {
+		case runtypes.Announcement:
+			checked.announcements = append(checked.announcements, held.Shown())
 {{- range .Restores }}
 		case runtypes.{{ . }}Change:
 			err = plan{{ . }}(checked.plan, held)
@@ -225,7 +229,7 @@ func (r *run) Warning(context.Context) string {
 }
 
 func (c *checkedRun) Show() []runtypes.ShownChange {
-	shown := []runtypes.ShownChange{}
+	shown := slices.Clone(c.announcements)
 {{- if .Journal }}
 	shown = append(shown, c.plan.shown...)
 {{- end }}

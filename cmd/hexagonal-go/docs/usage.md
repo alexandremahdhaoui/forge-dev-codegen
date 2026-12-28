@@ -103,6 +103,11 @@ A method with `changes: true` gets the argument `changes`. The method adds each
 change to the list, and the generated code performs the list after the answer
 of the user.
 
+A controller explains a dangerous change with `changes.Announce(TEXT)`. The
+command prints the text on its own line before the list, also with `--force` and
+in a preview. The text is no change, so a list with only such texts prints
+`Nothing to do`. An agent reads the text below the key `warnings`.
+
 ### Methods that only read
 
 A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets

@@ -36,12 +36,8 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 		return err
 	}
 
-	count := len(checked.Show())
-	if count == 0 {
-		return d.screen.print("Nothing to do")
-	}
-
-	if !isForced {
+	count := numberOfChanges(checked)
+	if count > 0 && !isForced {
 		if err := d.screen.ask(ctx, count); err != nil {
 			return err
 		}
@@ -54,7 +50,23 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 
 	d.keep(done.Kept)
 
+	if count == 0 {
+		return d.screen.print("Nothing to do")
+	}
+
 	return d.screen.print("Done")
+}
+
+func numberOfChanges(checked changescontroller.Checked) int {
+	count := 0
+
+	for _, change := range checked.Show() {
+		if !change.IsAnnouncement() {
+			count++
+		}
+	}
+
+	return count
 }
 
 func (d *DriverOfChanges[Input]) Preview(ctx context.Context, input Input) error {
@@ -65,7 +77,7 @@ func (d *DriverOfChanges[Input]) Preview(ctx context.Context, input Input) error
 		return err
 	}
 
-	if len(checked.Show()) == 0 {
+	if numberOfChanges(checked) == 0 {
 		return d.screen.print("Nothing to do")
 	}
 
@@ -78,13 +90,26 @@ func (d *DriverOfChanges[Input]) show(ctx context.Context, input Input) (changes
 		return nil, d.explain(err)
 	}
 
+	removed := 0
+
 	for _, change := range checked.Show() {
 		if err := d.screen.show(change); err != nil {
 			return nil, err
 		}
+
+		if change.Before != nil && change.After == nil {
+			removed++
+		}
 	}
 
-	return checked, nil
+	switch removed {
+	case 0:
+		return checked, nil
+	case 1:
+		return checked, d.screen.print("1 file will be removed")
+	default:
+		return checked, d.screen.print(fmt.Sprintf("%d files will be removed", removed))
+	}
 }
 
 func (d *DriverOfChanges[Input]) report(report runtypes.RunReport) {

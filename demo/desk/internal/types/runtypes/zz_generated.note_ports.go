@@ -32,6 +32,10 @@ func NewNoteChanges(settings NoteSettings) *NoteChanges {
 
 func (c *NoteChanges) List() []Change { return c.changes }
 
+func (c *NoteChanges) Announce(text string) {
+	c.changes = append(c.changes, Announcement{Text: text})
+}
+
 func (c *NoteChanges) WriteFileInNoteDir(request WriteFile) {
 	c.changes = append(c.changes, WriteFileChange{Directory: c.settings.NoteDir, Request: request})
 }

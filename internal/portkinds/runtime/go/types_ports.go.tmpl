@@ -18,6 +18,10 @@ func New{{ .Command.Name }}Changes(settings {{ .Command.Name }}Settings) *{{ .Co
 }
 
 func (c *{{ .Command.Name }}Changes) List() []Change { return c.changes }
+
+func (c *{{ .Command.Name }}Changes) Announce(text string) {
+	c.changes = append(c.changes, Announcement{Text: text})
+}
 {{ $command := .Command.Name }}
 {{- range .Command.Changes }}
 func (c *{{ $command }}Changes) {{ .Function }}(request {{ .Kind }}) {

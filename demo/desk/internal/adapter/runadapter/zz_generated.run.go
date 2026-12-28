@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -61,9 +62,10 @@ type run struct {
 }
 
 type checkedRun struct {
-	run   *run
-	plan  *plan
-	sends []impossible
+	run           *run
+	announcements []runtypes.ShownChange
+	plan          *plan
+	sends         []impossible
 }
 
 type impossible interface {
@@ -178,6 +180,8 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 		var err error
 
 		switch held := change.(type) {
+		case runtypes.Announcement:
+			checked.announcements = append(checked.announcements, held.Shown())
 		case runtypes.WriteFileChange:
 			err = planWriteFile(checked.plan, held)
 		case runtypes.RunProgramChange:
@@ -228,7 +232,7 @@ func (r *run) Warning(context.Context) string {
 }
 
 func (c *checkedRun) Show() []runtypes.ShownChange {
-	shown := []runtypes.ShownChange{}
+	shown := slices.Clone(c.announcements)
 	shown = append(shown, c.plan.shown...)
 
 	for _, send := range c.sends {

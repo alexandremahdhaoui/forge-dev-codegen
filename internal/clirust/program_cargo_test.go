@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/changecases"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -874,92 +875,7 @@ General options:
 func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 	t.Parallel()
 
-	m := memo{binary: filepath.Join(programsOfMemo(t), "examples", "driver"), home: t.TempDir()}
-
-	write(t, m.home, "old", "same\nold\nsame\n")
-	write(t, m.home, "new", "same\nnew\nsame\n")
-	write(t, m.home, "control", "same\nred \x1b[31m\ttab\nsame\n")
-	write(t, m.home, "binary", "\xff\x00\xfe")
-	write(t, m.home, "other-binary", "\xff\x00\xfd")
-
-	write(t, m.home, "around", "a\npassword: old-secret\nb\n")
-	write(t, m.home, "changed-around", "A\npassword: old-secret\nB\n")
-	write(t, m.home, "json", "{\n  \"token\": \"old-secret\"\n}\n")
-	write(t, m.home, "longer-json", "{\n  \"token\": \"old-secret\",\n  \"mood\": \"calm\"\n}\n")
-	write(t, m.home, "twice", "1\nx\n2\nx\n3\n")
-	write(t, m.home, "once", "4\nx\n5\n")
-	write(t, m.home, "mixed", "a\r\nb\nc\n")
-	write(t, m.home, "mixed-elsewhere", "a\nb\r\nX\n")
-
-	for name, count := range map[string]int{"few": 1000, "many": 1001} {
-		repeated := strings.Repeat("x\n", count)
-		write(t, m.home, name, "a\n"+repeated+"b\n")
-		write(t, m.home, "changed-"+name, "A\n"+repeated+"B\n")
-	}
-
-	const (
-		list    = "change a.txt\n  - old\n  + new\n"
-		oldLine = "  - 1 line is not shown because it may contain a secret\n"
-		newLine = "  + 1 line is not shown because it may contain a secret\n"
-		inexact = "  the file has too many repeated lines for an exact comparison\n"
-		endings = "  2 equal lines get another line ending\n"
-	)
-
-	several := func(count, text string) string {
-		return strings.ReplaceAll(text, "1 line is not shown because it", count+" lines are not shown because they")
-	}
-	twoOldLines, twoNewLines := several("2", oldLine), several("2", newLine)
-
-	for name, test := range map[string]struct {
-		words     []string
-		code      int
-		out, errs string
-	}{
-		"a warning before a text":            {[]string{"show", "warning"}, 0, "shown\n", "a run stopped\n"},
-		"a warning before a preview":         {[]string{"preview", "warning", "old", "new"}, 0, list, "a run stopped\n"},
-		"a preview without a warning":        {[]string{"preview", "quiet", "old", "new"}, 0, list, ""},
-		"a recovery and a file that it kept": {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last command stopped before its end. Undone changes: 1. Completed changes: 2.\nKept: recovered.txt\n"},
-		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe command stopped before its end: the disk is full\n"},
-		"a file that a complete run kept":    {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
-		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe command stopped before its end: the disk is full\n"},
-		"a secret in a warning":              {[]string{"show", "typed-secret"}, 0, "shown\n", "a run with hidden stopped\n"},
-		"a secret in the name of a file":     {[]string{"write", "typed-secret", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine + "Done\n", "Kept: hidden.txt\n"},
-		"a secret list without an entry":     {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine, ""},
-		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
-		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
-		"a new file of a secret command":     {[]string{"preview", "no secret entry", "missing", "new"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
-		"a renamed file of a secret command": {[]string{"preview", "no secret entry", "missing", "json", "history"}, 0, "change a.txt\n" + several("3", newLine), ""},
-		"a renamed file without a secret":    {[]string{"preview", "quiet", "missing", "new", "history"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
-		"a removed file":                     {[]string{"preview", "quiet", "old", "missing"}, 0, "change a.txt\n  - same\n  - old\n  - same\n1 file will be removed\n", ""},
-		"an announcement before the list":    {[]string{"write", "announcement", "old", "new"}, 0, "line 14 gets lost: a\tb\\u{1b}[31m\n" + list + "Done\n", ""},
-		"an announcement is no change":       {[]string{"write", "only an announcement", "old", "new"}, 0, "line 14 gets lost: a\tb\\u{1b}[31m\nNothing to do\n", ""},
-		"a run that saves only its record":   {[]string{"write", "only the record", "old", "new"}, 0, "Nothing to do\n", "Kept: record\n"},
-		"a preview saves no record":          {[]string{"preview", "only the record", "old", "new"}, 0, "Nothing to do\n", ""},
-		"an equal line between two changes":  {[]string{"preview", "quiet", "around", "changed-around"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
-		"an old line twice and a new once":   {[]string{"preview", "quiet", "twice", "once"}, 0, "change a.txt\n  - 1\n  + 4\n  - 2\n  - x\n  - 3\n  + 5\n", ""},
-		"as many repeated lines as allowed":  {[]string{"preview", "quiet", "few", "changed-few"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
-		"more repeated lines than allowed": {
-			[]string{"preview", "quiet", "many", "changed-many"},
-			0,
-			"change a.txt\n" + inexact + "  - a\n" + strings.Repeat("  - x\n", 1001) + "  - b\n  + A\n" + strings.Repeat("  + x\n", 1001) + "  + B\n", "",
-		},
-		"more repeated lines than allowed in a secret command": {
-			[]string{"preview", "no secret entry", "many", "changed-many"},
-			0,
-			"change a.txt\n" + inexact + several("1003", oldLine+newLine), "",
-		},
-		"equal lines with other line endings": {[]string{"preview", "quiet", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n  - c\n  + X\n" + endings, ""},
-		"line endings of a secret command":    {[]string{"preview", "no secret entry", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n" + oldLine + newLine + endings, ""},
-		"a control character in a file":       {[]string{"preview", "quiet", "old", "control"}, 0, "change a.txt\n  - old\n  + red \\u{1b}[31m\ttab\n", ""},
-		"a file that is no text":              {[]string{"preview", "quiet", "binary", "new"}, 0, "change a.txt\n  - 3 bytes that are no text\n  + same\n  + new\n  + same\n", ""},
-		"two files of one size without text":  {[]string{"preview", "quiet", "binary", "other-binary"}, 0, "change a.txt\n  the difference has no visible line\n", ""},
-		"a last line that loses its line end": {[]string{"preview", "quiet", "old", "short"}, 0, "change a.txt\n  the last line loses its line break\n", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			write(t, m.home, "short", "same\nold\nsame")
-			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
-		})
-	}
+	changecases.Check(t, filepath.Join(programsOfMemo(t), "examples", "driver"), changecases.Cases())
 }
 
 func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T) {

@@ -113,7 +113,7 @@ writes a row into a store, the row is gone after the preview, and no event is se
   question. The permissions of the agent decide if the agent may call the tool.
   The answer holds each change below the key `changes`, with the same text as in
   the terminal. The key `warnings` holds each file that an earlier or a failed
-  run kept. An error with the text `The command stopped before its end` also holds
+  run kept, and each text that the controller announces. An error with the text `The command stopped before its end` also holds
   the list of changes. An error with the text `Nothing changed` or
   `Stopped: all changes were undone` holds no list.
 - Two changes at the same time do not wait long for each other. The second one can
@@ -141,7 +141,8 @@ writes a row into a store, the row is gone after the preview, and no event is se
 
 A command that changes something prints the list of changes and asks one
 question. The flag `--force` skips the question. A command with `preview` prints
-the list and changes nothing.
+the list and changes nothing. A list that removes files ends with their number,
+for example `2 files will be removed`.
 
 A command refuses an empty word in a list with exit code 1, as in `show a ""`.
 Without this rule, a script with an empty variable would run the command as if
