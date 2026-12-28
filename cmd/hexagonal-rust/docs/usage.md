@@ -1083,7 +1083,7 @@ stderr.
 |---|---|---|---|
 | 30 seconds | REST server in Go | the server ends a connection when the headers of a request do not arrive in this time. The server in Rust waits without an end | one line |
 | 1 MB | REST server and health checks in Go | a request with more bytes of headers gets status 431 | only the library knows this, no log line |
-| 100 headers and 417792 bytes | REST server in Rust | a request with more headers or more bytes of headers gets status 431 | only the library knows this, no log line |
+| 100 headers and 417792 bytes | REST server in Rust | a request with more headers gets status 431. A request also gets status 431 when the server has read 417792 bytes and the headers have not ended. One read can add many bytes, so a request with a few more bytes of headers can still pass | only the library knows this, no log line |
 | 65534 bytes | REST server in Rust | a request with a longer address gets status 414 | only the library knows this, no log line |
 | 2097152 bytes | REST server | a request with a longer text gets status 413 | one line |
 | 500 milliseconds and 262144 bytes | REST server | the server answers before it has read the whole text. It then drops at most this number of bytes and ends the connection after this time | Rust: one line when the client keeps the connection open. Go: only the library knows this, no log line |
@@ -1107,9 +1107,11 @@ stderr.
 | 60 seconds and 365 days | adapter `jwks` | the adapter keeps the public keys for at least 60 seconds and at most 365 days. It refuses a token with a key id that is not among them | one line with the time until the next load |
 | 60 seconds | adapter `jwks` | a token is still valid for this time after its end, because two clocks can differ | nothing is dropped, no log line |
 | 10 MB | adapter `jwks` in Go | the adapter refuses a larger set of keys | the cause of the error |
+| 2048 and 8192 bits | adapter `jwks` in Go | the adapter refuses a token when the RSA key of its signature is shorter than 2048 bits or longer than 8192 bits | the caller gets an error that says that the signature does not match the key |
 | 100 and 200 milliseconds | client for REST or gRPC in Rust | the client repeats a call that only reads at most two times, after these pauses | the caller gets the error of the last call |
 | about 30 seconds | event stream of a REST client in Rust | the client notices a server that does not answer any more after `timeLimit`, but not earlier than this time | one line |
 | 60 seconds and 5 seconds | metrics and spans | the program sends metrics and spans to the collector after these times | nothing is dropped, no log line |
+| 5 seconds | metrics at the end of a program | a program that stops waits at most this time for its last metrics, and then drops them. A shorter `timeLimit` of the collector ends the wait earlier | one line |
 | 2048 spans | spans | the program drops more spans that wait for the collector | one line |
 | 25 seconds and 2 seconds | tools of another program | a call fails after 25 seconds. A program that does not end after 2 more seconds is killed | the caller gets the error `TooSlow` |
 | 10,000,000 bytes | tools of another program and `readProgramOutput` | a larger answer or output is refused | the caller gets an error with this number |
