@@ -138,14 +138,12 @@ async fn a_text_in_the_path_never_reaches_another_path() {
     }
 
     for id in ["bob-1?after=1", "bob-1#1", "x/../bob-1", "bob%2D1"] {
-        let refused = bob.find_note(find(id)).unwrap_err();
-        assert!(matches!(refused, NotesClientError::NotFound { .. }), "{id}: {refused}");
+        refused(bob.find_note(find(id)).unwrap_err(), "noteIsUnknown", &format!("no note has the id \"{id}\""));
     }
 
     for id in [".", ".."] {
-        let refused = bob.find_note(find(id)).unwrap_err();
-        assert!(matches!(refused, NotesClientError::Invalid { .. }), "{id}: {refused}");
-        assert!(refused.to_string().ends_with(&format!("validating \"noteId\": the value \"{id}\" is not allowed in a path")), "{refused}");
+        let message = format!("validating \"noteId\": the value \"{id}\" is not allowed in a path");
+        refused(bob.find_note(find(id)).unwrap_err(), "requestNotValid", &message);
     }
 }
 

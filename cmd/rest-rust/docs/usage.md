@@ -429,14 +429,11 @@ Each operation becomes one method with one request message and one reply message
 An `enum` of the other program is a text in a message, so a new value of the other
 program breaks no client.
 
-`IdentityClientError` has one variant for each kind of the table above and
-carries the operation and the message of the server. A failure of the network and
-a reply that cannot be read are `Runtime`. The configuration key `base_url` holds
-the address of the other program.
+The configuration key `base_url` holds the address of the other program.
 
 The client encodes each text of a path parameter, so an id with a slash reaches the
 right operation. The texts `.` and `..` have a meaning in a path, and the client
-refuses both with the variant `Invalid` before it sends anything.
+refuses both with the type `requestNotValid` before it sends anything.
 
 The client repeats a failed `GET` up to two times. The client waits 100 ms before
 the second try and 200 ms before the third try. A failure that can pass is a lost
@@ -462,8 +459,10 @@ operator changes the time with `--identity-client-time-limit`.
 The error of a client has two variants. `Refused` holds the `error_type` and the
 message of the other server, and `error_type` is the `type` of its answer. A
 controller compares `error_type` with a name of the other server, such as
-`memoIsUnknown`. Every other failure is `Runtime`: the server is not reachable, the
-answer has the type `internalError`, or the answer has no `type`.
+`memoIsUnknown`. The client itself gives `Refused` with the type `requestNotValid`
+for the texts `.` and `..` in a path. Every other failure is `Runtime`: the server
+is not reachable, the answer has the type `internalError`, or the answer has no
+`type`.
 
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is a `Runtime` error. A method of a

@@ -150,9 +150,10 @@ controller lists the port under `ports` and never sees gRPC. A client has no key
 The configuration key `endpoint` holds the address of the other program and has
 no default. The key is required only while the wiring picks this adapter.
 
-`IdentityClientError` has one variant for each kind of the table above and
-carries the name of the rpc and the message of the server. A code outside of the
-table and a failure of the network are `Runtime` and keep their cause.
+`IdentityClientError` has two variants, and both hold the name of the rpc and the
+message. `Refused` also holds the `error_type`, which the other server sends in the
+metadata key `type`. A failure of the network, the type `internalError` and an
+answer without this key are `Runtime`.
 
 The client repeats a failed rpc only when the proto document marks the rpc as
 reading. `idempotency_level` is an official option of Protocol Buffers:
