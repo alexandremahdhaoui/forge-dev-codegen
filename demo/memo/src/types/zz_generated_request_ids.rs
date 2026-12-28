@@ -53,6 +53,10 @@ impl RequestIds {
     pub fn current() -> Option<Arc<Self>> {
         CURRENT.with_borrow(Clone::clone)
     }
+
+    pub fn trace_parent(&self) -> String {
+        format!("00-{}-{}-{}", self.trace_id, self.span_id, self.trace_flags)
+    }
 }
 
 pub struct WithIds<F> {

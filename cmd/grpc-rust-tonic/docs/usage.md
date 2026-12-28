@@ -156,6 +156,9 @@ controller lists the port under `ports` and never sees gRPC. A client has no key
 The configuration key `endpoint` holds the address of the other program and has
 no default. The key is required only while the wiring picks this adapter.
 
+A client that runs inside of a request sends the metadata `traceparent` with the trace
+id of this request. A client of a command sends no `traceparent`.
+
 `IdentityClientError` has two variants, and both hold the name of the rpc and the
 message. `Refused` also holds the `error_type`, which the other server sends in the
 metadata key `type`. A failure of the network, the type `internalError` and an

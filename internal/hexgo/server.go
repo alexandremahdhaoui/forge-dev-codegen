@@ -116,12 +116,18 @@ func (w *writer) addHealthChecks() error {
 		return err
 	}
 
-	names := map[string]string{"Header": header, "TraceHeader": wire.TraceHeader, "RequestIDHeader": wire.RequestIDHeader}
-	if err := w.render(path.Join("internal/util/requestids", filePrefix+"request_ids.go"), "request_ids.go.tmpl", names); err != nil {
-		return err
+	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")})
+}
+
+func (w *writer) addRequestIDs() error {
+	hasClient := slices.ContainsFunc(w.ports, func(p cellmanifest.Port) bool { return len(p.Rpcs) > 0 })
+	if !w.traces() && !hasClient {
+		return nil
 	}
 
-	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")})
+	names := map[string]string{"Header": header, "TraceHeader": wire.TraceHeader, "RequestIDHeader": wire.RequestIDHeader}
+
+	return w.render(path.Join("internal/util/requestids", filePrefix+"request_ids.go"), "request_ids.go.tmpl", names)
 }
 
 func (w *writer) controllersOf(driver cellmanifest.Driver) ([]string, error) {

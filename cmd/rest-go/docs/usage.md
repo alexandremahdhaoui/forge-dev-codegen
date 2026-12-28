@@ -216,6 +216,9 @@ the repeated calls, the time limit, the checks of an answer, the redirects and t
 texts of a path.
 The rules are the same in Go.
 
+The client sends the header `traceparent` of the request in `ctx`, as the client in
+Rust does. Pass the `ctx` of the controller method to each call.
+
 A client whose document has `x-auth` needs a function that returns the current
 token. No generator writes an adapter for this port `TokenSource` yet, neither in Go
 nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a client.

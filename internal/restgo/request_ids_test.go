@@ -41,6 +41,10 @@ func TestARequestKeepsTheTraceOfTheClientAndGetsItsOwnIDs(t *testing.T) {
 		t.Errorf("two requests have the ids %+v and %+v", ids, other)
 	}
 
+	if got, want := ids.TraceParent(), "00-"+traceOfClient+"-"+ids.SpanID+"-00"; got != want {
+		t.Errorf("a client sends the header %q, want %q", got, want)
+	}
+
 	if seen, isKnown := Of(With(context.Background(), ids)); !isKnown || seen != ids {
 		t.Errorf("the context holds %+v, want %+v", seen, ids)
 	}

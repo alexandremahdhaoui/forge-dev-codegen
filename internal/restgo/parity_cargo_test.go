@@ -301,6 +301,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		}
 	})
 
+	t.Run("the trace of a client", func(t *testing.T) { checkTheTraceOfAClient(t, inGo, inRust) })
 	t.Run("recorded requests", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })

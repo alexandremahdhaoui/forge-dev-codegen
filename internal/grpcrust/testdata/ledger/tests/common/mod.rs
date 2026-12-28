@@ -1,13 +1,17 @@
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 use ledger::controller::{AccountController, ControllerError, MeasureController, ObservabilityController};
 use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
 use ledger::types::observability::{ActiveRequest, Call, Request};
 
-pub struct NothingRecorded;
+static LAST_NUMBER: AtomicU64 = AtomicU64::new(1);
 
-impl ObservabilityController for NothingRecorded {
+#[derive(Default)]
+pub struct Recorded(pub Mutex<Vec<Call>>);
+
+impl ObservabilityController for Recorded {
     fn begin(&self, _: &ActiveRequest) -> Result<(), ControllerError> {
         Ok(())
     }
@@ -20,11 +24,25 @@ impl ObservabilityController for NothingRecorded {
         Ok(())
     }
 
-    fn record_call(&self, _: &Call) -> Result<(), ControllerError> {
+    fn record_call(&self, call: &Call) -> Result<(), ControllerError> {
+        self.0.lock().unwrap().push(call.clone());
+
         Ok(())
     }
 }
 
-pub fn driver(config: GrpcDriverConfig, accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> GrpcDriver {
-    GrpcDriver::new(config, || 1, || (SystemTime::now(), Instant::now()), accounts, measures, Arc::new(NothingRecorded))
+pub fn driver(
+    config: GrpcDriverConfig,
+    accounts: Arc<dyn AccountController>,
+    measures: Arc<dyn MeasureController>,
+    recorded: Arc<Recorded>,
+) -> GrpcDriver {
+    GrpcDriver::new(
+        config,
+        || LAST_NUMBER.fetch_add(2, Ordering::Relaxed),
+        || (SystemTime::now(), Instant::now()),
+        accounts,
+        measures,
+        recorded,
+    )
 }

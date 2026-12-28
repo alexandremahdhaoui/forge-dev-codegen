@@ -25,7 +25,10 @@ import (
 )
 
 func (w *writer) addRequestIDs() error {
-	if !slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Drivers)), func(d cellmanifest.DriverEntry) bool { return d.Driver.Protocol != "" }) {
+	hasServer := slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Drivers)), func(d cellmanifest.DriverEntry) bool { return d.Driver.Traces })
+	hasClient := slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Ports)), func(p cellmanifest.PortEntry) bool { return len(p.Port.Rpcs) > 0 })
+
+	if !hasServer && !hasClient {
 		return nil
 	}
 
@@ -72,6 +75,10 @@ impl RequestIds {
 
     pub fn current() -> Option<Arc<Self>> {
         CURRENT.with_borrow(Clone::clone)
+    }
+
+    pub fn trace_parent(&self) -> String {
+        format!("00-{}-{}-{}", self.trace_id, self.span_id, self.trace_flags)
     }
 }
 

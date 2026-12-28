@@ -42,6 +42,10 @@ func After(sent string, randomNumber func() uint64) IDs {
 	return ids
 }
 
+func (ids IDs) TraceParent() string {
+	return "00-" + ids.TraceID + "-" + ids.SpanID + "-" + ids.TraceFlags
+}
+
 func With(ctx context.Context, ids IDs) context.Context {
 	return context.WithValue(ctx, key{}, ids)
 }

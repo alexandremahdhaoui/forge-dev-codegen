@@ -28,6 +28,7 @@ fn a_request_keeps_the_trace_of_the_client_and_gets_its_own_ids() {
     assert_eq!(ids.parent_span_id.as_deref(), Some("00f067aa0ba902b7"));
     assert_eq!(ids.trace_flags, "00");
     assert!(is_an_id(&ids.request_id, 16) && is_an_id(&ids.span_id, 16), "{ids:?}");
+    assert_eq!(ids.trace_parent(), format!("00-{TRACE}-{}-00", ids.span_id));
     assert_ne!(ids.request_id, ids.span_id);
     assert_ne!(ids.request_id, RequestIds::after(Some(&sent), number).request_id);
 }

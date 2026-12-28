@@ -435,6 +435,10 @@ program breaks no client.
 
 The configuration key `base_url` holds the address of the other program.
 
+A client that runs inside of a request sends the header `traceparent` with the trace
+id of this request, so one trace covers both programs. A client of a command sends no
+`traceparent`, and the other program starts a new trace.
+
 The client encodes each text of a path parameter, so an id with a slash reaches the
 right operation. The texts `.` and `..` have a meaning in a path, and the client
 refuses both with the type `requestNotValid` before it sends anything.

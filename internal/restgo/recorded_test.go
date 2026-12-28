@@ -17,10 +17,14 @@ package restgo_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -146,4 +150,40 @@ func linesOf(counts map[string]int) []string {
 	}
 
 	return lines
+}
+
+func checkTheTraceOfAClient(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	for _, p := range []*program{inGo, inRust} {
+		var sent atomic.Value
+
+		behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent.Store(r.Header.Get("Traceparent"))
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"name":"home"}`)
+		}))
+		t.Cleanup(behind.Close)
+
+		p.start(t, "--places-client-base-url="+behind.URL)
+
+		if answer := send(t, p.players, request("GET", "/places/home", "", "Traceparent: 00-"+sentTrace+"-"+parentOfTraces+"-00")); !strings.HasPrefix(answer, "200 ") {
+			t.Fatalf("the %s server answers %s", p.language, answer)
+		}
+
+		if err := p.process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+
+		_, _ = p.process.Wait()
+
+		var span map[string]any
+		if err := json.Unmarshal(must(os.ReadFile(filepath.Join(p.observability, "traces.jsonl"))), &span); err != nil {
+			t.Fatalf("the %s server records not exactly one span: %v", p.language, err)
+		}
+
+		if got, want := sent.Load(), fmt.Sprintf("00-%s-%s-00", sentTrace, span["spanId"]); got != want {
+			t.Errorf("the %s client sends the traceparent %v, want %s", p.language, got, want)
+		}
+	}
 }

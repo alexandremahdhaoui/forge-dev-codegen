@@ -79,7 +79,7 @@ async fn serve_and_list(measures: Arc<dyn MeasureController>, running: Arc<Mutex
         addr: "127.0.0.1:0".to_string(),
         open_requests: OPEN_REQUESTS,
     };
-    let mut driver = common::driver(config, accounts, measures);
+    let mut driver = common::driver(config, accounts, measures, Arc::default());
     driver.list_running_in(running);
     driver.bind().await.unwrap();
 
@@ -166,7 +166,7 @@ async fn four_hundred_connections_wait_for_a_server_that_accepts_none_yet() {
         open_requests: OPEN_REQUESTS,
     };
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = common::driver(config, accounts, Arc::new(Slow::default()));
+    let mut driver = common::driver(config, accounts, Arc::new(Slow::default()), Arc::default());
     driver.bind().await.unwrap();
 
     let port = driver.local_port().unwrap();
