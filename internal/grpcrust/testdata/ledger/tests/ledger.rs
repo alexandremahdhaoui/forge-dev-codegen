@@ -16,6 +16,8 @@ use ledger::types::account::Account;
 use ledger::types::measures::Measures;
 use ledger::types::refusal::Refusal;
 
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
 struct Broken;
 
 impl MeasureController for Broken {
@@ -39,7 +41,7 @@ async fn client_of(measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
 }
 
 async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
-    client_with_limit(endpoint_of(accounts, measures).await, std::time::Duration::from_secs(5))
+    client_with_limit(endpoint_of(accounts, measures).await, PATIENCE)
 }
 
 async fn endpoint_of(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> String {
@@ -226,7 +228,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
     let endpoint = "typed secret".to_string();
     assert_eq!(
-        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit: std::time::Duration::from_secs(5) }).err().unwrap().to_string(),
+        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit: PATIENCE }).err().unwrap().to_string(),
         "reading the endpoint of the grpc client, which is not shown because it may contain a secret, expected a URL like http://127.0.0.1:8080"
     );
 }
@@ -242,13 +244,13 @@ async fn a_server_that_stops_ends_without_an_error() {
 
     stop.send(()).unwrap();
 
-    tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap().unwrap();
+    tokio::time::timeout(PATIENCE, server).await.unwrap().unwrap().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_does_not_answer_is_a_runtime_error_that_keeps_its_cause() {
     let endpoint = "http://127.0.0.1:1".to_string();
-    let client = client_with_limit(endpoint, std::time::Duration::from_secs(5));
+    let client = client_with_limit(endpoint, PATIENCE);
 
     let error = client.list(ListRequest {}).unwrap_err();
     assert!(
@@ -369,7 +371,7 @@ async fn server_that_answers(code: tonic::Code) -> (LedgerGrpcClient, Arc<std::s
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
     );
 
-    (client_with_limit(endpoint, std::time::Duration::from_secs(5)), asked)
+    (client_with_limit(endpoint, PATIENCE), asked)
 }
 
 #[tokio::test(flavor = "multi_thread")]

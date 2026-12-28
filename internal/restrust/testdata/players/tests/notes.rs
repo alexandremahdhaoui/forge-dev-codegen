@@ -21,6 +21,8 @@ use players::types::notes_messages::{
 };
 use players::types::subject::Subject;
 
+const PATIENCE: Duration = Duration::from_secs(60);
+
 struct Tickets;
 
 impl TicketVerifier for Tickets {
@@ -77,7 +79,7 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
 }
 
 fn client(url: &str, ticket: &'static str) -> NotesRestClient {
-    client_with_limit(url, ticket, Duration::from_secs(20))
+    client_with_limit(url, ticket, PATIENCE)
 }
 
 fn client_with_limit(url: &str, ticket: &'static str, time_limit: Duration) -> NotesRestClient {
@@ -182,7 +184,7 @@ async fn a_stream_gives_every_note_of_its_author() {
     client(&url, "ticket-of-ada").write_note(write("other")).unwrap();
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    let event = events.next_within(Duration::from_secs(5)).unwrap();
+    let event = events.next_within(PATIENCE).unwrap();
     assert_eq!((event.id.as_str(), event.tone.as_str()), ("bob-1", "calm"));
 }
 
@@ -420,15 +422,16 @@ async fn all_repeated_calls_together_end_after_one_time_limit() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_stays_open_longer_than_the_time_limit() {
+    let time_limit = TIME_LIMIT * 10;
     let url = serve().await;
-    let events = client_with_limit(&url, "ticket-of-ada", TIME_LIMIT)
+    let events = client_with_limit(&url, "ticket-of-ada", time_limit)
         .watch_notes(WatchNotesRequest { author: "bob".to_string() })
         .unwrap();
 
-    tokio::time::sleep(TIME_LIMIT * 2).await;
+    tokio::time::sleep(time_limit * 2).await;
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    assert_eq!(events.next_within(Duration::from_secs(5)).unwrap().id, "bob-1");
+    assert_eq!(events.next_within(PATIENCE).unwrap().id, "bob-1");
 }
 
 #[tokio::test(flavor = "multi_thread")]

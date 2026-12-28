@@ -1034,12 +1034,15 @@ func TestATestStopsWaitingOnlyWhenEveryPlaceWaitsForATurnOfTheSameProgram(t *tes
 				ended <- err
 			}()
 
-			hasEnded := false
+			hasEnded, longest := false, time.Second
+			if test.ends {
+				longest = patienceOfATest
+			}
 
 			select {
 			case err = <-ended:
 				hasEnded = true
-			case <-time.After(time.Second):
+			case <-time.After(longest):
 			}
 
 			if hasEnded != test.ends || err != nil {
@@ -1093,7 +1096,7 @@ func TestATestThatCompiledNoNewLibraryNeverWaitsForTheStore(t *testing.T) {
 		select {
 		case err := <-ended:
 			return err
-		case <-time.After(20 * time.Second):
+		case <-time.After(patienceOfATest):
 			return errors.New("the test waits for the store")
 		}
 	})

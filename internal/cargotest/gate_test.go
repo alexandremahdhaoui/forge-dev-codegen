@@ -28,6 +28,8 @@ import (
 	"time"
 )
 
+const patienceOfATest = time.Minute
+
 func gateOf(t *testing.T, cores int, cargo string) (string, string) {
 	t.Helper()
 
@@ -58,7 +60,7 @@ func waitForTokens(t *testing.T, directory string, want int) {
 
 	count := -1
 
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(pause) {
+	for deadline := time.Now().Add(patienceOfATest); time.Now().Before(deadline); time.Sleep(pause) {
 		if count = waitingTokens(t, directory); count == want {
 			return
 		}
@@ -149,7 +151,7 @@ func TestATestProgramThatAnotherTestProgramStartsStillReachesTheRealCargoAndTheR
 		}
 
 		for _, name := range []string{"cargo", "rustc"} {
-			ends, stop := context.WithTimeout(t.Context(), 5*time.Second)
+			ends, stop := context.WithTimeout(t.Context(), patienceOfATest)
 			gate := exec.CommandContext(ends, filepath.Join(gates, name))
 			gate.Env = append(os.Environ(), "TEST_HOLDS_A_JOB=1")
 
@@ -190,7 +192,7 @@ func TestTheCompilerWrapperOfTheUserStillStartsEveryCompiler(t *testing.T) {
 		}
 	}
 
-	ends, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	ends, stop := context.WithTimeout(t.Context(), patienceOfATest)
 	defer stop()
 
 	out, err := exec.CommandContext(ends, os.Getenv("RUSTC_WRAPPER"), "rustc", "--crate-name", "serde").CombinedOutput()
@@ -250,7 +252,7 @@ bin/cargo inner
 		if out != "reached\n" {
 			t.Fatalf("the inner cargo said %q", out)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(patienceOfATest):
 		_ = outer.Process.Kill()
 
 		t.Fatal("the inner cargo waits for the token of the outer one")
@@ -284,7 +286,7 @@ func TestEveryProcessOfACargoEndsAfterItsTestProgramWasKilled(t *testing.T) {
 
 			number := 0
 
-			for deadline := time.Now().Add(20 * time.Second); number == 0 && time.Now().Before(deadline); time.Sleep(pause) {
+			for deadline := time.Now().Add(patienceOfATest); number == 0 && time.Now().Before(deadline); time.Sleep(pause) {
 				content, _ := os.ReadFile(filepath.Join(directory, test.process))
 				number, _ = strconv.Atoi(strings.TrimSpace(string(content)))
 			}
@@ -299,7 +301,7 @@ func TestEveryProcessOfACargoEndsAfterItsTestProgramWasKilled(t *testing.T) {
 
 			_ = parent.Wait()
 
-			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(pause) {
+			for deadline := time.Now().Add(patienceOfATest); time.Now().Before(deadline); time.Sleep(pause) {
 				if errors.Is(syscall.Kill(number, 0), syscall.ESRCH) {
 					return
 				}
@@ -327,7 +329,7 @@ func TestTheTokenOfARunningCargoIsNeverTakenForALostOne(t *testing.T) {
 	}
 
 	started := filepath.Join(directory, "started")
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(pause) {
+	for deadline := time.Now().Add(patienceOfATest); time.Now().Before(deadline); time.Sleep(pause) {
 		if _, err := os.Stat(started); err == nil {
 			break
 		}

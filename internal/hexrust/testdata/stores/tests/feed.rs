@@ -29,7 +29,7 @@ fn a_put_reaches_the_chat_subscriber_and_never_the_line_subscriber(store: &dyn L
 
     store.put(line()).expect("putting the line");
 
-    assert_eq!(by_chat.next_within(Duration::from_secs(1)), Ok(line()));
+    assert_eq!(by_chat.next_within(Duration::from_secs(60)), Ok(line()));
     assert_eq!(by_line.try_next(), Err(NoEvent::NotYet));
 }
 

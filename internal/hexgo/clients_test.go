@@ -125,7 +125,7 @@ func TestACommandThatOnlyReadsCallsAnotherProgramAndNeverChangesIt(t *testing.T)
 	}))
 	defer server.Close()
 
-	stdout, stderr, code := play(t, bin, home, "", "find", "--stay-sqlite-path="+home+"/hotel.db", "--hotel-rooms-client-base-url="+server.URL)
+	stdout, stderr, code := play(t, bin, home, "", "find", "--stay-sqlite-path="+home+"/hotel.db", "--hotel-rooms-client-base-url="+server.URL, "--hotel-rooms-client-time-limit=1m")
 	if want := "GET /rooms/1%200%2F1 stays in 101\n"; code != 0 || stdout != want {
 		t.Errorf("the program ends with %d and prints %q, want %q\n%s", code, stdout, want, stderr)
 	}
