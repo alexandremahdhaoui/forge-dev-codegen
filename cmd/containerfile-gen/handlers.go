@@ -48,7 +48,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, refusal.At(fmt.Errorf("reading the layout for %q: %w", input.Name, err), "layout")
 	}
 
-	files, err := concerns.EmitDelivery(lang, repo, binaries)
+	files, reads, err := concerns.EmitDelivery(lang, input.SrcDir, repo, binaries)
 	if err != nil {
 		return nil, fmt.Errorf("emitting delivery for %q: %w", input.Name, err)
 	}
@@ -58,7 +58,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 	}
 
-	return &GenerateOutput{Files: out, Reads: []string{}}, nil
+	return &GenerateOutput{Files: out, Reads: reads}, nil
 }
 
 func deliveryLayout(layout map[string]interface{}) (string, []concerns.Binary, error) {
