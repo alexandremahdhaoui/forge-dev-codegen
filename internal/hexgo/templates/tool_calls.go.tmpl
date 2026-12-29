@@ -122,7 +122,7 @@ func startProgram(ctx context.Context, program, tool string) (*conversation, err
 	}
 
 	if err != nil {
-		return nil, c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %w", c.program, err))
+		return nil, c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %w", c.program, reasonOfTheSystem(err)))
 	}
 
 	c.stdout, c.stderr = stdout, stderr
@@ -131,6 +131,17 @@ func startProgram(ctx context.Context, program, tool string) (*conversation, err
 	go sendQuestions(stdin, c.questions)
 
 	return c, nil
+}
+
+func reasonOfTheSystem(err error) error {
+	var number unix.Errno
+	if !errors.As(err, &number) {
+		return err
+	}
+
+	text := number.Error()
+
+	return fmt.Errorf("%s%s (os error %d)", strings.ToUpper(text[:1]), text[1:], int(number))
 }
 
 func refuseAMissingProgram(program string) error {

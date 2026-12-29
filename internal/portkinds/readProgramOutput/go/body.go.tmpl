@@ -54,7 +54,7 @@ func readProgramOutput(ctx context.Context, program string, request runtypes.Rea
 	command.SysProcAttr, command.WaitDelay = &syscall.SysProcAttr{Setpgid: true}, longestRun
 
 	if err := command.Start(); err != nil {
-		return nil, fmt.Errorf("starting %s: %w", texts.Quoted(program), err)
+		return nil, failedStart(texts.Quoted(program), err)
 	}
 
 	wasFast := context.AfterFunc(limited, func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) })

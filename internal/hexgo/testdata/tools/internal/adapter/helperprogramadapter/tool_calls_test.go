@@ -314,7 +314,7 @@ func TestAProgramThatDoesNotStartIsNamed(t *testing.T) {
 
 	for content, want := range map[string]string{
 		"#!/bin/sh\necho 'no license' >&2\nexit 3\n": "DIR/helper ended with exit status: 3 before the answer: no license",
-		"#!/nowhere/sh\n": "fork/exec DIR/helper: no such file or directory",
+		"#!/nowhere/sh\n": "No such file or directory (os error 2)",
 	} {
 		h := helperThatIs(t, content)
 		_, err := h.lint()
