@@ -23,10 +23,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/documenttypes"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const rootConfig = "forge-dev.yaml"
@@ -60,7 +59,7 @@ func (d documents) openAPI() (string, error) {
 			SpecPath string `json:"specPath"`
 		} `json:"openapi"`
 	}
-	if err := yaml.Unmarshal(source, &config); err != nil {
+	if err := yaml12.Decode(source, &config); err != nil {
 		return "", fmt.Errorf("reading %s: %w", rootConfig, err)
 	}
 

@@ -21,10 +21,9 @@ import (
 	"fmt"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -50,11 +49,11 @@ type vector struct {
 func IsVectors(text []byte) bool {
 	var held document
 
-	return yaml.Unmarshal(text, &held) == nil && held.Cases != nil
+	return yaml12.Decode(text, &held) == nil && held.Cases != nil
 }
 
 func parseVectors(text []byte) ([]vector, error) {
-	raw, err := yaml.YAMLToJSONStrict(text)
+	raw, err := yaml12.ToJSON(text)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the vectors: %w", err)
 	}

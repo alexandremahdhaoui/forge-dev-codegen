@@ -24,12 +24,11 @@ import (
 	"strings"
 	"testing"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cligo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexgo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restgo"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const configOfACell = "forge-dev.yaml"
@@ -115,7 +114,7 @@ func readCell(t *testing.T, root, directory string) cell {
 	t.Helper()
 
 	var c cell
-	if err := yaml.Unmarshal([]byte(Read(t, root, path.Join(directory, configOfACell))), &c); err != nil {
+	if err := yaml12.Decode([]byte(Read(t, root, path.Join(directory, configOfACell))), &c); err != nil {
 		t.Fatalf("reading the cell %q: %v", directory, err)
 	}
 

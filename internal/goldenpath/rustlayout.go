@@ -24,10 +24,9 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -310,7 +309,7 @@ func checkCells(rootDir string, directories []layerDirectory) ([]Finding, error)
 		}
 
 		var cell cellmanifest.Manifest
-		if err := yaml.Unmarshal(content, &cell); err != nil {
+		if err := yaml12.Decode(content, &cell); err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", manifest, err)
 		}
 

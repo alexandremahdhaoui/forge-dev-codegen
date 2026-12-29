@@ -30,10 +30,10 @@ import (
 	"unicode/utf8"
 
 	goyaml "gopkg.in/yaml.v3"
-	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -162,7 +162,7 @@ var (
 func IsDuration(raw string) bool { return duration.MatchString(raw) }
 
 func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
-	raw, err := yaml.YAMLToJSONStrict(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return Binary{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}

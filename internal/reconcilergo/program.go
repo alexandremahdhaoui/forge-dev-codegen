@@ -21,10 +21,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -115,7 +114,7 @@ func definitionsOf(root string) (definitions, error) {
 		}
 
 		d := definition{}
-		if err := yaml.Unmarshal(content, &d); err != nil {
+		if err := yaml12.Decode(content, &d); err != nil {
 			return nil, fmt.Errorf("reading %s/%s: %w", definitionsPlace, filepath.Base(file), err)
 		}
 

@@ -22,11 +22,10 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 type Operation struct {
@@ -43,7 +42,7 @@ type Operation struct {
 var methods = []string{"delete", "get", "head", "options", "patch", "post", "put", "trace"}
 
 func Operations(doc []byte) ([]Operation, error) {
-	raw, err := yaml.YAMLToJSON(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}

@@ -25,12 +25,11 @@ import (
 	"strconv"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -186,7 +185,7 @@ func checkName(what, name string) error {
 
 func Parse(doc []byte) (*Spec, error) {
 	var everything any
-	if err := yaml.Unmarshal(doc, &everything); err != nil {
+	if err := yaml12.Decode(doc, &everything); err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
@@ -198,7 +197,7 @@ func Parse(doc []byte) (*Spec, error) {
 		return nil, err
 	}
 
-	raw, err := yaml.YAMLToJSON(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}

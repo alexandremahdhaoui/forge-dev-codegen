@@ -31,6 +31,7 @@ impl PlayerMethods for PlayerControllerImpl {
             depth: input.depth,
             friends: input.friends,
             badges: input.badges,
+            position: input.position,
         })
     }
 }

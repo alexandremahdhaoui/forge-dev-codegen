@@ -21,12 +21,11 @@ import (
 	"path/filepath"
 	"slices"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -188,7 +187,7 @@ func ReadCell(crateDir, place string) (Declaration, bool, error) {
 			Commands any `json:"commands"`
 		} `json:"layout"`
 	}
-	if err := yaml.Unmarshal(body, &config); err != nil {
+	if err := yaml12.Decode(body, &config); err != nil {
 		return Declaration{}, false, fmt.Errorf("reading %s/%s: %w", place, cellConfigFile, err)
 	}
 

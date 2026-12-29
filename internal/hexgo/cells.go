@@ -24,11 +24,10 @@ import (
 	"regexp"
 	"slices"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -154,7 +153,7 @@ func (w *writer) checkNameOf(cell string) error {
 	config := struct {
 		Name string `json:"name"`
 	}{}
-	if err := yaml.Unmarshal(source, &config); err != nil {
+	if err := yaml12.Decode(source, &config); err != nil {
 		return fmt.Errorf("reading %s: %w", place, err)
 	}
 

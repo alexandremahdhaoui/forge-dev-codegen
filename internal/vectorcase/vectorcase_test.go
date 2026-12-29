@@ -357,7 +357,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"a second document":                   {"edit_again:", "---\nedit_again:", "the file holds a second document after ---, one file is one document"},
 		"a case without a value":              {"edit_again:\n  after: edit_starts_the_editor\n" + edits, "edit_again:\n", `line 16: case "edit_again": it holds nothing`},
 		"a name with a space":                 {"edit_again:", "edit again:", `line 16: case "edit again": a name is lowercase letters, digits and underscores`},
-		"a name that appears twice":           {"edit_again:", "edit_starts_the_editor:", `key "edit_starts_the_editor" already set`},
+		"a name that appears twice":           {"edit_again:", "edit_starts_the_editor:", `mapping key "edit_starts_the_editor" already defined at line`},
 		"an unknown key":                      {"  stdin:", "  setup: a\n  stdin:", `line 8: case "edit_starts_the_editor": unknown key "setup", ` + caseKeys},
 		"an unknown key of expect":            {"    stdout:", "    errors:\n      - a\n    stdout:", `line 10: case "edit_starts_the_editor": expect: unknown key "errors", the keys are exit, files, modes, stderr, stdout`},
 		"no command":                          {edits, refuses, `line 16: case "edit_again": it has no run and no steps, run holds the command and its words`},

@@ -24,10 +24,9 @@ import (
 	"slices"
 	"strconv"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -124,7 +123,7 @@ func (l Language) kindsOfDrivers(rootDir string) ([]string, error) {
 		var config struct {
 			Kind string `json:"kind"`
 		}
-		if err := yaml.Unmarshal(source, &config); err != nil {
+		if err := yaml12.Decode(source, &config); err != nil {
 			return nil, refusal.InAnotherFile(fmt.Errorf("reading the kind of the driver in %s: %w", cell, err))
 		}
 

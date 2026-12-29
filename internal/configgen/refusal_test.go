@@ -291,7 +291,7 @@ func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
 		{"a string default that YAML reads as a number", "version:\n  type: string\n  default: 1.10", `mapping key "version": default holds 1.1, which is not a string, put it in quotes`},
 		{"a duration default with no unit", "wait:\n  type: string\n  format: duration\n  default: \"5\"", `mapping key "wait": default "5" is not one number with a unit among ns, us, ms, s, m, h`},
 		{"an enum with no values", "output:\n  type: string\n  enum: []\n  default: a", `mapping key "output": enum lists no value`},
-		{"an enum value that is no string", output + "on\n  default: yaml", `mapping key "output": enum holds true, which is not a string, put it in quotes`},
+		{"an enum value that is no string", output + "true\n  default: yaml", `mapping key "output": enum holds true, which is not a string, put it in quotes`},
 		{"two enum values that differ only in case", output + "YAML\n  default: yaml", `mapping key "output": enum values "yaml" and "YAML" are equal, letter case is ignored`},
 		{"an enum default outside the enum", output + "json\n  default: xml", `mapping key "output": default "xml" is not one of yaml, json`},
 		{"an enum with no value to start from", output + "json", `mapping key "output": a key of type enum needs required: true or a default`},

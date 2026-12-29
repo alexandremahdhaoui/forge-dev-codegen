@@ -22,9 +22,8 @@ import (
 	"strings"
 	"unicode"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -52,7 +51,7 @@ type baseDocument struct {
 
 func baseOf(list []byte) (baseDocument, error) {
 	var document baseDocument
-	if err := yaml.UnmarshalStrict(list, &document); err != nil {
+	if err := yaml12.DecodeStrict(list, &document); err != nil {
 		return baseDocument{}, fmt.Errorf("reading base.yaml: %w", err)
 	}
 
