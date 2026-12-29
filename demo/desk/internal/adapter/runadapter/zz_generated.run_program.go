@@ -62,9 +62,8 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 		return fmt.Errorf("starting %s: %w", s.Program, err)
 	}
 
-	command := exec.CommandContext(context.WithoutCancel(ctx), s.Program, s.Request.Arguments...)
+	command := commandWith(ctx, s.Program, s.Request.Arguments, s.Request.Environment)
 	command.Stdin, command.Stdout, command.Stderr = lock, os.Stdout, os.Stderr
-	command.Env = environmentWith(s.Request.Environment)
 
 	err := runWithoutStoppingIt(command)
 
