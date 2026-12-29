@@ -22,6 +22,7 @@ fn sqlite_store(name: &str) -> ChatLineSqliteStore {
 
     ChatLineSqliteStore::new(ChatLineSqliteStoreConfig {
         path: path.display().to_string(),
+        create_missing_tables: false,
     }, &Default::default())
     .unwrap()
 }

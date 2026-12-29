@@ -26,10 +26,24 @@ const (
 	codeOfBusy       = 5
 	maskOfACode      = 0xff
 )
-{{ range .Schemas }}
-const {{ .Name }} = {{ quote .Value }}
-{{ end }}
 
+type SqliteDomain struct {
+	tables                   []string
+	schema                   string
+	flagThatCreatesTheTables string
+}
+
+type sqliteContents struct {
+	isNew         bool
+	missingTables []string
+}
+{{ range .Databases }}
+var {{ .Var }} = SqliteDomain{
+	tables: []string{ {{- range $i, $table := .Tables }}{{ if $i }}, {{ end }}{{ quote $table }}{{ end -}} },
+	schema: {{ quote .Schema }},
+	flagThatCreatesTheTables: {{ quote .FlagThatCreatesTheTables }},
+}
+{{ end }}
 var errUndone = errors.New("sqlite undid the whole transaction after an earlier error")
 
 type SqliteDatabases struct {
@@ -43,7 +57,6 @@ func NewSqliteDatabases() *SqliteDatabases {
 
 type SqliteDatabase struct {
 	database *sql.DB
-	path     string
 	isNew    bool
 }
 
@@ -54,11 +67,7 @@ type sqliteChanges struct {
 	isUndone bool
 }
 
-func (d *SqliteDatabases) Open(ctx context.Context, path, schema string) (*SqliteDatabase, error) {
-	if err := keepPrivate(path); err != nil {
-		return nil, fmt.Errorf("keeping the sqlite file %s private to its owner: %w", quoted(path), err)
-	}
-
+func (d *SqliteDatabases) Open(ctx context.Context, path string, domain SqliteDomain, createsMissingTables bool) (*SqliteDatabase, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 
@@ -67,11 +76,56 @@ func (d *SqliteDatabases) Open(ctx context.Context, path, schema string) (*Sqlit
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
-	if known, isOpen := d.files[file]; isOpen {
-		return known, nil
+	database := d.files[file]
+
+	contents, err := database.contents(ctx, file, domain)
+	if err != nil {
+		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
-	database, isNew, err := openDatabase(ctx, file, schema)
+	if !contents.isNew && len(contents.missingTables) > 0 && !createsMissingTables {
+		names := []string{}
+		for _, table := range contents.missingTables {
+			names = append(names, quoted(table))
+		}
+
+		return nil, fmt.Errorf("the sqlite file %s is not empty and lacks these tables of the program: %s. "+
+			"Check the path of the file. If the tables are new in this version of the program, "+
+			"start it once with %s, and the program creates them without rows", quoted(path), strings.Join(names, ", "), domain.flagThatCreatesTheTables)
+	}
+
+	if database == nil {
+		if database, err = d.start(ctx, path, contents.isNew); err != nil {
+			return nil, err
+		}
+	}
+
+	if len(contents.missingTables) > 0 {
+		if err := database.fill(ctx, domain.schema); err != nil {
+			return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
+		}
+	}
+
+	if !contents.isNew {
+		for _, table := range contents.missingTables {
+			_, _ = fmt.Fprintf(os.Stderr, "created the table %s in the sqlite file %s, because the file existed without this table\n", quoted(table), quoted(path))
+		}
+	}
+
+	return database, nil
+}
+
+func (d *SqliteDatabases) start(ctx context.Context, path string, isNew bool) (*SqliteDatabase, error) {
+	if err := keepPrivate(path); err != nil {
+		return nil, fmt.Errorf("keeping the sqlite file %s private to its owner: %w", quoted(path), err)
+	}
+
+	file, err := fileOf(path)
+	if err != nil {
+		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
+	}
+
+	database, err := connectionTo(file, "_pragma=secure_delete(ON)&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
@@ -80,9 +134,69 @@ func (d *SqliteDatabases) Open(ctx context.Context, path, schema string) (*Sqlit
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), errors.Join(err, database.Close()))
 	}
 
-	d.files[file] = &SqliteDatabase{database: database, path: path, isNew: isNew}
+	d.files[file] = &SqliteDatabase{database: database, isNew: isNew}
 
 	return d.files[file], nil
+}
+
+func (d *SqliteDatabase) contents(ctx context.Context, file string, domain SqliteDomain) (sqliteContents, error) {
+	if d == nil {
+		return contentsBeforeTheStart(ctx, file, domain)
+	}
+
+	contents, err := contentsOf(ctx, d.database, domain)
+	contents.isNew = d.isNew
+
+	return contents, err
+}
+
+func contentsBeforeTheStart(ctx context.Context, file string, domain SqliteDomain) (sqliteContents, error) {
+	held, err := os.Stat(file)
+	if isAFile := file != inMemory && err == nil && held.Mode().IsRegular(); !isAFile {
+		return sqliteContents{isNew: true, missingTables: domain.tables}, nil
+	}
+
+	if isADatabase, err := holdsADatabase(file); err != nil || !isADatabase {
+		return sqliteContents{isNew: true, missingTables: domain.tables}, nil
+	}
+
+	contents, err := look(ctx, file, "mode=ro", domain)
+	if err != nil {
+		return look(ctx, file, "mode=rw", domain)
+	}
+
+	return contents, nil
+}
+
+func look(ctx context.Context, file, mode string, domain SqliteDomain) (sqliteContents, error) {
+	database, err := connectionTo(file, mode)
+	if err != nil {
+		return sqliteContents{}, err
+	}
+
+	contents, err := contentsOf(ctx, database, domain)
+
+	return contents, errors.Join(err, database.Close())
+}
+
+func contentsOf(ctx context.Context, database *sql.DB, domain SqliteDomain) (sqliteContents, error) {
+	contents := sqliteContents{}
+	if err := database.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&contents.isNew); err != nil {
+		return sqliteContents{}, err
+	}
+
+	for _, table := range domain.tables {
+		var exists bool
+		if err := database.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)", table).Scan(&exists); err != nil {
+			return sqliteContents{}, err
+		}
+
+		if !exists {
+			contents.missingTables = append(contents.missingTables, table)
+		}
+	}
+
+	return contents, nil
 }
 
 func leaveWAL(ctx context.Context, database *sql.DB, path string) error {
@@ -122,43 +236,33 @@ func fileOf(path string) (string, error) {
 	return absolute, nil
 }
 
-func openDatabase(ctx context.Context, file, schema string) (*sql.DB, bool, error) {
+func connectionTo(file, options string) (*sql.DB, error) {
 	place := "file::memory:"
 	if file != inMemory {
 		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(file)}).EscapedPath(), "/")
 	}
 
-	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&_pragma=secure_delete(ON)&_txlock=immediate")
+	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&"+options)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
 	database.SetMaxOpenConns(1)
 
-	isNew, err := fillNewFile(ctx, database, schema)
-	if err != nil {
-		return nil, false, errors.Join(err, database.Close())
-	}
-
-	return database, isNew, nil
+	return database, nil
 }
 
-func fillNewFile(ctx context.Context, database *sql.DB, schema string) (bool, error) {
-	var isNew bool
-	if err := database.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&isNew); err != nil || !isNew {
-		return false, err
-	}
-
-	transaction, err := database.BeginTx(ctx, nil)
+func (d *SqliteDatabase) fill(ctx context.Context, schema string) error {
+	transaction, err := d.database.BeginTx(ctx, nil)
 	if err != nil {
-		return true, err
+		return err
 	}
 
 	if _, err := transaction.ExecContext(ctx, schema); err != nil {
-		return true, errors.Join(err, transaction.Rollback())
+		return errors.Join(err, transaction.Rollback())
 	}
 
-	return true, transaction.Commit()
+	return transaction.Commit()
 }
 
 func (d *SqliteDatabase) connect(ctx context.Context) (*sql.Conn, error) {
@@ -173,28 +277,15 @@ func (d *SqliteDatabase) connect(ctx context.Context) (*sql.Conn, error) {
 	return connection, err
 }
 
-func (d *SqliteDatabase) Create(ctx context.Context, table, schema string) error {
+func (d *SqliteDatabase) Create(ctx context.Context, schema string) error {
 	connection, err := d.connect(ctx)
 	if err != nil {
 		return err
 	}
 
-	var exists bool
+	_, err = connection.ExecContext(ctx, schema)
 
-	err = connection.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)", table).Scan(&exists)
-	if err == nil {
-		_, err = connection.ExecContext(ctx, schema)
-	}
-
-	if err := errors.Join(err, connection.Close()); err != nil {
-		return err
-	}
-
-	if !exists && !d.isNew {
-		_, _ = fmt.Fprintf(os.Stderr, "created the table %s in the sqlite file %s, because the file existed without this table\n", quoted(table), quoted(d.path))
-	}
-
-	return nil
+	return errors.Join(err, connection.Close())
 }
 
 func (d *SqliteDatabase) run(ctx context.Context, open *Transaction, work func(ctx context.Context, transaction *Transaction, changes *sqliteChanges) error) error {
@@ -321,20 +412,26 @@ func makePrivate(place string, isTheDatabase bool) error {
 	}
 
 	if isTheDatabase && held.Size() > 0 {
-		file, err := os.Open(place)
+		isADatabase, err := holdsADatabase(place)
 		if err != nil {
 			return err
 		}
 
-		start, err := io.ReadAll(io.LimitReader(file, int64(len(startOfADatabase))))
-		if err := errors.Join(err, file.Close()); err != nil {
-			return err
-		}
-
-		if string(start) != startOfADatabase {
+		if !isADatabase {
 			return fmt.Errorf("%s keeps its mode, because it is no SQLite database", quoted(place))
 		}
 	}
 
 	return os.Chmod(place, modeOfTheOwner)
+}
+
+func holdsADatabase(place string) (bool, error) {
+	file, err := os.Open(place)
+	if err != nil {
+		return false, err
+	}
+
+	start, err := io.ReadAll(io.LimitReader(file, int64(len(startOfADatabase))))
+
+	return string(start) == startOfADatabase, errors.Join(err, file.Close())
 }

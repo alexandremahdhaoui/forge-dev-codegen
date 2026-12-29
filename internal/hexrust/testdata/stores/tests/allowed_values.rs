@@ -26,7 +26,9 @@ fn sqlite_path(name: &str) -> std::path::PathBuf {
 }
 
 fn sqlite_store(path: &std::path::Path) -> RoomSqliteStore {
-    RoomSqliteStore::new(RoomSqliteStoreConfig { path: path.display().to_string() }, &Default::default()).unwrap()
+    let config = RoomSqliteStoreConfig { path: path.display().to_string(), create_missing_tables: false };
+
+    RoomSqliteStore::new(config, &Default::default()).unwrap()
 }
 
 fn in_both_stores(name: &str, play: impl Fn(&dyn RoomStore)) {

@@ -19,11 +19,15 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const defaultCapacity = 100
+const (
+	defaultCapacity     = 100
+	createMissingTables = "create_missing_tables"
+)
 
 type Statements struct {
 	Snake           string
@@ -133,24 +137,56 @@ func Method(lookup controllers.Lookup) string {
 	}
 }
 
-func SchemaOf(spec controllers.Spec, domain controllers.Domain) string {
-	tables := []string{}
+type Database struct {
+	Domain                   string
+	Tables                   []string
+	Schema                   string
+	FlagThatCreatesTheTables string
+}
 
-	for _, name := range domain.Stores {
-		store, _ := spec.Store(name)
-		tables = append(tables, StatementsOf(spec, store).Schema)
+func DatabasesOf(spec controllers.Spec) []Database {
+	databases := []Database{}
+
+	for _, domain := range spec.Domains() {
+		if !slices.Contains(domain.Kinds, controllers.AdapterSqlite) {
+			continue
+		}
+
+		database := Database{
+			Domain:                   domain.Name,
+			FlagThatCreatesTheTables: "--" + program.FlagName(program.StorageKey(domain.Name, controllers.AdapterSqlite, createMissingTables)),
+		}
+		schemas := []string{}
+
+		for _, name := range domain.Stores {
+			store, _ := spec.Store(name)
+			statements := StatementsOf(spec, store)
+			database.Tables = append(database.Tables, statements.Snake)
+			schemas = append(schemas, statements.Schema)
+		}
+
+		database.Tables = append(database.Tables, auditTableName)
+		database.Schema = strings.Join(schemas, "\n")
+		databases = append(databases, database)
 	}
 
-	return strings.Join(tables, "\n")
+	return databases
 }
 
 func Adapters(store controllers.Store) []cellmanifest.Adapter {
 	configs := map[string]map[string]cellmanifest.ConfigField{
-		controllers.AdapterSqlite: {"path": {
-			Type:        cellmanifest.FieldTypeString,
-			Required:    true,
-			Description: "The sqlite file of the domain " + store.Domain,
-		}},
+		controllers.AdapterSqlite: {
+			"path": {
+				Type:        cellmanifest.FieldTypeString,
+				Required:    true,
+				Description: "The sqlite file of the domain " + store.Domain,
+			},
+			createMissingTables: {
+				Type:        cellmanifest.FieldTypeBoolean,
+				Default:     false,
+				Description: "Whether this start creates the tables of the domain " + store.Domain + " that a sqlite file with other tables lacks. A start without this setting refuses such a file",
+			},
+		},
 		controllers.AdapterMemory: {"capacity": {
 			Type:        cellmanifest.FieldTypeInteger,
 			Default:     defaultCapacity,

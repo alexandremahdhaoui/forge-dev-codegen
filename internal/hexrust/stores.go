@@ -83,7 +83,7 @@ type storeView struct {
 	HasPageAll         bool
 	ShowsRow           bool
 	Schema             string
-	SchemaOfDomain     string
+	Domain             string
 	SchemaError        string
 	Order              string
 	OrderIdent         string
@@ -163,7 +163,7 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 	uniques, pages := v.addLookups(spec, row, store)
 
 	v.Schema = storeddl.Table(storeddl.Shape{Snake: v.Snake, Key: store.Key, Order: store.Order, Uniques: uniques, Pages: pages})
-	v.SchemaOfDomain = schemaConstant(store.Domain)
+	v.Domain = domainConstant(store.Domain)
 	v.SchemaError = schemaError(v.Snake, uniques)
 
 	if store.Publishes != nil {

@@ -20,7 +20,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const auditTable = "CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+const (
+	auditTableName = "audit"
+	auditTable     = "CREATE TABLE IF NOT EXISTS " + auditTableName + " (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+)
 
 func Joint(properties []string) string {
 	snakes := make([]string, 0, len(properties))
