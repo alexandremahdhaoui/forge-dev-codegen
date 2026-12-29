@@ -405,6 +405,10 @@ func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, err
 		return nil, 0, err
 	}
 
+	if !jsonvalues.IsText(body) {
+		return nil, 0, errors.New("reading the key set: it is no JSON text in UTF-8")
+	}
+
 	set := struct {
 		Keys *[]webKey `json:"keys"`
 	}{}

@@ -164,9 +164,10 @@ both places and a name that is declared twice are refused. A parameter in a
 header or in a cookie, a response header and `parameters` directly below a path
 are refused by name, because the engine generates none of them.
 
-A missing required parameter and an integer that cannot be read answer 400 with
+A missing required parameter, an integer that cannot be read and a parameter that
+is not valid UTF-8, such as `/notes/%FF` or `/notes?after=%FF`, answer 400 with
 the type `requestNotValid`. The message names the parameter, and the controller
-never runs.
+never runs. The server never replaces a wrong byte with the sign `�`.
 
 ```yaml
 parameters:
@@ -466,6 +467,9 @@ controller compares `error_type` with a name of the other server, such as
 for the texts `.` and `..` in a path. Every other failure is `Runtime`: the server
 is not reachable, the answer has the type `internalError`, or the answer has no
 `type`.
+
+A client never replaces a byte that is not valid UTF-8. Such an answer is a
+`Runtime` error. The client drops such an event of a stream and logs one line.
 
 The client follows up to ten redirects on the same server. A redirect to another
 scheme, host or port is a `Runtime` error with both addresses. The client sends no

@@ -72,7 +72,7 @@ type driverView struct {
 }
 
 func (v driverView) RefusesInput() bool {
-	return v.UsesInvalid || v.UsesRequired || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
+	return v.UsesPath || v.UsesQuery || v.UsesInvalid || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
 }
 
 func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -243,9 +243,9 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 			}
 		}
 
-		extractor := "Path(" + strings.Join(idents, ", ") + "): Path<" + strings.Join(types, ", ") + ">"
+		extractor := "ReadablePath(" + strings.Join(idents, ", ") + "): ReadablePath<" + strings.Join(types, ", ") + ">"
 		if len(op.Params) > 1 {
-			extractor = "Path((" + strings.Join(idents, ", ") + ")): Path<(" + strings.Join(types, ", ") + ")>"
+			extractor = "ReadablePath((" + strings.Join(idents, ", ") + ")): ReadablePath<(" + strings.Join(types, ", ") + ")>"
 		}
 
 		extractors = append(extractors, extractor)
@@ -253,7 +253,8 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 
 	if len(op.Query) > 0 {
 		v.UsesQuery = true
-		extractors = append(extractors, "Query(query): Query<QueryMap>")
+		extractors = append(extractors, "axum::extract::RawQuery(query): axum::extract::RawQuery")
+		lines = append(lines, "let query = query_of(query.as_deref().unwrap_or_default());")
 	}
 
 	for _, q := range op.Query {
@@ -288,10 +289,10 @@ func (v *driverView) queryLine(q restapi.QueryParam) string {
 		v.UsesRequired, v.UsesInteger = true, true
 		line = fmt.Sprintf("parse_integer(%s, &required_query(&query, %s)?)?", name, name)
 	case q.Kind == "string":
-		line = fmt.Sprintf("query.get(%s).cloned()", name)
+		line = fmt.Sprintf("query_text(&query, %s)?", name)
 	default:
 		v.UsesInteger = true
-		line = fmt.Sprintf("query.get(%s).map(|raw| parse_integer(%s, raw)).transpose()?", name, name)
+		line = fmt.Sprintf("query_text(&query, %s)?.map(|raw| parse_integer(%s, &raw)).transpose()?", name, name)
 	}
 
 	return "let " + local(q.Ident) + " = " + line + ";"
@@ -428,7 +429,11 @@ use axum::body::{Body, Bytes};
 {{ if .Bodies -}}
 use axum::extract::rejection::JsonRejection;
 {{ end -}}
-use axum::extract::{Json,{{ if .UsesPath }}Path, {{ end }}{{ if .UsesQuery }}Query, {{ end }}State};
+{{ if .UsesPath -}}
+use axum::extract::path::ErrorKind;
+use axum::extract::rejection::PathRejection;
+{{ end -}}
+use axum::extract::{Json, State};
 {{ if .Auth -}}
 use axum::http::HeaderMap;
 {{ end -}}
@@ -506,14 +511,51 @@ fn invalid_value(name: &str, cause: String) -> Rejection {
     not_valid(format!("validating {name:?}: {cause}"))
 }
 {{ end }}
+{{- if or .UsesPath .UsesQuery }}
+fn wrong_letters(name: &str) -> Rejection {
+    not_valid(format!("validating {name:?}: the value is not valid UTF-8"))
+}
+{{ end }}
 {{- if .UsesQuery }}
-type QueryMap = std::collections::HashMap<String, String>;
+type QueryMap = std::collections::HashMap<Vec<u8>, Vec<u8>>;
+
+fn query_of(raw: &str) -> QueryMap {
+    raw.split('&')
+        .map(|part| part.split_once('=').unwrap_or((part, "")))
+        .map(|(name, value)| (query_bytes(name), query_bytes(value)))
+        .collect()
+}
+
+fn query_bytes(raw: &str) -> Vec<u8> {
+    let mut letters = raw.bytes();
+    let mut decoded = Vec::with_capacity(raw.len());
+
+    while let Some(letter) = letters.next() {
+        let mut digits = letters.clone().map_while(|digit| char::from(digit).to_digit(16));
+
+        match (letter, digits.next(), digits.next()) {
+            (b'%', Some(high), Some(low)) => {
+                decoded.push((high * 16 + low) as u8);
+                letters.nth(1);
+            }
+            (b'+', ..) => decoded.push(b' '),
+            _ => decoded.push(letter),
+        }
+    }
+
+    decoded
+}
+
+fn query_text(query: &QueryMap, name: &str) -> Result<Option<String>, Rejection> {
+    query
+        .get(name.as_bytes())
+        .map(|value| String::from_utf8(value.clone()).map_err(|_| wrong_letters(name)))
+        .transpose()
+}
 {{ end }}
 {{- if .UsesRequired }}
 fn required_query(query: &QueryMap, name: &str) -> Result<String, Rejection> {
-    query
-        .get(name)
-        .cloned()
+    query_text(query, name)?
         .ok_or_else(|| not_valid(format!("validating {name:?}: the query parameter is required")))
 }
 {{ end }}
@@ -731,6 +773,31 @@ async fn with_an_end_after_an_unread_text(
 
     response
 }
+{{- if .UsesPath }}
+
+struct ReadablePath<T>(T);
+
+impl<T: serde::de::DeserializeOwned + Send> axum::extract::FromRequestParts<HttpState> for ReadablePath<T> {
+    type Rejection = Rejection;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
+        <axum::extract::Path<T> as axum::extract::FromRequestParts<HttpState>>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Path(values)| Self(values))
+            .map_err(rejection_of_path)
+    }
+}
+
+fn rejection_of_path(cause: PathRejection) -> Rejection {
+    if let PathRejection::FailedToDeserializePathParams(unreadable) = &cause {
+        if let ErrorKind::InvalidUtf8InPathParam { key } = unreadable.kind() {
+            return wrong_letters(key);
+        }
+    }
+
+    internal_error(&cause)
+}
+{{- end }}
 {{- if .Bodies }}
 
 struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);
