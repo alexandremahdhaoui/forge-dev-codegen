@@ -22,24 +22,24 @@ components:
   schemas:
     Spec:
       type: object
-      description: One sqlite file for each named store of the controllers.yaml at specPath.
+      description: One sqlite file for each named domain of the controllers.yaml at specPath. A domain is the group of stores with the same value of the key storage.
       required:
         - specPath
-        - stores
+        - storage
       properties:
         specPath:
           type: string
           minLength: 1
           description: Path to the controllers.yaml whose block stores declares the stores. A relative path starts at the root of the project.
-        stores:
+        storage:
           type: array
           minItems: 1
-          description: Names of the stores that get a database, such as GreetingStore. Each becomes one file in the directory of the test environment, such as greeting.db.
+          description: Names of the domains that get a database, such as hotel. Each becomes one file in the directory of the test environment, such as hotel.db, with the tables of all stores of the domain.
           items:
             type: string
         pathEnv:
           type: object
-          description: The environment variable that carries the path of each file, by the name of the store. A store without an entry uses STORE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
+          description: The environment variable that carries the path of each file, by the name of the domain. A domain without an entry uses STORAGE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
           additionalProperties:
             type: string
         seed:

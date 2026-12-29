@@ -83,6 +83,7 @@ types:
     millis: integer
 stores:
   ChatStore:
+    storage: friends
     row: Chat
     key: id
     order: openedAt
@@ -101,6 +102,7 @@ stores:
       - memory
       - sqlite
   PassStore:
+    storage: friends
     row: Pass
     key: id
     lookups:
@@ -109,6 +111,7 @@ stores:
         answers: one
     adapters:
       - memory
+      - sqlite
 controllers:
   Friend:
     ports:

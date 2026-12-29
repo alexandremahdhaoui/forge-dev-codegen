@@ -31,6 +31,7 @@ types:
       x-secret: true
 stores:
   TicketStore:
+    storage: tickets
     row: Pass
     key: id
     lookups:
@@ -55,13 +56,13 @@ const (
 func TestASeedWritesTheDigestOfASecretAndNeverThePlainTextOfTheCaseFile(t *testing.T) {
 	vectors := `{"cases":[{"case":"c","operation":"createTicket","controllerReply":{"secret":"` + ticketSecret + `","id":"t1"}}]}`
 
-	databases, err := Plan([]byte(ticketSpec), []string{"TicketStore"}, []byte(vectors))
+	databases, err := Plan([]byte(ticketSpec), []string{"tickets"}, []byte(vectors))
 	if err != nil {
 		t.Fatalf("planning: %v", err)
 	}
 
-	if want := `{"id":"t1","secret":"` + ticketDigest + `"}`; databases[0].Rows[0].Body != want {
-		t.Errorf("wanted the row %s, got %s", want, databases[0].Rows[0].Body)
+	if want := `{"id":"t1","secret":"` + ticketDigest + `"}`; databases[0].Tables[0].Rows[0].Body != want {
+		t.Errorf("wanted the row %s, got %s", want, databases[0].Tables[0].Rows[0].Body)
 	}
 
 	writer, err := DetectWriter()
@@ -87,7 +88,7 @@ func TestASeedWritesTheDigestOfASecretAndNeverThePlainTextOfTheCaseFile(t *testi
 func TestASeedWhoseSecretIsNoTextIsRefusedNamingTheCaseAndThePropertyAndNeverTheValue(t *testing.T) {
 	vectors := `{"cases":[{"case":"c","operation":"createTicket","controllerReply":{"secret":4711,"id":"t1"}}]}`
 
-	_, err := Plan([]byte(ticketSpec), []string{"TicketStore"}, []byte(vectors))
+	_, err := Plan([]byte(ticketSpec), []string{"tickets"}, []byte(vectors))
 	if want := `planning the seed rows: digesting property "secret" of case "c": a secret is a string`; err == nil || err.Error() != want {
 		t.Fatalf("wanted the refusal %q, got %v", want, err)
 	}
@@ -110,6 +111,7 @@ types:
     room: string
 stores:
   GuestStore:
+    storage: hotel
     row: Guest
     key: id
     lookups: []
@@ -123,7 +125,7 @@ controllers:
       forget: {}
 `
 
-	stores, err := Stores([]byte(guests), []string{"GuestStore"})
+	stores, err := Stores([]byte(guests), []string{"hotel"})
 	if err != nil {
 		t.Fatal(err)
 	}

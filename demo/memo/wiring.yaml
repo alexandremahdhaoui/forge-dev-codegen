@@ -16,11 +16,12 @@ binary: memo
 injectErrors:
   default: false
 ports:
-  MemoStore:
-    default: memo_sqlite
   Observability:
     default: observability_directory
     timeLimit: 5s
+storage:
+  memos:
+    default: sqlite
 drivers:
   rest:
     enabled: true

@@ -72,6 +72,7 @@ types:
     millis: integer
 stores:
   ChatStore:
+    storage: friendList
     row: Chat
     key: id
     lookups:
@@ -88,6 +89,7 @@ stores:
       - sqlite
       - memory
   PassStore:
+    storage: friendList
     row: Pass
     key: id
     lookups:
@@ -96,6 +98,7 @@ stores:
         answers: one
     adapters:
       - memory
+      - sqlite
 controllers:
   Friend:
     ports:

@@ -1,9 +1,10 @@
 binary: social
 injectErrors:
   default: false
+storage:
+  friends:
+    default: sqlite
 ports:
-  ChatStore:
-    default: chat_sqlite
   IdentityClient:
     timeLimit: 5s
   TicketVerifier:

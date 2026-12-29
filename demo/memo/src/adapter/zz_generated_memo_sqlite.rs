@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
 
-use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases};
+use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases, SCHEMA_OF_MEMOS};
 use crate::port::transaction::{Cause, Transaction, TransactionError, Transactional};
 use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
@@ -76,9 +76,9 @@ pub struct MemoSqliteStore {
 impl MemoSqliteStore {
     pub fn new(config: MemoSqliteStoreConfig, databases: &SqliteDatabases) -> Result<Self, MemoSqliteError> {
         let path = config.path;
-        let database = databases.open(&path)?;
+        let database = databases.open(&path, SCHEMA_OF_MEMOS)?;
         database
-            .create(SCHEMA)
+            .create("memo", SCHEMA)
             .map_err(|source| MemoSqliteError::Schema { path, source })?;
 
         Ok(Self {

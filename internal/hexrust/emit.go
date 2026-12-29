@@ -87,7 +87,6 @@ type writer struct {
 	files       []File
 	mounts      map[string][]modEntry
 	concrete    map[string]mountedDirectory
-	databases   map[string]string
 	handwritten []string
 	errors      errorView
 	injected    []injectedPort
@@ -273,7 +272,7 @@ func generate(opts Options, wiring program.Wiring) ([]File, error) {
 
 	spec.Settings = spec.SettingsOf(wiring.Binary, parameters)
 
-	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}, databases: map[string]string{}, described: map[string]injectedPort{}}
+	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}, described: map[string]injectedPort{}}
 	clients := portsOf(merged)
 
 	for _, step := range []func() error{

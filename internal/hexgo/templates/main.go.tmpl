@@ -194,7 +194,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 		{{ $port.Var }}, err = {{ template "adapter" . }}
 {{- end }}
 	default:
-		err = fmt.Errorf("unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret")
+		return {{ $building.Before }}fmt.Errorf("{{ .Unknown }}, expected {{ .Names }}. The value is not shown because it may contain a secret"){{ $building.After }}
 	}
 {{- end }}
 

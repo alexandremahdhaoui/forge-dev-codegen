@@ -185,7 +185,7 @@ func (m memo) command(args ...string) *exec.Cmd {
 		"PATH=" + os.Getenv("PATH"),
 		"MEMO_API_TOKEN=" + memoToken,
 		"MEMO_HEALTH_ADDR=127.0.0.1:0",
-		"MEMO_MEMO_SQLITE_PATH=" + filepath.Join(m.home, "memo.db"),
+		"MEMO_MEMOS_STORAGE_SQLITE_PATH=" + filepath.Join(m.home, "memo.db"),
 	}, m.env...)
 
 	return cmd
@@ -313,6 +313,10 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 	root := memoCrate(t)
 	programtest.Change(t, root, "controllers.yaml", "  Write:\n    ports:\n", "  Write:\n    ports:\n      - MemoStore\n")
 
+	const commands = "src/driver/cli/cli.yaml"
+	programtest.Change(t, root, commands, "      enabled: false\n", "      enabled: true\n")
+	programtest.Change(t, root, commands, "    calls: Write.save\n", "    calls: Write.save\n    mcp:\n      enabled: true\n      readOnly: false\n")
+
 	if err := os.Remove(filepath.Join(root, "examples", "edited_meanwhile.rs")); err != nil {
 		t.Fatalf("removing the example that builds the old ports: %v", err)
 	}
@@ -343,6 +347,21 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 	} {
 		if got := m.run(t, "", step.words...); got.code != step.code || !strings.Contains(got.out+got.err, step.want) {
 			t.Errorf("memo %v gives %d and misses %q\n%s%s", step.words, got.code, step.want, got.out, got.err)
+		}
+	}
+
+	const question = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s,` +
+		`"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}` + "\n"
+
+	for _, step := range []struct{ setting, tool, input, want string }{
+		{"MEMO_MEMOS_STORAGE=typed-secret", "show", `{"title":"saved"}`, "unknown value of --memos-storage, expected memory, sqlite"},
+		{"MEMO_MEMOS_STORAGE=memory", "show", `{"title":"saved"}`, "memoIsUnknown: "},
+		{"MEMO_MEMOS_STORAGE=sqlite", "write", `{"text":"from an agent"}`, "today.txt"},
+		{"MEMO_MEMOS_STORAGE=sqlite", "show", `{"title":"saved"}`, "from an agent"},
+	} {
+		m.env = []string{step.setting}
+		if got := m.run(t, fmt.Sprintf(question, step.tool, step.input), "--mcp"); !strings.Contains(got.out, step.want) || strings.Contains(got.out+got.err, "typed-secret") {
+			t.Errorf("the tool %s with %s misses %q\n%s%s", step.tool, step.setting, step.want, got.out, got.err)
 		}
 	}
 }
@@ -637,17 +656,17 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
+		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemosStorage: disk\n")
 
-		const hidden = "memo: building MemoStore: unknown adapter, expected memo_memory, memo_sqlite. The value is not shown because it may contain a secret\n"
+		const hidden = "memo: unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret\n"
 
 		m.run(t, "", "show").check(t, 1, "", hidden)
-		m.run(t, "", "show", "--memo-store=typed-secret").check(t, 1, "", hidden)
-		m.run(t, "", "serve", "--memo-store=typed-secret").check(t, 1, "", hidden)
+		m.run(t, "", "show", "--memos-storage=typed-secret").check(t, 1, "", hidden)
+		m.run(t, "", "serve", "--memos-storage=typed-secret").check(t, 1, "", hidden)
 
-		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
+		write(t, m.home, ".config/memo/config.yaml", "memos_storage: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqlitePath, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})
