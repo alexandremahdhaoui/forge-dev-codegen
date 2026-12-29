@@ -1,0 +1,79 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+type sendGitPush struct{ runtypes.GitPushChange }
+
+func (s sendGitPush) check(ctx context.Context) error {
+	g, err := newGit(s.Program, s.Repository)
+	if err != nil {
+		return err
+	}
+
+	if err := g.refuseAnUnknownRemote(ctx, s.Request.Remote); err != nil {
+		return err
+	}
+
+	_, err = s.update(ctx, g)
+
+	return err
+}
+
+func (s sendGitPush) show() runtypes.ShownChange {
+	target := fmt.Sprintf("%s: %s to %s on %s", texts.Quoted(s.Repository), texts.Quoted(s.Request.Commit), texts.Quoted(s.Request.Branch), texts.Quoted(s.Request.Remote))
+
+	return runtypes.ShownChange{Action: "push from", Target: target}
+}
+
+func (sendGitPush) isIndependent() bool { return true }
+
+func (s sendGitPush) send(ctx context.Context, _ *os.File) error {
+	g, err := newGit(s.Program, s.Repository)
+	if err != nil {
+		return err
+	}
+
+	update, err := s.update(ctx, g)
+	if err != nil {
+		return err
+	}
+
+	@step "push"
+
+	return g.inTheTerminal(ctx, "push", "--quiet", s.Request.Remote, update)
+}
+
+func (s sendGitPush) update(ctx context.Context, g git) (string, error) {
+	commit, err := g.commit(ctx, s.Request.Commit)
+	if err != nil {
+		return "", err
+	}
+
+	branch, err := g.branch(ctx, s.Request.Branch)
+
+	return commit + ":" + branch, err
+}
+
+func (g git) refuseAnUnknownRemote(ctx context.Context, name string) error {
+	if err := refuseAnOption(name); err != nil {
+		return err
+	}
+
+	_, err := g.bytes(ctx, "remote", "get-url", name)
+	if err != nil {
+		return whenTheNameIsUnknown(err, fmt.Errorf("%s names no remote of %s", texts.Quoted(name), texts.Quoted(g.repository)))
+	}
+
+	return nil
+}
+{{ end -}}

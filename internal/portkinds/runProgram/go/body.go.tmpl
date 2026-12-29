@@ -17,9 +17,11 @@ import (
 
 type sendRunProgram struct{ runtypes.RunProgramChange }
 
-func (s sendRunProgram) check() error {
+func (s sendRunProgram) check(context.Context) error {
 	return refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment))
 }
+
+func (sendRunProgram) isIndependent() bool { return false }
 
 func (s sendRunProgram) show() runtypes.ShownChange {
 	words := []string{texts.Quoted(s.Program)}
