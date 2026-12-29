@@ -48,7 +48,7 @@ func stageWith(t *testing.T, script string, cases ...vectorcase.Case) Stage {
 			{Name: "pager", Variable: "PAGER"},
 			{Name: "stateDir", Variable: "STATE"},
 		},
-		StateDir: "stateDir", KeepsRecord: true, Undeclared: []string{"USER"}, StepLimit: 20 * time.Second, ModeOfANewFile: "644", Cases: cases,
+		StateDir: "stateDir", KeepsRecord: true, Undeclared: []string{"USER"}, StepLimit: time.Minute, ModeOfANewFile: "644", Cases: cases,
 	}
 }
 

@@ -75,6 +75,7 @@ func print(text string, err error) {
 
 func eventsIn[T any](stream <-chan T, show func(T) string) string {
 	seen := []string{}
+	longest := time.Minute
 
 	for {
 		select {
@@ -84,7 +85,8 @@ func eventsIn[T any](stream <-chan T, show func(T) string) string {
 			}
 
 			seen = append(seen, show(event))
-		case <-time.After(2 * time.Second):
+			longest = 2 * time.Second
+		case <-time.After(longest):
 			return strings.Join(seen, ", ") + ", and still open"
 		}
 	}

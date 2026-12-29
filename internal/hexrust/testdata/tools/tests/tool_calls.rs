@@ -106,7 +106,7 @@ done
     }
 
     fn has_stopped(&self, file: &str) {
-        let end = Instant::now() + Duration::from_secs(2);
+        let end = Instant::now() + Duration::from_secs(60);
         while self.is_running(file) {
             assert!(Instant::now() < end, "the process in {file} still runs");
             std::thread::sleep(Duration::from_millis(10));

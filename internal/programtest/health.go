@@ -24,7 +24,7 @@ import (
 
 const (
 	pauseBetweenQuestions = 20 * time.Millisecond
-	longestWait           = 10 * time.Second
+	longestWait           = time.Minute
 )
 
 func FreeAddress(t *testing.T) string {

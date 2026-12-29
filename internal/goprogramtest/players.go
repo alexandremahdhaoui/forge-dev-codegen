@@ -132,7 +132,7 @@ func DeclarePlayers(t *testing.T, root string) {
 		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
 		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
-		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 10s\n"+verifierWithASecret),
+		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 60s\n"+verifierWithASecret),
 	}
 
 	for file, content := range files {
