@@ -59,7 +59,7 @@ type checkedRun struct {
 }
 {{ if .Impossibles }}
 type impossible interface {
-	check(ctx context.Context) error
+	check(ctx context.Context, lock *os.File) error
 	show() runtypes.ShownChange
 	isIndependent() bool
 	send(ctx context.Context, lock *os.File) error
@@ -173,6 +173,8 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 	if err != nil {
 		return nil, refused(err)
 	}
+
+	empty.lock = r.lock
 {{ end }}
 	checked := &checkedRun{run: r{{ if .Journal }}, plan: empty{{ end }}}
 
@@ -190,7 +192,7 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		case runtypes.{{ . }}Change:
 			send := send{{ . }}{held}
 			checked.sends = append(checked.sends, send)
-			err = send.check(ctx)
+			err = send.check(ctx, r.lock)
 {{- end }}
 		}
 

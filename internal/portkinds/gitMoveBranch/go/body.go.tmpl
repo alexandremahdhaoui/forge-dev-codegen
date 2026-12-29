@@ -45,7 +45,7 @@ type trackedVersion struct {
 }
 
 func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBranchChange) error {
-	g, err := newGit(change.Program, change.Repository)
+	g, err := newGitThatHolds(p.lock, change.Program, change.Repository)
 	if err != nil {
 		return err
 	}
