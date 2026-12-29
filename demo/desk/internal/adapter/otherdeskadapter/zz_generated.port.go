@@ -18,6 +18,7 @@ package otherdeskadapter
 
 import (
 	"context"
+	"time"
 
 	"example.org/desk/internal/types/desktypes"
 )
@@ -51,5 +52,6 @@ func (e *OtherDeskError) Error() string {
 func (e *OtherDeskError) Unwrap() error { return e.Cause }
 
 type SystemConfig struct {
-	Desk string
+	Desk      string
+	TimeLimit time.Duration
 }

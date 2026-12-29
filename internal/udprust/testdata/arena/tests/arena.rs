@@ -202,6 +202,7 @@ impl Server {
             address: self.address.clone(),
             session_id: session_id.to_string(),
             time_limit: PATIENCE,
+            max_concurrent_calls: None,
             max_idle_ms: 60_000,
         })
         .unwrap()
@@ -345,6 +346,7 @@ async fn a_client_that_gets_no_answer_fails_after_its_time() {
         address: server.address.clone(),
         session_id: ADA.to_string(),
         time_limit: Duration::from_millis(50),
+        max_concurrent_calls: None,
         max_idle_ms: 60_000,
     })
     .unwrap();
@@ -356,6 +358,67 @@ async fn a_client_that_gets_no_answer_fails_after_its_time() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_above_the_limit_sends_nothing_and_its_waiting_time_counts() {
+    let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let time_limit = Duration::from_secs(2);
+    let client = Arc::new(
+        ArenaUdpClient::new(ArenaUdpClientConfig {
+            address: silent.local_addr().unwrap().to_string(),
+            session_id: ADA.to_string(),
+            time_limit,
+            max_concurrent_calls: Some(2),
+            max_idle_ms: 60_000,
+        })
+        .unwrap(),
+    );
+    let started = Instant::now();
+    let calls: Vec<_> = (0..3)
+        .map(|_| {
+            let client = client.clone();
+
+            tokio::spawn(async move { client.hello(Hello { secret: "wrong".to_string() }) })
+        })
+        .collect();
+    let mut buffer = [0u8; 1024];
+    let mut sent = 0;
+
+    while tokio::time::timeout(time_limit / 4, silent.recv(&mut buffer)).await.is_ok() {
+        sent += 1;
+    }
+
+    assert_eq!(sent, 2, "the third call waits for a free place");
+
+    for call in calls {
+        let error = call.await.unwrap().unwrap_err();
+
+        assert!(
+            matches!(&error, ArenaClientError::Runtime { message, .. } if message == "no answer came within the timeLimit of 2s"),
+            "{error:?}"
+        );
+    }
+
+    let waited = started.elapsed();
+    assert!(waited >= time_limit && waited < time_limit * 2, "{waited:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_is_free_again_after_each_call() {
+    let server = Server::start(64).await;
+    let client = ArenaUdpClient::new(ArenaUdpClientConfig {
+        address: server.address.clone(),
+        session_id: ADA.to_string(),
+        time_limit: PATIENCE,
+        max_concurrent_calls: Some(1),
+        max_idle_ms: 60_000,
+    })
+    .unwrap();
+
+    for _ in 0..3 {
+        client.hello(Hello { secret: "open".to_string() }).unwrap();
+    }
+}
+
 #[test]
 fn a_client_refuses_a_session_id_of_another_length() {
     for (session_id, length) in [("", 0), ("short", 5), ("0123456789abcdefg", 17)] {
@@ -363,6 +426,7 @@ fn a_client_refuses_a_session_id_of_another_length() {
             address: "127.0.0.1:1".to_string(),
             session_id: session_id.to_string(),
             time_limit: Duration::from_millis(1),
+            max_concurrent_calls: None,
             max_idle_ms: 60_000,
         };
 

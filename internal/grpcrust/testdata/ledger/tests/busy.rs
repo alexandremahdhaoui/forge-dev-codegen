@@ -123,6 +123,7 @@ fn client(endpoint: String) -> LedgerGrpcClient {
     LedgerGrpcClient::new(LedgerGrpcClientConfig {
         endpoint,
         time_limit: LONGEST_ANSWER,
+        max_concurrent_calls: None,
     })
     .unwrap()
 }

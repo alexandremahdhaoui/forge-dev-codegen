@@ -272,7 +272,10 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
         )),
     ));
 
-    let driver = menu::driver::lsp::LspDriver::new(language_controller, menu_controller);
+    let driver = menu::driver::lsp::LspDriver::new(menu::driver::lsp::LspDriverParts {
+        language_controller,
+        menu_controller,
+    });
 
     if !config.handles.is_empty() {
         let path = std::path::absolute(&config.handles).context("reading the parameter handles")?;
@@ -309,7 +312,10 @@ fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
         )),
     ));
 
-    let driver = menu::driver::lsp::LspDriver::new(language_controller, menu_controller);
+    let driver = menu::driver::lsp::LspDriver::new(menu::driver::lsp::LspDriverParts {
+        language_controller,
+        menu_controller,
+    });
 
     let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
     if !project.is_dir() {

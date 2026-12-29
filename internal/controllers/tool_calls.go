@@ -16,6 +16,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -24,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
@@ -90,7 +92,7 @@ func (s *Spec) toolPort(declared layoutports.Spec) (ToolPort, error) {
 		names = append(names, tool.Name)
 	}
 
-	if err := refuseEqualNames(names); err != nil {
+	if err := errors.Join(refuseEqualNames(names), refuseEqualTypeNames(names)); err != nil {
 		return ToolPort{}, err
 	}
 
@@ -98,11 +100,28 @@ func (s *Spec) toolPort(declared layoutports.Spec) (ToolPort, error) {
 		return ToolPort{}, err
 	}
 
-	if port.Program, port.Config, err = programOf(spec[ToolAdapter]); err != nil {
+	if port.Program, port.Config, err = programOf(declared.Name, spec[ToolAdapter]); err != nil {
 		return ToolPort{}, fmt.Errorf("adapter %q: %w", ToolAdapter, err)
 	}
 
 	return port, nil
+}
+
+func refuseEqualTypeNames(tools []string) error {
+	first := map[string]string{}
+
+	for _, tool := range tools {
+		snake := rustname.Snake(tool)
+		name := rustname.Pascal(snake)
+
+		if earlier, taken := first[name]; taken && rustname.Snake(earlier) != snake {
+			return fmt.Errorf("%q and %q both give the name %s to a type in Rust and to a method in Go", earlier, tool, name)
+		}
+
+		first[name] = tool
+	}
+
+	return nil
 }
 
 func (s *Spec) checkTool(tool ConcreteMethod) error {
@@ -154,7 +173,7 @@ func (s *Spec) anyShapeIn(shape Shape, holds func(Shape) bool) bool {
 	return false
 }
 
-func programOf(raw json.RawMessage) (string, map[string]cellmanifest.ConfigField, error) {
+func programOf(port string, raw json.RawMessage) (string, map[string]cellmanifest.ConfigField, error) {
 	if raw == nil {
 		return "", nil, fmt.Errorf("its block in spec is missing, the block has the keys program and config")
 	}
@@ -182,7 +201,16 @@ func programOf(raw json.RawMessage) (string, map[string]cellmanifest.ConfigField
 		return "", nil, fmt.Errorf("config %q: it needs format: %s", d.Program, cellmanifest.FormatProgram)
 	}
 
-	return d.Program, map[string]cellmanifest.ConfigField{d.Program: field}, nil
+	if d.Program == cellmanifest.TimeLimitKey {
+		return "", nil, fmt.Errorf("config %q: the adapter has a setting with this name already, choose another name", d.Program)
+	}
+
+	limit := cellmanifest.ConfigField{
+		Type: cellmanifest.FieldTypeDuration, Wiring: cellmanifest.TimeLimitKey,
+		Description: "Longest time of one call of a tool of " + port,
+	}
+
+	return d.Program, map[string]cellmanifest.ConfigField{d.Program: field, cellmanifest.TimeLimitKey: limit}, nil
 }
 
 func (s *Spec) TypesOfTools() map[string]bool {

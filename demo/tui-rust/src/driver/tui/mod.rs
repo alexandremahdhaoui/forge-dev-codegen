@@ -109,11 +109,16 @@ pub struct TuiDriver {
     stop: Option<tokio::sync::watch::Receiver<()>>,
 }
 
+pub struct TuiDriverParts {
+    pub config: TuiDriverConfig,
+    pub board_controller: Arc<dyn BoardController>,
+}
+
 impl TuiDriver {
-    pub fn new(config: TuiDriverConfig, board_controller: Arc<dyn BoardController>) -> Self {
+    pub fn new(parts: TuiDriverParts) -> Self {
         Self {
-            config,
-            board_controller,
+            config: parts.config,
+            board_controller: parts.board_controller,
             is_open: false,
             stop: None,
         }

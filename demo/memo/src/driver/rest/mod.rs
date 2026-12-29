@@ -485,25 +485,27 @@ impl axum::extract::FromRequest<HttpState> for RequestText {
     }
 }
 
+pub struct HttpDriverParts {
+    pub config: HttpDriverConfig,
+    pub random_number: fn() -> u64,
+    pub now: fn() -> (SystemTime, Instant),
+    pub memo_controller: Arc<dyn MemoController>,
+    pub observability_controller: Arc<dyn ObservabilityController>,
+}
+
 impl HttpDriver {
-    pub fn new(
-        config: HttpDriverConfig,
-        random_number: fn() -> u64,
-        now: fn() -> (SystemTime, Instant),
-        memo_controller: Arc<dyn MemoController>,
-        observability_controller: Arc<dyn ObservabilityController>,
-    ) -> Self {
+    pub fn new(parts: HttpDriverParts) -> Self {
         Self {
             state: HttpState {
                 running: Running::default(),
-                open_requests: config.open_requests,
-                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
-                random_number,
-                now,
-                observability_controller,
-                memo_controller,
+                open_requests: parts.config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
+                random_number: parts.random_number,
+                now: parts.now,
+                observability_controller: parts.observability_controller,
+                memo_controller: parts.memo_controller,
             },
-            config,
+            config: parts.config,
             listener: None,
             stop: None,
             wrap: None,

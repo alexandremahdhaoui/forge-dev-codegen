@@ -179,6 +179,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	{{ .Var }} := storeadapter.{{ .New }}()
 {{- end }}
 {{- range $port := .Ports }}
+{{- range .BuiltBefore }}{{ template "controller" . }}{{ end }}
 	var {{ .Var }} {{ .Type }}
 {{ if .ReadsSetting }}
 	{{ .Var }}, err = {{ template "adapter" index .Adapters 0 }}
@@ -189,6 +190,11 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 {{- with .TimeLimit }}
 		if {{ .Value }} <= 0 {
 			return {{ $building.Before }}fmt.Errorf("reading the parameter {{ .Name }}: the time is not above 0"){{ $building.After }}
+		}
+{{ end }}
+{{- with .MaxConcurrentCalls }}
+		if limit := int64(config.{{ .Field }}); limit < 1 || limit > {{ .Largest }} {
+			return {{ $building.Before }}fmt.Errorf("reading the parameter {{ .Key }}: the number is not from 1 to {{ .Largest }}"){{ $building.After }}
 		}
 {{ end }}
 		{{ $port.Var }}, err = {{ template "adapter" . }}

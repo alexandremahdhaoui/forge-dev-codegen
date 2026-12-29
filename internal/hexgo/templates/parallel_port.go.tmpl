@@ -1,0 +1,20 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+
+	{{ quote .Types }}
+)
+
+type {{ .Port }}Result struct {
+{{- if .Answer }}
+	Answer {{ .Answer }}
+{{- end }}
+	Err error
+}
+
+type {{ .Port }} interface {
+	CallInParallel(ctx context.Context, inputs []{{ .Input }}) []{{ .Port }}Result
+}

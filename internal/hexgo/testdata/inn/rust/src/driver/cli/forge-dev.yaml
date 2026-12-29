@@ -1,0 +1,5 @@
+name: inn
+description: Book the last rooms
+kind: cli
+wiring:
+  specPath: ./cli.yaml

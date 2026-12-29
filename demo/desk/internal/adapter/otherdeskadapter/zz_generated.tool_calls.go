@@ -41,7 +41,6 @@ import (
 
 const (
 	protocolOfTools  = "2025-06-18"
-	timeForAnAnswer  = 25 * time.Second
 	timeToEnd        = 2 * time.Second
 	largestAnswer    = 10_000_000
 	longestQuote     = 2_000
@@ -49,7 +48,7 @@ const (
 	noReason         = "the program gives no reason"
 )
 
-var errTooSlow = errors.New("the time is over")
+var errTooSlow = errors.New("no answer came within the timeLimit")
 
 type toolAnswer struct {
 	tool    string
@@ -65,6 +64,7 @@ type outputLine struct {
 type conversation struct {
 	program   string
 	tool      string
+	timeLimit time.Duration
 	command   *exec.Cmd
 	stdout    io.Closer
 	stderr    io.Closer
@@ -75,11 +75,22 @@ type conversation struct {
 	isStopped bool
 }
 
-func callTool(ctx context.Context, program, tool string, input map[string]any) (toolAnswer, error) {
-	limited, stop := context.WithTimeoutCause(ctx, timeForAnAnswer, errTooSlow)
+func callTool(ctx context.Context, program, tool string, input map[string]any, timeLimit time.Duration) (toolAnswer, error) {
+	answer, err := answerOfTool(ctx, program, tool, input, timeLimit)
+
+	var ended *OtherDeskError
+	if errors.As(err, &ended) && ended.Failure == OtherDeskTooSlow {
+		_, _ = fmt.Fprintln(os.Stderr, ended.Error())
+	}
+
+	return answer, err
+}
+
+func answerOfTool(ctx context.Context, program, tool string, input map[string]any, timeLimit time.Duration) (toolAnswer, error) {
+	limited, stop := context.WithTimeoutCause(ctx, timeLimit, errTooSlow)
 	defer stop()
 
-	c, err := startProgram(limited, program, tool)
+	c, err := startProgram(limited, program, tool, timeLimit)
 	if err != nil {
 		return toolAnswer{}, err
 	}
@@ -116,8 +127,8 @@ func callTool(ctx context.Context, program, tool string, input map[string]any) (
 	return toolAnswer{}, c.failed(OtherDeskRefused, errors.New(jsonvalues.StartOf(reason, longestQuote)))
 }
 
-func startProgram(ctx context.Context, program, tool string) (*conversation, error) {
-	c := &conversation{program: texts.Quoted(program), tool: tool, questions: make(chan []byte, waitingQuestions)}
+func startProgram(ctx context.Context, program, tool string, timeLimit time.Duration) (*conversation, error) {
+	c := &conversation{program: texts.Quoted(program), tool: tool, timeLimit: timeLimit, questions: make(chan []byte, waitingQuestions)}
 
 	if err := refuseAMissingProgram(program); err != nil {
 		return nil, c.failed(OtherDeskNotStarted, err)
@@ -297,10 +308,18 @@ func (c *conversation) nextMessage(ctx context.Context) (jsonvalues.Object, erro
 
 func (c *conversation) stoppedWaiting(ctx context.Context) error {
 	if errors.Is(context.Cause(ctx), errTooSlow) {
-		return c.failed(OtherDeskTooSlow, fmt.Errorf("%s gave no answer within %d seconds", c.program, int(timeForAnAnswer.Seconds())))
+		return c.failed(OtherDeskTooSlow, fmt.Errorf("%w of %s", errTooSlow, shownTime(c.timeLimit)))
 	}
 
 	return c.failed(OtherDeskEnded, fmt.Errorf("waiting for the answer of %s: %w", c.program, ctx.Err()))
+}
+
+func shownTime(limit time.Duration) string {
+	if limit < time.Second {
+		return limit.String()
+	}
+
+	return strconv.FormatFloat(limit.Seconds(), 'f', -1, 64) + "s"
 }
 
 func (c *conversation) lacksTheTool(ctx context.Context) bool {

@@ -1,1 +1,7 @@
 binary: server
+ports:
+  ForgeProgram:
+    adapters:
+      forge_program_system:
+        adapterPolicy:
+          timeLimit: 25s

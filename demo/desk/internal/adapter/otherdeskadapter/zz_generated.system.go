@@ -25,10 +25,10 @@ import (
 	"example.org/desk/internal/util/jsonvalues"
 )
 
-type portOfSystem struct{ program string }
+type portOfSystem struct{ config SystemConfig }
 
 func NewSystem(_ context.Context, config SystemConfig) (OtherDesk, error) {
-	return &portOfSystem{program: config.Desk}, nil
+	return &portOfSystem{config: config}, nil
 }
 
 func (port *portOfSystem) Lines(ctx context.Context, givenTitle string) (desktypes.Lines, error) {
@@ -36,7 +36,7 @@ func (port *portOfSystem) Lines(ctx context.Context, givenTitle string) (desktyp
 		"title": givenTitle,
 	}
 
-	answer, err := callTool(ctx, port.program, "lines", input)
+	answer, err := callTool(ctx, port.config.Desk, "lines", input, port.config.TimeLimit)
 	if err != nil {
 		var none desktypes.Lines
 

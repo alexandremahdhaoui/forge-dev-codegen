@@ -93,6 +93,7 @@ async fn players(behind: &Behind) -> String {
     let places_client = PlacesRestClient::new(PlacesRestClientConfig {
         base_url: slow_server(behind.clone()).await,
         time_limit: LONGEST_ANSWER,
+        max_concurrent_calls: None,
     });
 
     players_with(Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
@@ -116,17 +117,17 @@ impl SlipController for SleepingSlips {
 }
 
 fn players_driver_with(slips: Arc<dyn SlipController>) -> players_driver::HttpDriver {
-    players_driver::HttpDriver::new(
-        players_driver::HttpDriverConfig {
+    players_driver::HttpDriver::new(players_driver::HttpDriverParts {
+        config: players_driver::HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
         },
-        common::random_number,
-        common::now,
-        Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
-        slips,
-        Arc::new(common::NothingRecorded),
-    )
+        random_number: common::random_number,
+        now: common::now,
+        player_controller: Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
+        slip_controller: slips,
+        observability_controller: Arc::new(common::NothingRecorded),
+    })
 }
 
 async fn players_with(slips: Arc<dyn SlipController>) -> String {
@@ -155,22 +156,22 @@ impl TicketVerifier for Everybody {
 async fn notes(pause: Duration) -> String {
     let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
     let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
-    let mut driver = notes_driver::HttpDriver::new(
-        notes_driver::HttpDriverConfig {
+    let mut driver = notes_driver::HttpDriver::new(notes_driver::HttpDriverParts {
+        config: notes_driver::HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
         },
-        common::random_number,
-        common::now,
-        Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
+        random_number: common::random_number,
+        now: common::now,
+        authentication_controller: Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
             ticket_verifier: Arc::new(Everybody { pause }),
         })),
-        Arc::new(NoteControllerWithPorts::new(NoteControllerPorts {
+        note_controller: Arc::new(NoteControllerWithPorts::new(NoteControllerPorts {
             note_event_subscribe: feed,
             note_store: Arc::new(store),
         })),
-        Arc::new(common::NothingRecorded),
-    );
+        observability_controller: Arc::new(common::NothingRecorded),
+    });
     driver.bind().await.unwrap();
 
     let address = format!("127.0.0.1:{}", driver.local_port().unwrap());

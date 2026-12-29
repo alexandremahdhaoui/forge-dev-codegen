@@ -20,6 +20,9 @@ import (
 )
 
 const (
+	PolicyOfThePlaces = "  PlacesClient:\n    adapters:\n      places_client:\n        adapterPolicy:\n          timeLimit: 5s\n"
+	PolicyOfTheLogin  = "  GoogleVerifier:\n    adapters:\n      google_verifier_jwks:\n        adapterPolicy:\n          timeLimit: 60s\n"
+
 	playersInRust = "../restrust/testdata/players"
 
 	verifierOfTokens = `    ports:
@@ -125,14 +128,12 @@ func DeclarePlayers(t *testing.T, root string) {
 		declared = exchanged(t, declared, old, replacement)
 	}
 
-	const timeLimit = "  PlacesClient:\n    timeLimit: 5s\n"
-
 	files := map[string]string{
 		"controllers.yaml":    declared,
 		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
 		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
-		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 60s\n"+verifierWithASecret),
+		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), PolicyOfThePlaces, PolicyOfThePlaces+PolicyOfTheLogin+verifierWithASecret),
 	}
 
 	for file, content := range files {

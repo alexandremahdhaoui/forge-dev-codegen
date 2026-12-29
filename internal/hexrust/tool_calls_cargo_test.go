@@ -38,6 +38,11 @@ func TestAToolCallKeepsItsContract(t *testing.T) {
 		t.Errorf("the contract did not run its 21 tests\n%s", out)
 	}
 
+	const slow = "/helper: no answer came within the timeLimit of 1.5s\n"
+	if out, _ := cargo(t, root, "test", "--test", "tool_calls", "a_program_that_never_answers", "--", "--nocapture"); strings.Count(out, slow) != 1 || !strings.Contains(out, "calling the tool lint of ") {
+		t.Errorf("a call that ends at its limit prints not exactly one line that ends with %q\n%s", slow, out)
+	}
+
 	if out, err := cargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings"); err != nil {
 		t.Fatalf("cargo clippy: %v\n%s", err, out)
 	}

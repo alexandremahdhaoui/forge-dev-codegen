@@ -15,12 +15,14 @@
 package program
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -28,6 +30,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const (
+	adaptersKey      = "adapters"
+	adapterPolicyKey = "adapterPolicy"
 )
 
 var (
@@ -62,25 +69,68 @@ type WiringStorage struct {
 }
 
 type WiringPort struct {
-	Default   string  `json:"default"`
-	TimeLimit *string `json:"timeLimit,omitempty"`
+	Default  string                   `json:"default"`
+	Adapters map[string]WiringAdapter `json:"adapters,omitempty"`
+
+	MisplacedTimeLimit json.RawMessage `json:"timeLimit,omitempty"`
+}
+
+type WiringAdapter struct {
+	AdapterPolicy AdapterPolicy `json:"adapterPolicy"`
+}
+
+type AdapterPolicy struct {
+	TimeLimit          *string `json:"timeLimit,omitempty"`
+	MaxConcurrentCalls *int64  `json:"maxConcurrentCalls,omitempty"`
+}
+
+func isALimit(number int64) bool { return number >= 1 && number <= math.MaxUint32 }
+
+func isATime(text string) bool {
+	limit, err := time.ParseDuration(text)
+
+	return err == nil && limit >= time.Millisecond && configgen.IsDuration(text)
+}
+
+func placeOfThePolicy(trait, adapter string) []any {
+	return []any{"ports", trait, adaptersKey, adapter, adapterPolicyKey}
+}
+
+func placeInThePolicy(trait, adapter, key string) []any {
+	return append(placeOfThePolicy(trait, adapter), key)
 }
 
 func (p WiringPort) validate(trait string) error {
-	if p.TimeLimit == nil {
-		if p.Default == "" {
-			return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, or timeLimit such as 5s for a client of another server", trait), "ports", trait)
-		}
-
-		return nil
+	if p.Default == "" && len(p.Adapters) == 0 && p.MisplacedTimeLimit == nil {
+		return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, or write adapters with the adapterPolicy of an adapter", trait), "ports", trait)
 	}
 
-	limit, err := time.ParseDuration(*p.TimeLimit)
-	if err != nil || limit < time.Millisecond || !configgen.IsDuration(*p.TimeLimit) {
-		return refusal.At(fmt.Errorf("port %q: timeLimit is %q, write a time of at least 1ms such as 5s or 500ms", trait, *p.TimeLimit), "ports", trait, cellmanifest.TimeLimitKey)
+	mistakes := []error{}
+	for _, adapter := range slices.Sorted(maps.Keys(p.Adapters)) {
+		mistakes = append(mistakes, p.Adapters[adapter].AdapterPolicy.validate(trait, adapter))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
+}
+
+func (p AdapterPolicy) validate(trait, adapter string) error {
+	mistakes := []error{}
+
+	if number := p.MaxConcurrentCalls; number != nil && !isALimit(*number) {
+		mistakes = append(mistakes, refusal.At(
+			fmt.Errorf("adapter %q of port %q: maxConcurrentCalls is %d, write a number from 1 to %d such as 50", adapter, trait, *number, uint32(math.MaxUint32)),
+			placeInThePolicy(trait, adapter, cellmanifest.MaxConcurrentCallsKey)...,
+		))
+	}
+
+	if p.TimeLimit != nil && !isATime(*p.TimeLimit) {
+		mistakes = append(mistakes, refusal.At(
+			fmt.Errorf("adapter %q of port %q: timeLimit is %q, write a time of at least 1ms such as 5s or 500ms", adapter, trait, *p.TimeLimit),
+			placeInThePolicy(trait, adapter, cellmanifest.TimeLimitKey)...,
+		))
+	}
+
+	return errors.Join(mistakes...)
 }
 
 type WiringDriver struct {
@@ -93,7 +143,7 @@ type WiringLimits struct {
 }
 
 func (l WiringLimits) validate(driver string) error {
-	if l.OpenRequests == nil || *l.OpenRequests >= 1 && *l.OpenRequests <= math.MaxUint32 {
+	if l.OpenRequests == nil || isALimit(*l.OpenRequests) {
 		return nil
 	}
 
@@ -141,7 +191,7 @@ func unknownKeys(doc []byte) error {
 	for _, section := range []struct {
 		name string
 		keys []string
-	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
+	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{adaptersKey, "default", cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
@@ -151,10 +201,72 @@ func unknownKeys(doc []byte) error {
 			if limits, isPresent := entry["limits"]; isPresent {
 				mistakes = append(mistakes, refusal.At(checkKeysOfLimits(name, limits), section.name, name, "limits"))
 			}
+
+			if adapters, isPresent := entry[adaptersKey]; isPresent && section.name == "ports" {
+				mistakes = append(mistakes, checkKeysOfAdapters(name, adapters))
+			}
 		}
 	}
 
 	return errors.Join(mistakes...)
+}
+
+func checkKeysOfAdapters(trait string, adapters any) error {
+	given, isMap := adapters.(map[string]any)
+
+	switch {
+	case len(given) == 0 && (isMap || adapters == nil):
+		return refusal.At(fmt.Errorf("port %q: adapters is empty, name an adapter with its adapterPolicy or remove adapters", trait), "ports", trait, adaptersKey)
+	case !isMap:
+		return nil
+	}
+
+	mistakes := []error{}
+
+	for _, name := range slices.Sorted(maps.Keys(given)) {
+		place := placeOfThePolicy(trait, name)
+		adapter, isMap := given[name].(map[string]any)
+		policy, isPolicy := adapter[adapterPolicyKey].(map[string]any)
+
+		isEmpty := given[name] == nil || isMap && adapter[adapterPolicyKey] == nil || isPolicy && len(policy) == 0
+
+		unknown := errors.Join(
+			refusal.At(unknownIn(adapter, adapterPolicyKey), place[:len(place)-1]...),
+			refusal.At(unknownIn(policy, cellmanifest.MaxConcurrentCallsKey, cellmanifest.TimeLimitKey), place...),
+		)
+
+		switch {
+		case unknown != nil:
+			mistakes = append(mistakes, unknown)
+		case isEmpty:
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q has no adapterPolicy, or its adapterPolicy is empty. Write timeLimit or maxConcurrentCalls below %s, or remove the adapter", name, trait, dotted(place)), place...))
+		default:
+			mistakes = append(mistakes, refuseKeysWithoutAValue(trait, name, policy))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func refuseKeysWithoutAValue(trait, adapter string, policy map[string]any) error {
+	mistakes := []error{}
+
+	for _, key := range slices.Sorted(maps.Keys(policy)) {
+		if policy[key] == nil {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q: %s has no value, write a value or remove the key", adapter, trait, key), placeInThePolicy(trait, adapter, key)...))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func dotted(place []any) string {
+	names := []string{}
+	for _, name := range place {
+		names = append(names, fmt.Sprint(name))
+	}
+
+	return strings.Join(names, ".")
 }
 
 func checkKeysOfLimits(driver string, limits any) error {
@@ -175,7 +287,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys maxConcurrentCalls and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
 		}
 	}
 

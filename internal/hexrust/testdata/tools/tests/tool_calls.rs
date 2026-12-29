@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tools::adapter::helper_program_system::{HelperProgramSystem, HelperProgramSystemConfig};
-use tools::port::helper_program::{HelperProgram, HelperProgramError};
+use tools::port::helper_program::{HelperProgram, HelperProgramError, LintInput, SayHelloInput};
 use tools::types::level::Level;
 use tools::types::lint_answer::LintAnswer;
 use tools::types::place::Place;
@@ -88,16 +88,20 @@ done
     }
 
     fn port(&self) -> HelperProgramSystem {
-        HelperProgramSystem::new(HelperProgramSystemConfig { helper: self.path("helper") })
+        self.port_within(Duration::from_secs(60))
+    }
+
+    fn port_within(&self, time_limit: Duration) -> HelperProgramSystem {
+        HelperProgramSystem::new(HelperProgramSystemConfig { helper: self.path("helper"), time_limit })
     }
 
     fn lint(&self) -> Result<LintAnswer, HelperProgramError> {
-        self.port().lint("a.yaml", None)
+        self.port().lint(document(None))
     }
 
     fn say(&self) -> Result<String, HelperProgramError> {
-        let place = Place { directory: "home".to_string(), levels: vec![Level::VeryLow] };
-        self.port().say_hello(3, &place, true, &["ann".to_string()])
+        let failed = Place { directory: "home".to_string(), levels: vec![Level::VeryLow] };
+        self.port().say_hello(SayHelloInput { call: 3, failed, is_loud: true, names: vec!["ann".to_string()] })
     }
 
     fn is_running(&self, file: &str) -> bool {
@@ -130,6 +134,10 @@ impl Drop for Helper {
     }
 }
 
+fn document(text: Option<String>) -> LintInput {
+    LintInput { path: "a.yaml".to_string(), text }
+}
+
 macro_rules! refuses {
     ($helper:expr, $answer:expr, $variant:ident, $want:expr) => {{
         let error = $answer.unwrap_err();
@@ -157,7 +165,7 @@ fn a_structured_answer_becomes_the_declared_type() {
 #[test]
 fn an_optional_input_is_sent_when_it_is_given() {
     let helper = Helper::that_runs("optional", NOTHING_FOUND);
-    helper.port().lint("a.yaml", Some("a: 1\nb: é\"".to_string())).unwrap();
+    helper.port().lint(document(Some("a: 1\nb: é\"".to_string()))).unwrap();
     assert_eq!(helper.question()["arguments"], json!({"path": "a.yaml", "text": "a: 1\nb: é\""}));
 }
 
@@ -363,9 +371,10 @@ fn a_program_that_ends_leaves_no_child() {
 fn a_program_that_never_answers_is_stopped_after_the_limit() {
     let helper = Helper::that_runs("slow", "sleep 100 & echo $! > child; wait");
     let start = Instant::now();
-    let wanted = "calling the tool lint of DIR/helper: DIR/helper gave no answer within 25 seconds";
-    refuses!(helper, helper.lint(), TooSlow, wanted);
-    assert!((25..29).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+    let wanted = "calling the tool lint of DIR/helper: no answer came within the timeLimit of 1.5s";
+    let limit = Duration::from_millis(1500);
+    refuses!(helper, helper.port_within(limit).lint(document(None)), TooSlow, wanted);
+    assert!((limit..limit + Duration::from_secs(4)).contains(&start.elapsed()), "{:?}", start.elapsed());
     helper.has_stopped("process");
     helper.has_stopped("child");
 }
@@ -395,6 +404,6 @@ fn a_large_input_and_a_program_that_prints_first_do_not_block_each_other() {
     let news = r#"for _ in $(seq 3000); do echo '{"jsonrpc":"2.0","method":"notifications/message","params":"a long text that fills the pipe"}'; done"#;
     let helper = Helper::with("large-input", &format!("{GREETING}\n      {news}"), NOTHING_FOUND, LIST);
     let text = "a".repeat(1_000_000);
-    helper.port().lint("a.yaml", Some(text.clone())).unwrap();
+    helper.port().lint(document(Some(text.clone()))).unwrap();
     assert_eq!(helper.question()["arguments"]["text"], json!(text));
 }

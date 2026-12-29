@@ -1,0 +1,139 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+settings:
+  doorName:
+    type: string
+    default: door
+    description: Name of the door in which the guests meet
+  innDir:
+    type: string
+    format: directory
+    default: "{homeDir}/inn"
+    description: Directory with one file for each closed room
+types:
+  Booking:
+    guest: string
+    room: string
+  Names:
+    names:
+      list: string
+  Outcome:
+    failure: string
+    guest: string
+    room: string
+  Outcomes:
+    outcomes:
+      list: Outcome
+  Party:
+    names:
+      list: string
+    rooms: integer
+  Room:
+    guest: string
+    id: string
+    state: RoomState
+  RoomState:
+    enum:
+      - free
+      - taken
+  Visit:
+    guest: string
+    party: integer
+stores:
+  RoomStore:
+    storage: inn
+    row: Room
+    key: id
+    lookups:
+      - by:
+          - state
+        answers: page
+    adapters:
+      - memory
+      - sqlite
+controllers:
+  Guest:
+    ports:
+      - RoomStore
+      - kind: runConcreteFunctions
+        name: Door
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: meet
+              takes:
+                - name: party
+                  type: integer
+            - name: pause
+          system:
+            config:
+              code:
+                type: string
+                x-secret: true
+                description: Code that opens the door
+      - kind: readConfig
+        name: DoorName
+        adapters:
+          - setting
+        spec:
+          setting: doorName
+    methods:
+      meet:
+        input: Visit
+        answer: Booking
+      visit:
+        input: Visit
+        answer: Booking
+  Keeper:
+    ports:
+      - RoomStore
+      - kind: readFile
+        spec:
+          directory: innDir
+    methods:
+      open:
+        input: Room
+  Reception:
+    ports:
+      - kind: callInParallel
+        name: Guests
+        adapters:
+          - threads
+        spec:
+          calls: Guest.visit
+      - kind: callInParallel
+        name: Meetings
+        adapters:
+          - threads
+        spec:
+          calls: Guest.meet
+      - kind: callInParallel
+        name: Openings
+        adapters:
+          - threads
+        spec:
+          calls: Keeper.open
+    methods:
+      gather:
+        input: Names
+        answer: Outcomes
+      simulate:
+        input: Party
+        answer: Outcomes
+errors:
+  innIsFull:
+    httpStatus: 409
+    message: 'no room is free for "{guest}"'

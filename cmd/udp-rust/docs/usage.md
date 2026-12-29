@@ -281,6 +281,7 @@ The directory `arena_client` gives the port `ArenaClient`, the adapter
 | `address` | the host and the port of the other program, required |
 | `session_id` | the session id with exactly 16 bytes, required |
 | `time_limit` | the longest time of one call. `timeLimit` in `wiring.yaml` gives the default |
+| `max_concurrent_calls` | the largest number of calls that wait for an answer at the same time. `maxConcurrentCalls` in `wiring.yaml` gives the default, and the key exists only when `wiring.yaml` has the number |
 | `max_idle_ms` | the value of `max_idle_ms` of the server, 60000 by default. Only a client with `hello` has this key |
 
 The client sends heartbeats by itself after a successful hello. A heartbeat
@@ -304,8 +305,17 @@ the method and the time limit:
 binary: memo
 ports:
   ArenaClient:
-    timeLimit: 2s
+    adapters:
+      arena_client:
+        adapterPolicy:
+          timeLimit: 2s
+          maxConcurrentCalls: 20
 ```
+
+The key `maxConcurrentCalls` is optional and limits the methods with an answer that wait
+at the same time. The next call waits until another call ends, and the waiting time counts
+as a part of `timeLimit`. A method without an answer never waits and is not counted. A
+client without the key makes every call at once.
 
 A method returns at once when its reply message has no field. Every failure is
 the variant `Runtime` of `ArenaClientError`, because UDP carries no type of an

@@ -69,8 +69,9 @@ type errorView struct {
 	PortErrors []portErrorView
 	HasStores  bool
 
-	AnswersErrors bool
-	HidesSecrets  bool
+	AnswersErrors   bool
+	HidesSecrets    bool
+	CallsInParallel bool
 
 	LoginRefused  controllers.ServerError
 	InternalError controllers.ServerError
@@ -80,6 +81,8 @@ type errorView struct {
 type portErrorView struct {
 	Path    string
 	OfAKind bool
+
+	OfAController bool
 }
 
 type errorFunctionView struct {
@@ -245,7 +248,7 @@ func changesImplementation(controller, method string) string {
 
 func (w *writer) planControllerError() error {
 	v := errorView{
-		Header: header, Login: w.spec.Login != nil, HasStores: len(w.spec.Stores) > 0, AnswersErrors: w.spec.AnswersErrors,
+		Header: header, Login: w.spec.Login != nil, HasStores: len(w.spec.Stores) > 0, AnswersErrors: w.spec.AnswersErrors, CallsInParallel: len(w.spec.ParallelPorts) > 0,
 		LoginRefused: controllers.LoginRefused, InternalError: controllers.InternalError, Unavailable: controllers.Unavailable,
 	}
 
@@ -291,7 +294,10 @@ func (w *writer) planControllerError() error {
 	}
 
 	for _, path := range sortedKeys(isOfAKind) {
-		v.PortErrors = append(v.PortErrors, portErrorView{Path: path, OfAKind: isOfAKind[path]})
+		ofAController := slices.ContainsFunc(w.spec.ParallelPorts, func(p controllers.ParallelPort) bool {
+			return path == "crate::port::"+rustname.Snake(p.Name)+"::"+p.Name+"Error"
+		})
+		v.PortErrors = append(v.PortErrors, portErrorView{Path: path, OfAKind: isOfAKind[path], OfAController: ofAController})
 	}
 
 	w.errors = v
@@ -641,17 +647,37 @@ impl ControllerError {
 
 pub trait PortError: std::error::Error + Send + Sync + 'static {
     fn unavailable(&self) -> Option<&'static str>;
+{{- if .CallsInParallel }}
+
+    fn into_source(self) -> Box<dyn std::error::Error + Send + Sync>
+    where
+        Self: Sized,
+    {
+        Box::new(self)
+    }
+{{- end }}
 }
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
         let message = error.unavailable();
+{{- if .CallsInParallel }}
+
+        match error.into_source().downcast::<Self>() {
+            Ok(error) => *error,
+            Err(source) => Self(match message {
+                Some(message) => Reason::Unavailable { message, source },
+                None => Reason::Port(source),
+            }),
+        }
+{{- else }}
         let source = Box::new(error);
 
         Self(match message {
             Some(message) => Reason::Unavailable { message, source },
             None => Reason::Port(source),
         })
+{{- end }}
     }
 }
 {{- end }}
@@ -680,7 +706,13 @@ use crate::port::transaction::Busy;
 {{ range .PortErrors }}
 impl PortError for {{ .Path }} {
     fn unavailable(&self) -> Option<&'static str> {
-{{- if .OfAKind }}
+{{- if .OfAController }}
+        None
+    }
+
+    fn into_source(self) -> Box<dyn std::error::Error + Send + Sync> {
+        self.0
+{{- else if .OfAKind }}
         match self {
             Self::Unavailable { reason, .. } => Some(reason),
             _ => None,

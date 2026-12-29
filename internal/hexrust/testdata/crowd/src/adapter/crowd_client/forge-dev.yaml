@@ -1,0 +1,4 @@
+name: crowd
+kind: rest
+openapi:
+  specPath: ../../../api/crowd.v1.yaml

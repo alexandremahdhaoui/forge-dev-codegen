@@ -453,7 +453,7 @@ error[E0599]: no method named `put` found for struct `StayStoreReadOnly<'a>`
 | REST client | each `GET` |
 | gRPC client | each rpc with `idempotency_level = NO_SIDE_EFFECTS` |
 | `ports.reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
-| `runConcreteFunctions` and `callTool` | none |
+| `runConcreteFunctions`, `callTool` and `callInParallel` | none |
 
 A function of another program or of an adapter that a person writes can change
 something, and the generator cannot look into this code. A call of such a function
@@ -706,17 +706,25 @@ server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
-A port with the adapter `jwks` needs `timeLimit` in `wiring.yaml`. It is the longest
-time of one load of the keys:
+The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in `wiring.yaml`.
+`timeLimit` is the longest time of one load of the keys:
 
 ```yaml
 binary: notes
 ports:
   GoogleVerifier:
-    timeLimit: 10s
+    default: google_verifier_jwks
+    adapters:
+      google_verifier_jwks:
+        adapterPolicy:
+          timeLimit: 10s
 ```
 
-There is no default. An operator changes the value with
+The adapter `secret` waits for no answer, so `google_verifier_secret` has no entry below
+`adapters`. The adapter `jwks` needs `timeLimit` also when `default` names
+`google_verifier_secret`, because an operator can change the choice.
+
+`timeLimit` has no default. An operator changes the value with
 `--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
 line with the name of the port and the limit.
 
@@ -1028,7 +1036,12 @@ controllers:
 - `methods` lists the tools. A name such as `create-test-env` becomes the
   function `create_test_env`, and the program receives the name as written.
 - `takes` lists the input of the tool with the types of the table above. An
-  absent value of an `optional` input is not sent.
+  absent value of an `optional` input is not sent. The function takes one struct with a
+  field for each value, for example
+  `ports.forge_program.lint(LintInput { path, text: None })`. The struct has the name of
+  the tool with the ending `Input` and stands in `crate::port::forge_program`. The fields
+  own their values, so their types stand in the column `Answered as`. A tool without
+  `takes` has no struct.
 - `answers` is a type with fields or `string`. A type with fields comes from the
   structured content of the answer, or from its text when the text is a JSON
   object. `string` is the text of the answer. A tool without `answers` only
@@ -1037,6 +1050,24 @@ controllers:
   this example is `--forge-program-system-forge`.
 - A key that the answer holds and the type does not declare is ignored, so a
   newer program keeps working.
+
+`timeLimit` in `wiring.yaml` is the longest time that a call waits for its answer. The
+key is required and has no default, because only you know how long the tools need:
+
+```yaml
+binary: files
+ports:
+  ForgeProgram:
+    adapters:
+      forge_program_system:
+        adapterPolicy:
+          timeLimit: 20s
+```
+
+An operator changes the value with `--forge-program-system-time-limit`. When the time is
+over, the adapter ends the program, and the call fails with `TooSlow`. The adapter also
+logs one line, such as
+`calling the tool lint of /usr/bin/forge: no answer came within the timeLimit of 20s`.
 
 Each call starts the program with the argument `--mcp` in the current directory,
 asks one question and ends the program. The adapter closes the input first and
@@ -1053,13 +1084,113 @@ controller can treat each one in its own way.
 | `NotStarted` | the program is missing, did not start or ended before its first answer |
 | `NoTool` | the program runs and does not have the tool, so the program is too old |
 | `Refused` | the tool answered with an error, and the error holds the first 2,000 letters of the text |
-| `TooSlow` | no answer came within 25 seconds |
+| `TooSlow` | no answer came within `timeLimit` |
 | `Ended` | the program ended before the answer, and the error holds its exit status and the last 2,000 bytes of its error output |
 | `WrongAnswer` | the output holds a line that is no message of MCP, is larger than 10,000,000 bytes or does not fit the declared type |
 
 The crates `rustix` with the feature `process`, `serde` with the feature
 `derive`, `serde_json` and `thiserror` stand in `Cargo.toml`. A controller tests
 its decisions with the generated mock, such as `MockForgeProgram`.
+
+### Calls at the same time
+
+The kind `callInParallel` calls one method of another controller for each entry of a
+list. The calls run at the same time, and each call has its own thread and its own
+transaction. A controller starts no thread by itself.
+
+```yaml
+types:
+  Booking:
+    guest: string
+    room: string
+  Party:
+    names:
+      list: string
+  Room:
+    guest: string
+    id: string
+    state: RoomState
+  RoomState:
+    enum:
+      - free
+      - taken
+  Visit:
+    guest: string
+stores:
+  RoomStore:
+    storage: inn
+    row: Room
+    key: id
+    lookups:
+      - by:
+          - state
+        answers: page
+    adapters:
+      - memory
+      - sqlite
+controllers:
+  Guest:
+    ports:
+      - RoomStore
+    methods:
+      visit:
+        input: Visit
+        answer: Booking
+  Reception:
+    ports:
+      - kind: callInParallel
+        name: Guests
+        adapters:
+          - threads
+        spec:
+          calls: Guest.visit
+    methods:
+      simulate:
+        input: Party
+        answer:
+          list: Booking
+```
+
+`maxConcurrentCalls` in `wiring.yaml` is required and has no default. The key stands in
+the `adapterPolicy` of the adapter `guests_threads`:
+
+```yaml
+ports:
+  Guests:
+    adapters:
+      guests_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 50
+```
+
+The port gets one function:
+
+```rust
+fn call_in_parallel(&self, inputs: Vec<Visit>) -> Vec<Result<Booking, GuestsError>>;
+```
+
+- The function answers when all calls have ended. The list of results has the order of
+  the list of inputs.
+- `maxConcurrentCalls` is the largest number of calls of this port that run at the same
+  time. In a server, all requests share this number. The other entries wait, and no
+  entry gets lost. The flag of this example is `--guests-threads-max-concurrent-calls`.
+- All other calls go on after one call fails. `GuestsError` keeps the error of the
+  method, so `?` and `ControllerError::from` give back the same `error_type()`.
+- A call that crashes undoes its rows and gives the type `internalError`. All other
+  calls go on, and the place of the crash stands on stderr. A program with
+  `panic = "abort"` in `Cargo.toml` ends at the first crash, so keep the default
+  `panic = "unwind"`.
+- Two calls that change the same store run one after the other from their first use of
+  the store. Two guests never get the same last room.
+
+The generator refuses a method without `input` and a method with `subject`, `stream`
+or `changes`. The generator also refuses controllers that call each other in a circle.
+A controller that lists `callInParallel` lists no store and has no method with
+`changes: true`. The open transaction of the caller would block the database for every
+call.
+
+The crates `thiserror` and `tokio` stand in `Cargo.toml`. A controller tests its
+decisions with the generated mock, such as `MockGuests`.
 
 ### Login
 
@@ -1089,10 +1220,17 @@ storage:
     default: sqlite
 ports:
   IdentityClient:
-    timeLimit: 5s
+    adapters:
+      identity_client:
+        adapterPolicy:
+          timeLimit: 5s
+          maxConcurrentCalls: 20
   Observability:
     default: observability_directory
-    timeLimit: 5s
+    adapters:
+      observability_collector:
+        adapterPolicy:
+          timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -1114,11 +1252,45 @@ entry for a port that no controller uses and a `default` for a port with one ada
 driver and tells whether the driver starts. The configuration can change each
 choice.
 
-`timeLimit` is required for each port that calls another server. It is the longest
-time of one call together with all repeated calls. The value is one number with a
-unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
-linter and the editor report a client without `timeLimit` with its line. A port
-that calls no other server has no `timeLimit`.
+`adapters` below a port holds one entry for each adapter with an `adapterPolicy`. An
+`adapterPolicy` holds the rules for the calls of one adapter. The key of the entry is the
+name of the adapter. The client in the directory `identity_client` has the name
+`identity_client`. Every other adapter has the name of its port and its kind, such as
+`guests_threads` for the port `Guests` with the adapter `threads`. An adapter without
+rules has no entry.
+
+An `adapterPolicy` has two keys:
+
+| Adapter | `timeLimit` | `maxConcurrentCalls` |
+|---|---|---|
+| client for REST or gRPC | required | optional |
+| client for UDP with a method that waits for an answer | required | optional |
+| `jwks` of a port of the kind `verifyToken` | required | refused |
+| `system` of a port of the kind `callTool` | required | refused |
+| `observability_collector` of a program with a server | required | refused |
+| `threads` of a port of the kind `callInParallel` | refused | required |
+| every other adapter | refused | refused |
+
+`timeLimit` is the longest time of one call together with all repeated calls. The value
+is one number with a unit, such as `500ms`, `5s` or `2m`. There is no default, so the
+generator, the linter and the editor report a missing `timeLimit` with its line. A call
+that takes longer fails, and the program logs one line with the call and the limit. The
+adapter `threads` refuses `timeLimit`, because nothing can stop a call that already runs.
+The clients of the called method have their own `timeLimit`.
+
+`maxConcurrentCalls` is the largest number of calls that run at the same time. In a
+server, all requests share this number. The next call waits until another call ends. For a
+client, the waiting time counts as a part of `timeLimit`. A call that waits too long
+fails, and its log line tells the operator how long the call waited:
+`calling getPlace: no answer came within the timeLimit of 5s. The call waited 4.9s of this time for a free place, because maxConcurrentCalls is 20`.
+A waiting time below 0.1 seconds does not appear in the line. The caller of the program
+never sees this text. A client without the key makes every call at once. An open event
+stream occupies no place, because the call ends when the server accepts the stream. A
+method of a UDP client without an answer occupies no place either.
+
+Every number in `wiring.yaml` is the default of a setting. An operator changes the two
+numbers of the example with `--identity-client-time-limit` and
+`--identity-client-max-concurrent-calls`. A key that is not in `wiring.yaml` has no flag.
 
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the
@@ -1171,7 +1343,10 @@ picks its adapter:
 ports:
   Observability:
     default: observability_directory
-    timeLimit: 5s
+    adapters:
+      observability_collector:
+        adapterPolicy:
+          timeLimit: 5s
 ```
 
 | Adapter | Writes to | Setting |
@@ -1283,10 +1458,10 @@ libraries of a Go program.
 
 ## Fixed numbers
 
-`timeLimit` and `openRequests` are the numbers that you choose. The programs also
-contain numbers that no setting changes. The table names every fixed number that a
-user or an operator can notice, for programs in Go and in Rust. A log line goes to
-stderr.
+`timeLimit`, `maxConcurrentCalls` and `openRequests` are the numbers that you choose.
+The programs also contain numbers that no setting changes. The table names every fixed
+number that a user or an operator can notice, for programs in Go and in Rust. A log
+line goes to stderr.
 
 | Number | Where | Effect | Log line |
 |---|---|---|---|
@@ -1324,7 +1499,7 @@ stderr.
 | 5 seconds | metrics at the end of a program | a program that stops waits at most this time for its last metrics, and then drops them. A shorter `timeLimit` of the collector ends the wait earlier | one line |
 | 2048 spans | spans | the program drops more spans that wait for the collector | one line |
 | 2000 combinations | metrics | the program counts a request without its attributes when its metric already has this number of different combinations of attributes | one line each time the program sends its metrics |
-| 25 seconds and 2 seconds | tools of another program | a call fails after 25 seconds. A program that does not end after 2 more seconds is killed | the caller gets the error `TooSlow` |
+| 2 seconds | tools of another program | a program that does not end in this time after its answer or after `timeLimit` is killed. The call returns only then | nothing is dropped, no log line |
 | 10,000,000 bytes | tools of another program and `readProgramOutput` | a larger answer or output is refused | the caller gets an error with this number |
 | 10 seconds | `readProgramOutput` | the program is stopped after this time | the caller gets an error with this time |
 | 10 seconds | `gitFetch` in Go | git is killed when it does not end in this time after Ctrl-C or SIGTERM | the caller gets an error with the signal |
@@ -1346,8 +1521,9 @@ events of a store, the client of another program, the source of a token, a port
 of the kind `runConcreteFunctions`, and a port with a name and a kind such as
 `verifyToken` or `readClock`. A port without a name, such as `kind: readFile`, has
 no layer. A port of the kind `callTool` has no layer, because a test can give the
-program another executable file in its configuration. The generator refuses
-`default: true`. A program without the key gets no layer.
+program another executable file in its configuration. A port of the kind
+`callInParallel` has no layer, and the wish reaches the ports of each called method.
+The generator refuses `default: true`. A program without the key gets no layer.
 
 | Switch | What main does |
 |---|---|
@@ -1466,7 +1642,8 @@ writes the loader from this file.
 | `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
-| `<adapter>_time_limit` | the time limit of a client, `timeLimit` in the wiring gives the default |
+| `<adapter>_time_limit` | the time limit of an adapter that waits for an answer, `timeLimit` in the `adapterPolicy` gives the default |
+| `<adapter>_max_concurrent_calls` | the limit of calls at the same time, `maxConcurrentCalls` in the `adapterPolicy` gives the default. The key exists only when the wiring has the number |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
 | `<driver>_open_requests` | the limit of a server, `openRequests` in the wiring gives the default |
@@ -1514,6 +1691,12 @@ and for each event stream that still runs. An HTTP request runs until its comple
 answer is sent, so a client that reads a large answer slowly also gives a line. The
 line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
+
+Main builds each driver with one struct, also a driver written by hand. For the driver
+`LineDriver` main calls `LineDriver::new(LineDriverParts { .. })`. The struct
+`LineDriverParts` holds the configuration in `config` and one field for each
+controller, such as `note_controller`. A driver with the key `metrics` in its cell
+manifest also gets the fields `random_number` and `now`.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
 names a driver, and when a command builds a store, a client or a port with a name.

@@ -53,13 +53,17 @@ type mainDriver struct {
 	Controllers []string
 	IsWrapped   bool
 
-	OpenRequests *limitOfRequests
+	OpenRequests *numberLimit
 }
 
-type limitOfRequests struct {
+type numberLimit struct {
 	Field   string
 	Key     string
 	Largest int64
+}
+
+func limitNamed(key string) *numberLimit {
+	return &numberLimit{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
 }
 
 type building struct {
@@ -162,7 +166,7 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 
 		if driver.AnswersRequests() {
 			key := program.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
-			s.Drivers[i].OpenRequests = &limitOfRequests{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
+			s.Drivers[i].OpenRequests = limitNamed(key)
 		}
 
 		for _, trait := range driver.Controllers {
@@ -171,6 +175,10 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 	}
 
 	for _, planned := range p.Controllers {
+		if planned.IsBuiltByAPort {
+			continue
+		}
+
 		c := w.mainControllerOf(planned.Controller, tool, imports)
 		w.importRunsOf(c, imports)
 		s.Controllers = append(s.Controllers, c)

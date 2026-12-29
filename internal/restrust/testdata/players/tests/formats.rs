@@ -9,7 +9,7 @@ use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
 use players::controller::{
     PlayerControllerPorts, PlayerControllerWithPorts, SlipControllerPorts, SlipControllerWithPorts,
 };
-use players::driver::players::{HttpDriver, HttpDriverConfig};
+use players::driver::players::{HttpDriver, HttpDriverConfig, HttpDriverParts};
 use players::port::places_client::{PlacesClient, PlacesClientError};
 use players::types::event_stream::NoEvent;
 use players::types::places_messages::{GetPlaceRequest, WatchPlacesRequest};
@@ -54,7 +54,14 @@ async fn serve() -> String {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, common::random_number, common::now, players, slips, Arc::new(common::NothingRecorded));
+    let mut driver = HttpDriver::new(HttpDriverParts {
+        config,
+        random_number: common::random_number,
+        now: common::now,
+        player_controller: players,
+        slip_controller: slips,
+        observability_controller: Arc::new(common::NothingRecorded),
+    });
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}/players/0042?cursor=ab", driver.local_port().unwrap());
@@ -202,6 +209,7 @@ fn places_client(base_url: String) -> PlacesRestClient {
     PlacesRestClient::new(PlacesRestClientConfig {
         base_url,
         time_limit: Duration::from_secs(60),
+        max_concurrent_calls: None,
     })
 }
 

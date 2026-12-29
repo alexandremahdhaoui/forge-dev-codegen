@@ -420,31 +420,33 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
     }
 }
 
-impl GrpcDriver {
-    pub fn new(
-        config: GrpcDriverConfig,
-        random_number: fn() -> u64,
-        now: fn() -> (SystemTime, Instant),
+pub struct GrpcDriverParts {
+    pub config: GrpcDriverConfig,
+    pub random_number: fn() -> u64,
+    pub now: fn() -> (SystemTime, Instant),
 {{- range .Controllers }}
-        {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+    pub {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
-        observability_controller: Arc<dyn ` + observability.Controller + `>,
-    ) -> Self {
+    pub observability_controller: Arc<dyn ` + observability.Controller + `>,
+}
+
+impl GrpcDriver {
+    pub fn new(parts: GrpcDriverParts) -> Self {
         Self {
             service: GrpcService {
-                open_requests: config.open_requests,
-                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
+                open_requests: parts.config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
 {{- range .Controllers }}
-                {{ .Ident }},
+                {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
             },
-            config,
+            config: parts.config,
             incoming: None,
             stop: None,
             running: Running::default(),
-            random_number,
-            now,
-            observability_controller,
+            random_number: parts.random_number,
+            now: parts.now,
+            observability_controller: parts.observability_controller,
         }
     }
 

@@ -16,7 +16,6 @@ use {{ .CratePath }}port::failure::Cause;
 
 const ARGUMENTS: [&str; 1] = ["--mcp"];
 const PROTOCOL: &str = "2025-06-18";
-const TIME_FOR_AN_ANSWER: Duration = Duration::from_secs(25);
 const TIME_TO_END: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(1);
 const LARGEST_ANSWER: usize = 10_000_000;
@@ -37,8 +36,16 @@ pub struct Answer {
     result: Value,
 }
 
-pub fn call(program: &Path, tool: &'static str, input: Value) -> Result<Answer, Failure> {
-    let mut conversation = Conversation::start(program)?;
+pub fn call(program: &Path, tool: &'static str, input: Value, time_limit: Duration) -> Result<Answer, Failure> {
+    let answer = answer_of(program, tool, input, time_limit);
+    if let Err(Failure::TooSlow(cause)) = &answer {
+        eprintln!("calling the tool {tool} of {}: {cause}", quoted_path(program));
+    }
+    answer
+}
+
+fn answer_of(program: &Path, tool: &'static str, input: Value, time_limit: Duration) -> Result<Answer, Failure> {
+    let mut conversation = Conversation::start(program, time_limit)?;
     let server = conversation.greet()?;
     let answer = conversation.ask("tools/call", json!({"name": tool, "arguments": input}))?;
     let refusal = match answer.map(|result| (result["isError"].clone(), result)) {
@@ -107,12 +114,13 @@ struct Conversation<'a> {
     questions: Option<Sender<Vec<u8>>>,
     lines: Receiver<Line>,
     last_words: Receiver<Vec<u8>>,
+    time_limit: Duration,
     end: Instant,
     asked: u64,
 }
 
 impl<'a> Conversation<'a> {
-    fn start(program: &'a Path) -> Result<Self, Failure> {
+    fn start(program: &'a Path, time_limit: Duration) -> Result<Self, Failure> {
         refuse_a_missing_program(program, None).map_err(Failure::NotStarted)?;
         let mut command = in_its_own_group(Programs::default().command(program, &ARGUMENTS).map_err(Failure::NotStarted)?);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -127,7 +135,8 @@ impl<'a> Conversation<'a> {
             lines: lines_of(child.stdout.take()),
             last_words: last_words_of(child.stderr.take()),
             child: Some(child),
-            end: Instant::now() + TIME_FOR_AN_ANSWER,
+            time_limit,
+            end: Instant::now() + time_limit,
             asked: 0,
         })
     }
@@ -193,8 +202,7 @@ impl<'a> Conversation<'a> {
                 return Err(Failure::WrongAnswer(Cause::new(format!("the output of {program} is larger than {LARGEST_ANSWER} bytes"))));
             }
             Err(RecvTimeoutError::Timeout) => {
-                let seconds = TIME_FOR_AN_ANSWER.as_secs();
-                return Err(Failure::TooSlow(Cause::new(format!("{program} gave no answer within {seconds} seconds"))));
+                return Err(Failure::TooSlow(Cause::new(format!("no answer came within the timeLimit of {:?}", self.time_limit))));
             }
             Err(RecvTimeoutError::Disconnected) => return Err(self.ended()),
         };

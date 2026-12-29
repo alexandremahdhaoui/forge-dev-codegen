@@ -182,14 +182,22 @@ controllers:
         answer: Place
 ```
 
-The key `timeLimit` in `wiring.yaml` is required for each client and has no default:
+The key `timeLimit` in `wiring.yaml` is required for each client and has no default. The
+key `maxConcurrentCalls` is optional and limits the calls that run at the same time:
 
 ```yaml
 binary: greeter
 ports:
   PlacesClient:
-    timeLimit: 5s
+    adapters:
+      places_client:
+        adapterPolicy:
+          timeLimit: 5s
+          maxConcurrentCalls: 20
 ```
+
+The next call waits until another call ends, and the waiting time counts as a part of
+`timeLimit`. A client without `maxConcurrentCalls` makes every call at once.
 
 Each operation becomes one method with one request and one reply. The types of both
 come from the document and are in `internal/types/placesclienttypes`:

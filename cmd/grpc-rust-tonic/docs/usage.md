@@ -192,12 +192,22 @@ longest time of one call together with all repeated calls, and there is no defau
 binary: memo
 ports:
   IdentityClient:
-    timeLimit: 5s
+    adapters:
+      identity_client:
+        adapterPolicy:
+          timeLimit: 5s
+          maxConcurrentCalls: 20
 ```
 
 A call without an answer in this time is a `Runtime` error. The client also logs
 one line with the rpc and the time limit. An operator changes the time with
 `--identity-client-time-limit`.
+
+The key `maxConcurrentCalls` is optional and limits the calls of the client that run at
+the same time. The next call waits until another call ends, and the waiting time counts as
+a part of `timeLimit`. An operator changes the number with
+`--identity-client-max-concurrent-calls`. A client without the key makes every call at
+once.
 
 A method of a client blocks its thread inside the tokio runtime with many
 threads, so a controller stays a plain function. The generated main starts this

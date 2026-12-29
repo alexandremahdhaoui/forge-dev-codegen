@@ -144,6 +144,15 @@ components:
           - borrow
           x-env: DESK_OTHER_DESK_SYSTEM_DESK
           x-flag: other-desk-system-desk
+        other_desk_system_time_limit:
+          default: 10s
+          description: Longest time of one call of a tool of OtherDesk
+          format: duration
+          type: string
+          x-commands:
+          - borrow
+          x-env: DESK_OTHER_DESK_SYSTEM_TIME_LIMIT
+          x-flag: other-desk-system-time-limit
         pin:
           description: Secret number of the note
           type: string

@@ -131,7 +131,7 @@ ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field 
 | store | `Get`, `GetBy...` and `Page...` |
 | feed of a store | `Subscribe` |
 | `ports.Reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
-| `runConcreteFunctions` and `callTool` | none |
+| `runConcreteFunctions`, `callTool` and `callInParallel` | none |
 | each other port with a kind, such as `readClock` | each function |
 
 A function of another program or of an adapter that a person writes can change
@@ -164,7 +164,10 @@ binary: greeter
 ports:
   Observability:
     default: observability_directory
-    timeLimit: 5s
+    adapters:
+      observability_collector:
+        adapterPolicy:
+          timeLimit: 5s
 drivers:
   rest:
     enabled: true
@@ -238,9 +241,9 @@ layout:
 ```
 
 A controller lists the port, for example `PlacesClient`, below `ports`. The key
-`ports.PlacesClient.timeLimit` in `wiring.yaml` is required. A method of a command
-with `readOnly: true` gets only the methods of the client that send a `GET`. The
-guide of `rest-go` describes the client.
+`ports.PlacesClient.adapters.places_client.adapterPolicy.timeLimit` in `wiring.yaml` is
+required. A method of a command with `readOnly: true` gets only the methods of the client
+that send a `GET`. The guide of `rest-go` describes the client.
 
 ## Login
 
@@ -297,8 +300,8 @@ Google account. The guide of `hexagonal-rust` describes the kind and its adapter
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
 set when the check itself failed. When the keys of the login server cannot be
 loaded, a REST server answers 503 with the text `the login server is not available,
-try again`. The adapter `jwks` needs `timeLimit` below its port in `wiring.yaml`, as in
-Rust.
+try again`. The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in
+`wiring.yaml`, as in Rust.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:
@@ -693,6 +696,23 @@ controllers:
           list: Line
 ```
 
+`timeLimit` in `wiring.yaml` is the longest time that a call waits for its answer. The key
+is required and has no default:
+
+```yaml
+binary: desk
+ports:
+  OtherDesk:
+    adapters:
+      other_desk_system:
+        adapterPolicy:
+          timeLimit: 10s
+```
+
+An operator changes the value with `--other-desk-system-time-limit`. When the time is
+over, the adapter ends the program, the call fails with `OtherDeskTooSlow`, and the
+program logs one line with the tool and the limit.
+
 The package `otherdeskadapter` gets the interface `OtherDesk`, the adapter and
 the type `OtherDeskError`. The field `Failure` of the error names the kind of the
 failure, so a controller can treat each kind in its own way:
@@ -702,7 +722,7 @@ failure, so a controller can treat each kind in its own way:
 | `OtherDeskNotStarted` | the program is missing, did not start or ended before its first answer |
 | `OtherDeskNoTool` | the program runs and does not have the tool, so the program is too old |
 | `OtherDeskRefused` | the tool answered with an error |
-| `OtherDeskTooSlow` | no answer came within 25 seconds |
+| `OtherDeskTooSlow` | no answer came within `timeLimit` |
 | `OtherDeskEnded` | the program ended before the answer, or the caller stopped the call |
 | `OtherDeskWrongAnswer` | the output is no message of MCP, is larger than 10000000 bytes or does not fit the declared type |
 
@@ -713,6 +733,24 @@ no type declares. Rust refuses both answers. A program that sends more than 1000
 questions and never reads the replies can end with `TooSlow` in Go. Use
 `callEngineTool` only when the controller learns the program and the tool while
 it runs.
+
+## Calls at the same time
+
+The kind `callInParallel` calls one method of another controller for each entry of a
+list. The calls run at the same time, and each call has its own transaction. The guide
+of `hexagonal-rust` shows the declaration, the key `maxConcurrentCalls` of
+`wiring.yaml` and the rules.
+
+The port `Guests` for the method `Guest.visit` gets one function:
+
+```go
+CallInParallel(ctx context.Context, inputs []inntypes.Visit) []GuestsResult
+```
+
+A `GuestsResult` holds the `Answer` and the `Err` of one call. `Err` is the error of
+the method itself, so `TypeOf` gives the declared type. A call that panics gives the
+type `internalError`, and the place of the panic stands on stderr. A program that ends
+through `os.Exit` or `log.Fatal` ends all calls.
 
 ## Stores
 

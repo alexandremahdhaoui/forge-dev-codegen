@@ -81,6 +81,8 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		Config: map[string]cellmanifest.ConfigField{
 			"endpoint":                  {Type: cellmanifest.FieldTypeString, Required: true, Description: "The grpc endpoint the " + c.name + " dials"},
 			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(c.name),
+
+			cellmanifest.MaxConcurrentCallsField: cellmanifest.MaxConcurrentCalls(c.name),
 		},
 	}}
 
@@ -138,6 +140,7 @@ use ` + wire.PathOfRequestIDs + `::RequestIds;
 pub struct {{ .Struct }}Config {
     pub endpoint: String,
     pub time_limit: std::time::Duration,
+    pub max_concurrent_calls: Option<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -152,6 +155,7 @@ pub enum {{ .Struct }}Error {
 pub struct {{ .Struct }} {
     channel: tonic::transport::Channel,
     time_limit: std::time::Duration,
+    free_places: Option<(u32, tokio::sync::Semaphore)>,
 }
 
 impl {{ .Struct }} {
@@ -163,6 +167,7 @@ impl {{ .Struct }} {
         Ok(Self {
             channel,
             time_limit: config.time_limit,
+            free_places: config.max_concurrent_calls.map(|calls| (calls, tokio::sync::Semaphore::new(calls as usize))),
         })
     }
 }
@@ -193,7 +198,7 @@ impl {{ .Trait }} for {{ .Struct }} {
         };
 
         tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(within(self.time_limit, "{{ .Name }}", call, ended))
+            tokio::runtime::Handle::current().block_on(within(self.time_limit, self.free_places.as_ref(), "{{ .Name }}", call, ended))
         })
         .map(|response| {{ .Response }}::from(response.into_inner()))
     }

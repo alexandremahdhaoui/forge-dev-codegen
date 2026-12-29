@@ -1,0 +1,10 @@
+name: inn
+kind: rest
+openapi:
+  specPath: ../../../api/inn.v1.yaml
+layout:
+  calls:
+    simulate:
+      method: Reception.simulate
+    visit:
+      method: Guest.visit

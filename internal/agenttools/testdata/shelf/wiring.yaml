@@ -1,4 +1,7 @@
 binary: shelf
 ports:
   BooksClient:
-    timeLimit: 60s
+    adapters:
+      books_client:
+        adapterPolicy:
+          timeLimit: 60s

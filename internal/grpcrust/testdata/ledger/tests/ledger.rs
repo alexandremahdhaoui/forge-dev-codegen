@@ -62,7 +62,7 @@ async fn recorded_endpoint_of(accounts: Arc<dyn AccountController>, measures: Ar
 }
 
 fn client_with_limit(endpoint: String, time_limit: std::time::Duration) -> LedgerGrpcClient {
-    LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit }).unwrap()
+    LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit, max_concurrent_calls: None }).unwrap()
 }
 
 async fn client()-> LedgerGrpcClient {
@@ -275,7 +275,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
     let endpoint = "typed secret".to_string();
     assert_eq!(
-        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit: PATIENCE }).err().unwrap().to_string(),
+        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit: PATIENCE, max_concurrent_calls: None }).err().unwrap().to_string(),
         "reading the endpoint of the grpc client, which is not shown because it may contain a secret, expected a URL like http://127.0.0.1:8080"
     );
 }
@@ -398,6 +398,55 @@ async fn all_repeated_calls_together_end_after_one_time_limit() {
         matches!(&error, LedgerClientError::Runtime { message, .. } if message == "no answer came within the timeLimit of 500ms"),
         "{error:?}"
     );
+}
+
+async fn largest_number_of_calls_at_the_same_time(max_concurrent_calls: Option<u32>) -> usize {
+    let open = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let most = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (counted, largest) = (open.clone(), most.clone());
+    let answers = tonic::service::AxumRouter::new().fallback(move || {
+        let counted = counted.clone();
+
+        largest.fetch_max(counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1, std::sync::atomic::Ordering::SeqCst);
+
+        async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            counted.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+
+            tonic::Status::not_found("no").into_http::<tonic::service::AxumBody>()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_routes(answers.into())
+            .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
+    );
+
+    let client = Arc::new(LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit: PATIENCE, max_concurrent_calls }).unwrap());
+    let calls: Vec<_> = (0..4)
+        .map(|_| {
+            let client = client.clone();
+
+            tokio::spawn(async move { client.close_all(CloseAllRequest {}) })
+        })
+        .collect();
+
+    for call in calls {
+        let error = call.await.unwrap().unwrap_err();
+
+        assert!(matches!(&error, LedgerClientError::Runtime { message, .. } if message == "NotFound: no"), "{error:?}");
+    }
+
+    most.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_makes_only_the_declared_number_of_calls_at_the_same_time() {
+    assert_eq!(largest_number_of_calls_at_the_same_time(Some(2)).await, 2);
+    assert_eq!(largest_number_of_calls_at_the_same_time(None).await, 4);
 }
 
 async fn server_that_answers(code: tonic::Code) -> (LedgerGrpcClient, Arc<std::sync::atomic::AtomicUsize>) {
