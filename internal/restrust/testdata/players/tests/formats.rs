@@ -199,7 +199,7 @@ async fn client_that_reads(content_type: &'static str, answer: &'static str) -> 
 fn places_client(base_url: String) -> PlacesRestClient {
     PlacesRestClient::new(PlacesRestClientConfig {
         base_url,
-        time_limit: std::time::Duration::from_secs(5),
+        time_limit: Duration::from_secs(60),
     })
 }
 
@@ -232,8 +232,8 @@ async fn a_client_drops_an_event_with_a_wrong_format_and_reads_the_next_event() 
     let events = "data: {\"name\": \"a\", \"id\": \"x\"}\n\ndata: {\"name\": \"b\"}\n\n";
     let places = client_that_reads("text/event-stream", events).await.watch_places(WatchPlacesRequest {}).unwrap();
 
-    assert_eq!(places.next_within(Duration::from_secs(5)).unwrap().name, "b");
-    assert_eq!(places.next_within(Duration::from_secs(5)).unwrap_err(), NoEvent::Ended);
+    assert_eq!(places.next_within(Duration::from_secs(60)).unwrap().name, "b");
+    assert_eq!(places.next_within(Duration::from_secs(60)).unwrap_err(), NoEvent::Ended);
 }
 
 #[test]

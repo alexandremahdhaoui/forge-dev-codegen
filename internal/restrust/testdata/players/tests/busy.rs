@@ -36,10 +36,26 @@ const LONGEST_ANSWER: Duration = Duration::from_secs(40);
 struct Behind {
     running: Arc<AtomicUsize>,
     most: Arc<AtomicUsize>,
+    awaited: usize,
+}
+
+impl Behind {
+    fn until_every_place_is_taken() -> Self {
+        Self {
+            awaited: OPEN_REQUESTS as usize,
+            ..Self::default()
+        }
+    }
 }
 
 async fn slow_place(State(behind): State<Behind>, Path(name): Path<String>) -> Json<serde_json::Value> {
     behind.most.fetch_max(behind.running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+
+    let end = Instant::now() + LONGEST_ANSWER / 2;
+    while behind.most.load(Ordering::SeqCst) < behind.awaited && Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
     tokio::time::sleep(PAUSE).await;
     behind.running.fetch_sub(1, Ordering::SeqCst);
 
@@ -206,7 +222,7 @@ fn work_of_the_server() -> Duration {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_refuses_each_request_above_its_limit_and_answers_again_afterwards() {
-    let behind = Behind::default();
+    let behind = Behind::until_every_place_is_taken();
     let address = players(&behind).await;
     let busy = on_its_own_runtime(many(address.clone(), "/places/a"));
 
@@ -371,7 +387,7 @@ async fn a_method_or_a_login_that_waits_on_each_worker_thread_does_not_stop_anot
 
 #[tokio::test(flavor = "multi_thread")]
 async fn open_streams_do_not_stop_a_request() {
-    let behind = Behind::default();
+    let behind = Behind::until_every_place_is_taken();
     let (players, notes) = (players(&behind).await, notes(Duration::ZERO).await);
     let mut streams = Vec::new();
 

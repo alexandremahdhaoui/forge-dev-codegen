@@ -327,6 +327,7 @@ A port kind is an adapter that the generator writes completely.
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 | `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
+| `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
 | `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
 | `gitPush` | `program`, `repository` | pushes one commit to a branch of a remote, after the files are written |
@@ -473,6 +474,11 @@ built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommi
 	Message: "Save the settings",
 })
 ```
+
+`gitBuildMerge` joins the commits `Ours` and `Theirs` and returns the merged commit
+like `gitBuildCommit`. The port answers the newer commit when it already contains the
+other one. A conflict is an error that names each file with a conflict, and the
+working directory stays without marks.
 
 `gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
 that the working files show, and the port refuses a file with another content. The

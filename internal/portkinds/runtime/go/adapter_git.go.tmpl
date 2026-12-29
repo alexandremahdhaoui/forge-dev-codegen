@@ -31,8 +31,8 @@ var codesOfAnUnknownName = []int{1, 2}
 type git struct{ program, repository string }
 
 type endOfGitError struct {
-	code int
-	text string
+	code         int
+	text, stdout string
 }
 
 func (e endOfGitError) Error() string { return e.text }
@@ -110,7 +110,12 @@ func answerOf(program string, command *exec.Cmd) ([]byte, error) {
 	var ended *exec.ExitError
 	if errors.As(err, &ended) {
 		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
-		return nil, endOfGitError{ended.ExitCode(), fmt.Sprintf("%s ended with %s: %s", program, endOf(ended.ProcessState), message)}
+
+		return nil, endOfGitError{
+			code:   ended.ExitCode(),
+			text:   fmt.Sprintf("%s ended with %s: %s", program, endOf(ended.ProcessState), message),
+			stdout: stdout.String(),
+		}
 	}
 
 	return nil, fmt.Errorf("starting %s: %w", program, reasonOf(err))
