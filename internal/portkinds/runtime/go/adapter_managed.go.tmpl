@@ -212,7 +212,7 @@ func (p *plan) refuseAChangeOfAnUnchangedOwner() error {
 	for _, change := range p.files {
 		recorded, isRecorded := p.recorded[change.place]
 		if isRecorded && slices.Contains(p.unchangedOwners, recorded.owner) {
-			return fmt.Errorf("cannot change %s, because it belongs to %s. Start the command for %s first", change.place, recorded.owner, recorded.owner)
+			return fmt.Errorf("cannot change %s, because it belongs to %s. Start the command again and include %s", change.place, recorded.owner, recorded.owner)
 		}
 	}
 

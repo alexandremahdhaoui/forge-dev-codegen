@@ -80,7 +80,7 @@ func TestNoChangeTouchesAFileOfAnUnchangedOwner(t *testing.T) {
 					if !isFirst {
 						change(changes)
 					}
-				}), "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command for second list first")
+				}), "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command again and include second list")
 				s.prints("cat directory/theirs", "old")
 				s.prints("cat state/written.json", record)
 			})

@@ -85,7 +85,7 @@ fn no_change_touches_a_file_of_an_unchanged_owner() {
             })
             .expect_err(kind);
 
-            let expected = "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command for second list first";
+            let expected = "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command again and include second list";
             assert!(refusal.ends_with(expected), "{kind}: {refusal}");
             assert_eq!(sandbox.run("cat directory/theirs"), "old", "{kind}");
             assert_eq!(sandbox.run("cat state/written.json"), record, "{kind}");

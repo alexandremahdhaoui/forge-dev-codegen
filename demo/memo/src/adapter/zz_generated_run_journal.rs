@@ -188,7 +188,7 @@ impl Plan {
             let owner = self.recorded.get(&change.place).map(|recorded| &recorded.owner);
             if let Some(owner) = owner.filter(|owner| self.unchanged_owners.contains(*owner)) {
                 return Err(Cause::new(format!(
-                    "cannot change {}, because it belongs to {owner}. Start the command for {owner} first",
+                    "cannot change {}, because it belongs to {owner}. Start the command again and include {owner}",
                     change.place
                 )));
             }
