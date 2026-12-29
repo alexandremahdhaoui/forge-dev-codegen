@@ -46,7 +46,6 @@ func generateTheInn(t *testing.T, documents map[string]string) (inGo, inRust err
 	t.Helper()
 
 	goRoot, rustRoot := goprogramtest.Copy(t, inn+"/go"), programtest.Copy(t, inn+"/rust")
-	goprogramtest.WriteModule(t, goRoot, stores, "example.org/inn")
 
 	for _, root := range []string{goRoot, rustRoot} {
 		for file, content := range documents {

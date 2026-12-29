@@ -96,7 +96,6 @@ func buildTheInn(t *testing.T) bothPrograms {
 	t.Helper()
 
 	goRoot, rustRoot := goprogramtest.Copy(t, inn+"/go"), programtest.Copy(t, inn+"/rust")
-	goprogramtest.WriteModule(t, goRoot, stores, "example.org/inn")
 
 	for _, root := range []string{goRoot, rustRoot} {
 		for _, file := range []string{"api/inn.v1.yaml", "controllers.yaml", "wiring.yaml"} {

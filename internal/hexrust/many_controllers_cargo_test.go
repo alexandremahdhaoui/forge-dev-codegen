@@ -35,10 +35,16 @@ func TestTheNumberOfControllersStoresAndPortsHasNoEffectOnLint(t *testing.T) {
 
 	root := programtest.Copy(t, "testdata/crowd")
 
-	programtest.Write(t, root, "controllers.yaml", "types:\n  Thing:\n    id: string\n"+forEachAnimal("  Animal:\n    id: string\n")+
+	const methods = "    methods:\n      find:\n        input: Thing\n        answer: Thing\n"
+
+	programtest.Write(t, root, "controllers.yaml", "settings:\n"+forEachAnimal("  animalFood:\n    type: string\n    default: hay\n    description: Food of the animal\n")+
+		"types:\n  Thing:\n    id: string\n"+forEachAnimal("  Animal:\n    id: string\n")+
 		"stores:\n"+forEachAnimal("  AnimalStore:\n    storage: crowd\n    row: Animal\n    key: id\n    lookups: []\n    adapters:\n      - memory\n      - sqlite\n")+
-		"controllers:\n"+forEachAnimal("  Animal:\n    ports:\n      - CrowdClient\n"+forEachAnimal("      - AnimalStore\n")+
-		"    methods:\n      find:\n        input: Thing\n        answer: Thing\n"))
+		"controllers:\n"+forEachAnimal("  Animal:\n    ports:\n      - CrowdClient\n"+forEachAnimal("      - AnimalStore\n")+methods)+
+		"  Zoo:\n    ports:\n"+forEachAnimal("      - kind: callInParallel\n        name: AnimalCalls\n        adapters:\n          - threads\n        spec:\n          calls: Animal.find\n")+
+		forEachAnimal("      - kind: readConfig\n        name: AnimalFood\n        adapters:\n          - setting\n        spec:\n          setting: animalFood\n")+methods)
+
+	change(t, root, "wiring.yaml", "ports:\n", "ports:\n"+forEachAnimal("  AnimalCalls:\n    adapters:\n      animal_calls_threads:\n        adapterPolicy:\n          maxConcurrentCalls: 8\n"))
 
 	programtest.Write(t, root, "api/crowd.v1.yaml", "openapi: 3.1.0\ninfo:\n  title: Crowd\n  version: 1.0.0\npaths:\n"+
 		forEachAnimal("  /animals:\n    post:\n      operationId: findAnimal\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: \"#/components/schemas/Item\"\n      responses:\n        \"200\":\n          description: The item\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/Item\"\n")+
@@ -47,13 +53,13 @@ func TestTheNumberOfControllersStoresAndPortsHasNoEffectOnLint(t *testing.T) {
 		forEachAnimal("  rpc FindAnimal(Item) returns (Item);\n")+"}\n\nmessage Item {\n  string id = 1;\n}\n")
 
 	const calls = "layout:\n  calls:\n"
-	programtest.Write(t, root, "src/driver/rest/forge-dev.yaml", "name: crowd\nkind: rest\nopenapi:\n  specPath: ../../../api/crowd.v1.yaml\n"+calls+forEachAnimal("    findAnimal:\n      method: Animal.find\n"))
+	programtest.Write(t, root, "src/driver/rest/forge-dev.yaml", "name: crowd\nkind: rest\nopenapi:\n  specPath: ../../../api/crowd.v1.yaml\n"+calls+strings.Replace(forEachAnimal("    findAnimal:\n      method: Animal.find\n"), "Ant.find", "Zoo.find", 1))
 
 	for _, kind := range []string{"grpc", "udp"} {
 		programtest.Write(t, root, "src/driver/"+kind+"/forge-dev.yaml", "name: crowd\nkind: "+kind+"\nproto:\n  specPath: ../../../api/crowd.v1.proto\n"+calls+forEachAnimal("    FindAnimal:\n      method: Animal.find\n"))
 	}
 
-	for _, animal := range strings.Fields(forEachAnimal("Animal ")) {
+	for _, animal := range strings.Fields(forEachAnimal("Animal ") + "Zoo") {
 		programtest.Write(t, root, "src/controller/"+strings.ToLower(animal)+"_controller.rs", strings.ReplaceAll(`use crate::controller::{AnimalControllerImpl, AnimalMethods, AnimalPorts, ControllerError};
 use crate::types::thing::Thing;
 
