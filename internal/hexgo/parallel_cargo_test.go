@@ -110,6 +110,7 @@ func buildTheInn(t *testing.T) bothPrograms {
 
 	both := buildBoth(t, "inn", goRoot, rustRoot)
 	programtest.CheckLayers(t, rustRoot)
+	programtest.MustCargo(t, rustRoot, filepath.Dir(filepath.Dir(both.inRust)), "clippy", "--all-targets", "--", "-D", "warnings")
 
 	both.environment = []string{doorCode}
 
@@ -255,7 +256,8 @@ func checkTheServer(t *testing.T, program string) {
 	t.Helper()
 
 	server := exec.Command(program, "serve", "--rest-addr=127.0.0.1:0", "--health-addr="+programtest.FreeAddress(t))
-	server.Env = []string{"HOME=" + t.TempDir(), doorCode}
+	server.Dir = t.TempDir()
+	server.Env = []string{"HOME=" + server.Dir, doorCode}
 
 	stdout, err := server.StdoutPipe()
 	if err != nil {

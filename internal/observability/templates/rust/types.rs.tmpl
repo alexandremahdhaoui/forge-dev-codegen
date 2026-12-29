@@ -47,8 +47,48 @@ pub struct Request {
     pub operation: Option<&'static str>,
     pub method: String,
     pub route: Option<&'static str>,
-    pub status: u16,
+    pub status: Option<u16>,
     pub trace_id: String,
     pub span_id: String,
     pub parent_span_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveRequest {
+    pub time: SystemTime,
+    pub operation: &'static str,
+    pub method: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    pub started_at: SystemTime,
+    pub duration: Duration,
+    pub operation: Option<&'static str>,
+    pub method: Option<String>,
+    pub status: Option<&'static str>,
+    pub trace_id: String,
+    pub span_id: String,
+    pub parent_span_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub started_at: SystemTime,
+    pub duration: Duration,
+    pub operation: Option<&'static str>,
+    pub is_failed: bool,
+    pub opened_trace: Option<OpenedTrace>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedTrace {
+    pub trace_id: String,
+    pub span_id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionsChanged {
+    pub time: SystemTime,
+    pub by: i32,
 }

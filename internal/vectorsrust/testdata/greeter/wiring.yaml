@@ -1,4 +1,11 @@
 binary: greeter
+ports:
+  Observability:
+    default: observability_directory
+    adapters:
+      observability_collector:
+        adapterPolicy:
+          timeLimit: 5s
 drivers:
   grpc:
     enabled: true

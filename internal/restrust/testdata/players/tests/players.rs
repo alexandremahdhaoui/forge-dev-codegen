@@ -1,11 +1,13 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::{Arc, Mutex};
 
 use players::controller::{
     ControllerError, PlayerController, PlayerControllerPorts, PlayerControllerWithPorts, SlipController,
 };
-use players::driver::players::{HttpDriver, HttpDriverConfig};
+use players::driver::players::{HttpDriver, HttpDriverConfig, HttpDriverParts};
 use players::types::echo_slip::EchoSlip;
 use players::types::place::Place;
 use players::types::slip::Slip;
@@ -43,7 +45,14 @@ async fn serve(slips: Arc<RecordingController>) -> String {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, players, slips);
+    let mut driver = HttpDriver::new(HttpDriverParts {
+        config,
+        random_number: common::random_number,
+        now: common::now,
+        player_controller: players,
+        slip_controller: slips,
+        observability_controller: Arc::new(common::NothingRecorded),
+    });
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}", driver.local_port().unwrap());

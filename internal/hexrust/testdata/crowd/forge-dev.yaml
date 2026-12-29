@@ -1,0 +1,10 @@
+name: crowd
+kind: hexagonal
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - adapter/crowd_client
+    - driver/grpc
+    - driver/rest
+    - driver/udp

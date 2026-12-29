@@ -29,6 +29,12 @@ impl PortError for crate::port::memo_store::MemoStoreError {
     }
 }
 
+impl PortError for crate::port::observability::ObservabilityError {
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
+    }
+}
+
 impl PortError for crate::port::transaction::TransactionError {
     fn unavailable(&self) -> Option<&'static str> {
         busy(self)

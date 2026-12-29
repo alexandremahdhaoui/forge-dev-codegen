@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -91,6 +92,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
+		Metrics: observability.MetricsOfGRPC(), Operations: surface,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr":                         {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
 			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
@@ -166,8 +168,11 @@ const driverTemplate = `
 {{ .Header }}
 
 use std::sync::Arc;
+use std::time::{Instant, SystemTime};
 
-use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError};
+use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError, ` + observability.Controller + `};
+use crate::types::observability::Call;
+use ` + wire.PathOfRequestIDs + `::{with_ids, RequestIds};
 {{ template "pb" . }}
 fn refusal(code: tonic::Code, error_type: &'static str, message: &str) -> tonic::Status {
     let mut metadata = tonic::metadata::MetadataMap::new();
@@ -274,6 +279,9 @@ pub struct GrpcDriver {
     incoming: Option<Accepting>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
     running: Running,
+    random_number: fn() -> u64,
+    now: fn() -> (SystemTime, Instant),
+    observability_controller: Arc<dyn ` + observability.Controller + `>,
 }
 
 ` + wire.RunningRequest + `
@@ -286,10 +294,87 @@ const OPERATIONS: [&str; {{ len .Rpcs }}] = [
 {{- end }}
 ];
 
+const STATUSES: [&str; 17] = [
+    "OK",
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+];
+
+` + wire.LogALoss + `
+
+struct RecordedCall {
+    observability_controller: Arc<dyn ` + observability.Controller + `>,
+    now: fn() -> (SystemTime, Instant),
+    started_at: SystemTime,
+    started: Instant,
+    operation: Option<&'static str>,
+    status: Option<tonic::Code>,
+    ids: Arc<RequestIds>,
+}
+
+impl RecordedCall {
+    fn end_with(&mut self, status: tonic::Code) {
+        self.status = Some(status);
+    }
+}
+
+impl Drop for RecordedCall {
+    fn drop(&mut self) {
+        let call = Call {
+            started_at: self.started_at,
+            duration: (self.now)().1.saturating_duration_since(self.started),
+            operation: self.operation,
+            method: self
+                .operation
+                .map(|operation| format!("{}/{operation}", <LoggedService as tonic::server::NamedService>::NAME)),
+            status: self.status.map(|status| STATUSES[status as usize]),
+            trace_id: self.ids.trace_id.clone(),
+            span_id: self.ids.span_id.clone(),
+            parent_span_id: self.ids.parent_span_id.clone(),
+        };
+
+        log_a_loss(call.operation.unwrap_or("an unknown rpc"), self.observability_controller.record_call(&call));
+    }
+}
+
 #[derive(Clone)]
 struct LoggedService {
     service: pb::{{ .ServerModule }}::{{ .Service }}Server<GrpcService>,
     running: Running,
+    random_number: fn() -> u64,
+    now: fn() -> (SystemTime, Instant),
+    observability_controller: Arc<dyn ` + observability.Controller + `>,
+}
+
+impl LoggedService {
+    fn record(&self, operation: Option<&'static str>, headers: &tonic::codegen::http::HeaderMap) -> RecordedCall {
+        let trace_parent = headers.get("` + wire.TraceHeader + `").and_then(|sent| sent.to_str().ok());
+        let (started_at, started) = (self.now)();
+
+        RecordedCall {
+            observability_controller: self.observability_controller.clone(),
+            now: self.now,
+            started_at,
+            started,
+            operation,
+            status: None,
+            ids: Arc::new(RequestIds::after(trace_parent, self.random_number)),
+        }
+    }
 }
 
 impl tonic::server::NamedService for LoggedService {
@@ -307,39 +392,61 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
 
     fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
         let called = request.uri().path().rsplit('/').next();
-        let running = OPERATIONS
-            .into_iter()
-            .find(|operation| Some(*operation) == called)
-            .map(|operation| RunningRequest::new(operation, &self.running));
+        let operation = OPERATIONS.into_iter().find(|operation| Some(*operation) == called);
+        let running = operation.map(|operation| RunningRequest::new(operation, &self.running));
+        let mut record = self.record(operation, request.headers());
+        let ids = record.ids.clone();
         let answer = tonic::codegen::Service::call(&mut self.service, request);
 
-        Box::pin(async move {
-            let response = answer.await?;
-            let is_too_long = response.headers().get("grpc-status").is_some_and(|code| code == "11");
+        Box::pin(with_ids(Some(ids.clone()), async move {
+            let mut response = answer.await?;
+            let status = response
+                .headers()
+                .get("grpc-status")
+                .map_or(tonic::Code::Ok, |code| tonic::Code::from_bytes(code.as_bytes()));
 
-            if let (Some(running), true) = (&running, is_too_long) {
+            if let (Some(running), tonic::Code::OutOfRange) = (&running, status) {
                 eprintln!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation);
             }
 
+            record.end_with(status);
+
+            if let Ok(request_id) = ids.request_id.parse() {
+                response.headers_mut().insert("` + wire.RequestIDHeader + `", request_id);
+            }
+
             Ok(response)
-        })
+        }))
     }
 }
 
+pub struct GrpcDriverParts {
+    pub config: GrpcDriverConfig,
+    pub random_number: fn() -> u64,
+    pub now: fn() -> (SystemTime, Instant),
+{{- range .Controllers }}
+    pub {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+    pub observability_controller: Arc<dyn ` + observability.Controller + `>,
+}
+
 impl GrpcDriver {
-    pub fn new(config: GrpcDriverConfig{{ range .Controllers }}, {{ .Ident }}: Arc<dyn {{ .Trait }}>{{ end }}) -> Self {
+    pub fn new(parts: GrpcDriverParts) -> Self {
         Self {
             service: GrpcService {
-                open_requests: config.open_requests,
-                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
+                open_requests: parts.config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
 {{- range .Controllers }}
-                {{ .Ident }},
+                {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
             },
-            config,
+            config: parts.config,
             incoming: None,
             stop: None,
             running: Running::default(),
+            random_number: parts.random_number,
+            now: parts.now,
+            observability_controller: parts.observability_controller,
         }
     }
 
@@ -400,6 +507,9 @@ impl GrpcDriver {
             .add_service(LoggedService {
                 service: pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service).max_decoding_message_size(LONGEST_MESSAGE),
                 running: self.running,
+                random_number: self.random_number,
+                now: self.now,
+                observability_controller: self.observability_controller,
             });
         let ended = match self.stop.clone() {
             Some(mut stop) => {

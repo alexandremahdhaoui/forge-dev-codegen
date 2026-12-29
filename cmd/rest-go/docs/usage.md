@@ -38,8 +38,9 @@ A program can have several servers. Each server has its own directory and its ow
 OpenAPI document.
 
 `calls` maps each operation of the document to a method in `controllers.yaml`.
-The guide of `rest-rust` describes `calls`, the errors, the checks of a request,
-null and absent values and event streams. The rules are the same in Go.
+The guide of `rest-rust` describes `calls`, the errors, the request id, the checks
+of a request, null and absent values and event streams. The guide of `hexagonal-rust`
+describes the metrics and traces of a server. The rules are the same in Go.
 
 | File | Content |
 |---|---|
@@ -225,6 +226,9 @@ same names as in Rust. The guide of `rest-rust` describes the names of the messa
 the repeated calls, the time limit, the checks of an answer, the redirects and the
 texts of a path.
 The rules are the same in Go.
+
+The client sends the header `traceparent` of the request in `ctx`, as the client in
+Rust does. Pass the `ctx` of the controller method to each call.
 
 A client whose document has `x-auth` needs a function that returns the current
 token. No generator writes an adapter for this port `TokenSource` yet, neither in Go

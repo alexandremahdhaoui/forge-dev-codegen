@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -190,7 +189,7 @@ func bothLanguagesLimitTheConcurrentCalls(t *testing.T, inGo, inRust *program) {
 		}
 
 		for _, number := range []string{"0", "-1", "4294967296"} {
-			command := exec.Command(p.bin, settings(limitOfThePlaces+number, "--health-addr="+programtest.FreeAddress(t))...)
+			command := p.command(t, limitOfThePlaces+number, "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			const want = "players: reading the parameter places_client_max_concurrent_calls: the number is not from 1 to 4294967295\n"

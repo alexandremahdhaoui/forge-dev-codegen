@@ -58,7 +58,38 @@ mod support {
             .expect("an event stream carries one data line")
     }
 {{ end }}
-{{- if .Rest }}
+    pub struct NothingRecorded;
+
+    impl {{ .Crate }}::controller::ObservabilityController for NothingRecorded {
+        fn begin(&self, _: &{{ .Crate }}::types::observability::ActiveRequest) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn end(&self, _: &{{ .Crate }}::types::observability::ActiveRequest) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn record(&self, _: &{{ .Crate }}::types::observability::Request) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn record_call(&self, _: &{{ .Crate }}::types::observability::Call) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn record_message(&self, _: &{{ .Crate }}::types::observability::Message) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+
+        fn count_sessions(&self, _: &{{ .Crate }}::types::observability::SessionsChanged) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
+    }
+
+    pub fn no_time() -> (std::time::SystemTime, std::time::Instant) {
+        (std::time::UNIX_EPOCH, std::time::Instant::now())
+    }
+{{ if .Rest }}
     pub async fn answer(router: axum::Router, request: axum::http::Request<axum::body::Body>) -> (u16, Option<String>, Vec<u8>) {
         let response = tower::ServiceExt::oneshot(router, request).await.expect("an answer");
         let status = response.status().as_u16();
@@ -222,15 +253,18 @@ async fn {{ .Name }}() {
 {{- end }}
 {{- end }}
 {{ if eq .Kind "rest" }}
-    let driver = {{ $driver }}::HttpDriver::new(
-        {{ $driver }}::HttpDriverConfig {
+    let driver = {{ $driver }}::HttpDriver::new({{ $driver }}::HttpDriverParts {
+        config: {{ $driver }}::HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 1,
         },
+        random_number: || 1,
+        now: support::no_time,
 {{- range .Controllers }}
-        {{ if .Login }}{{ .Ident }}{{ else }}std::sync::Arc::new({{ .Ident }}){{ end }},
+        {{ .Ident }}{{ if not .Login }}: std::sync::Arc::new({{ .Ident }}){{ end }},
 {{- end }}
-    );
+        observability_controller: std::sync::Arc::new(support::NothingRecorded),
+    });
 {{- with .Rest }}
     let request = axum::http::Request::builder()
         .method({{ quote .Method }})
@@ -270,12 +304,15 @@ async fn {{ .Name }}() {
 {{- end }}
 {{- end }}
 {{- else if eq .Kind "udp" }}
-    let driver = {{ $driver }}::UdpDriver::new(
-        {{ $driver }}::UdpDriverConfig::default(),
+    let driver = {{ $driver }}::UdpDriver::new({{ $driver }}::UdpDriverParts {
+        config: {{ $driver }}::UdpDriverConfig::default(),
+        random_number: || 1,
+        now: support::no_time,
 {{- range .Controllers }}
-        std::sync::Arc::new({{ .Ident }}),
+        {{ .Ident }}: std::sync::Arc::new({{ .Ident }}),
 {{- end }}
-    );
+        observability_controller: std::sync::Arc::new(support::NothingRecorded),
+    });
 {{- with .Datagram }}
 {{- $wire := .Messages }}
     let session_id = *b{{ quote .SessionID }};
@@ -300,15 +337,18 @@ async fn {{ .Name }}() {
 {{- end }}
 {{- end }}
 {{- else }}
-    let driver = {{ $driver }}::GrpcDriver::new(
-        {{ $driver }}::GrpcDriverConfig {
+    let driver = {{ $driver }}::GrpcDriver::new({{ $driver }}::GrpcDriverParts {
+        config: {{ $driver }}::GrpcDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 1,
         },
+        random_number: || 1,
+        now: support::no_time,
 {{- range .Controllers }}
-        std::sync::Arc::new({{ .Ident }}),
+        {{ .Ident }}: std::sync::Arc::new({{ .Ident }}),
 {{- end }}
-    );
+        observability_controller: std::sync::Arc::new(support::NothingRecorded),
+    });
 {{- with .Call }}
     let request = {{ .Request }};
     let answer: Result<{{ .Type }}, tonic::Status> = support::call_{{ .Cell }}(driver, {{ quote .Path }}, request).await;

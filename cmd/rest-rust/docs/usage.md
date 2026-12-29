@@ -56,12 +56,27 @@ four files into the cell.
 
 | File | Holds |
 |---|---|
-| `mod.rs` | `HttpDriver`, `HttpDriverConfig`, the router and one handler for each operation |
+| `mod.rs` | `HttpDriver`, `HttpDriverParts`, `HttpDriverConfig`, the router and one handler for each operation |
 | `zz_generated_connection.rs` | the connection that stays open until the method has ended |
 | `zz_generated_wire.rs` | one struct for each schema and the conversions to the types of the program |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
-`new` takes `HttpDriverConfig` and the controllers. `bind` opens the listener on
+`new` takes the struct `HttpDriverParts` with these fields:
+
+| Field | Content |
+|---|---|
+| `config` | `HttpDriverConfig` |
+| `random_number` | a function that returns a random number |
+| `now` | a function that reads the clock |
+| one field for each controller, such as `note_controller` | the controller |
+| `observability_controller` | the controller that records the metrics and traces |
+
+The list `metrics` in the cell manifest tells main that the struct has the two
+functions and the `ObservabilityController`. The random number creates the ids of a
+request, and the clock measures its duration. The guide of hexagonal-rust describes
+the metrics and traces under `Metrics and traces`.
+
+`bind` opens the listener on
 `config.addr`. `local_port` returns the port of the listener. `announce` prints
 `LISTENING <port>`. `serve` runs until the server stops. hexagonal-rust writes
 the main that calls these functions.
@@ -70,11 +85,10 @@ the main that calls these functions.
 server accepts no new connection, answers every open request and ends. The key
 `drains: true` in the cell manifest tells main that the driver has this function.
 
-`trace_with` takes a function that returns a random number. Each answer then
-carries the header `traceparent` of W3C Trace Context. The server keeps the trace
-id of the client and gives its answer a new span id. A request without a valid
-header starts a new trace. The key `traces: true` in the cell manifest tells main
-that the driver has this function.
+Each request gets a new request id with 16 characters. The answer carries the
+request id in the header `x-request-id`, which replaces the header `traceparent` in
+an answer. The server reads the trace id from the header `traceparent` of W3C Trace
+Context. A request without a valid `traceparent` starts a new trace.
 
 `wrap_with` takes a function that gets the `Router` of axum and returns another
 `Router`. Main uses the function for the key `injectErrors` in `wiring.yaml`, so a
@@ -435,6 +449,10 @@ An `enum` of the other program is a text in a message, so a new value of the oth
 program breaks no client.
 
 The configuration key `base_url` holds the address of the other program.
+
+A client that runs inside of a request sends the header `traceparent` with the trace
+id of this request, so one trace covers both programs. A client of a command sends no
+`traceparent`, and the other program starts a new trace.
 
 The client encodes each text of a path parameter, so an id with a slash reaches the
 right operation. The texts `.` and `..` have a meaning in a path, and the client

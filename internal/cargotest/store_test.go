@@ -689,6 +689,86 @@ func TestTheUnitOfAFailedCompilerRunIsNeverKept(t *testing.T) {
 	}
 }
 
+func TestALibraryThatCargoKeepsInOneDirectoryIsKeptAndLentInTheSameForm(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const needed = `{"deps":[[1,"needed",false,%d]]}`
+
+	place, name := t.TempDir(), needsOf("manifests", "check")
+	writeBelow(t, place, map[string]string{
+		"debug/build/near-lib/0000000000000001/fingerprint/lib-near_lib":               "0100000000000000",
+		"debug/build/near-lib/0000000000000001/fingerprint/lib-near_lib.json":          fmt.Sprintf(needed, 2),
+		"debug/build/near-lib/0000000000000001/out/libnear_lib-0000000000000001.rmeta": "near",
+		"debug/build/far/0000000000000002/fingerprint/run-build-script":                "0200000000000000",
+		"debug/build/far/0000000000000002/fingerprint/run-build-script.json":           "{}",
+		"debug/build/far/0000000000000002/run/root-output":                             "far",
+		"debug/build/sample/0000000000000009/fingerprint/lib-sample":                   "0900000000000000",
+		"debug/build/sample/0000000000000009/fingerprint/lib-sample.json":              fmt.Sprintf(needed, 1),
+		"debug/build/sample/0000000000000009/out/libsample-0000000000000009.rmeta":     "sample",
+	})
+
+	if err := shared.take(lockedCrate(t, "near-lib", "far"), place, name); err != nil {
+		t.Fatal(err)
+	}
+
+	needs, known, err := shared.needsOf(name)
+	if want := []string{"far-0000000000000002", "near-lib-0000000000000001"}; err != nil || !known || !slices.Equal(needs.Units["debug"], want) {
+		t.Fatalf("the command needs %v, want %v: %v", needs.Units, want, err)
+	}
+
+	next := t.TempDir()
+	for range 2 {
+		if err := shared.lend(next, needs); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if lent, err := NamesOfUnits(filepath.Join(next, "debug")); err != nil || !slices.Equal(lent, needs.Units["debug"]) {
+		t.Fatalf("the next test gets %v and %v", lent, err)
+	}
+
+	for file, want := range map[string]string{
+		"near-lib/0000000000000001/out/libnear_lib-0000000000000001.rmeta": "near",
+		"far/0000000000000002/run/root-output":                             "far",
+	} {
+		if content, err := os.ReadFile(filepath.Join(next, "debug", "build", file)); err != nil || string(content) != want {
+			t.Errorf("the next test gets %q in %s: %v", content, file, err)
+		}
+	}
+}
+
+func TestALibraryWhoseFingerprintStandsInAnUnknownPlaceIsAnErrorAndNoEmptyStore(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	place, root := t.TempDir(), lockedCrate(t, "near", "far")
+	compileInto(t, place, "debug", compiledUnit{name: "near", number: 1}.lentBy(shared))
+	writeBelow(t, place, map[string]string{"debug/build/near-0000000000000001/out/librust_out.rmeta": "written by a build script"})
+
+	if err := shared.take(root, place, needsOf("manifests", "check")); err != nil {
+		t.Fatalf("a command that compiled nothing fails: %v", err)
+	}
+
+	writeBelow(t, place, map[string]string{
+		"debug/units/far/0000000000000002/print":                        "0200000000000000",
+		"debug/units/far/0000000000000002/libfar-0000000000000002.rlib": "far",
+	})
+
+	const want = "libfar-0000000000000002.rlib, and its fingerprint stands neither in .fingerprint nor in build/NAME/HASH/fingerprint"
+	if err := shared.take(root, place, needsOf("manifests", "check")); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("the store gives %v, want %s", err, want)
+	}
+}
+
 func TestTheStoreStartsEmptyAgainAfterItPassedItsLimit(t *testing.T) {
 	t.Parallel()
 

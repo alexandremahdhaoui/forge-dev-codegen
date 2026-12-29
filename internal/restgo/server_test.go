@@ -97,9 +97,11 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 			t.Parallel()
 
 			programtest.Server{
-				Prefix:  "GAME",
-				Hold:    hold,
-				Command: func() *exec.Cmd { return exec.Command(built.bin, append(settings(), "--driver-players=false")...) },
+				Prefix: "GAME",
+				Hold:   hold,
+				Command: func() *exec.Cmd {
+					return built.command(t, "--driver-players=false")
+				},
 			}.Check(t)
 		})
 	}
@@ -126,7 +128,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 
 			var stderr strings.Builder
 
-			command := exec.Command(built.bin, append(settings("--health-addr="+programtest.FreeAddress(t)), test.words...)...)
+			command := built.command(t, append([]string{"--health-addr=" + programtest.FreeAddress(t)}, test.words...)...)
 			command.Stderr = &stderr
 
 			if err := command.Run(); err == nil || stderr.String() != test.want {
@@ -231,6 +233,14 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 		"a login with a limit of concurrent calls": {
 			goprogramtest.PolicyOfTheLogin, goprogramtest.PolicyOfTheLogin + "          maxConcurrentCalls: 5\n",
 			`adapter "google_verifier_jwks" of port "GoogleVerifier" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
+		},
+		"a server without a time limit for its metrics": {
+			"    default: observability_directory\n    adapters:\n      observability_collector:\n        adapterPolicy:\n          timeLimit: 5s\n", "    default: observability_directory\n",
+			`adapter "observability_collector" of port "Observability" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability.adapters.observability_collector.adapterPolicy`,
+		},
+		"a server with the time limit of its metrics in the old place": {
+			"    default: observability_directory\n", "    default: observability_directory\n    timeLimit: 5s\n",
+			`unknown key "timeLimit" below ports.Observability, write timeLimit below ports.Observability.adapters.observability_collector.adapterPolicy`,
 		},
 		"a client without a time limit": {
 			goprogramtest.PolicyOfThePlaces, "",

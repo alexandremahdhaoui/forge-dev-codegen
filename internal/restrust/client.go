@@ -255,6 +255,7 @@ use crate::port::token_source::TokenSource;
 use crate::types::event_stream;
 {{- end }}
 use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }}{{ $t }}{{ end -}} };
+use ` + wire.PathOfRequestIDs + `::RequestIds;
 
 mod zz_generated_wire;
 
@@ -403,6 +404,13 @@ fn with_query(url: String, pairs: Vec<(&str, String)>) -> String {
 }
 
 {{ end -}}
+fn with_trace(call: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    match RequestIds::current() {
+        Some(ids) => call.header("` + wire.TraceHeader + `", ids.trace_parent()),
+        None => call,
+    }
+}
+
 {{ .Repeated }}
 async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwest::Response, Failure<{{ $.Error }}>> {
     let response = request
@@ -618,6 +626,7 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if .Auth }}
         let call = call.bearer_auth(self.bearer(operation)?);
 {{- end }}
+        let call = with_trace(call);
 
         self.block(operation, repeated({{ .Pauses }}, call, reqwest::RequestBuilder::try_clone, |call| {
 {{- if .Stream }}

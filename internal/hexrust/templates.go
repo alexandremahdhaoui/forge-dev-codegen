@@ -181,6 +181,18 @@ fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
+
+fn now() -> (std::time::SystemTime, std::time::Instant) {
+    (std::time::SystemTime::now(), std::time::Instant::now())
+}
+
+fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>) {
+    let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
+
+    if let Err(error) = ended {
+        eprintln!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"));
+    }
+}
 {{ end }}
 {{- end -}}
 
@@ -296,20 +308,35 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
     let unfinished = running.clone();
 {{- end }}
-    let stopped = stop_after_a_signal({{ if .AnswersRequests }}move || log_requests(&unfinished){{ else }}|| {}{{ end }}).context("preparing the signals that stop {{ .Binary }}")?;
+{{- if .Traces }}
+    let observability = Arc::new(std::sync::Mutex::new(observability));
+    let last_data = observability.clone();
+{{- end }}
+    let stopped = stop_after_a_signal({{ if or .AnswersRequests .Traces }}move || {
+{{- if .AnswersRequests }}
+        log_requests(&unfinished);
+{{- end }}
+{{- if .Traces }}
+        close(&last_data);
+{{- end }}
+    }{{ else }}|| {}{{ end }}).context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledKey }} {
-        let mut {{ .Var }} = {{ .Type }}::new(
-            {{ .ConfigType }} {
+        let mut {{ .Var }} = {{ .Type }}::new({{ .Type }}Parts {
+            config: {{ .ConfigType }} {
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
 {{- end }}
             },
-{{- range .Controllers }}
-            {{ . }}.clone(),
+{{- if .Traces }}
+            random_number,
+            now,
 {{- end }}
-        );
+{{- range .Controllers }}
+            {{ . }}: {{ . }}.clone(),
+{{- end }}
+        });
 
         {{ .Var }}
             .bind()
@@ -325,9 +352,6 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if .AnswersRequests }}
         {{ .Var }}.list_running_in(running.clone());
-{{- end }}
-{{- if .Traces }}
-        {{ .Var }}.trace_with(random_number);
 {{- end }}
 {{- if and .Wraps $.Injects }}
 
@@ -362,8 +386,25 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     health.ready_until(stopped);
 {{- end }}
 
+{{- if .Traces }}
+
+    let mut result = Ok(());
+
+    while let Some(ended) = servers.join_next().await {
+        result = ended.context("joining a driver").and_then(|served| served);
+
+        if result.is_err() {
+            break;
+        }
+    }
+
+    tokio::task::block_in_place(|| close(&observability));
+    result?;
+{{- else }}
+
     while let Some(ended) = servers.join_next().await {
         ended.context("joining a driver")??;
     }
+{{- end }}
 {{ end -}}
 `))

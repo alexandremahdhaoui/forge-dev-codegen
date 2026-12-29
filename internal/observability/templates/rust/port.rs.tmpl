@@ -12,6 +12,12 @@ pub enum ObservabilityError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    #[error("writing the metric failed with {metric:?}, and writing the span failed too")]
+    MetricAndSpan {
+        metric: String,
+        #[source]
+        span: Box<ObservabilityError>,
+    },
 }
 
 #[cfg_attr(test, mockall::automock)]
