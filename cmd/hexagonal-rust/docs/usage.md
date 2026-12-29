@@ -853,6 +853,11 @@ of a person. A concrete function is the Rust code that does the work of one
 declared method.
 
 ```yaml
+types:
+  Typed:
+    text: string
+  Held:
+    isHeld: boolean
 controllers:
   Paste:
     ports:

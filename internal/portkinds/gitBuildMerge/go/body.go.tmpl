@@ -1,0 +1,81 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func gitBuildMerge(ctx context.Context, program, repository string, request runtypes.GitBuildMerge) (*runtypes.BuiltCommit, error) {
+	g, err := newGit(program, repository)
+	if err != nil {
+		return nil, err
+	}
+
+	ours, err := g.commit(ctx, request.Ours)
+	if err != nil {
+		return nil, err
+	}
+
+	theirs, err := g.commit(ctx, request.Theirs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, pair := range [][2]string{ {theirs, ours}, {ours, theirs} } {
+		isPart, err := g.holds(ctx, pair[0], pair[1])
+		if err != nil {
+			return nil, err
+		}
+
+		if isPart {
+			return g.built(ctx, pair[1])
+		}
+	}
+
+	tree, err := mergedTree(ctx, g, ours, theirs)
+	if err != nil {
+		return nil, err
+	}
+
+	commit, err := g.commitTree(ctx, tree, []string{ours, theirs}, request.Message, request.Sign)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.built(ctx, commit)
+}
+
+func mergedTree(ctx context.Context, g git, ours, theirs string) (string, error) {
+	answer, err := g.text(ctx, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return "", conflictIn(wordsBetweenZeros(ended.stdout), ours, theirs)
+	}
+
+	return strings.TrimRight(answer, "\x00"), err
+}
+
+func conflictIn(words []string, commits ...string) error {
+	names := []string{}
+
+	for _, word := range words[min(1, len(words)):] {
+		if end := strings.LastIndex(word, "~"); end >= 0 && slices.Contains(commits, word[end+1:]) {
+			word = word[:end]
+		}
+
+		names = append(names, texts.Quoted(strings.ToValidUTF8(word, "\uFFFD")))
+	}
+
+	return fmt.Errorf("the merge has a conflict in %s", strings.Join(slices.Compact(names), ", "))
+}
+{{ end -}}

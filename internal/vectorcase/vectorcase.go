@@ -24,12 +24,12 @@ import (
 	"strings"
 
 	document "gopkg.in/yaml.v3"
-	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const Path = "e2e/cases.yaml"
@@ -124,7 +124,7 @@ func Read(doc []byte, tool commands.Declaration) ([]Case, error) {
 }
 
 func (d Defaults) Read(doc []byte, tool commands.Declaration) ([]Case, error) {
-	raw, err := yaml.YAMLToJSONStrict(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the document: %w", err)
 	}
@@ -142,8 +142,8 @@ func (d Defaults) Read(doc []byte, tool commands.Declaration) ([]Case, error) {
 		return nil, err
 	}
 
-	var root document.Node
-	if err := document.Unmarshal(doc, &root); err != nil {
+	root, err := yaml12.Read(doc)
+	if err != nil {
 		return nil, fmt.Errorf("parsing the document: %w", err)
 	}
 

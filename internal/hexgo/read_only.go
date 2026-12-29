@@ -76,12 +76,19 @@ func (w *writer) readsOfFeed(view feedView) {
 func (w *writer) readsOfCommand(controller string) (readOnlyPort, bool) {
 	port := readOnlyPort{Port: controller + "Reads", Package: path.Base(runPlace), Place: runPlace, Imports: []string{w.packageOf(runTypes)}}
 
-	for _, function := range w.functions.GoReads(controller) {
+	readsDocuments := false
+
+	for _, function := range w.functions.GoReads(controller, w.typesPackage()) {
 		if commands.OnlyReads(function.Kind) {
 			port.Methods = append(port.Methods, readingMethod{Signature: function.Signature})
+			readsDocuments = readsDocuments || strings.Contains(function.Signature, w.typesPackage()+".")
 		} else {
 			port.IsWrapped = true
 		}
+	}
+
+	if readsDocuments {
+		port.Imports = append(port.Imports, w.packageOf(w.typesPlace()))
 	}
 
 	return port, len(port.Methods) > 0

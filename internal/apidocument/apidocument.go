@@ -24,6 +24,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 type Document struct {
@@ -79,8 +81,8 @@ func Read(path string) (Document, error) {
 		return Document{}, fmt.Errorf("reading the API document: %w", err)
 	}
 
-	var root yaml.Node
-	if err := yaml.Unmarshal(text, &root); err != nil {
+	root, err := yaml12.Read(text)
+	if err != nil {
 		return Document{}, fmt.Errorf("reading the API document %s: %w", path, err)
 	}
 

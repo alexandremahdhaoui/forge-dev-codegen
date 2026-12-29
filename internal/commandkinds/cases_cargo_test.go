@@ -61,8 +61,8 @@ func portOf(kind portkinds.Kind) portkinds.CommandPort {
 	return portkinds.CommandPort{Kind: kind.Kind, Settings: settings}
 }
 
-func resolve(table portkinds.Table, kinds ...portkinds.Kind) (portkinds.CommandPorts, error) {
-	ports, err := table.ResolveCommands(portkinds.Rust, cellOf(kinds...))
+func resolve(table portkinds.Table, language string, kinds ...portkinds.Kind) (portkinds.CommandPorts, error) {
+	ports, err := table.ResolveCommands(language, cellOf(kinds...))
 	if err != nil {
 		return portkinds.CommandPorts{}, err
 	}
@@ -266,7 +266,9 @@ func readCall(module string, kind portkinds.Kind, call portkinds.FunctionCall) s
 
 	out += "    let answer = result.unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"
 
-	return out + "    let shown = " + shownAnswers[kind.Answers] + ";\n    assert_eq!(sandbox.hidden(&shown), " + strconv.Quote(*call.Answers) + ");\n"
+	out += "    let shown = " + shownAnswers[kind.Answers] + ";\n    std::fs::write(sandbox.path(\"answer\"), &shown).expect(\"saving the answer\");\n"
+
+	return out + "    assert_eq!(sandbox.hidden(&shown), " + strconv.Quote(*call.Answers) + ");\n"
 }
 
 func refusal(expression, want string) string {
@@ -328,7 +330,7 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 	count := 0
 
 	for _, module := range slices.Sorted(maps.Keys(groups)) {
-		ports, err := resolve(table, groups[module]...)
+		ports, err := resolve(table, portkinds.Rust, groups[module]...)
 		if err != nil {
 			t.Fatalf("resolving %s: %v", module, err)
 		}
@@ -365,7 +367,9 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 	}
 
 	for file, place := range map[string]string{
+		"commits.rs":   "tests/commits.rs",
 		"documents.rs": "tests/documents.rs",
+		"programs.rs":  "tests/programs.rs",
 		"sandbox.rs":   "tests/support/sandbox.rs",
 		"steps.rs":     "src/steps.rs",
 	} {
@@ -404,7 +408,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedRustCode(t *testi
 
 	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "TMPDIR")...)
 
-	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--test", "documents", "--", "--test-threads=1")...)
+	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--test", "commits", "--test", "documents", "--test", "programs", "--", "--test-threads=1")...)
 	if want := fmt.Sprintf("test result: ok. %d passed", count); !strings.Contains(out, want) {
 		t.Fatalf("cargo never reported %q, so some cases did not run\n%s", want, out)
 	}

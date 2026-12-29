@@ -202,6 +202,17 @@ components:
           additionalProperties:
             type: string
             format: date
+        position:
+          $ref: "#/components/schemas/Position"
+    Position:
+      type: object
+      required:
+        - x
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
     Home:
       type: object
       required:

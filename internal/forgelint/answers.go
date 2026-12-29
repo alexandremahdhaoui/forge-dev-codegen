@@ -28,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/livecall"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -80,7 +81,7 @@ func liveStageOf(rootDir string, stage entry) (liveStage, error) {
 		Cases   string                       `json:"cases"`
 		Targets map[string]livecall.Declared `json:"targets"`
 	}
-	if err := yaml.Unmarshal(raw, &spec); err != nil {
+	if err := yaml12.Decode(raw, &spec); err != nil {
 		return liveStage{}, fmt.Errorf("reading spec: %w", err)
 	}
 

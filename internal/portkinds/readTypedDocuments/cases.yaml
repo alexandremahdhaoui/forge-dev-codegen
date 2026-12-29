@@ -29,7 +29,15 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0x1F\\nweight: 2\\nisPublic: true\\nowner:\\nenvironment:\\n  PORT: \"8080\"\\n' > directory/web.yaml"
       takes:
         path: ""
-      answers: "web.yaml Server(Server { environment: Some({\"PORT\": \"8080\"}), is_public: Some(true), kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(31), weight: Some(2.0) })"
+      answers: "web.yaml Server(Server { environment: Some({\"PORT\": \"8080\"}), is_public: Some(true), kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(31), position: None, weight: Some(2.0) })"
+- name: a property with the name y arrives under this name
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nposition:\\n  x: 3\\n  y: 5\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, position: Some(Position { x: 3, y: Some(5) }), weight: None })"
 - name: a number that is no whole number of ten keeps its value
   calls:
     - given:
@@ -37,7 +45,7 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0o17\\nweight: -.inf\\n---\\nkind: Server\\nmetadata:\\n  name: api\\nport: -7\\nweight: 0x10\\n' > directory/web.yaml"
       takes:
         path: ""
-      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(15), weight: Some(-inf) })\nweb.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"api\" }, owner: None, port: Some(-7), weight: Some(16.0) })"
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(15), position: None, weight: Some(-inf) })\nweb.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"api\" }, owner: None, port: Some(-7), position: None, weight: Some(16.0) })"
 - name: a hexadecimal number above 64 bits keeps its value
   calls:
     - given:
@@ -45,7 +53,7 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nweight: 0x100000000000000000000\\n' > directory/web.yaml"
       takes:
         path: ""
-      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, weight: Some(1.2089258196146292e24) })"
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, position: None, weight: Some(1.2089258196146292e24) })"
 - name: a number that is larger than every number of 64 bits is refused with its line
   calls:
     - given:
@@ -135,6 +143,130 @@
       takes:
         path: ""
       refuses: "SANDBOX/directory/web.yaml:4:7: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+- name: a whole number behind a tag is refused at the place of the number
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: !!int 9223372036854775808\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      refuses: "SANDBOX/directory/web.yaml:4:13: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+- name: a whole number that is too large is refused at its place whatever ends the lines
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf '# server\\rkind: Server\\nmetadata:\\n  name: web\\nport: 9223372036854775808\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      refuses: "SANDBOX/directory/web.yaml:5:7: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+    - given:
+        - "printf 'kind: Server\\rmetadata:\\r  name: web\\rport: 9223372036854775808\\r' > directory/web.yaml"
+      takes:
+        path: ""
+      refuses: "SANDBOX/directory/web.yaml:4:7: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+    - given:
+        - "printf '\\357\\273\\277kind: Server\\r\\nmetadata:\\r\\n  name: web\\r\\nport: 9223372036854775808\\r\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      refuses: "SANDBOX/directory/web.yaml:4:7: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+- name: a whole number that is too large is refused at its place on the line after its anchor
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: &port # number\\n\\n  # of the port\\n  9223372036854775808\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      refuses: "SANDBOX/directory/web.yaml:7:3: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+- name: a name that stands twice in one file is refused with the line of the second one
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nenvironment:\\n  PORT: \"1\"\\n  PORT: \"2\"\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      refuses: "invalid resource files:\nSANDBOX/directory/web.yaml:6:3: duplicate key \"PORT\""
+- name: two files may define the same name
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Resolver\\nmetadata:\\n  name: one\\nspec:\\n  type: plain\\n  defines: morning\\n' > directory/one.yaml"
+        - "cp directory/one.yaml directory/two.yaml"
+      takes:
+        path: ""
+      answers: "one.yaml Resolver(Resolver { kind: \"Resolver\", metadata: Metadata { labels: None, name: \"one\" }, spec: Plain(PlainResolver { defines: Some(\"morning\"), follows: None, type: \"plain\" }) })\ntwo.yaml Resolver(Resolver { kind: \"Resolver\", metadata: Metadata { labels: None, name: \"one\" }, spec: Plain(PlainResolver { defines: Some(\"morning\"), follows: None, type: \"plain\" }) })"
+- name: the files arrive in the order of the parts of their paths
+  calls:
+    - given:
+        - "mkdir -p directory/one"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: []\\n' > directory/one/laptop.yaml"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: phone\\nrefs: []\\n' > directory/one-more.yaml"
+      takes:
+        path: ""
+      answers: "one/laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [] })\none-more.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"phone\" }, refs: [] })"
+- name: an alias in a file has the value of its anchor
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata: &head\\n  name: laptop\\nrefs:\\n  - *head\\n' > directory/laptop.yaml"
+      takes:
+        path: ""
+      answers: "laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [Metadata { labels: None, name: \"laptop\" }] })"
+- name: a hidden file without a name before its ending is ignored
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'no resource' > directory/.yaml"
+      takes:
+        path: ""
+      answers: ""
+- name: a very large file arrives like a small one
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: []\\n' > directory/laptop.yaml"
+        - "yes '# a comment that makes the file large' | head -n 500000 >> directory/laptop.yaml"
+      takes:
+        path: ""
+      answers: "laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [] })"
+- name: a file with more than 128 lists inside of each other is refused
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf '%0200d' 0 | sed 's/0/[/g' > open"
+        - "printf '%0200d' 0 | sed 's/0/]/g' > close"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: %s%s\\n' \"$(cat open)\" \"$(cat close)\" > directory/laptop.yaml"
+      takes:
+        path: ""
+      refuses: "objects and lists are nested too deeply, the maximum is 128 levels"
+- name: a small file whose aliases give more than 100000 values is refused
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'a: &a [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\\n' > directory/laptop.yaml"
+        - "printf 'd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\\ne: [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]\\n' >> directory/laptop.yaml"
+      takes:
+        path: ""
+      refuses: "the aliases in this file expand to more than 100000 values"
+- name: a file or a directory that the user cannot read is refused with the reason of the system
+  calls:
+    - given:
+        - "mkdir -p directory/deep"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: []\\n' > directory/deep/laptop.yaml"
+        - "chmod 0 directory/deep/laptop.yaml"
+      takes:
+        path: ""
+      refuses: "opening SANDBOX/directory/deep/laptop.yaml: Permission denied (os error 13)"
+    - given:
+        - "chmod 0600 directory/deep/laptop.yaml"
+        - "chmod 0 directory/deep"
+      takes:
+        path: ""
+      refuses: "listing the directory SANDBOX/directory/deep: Permission denied (os error 13)"
+    - given:
+        - "chmod 0700 directory/deep"
+      takes:
+        path: deep
+      answers: "deep/laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [] })"
 - name: an unknown kind is refused with the kinds of the schema
   calls:
     - given:
@@ -165,7 +297,15 @@
       takes:
         path: ""
       refuses: "SANDBOX/directory/empty.yaml:1:1: missing required key \"kind\""
-- name: a broken file is refused with its line beside the mistakes of the other files
+- name: a value that starts with a reserved character is refused with its line
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: @laptop\\nrefs: []\\n' > directory/broken.yaml"
+      takes:
+        path: ""
+      refuses: "invalid resource files:\nSANDBOX/directory/broken.yaml:3:"
+- name: a broken file is refused beside the mistakes of the other files
   calls:
     - given:
         - "mkdir directory"
@@ -173,7 +313,7 @@
         - "printf 'kind: Profile\\nmetadata:\\n  name: Laptop\\nrefs: []\\n' > directory/laptop.yaml"
       takes:
         path: ""
-      refuses: "SANDBOX/directory/broken.yaml:3:"
+      refuses: "SANDBOX/directory/broken.yaml:"
     - takes:
         path: ""
       refuses: "SANDBOX/directory/laptop.yaml:3:9: \"Laptop\" does not match the pattern ^[a-z][a-z0-9-]*$"

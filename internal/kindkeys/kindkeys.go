@@ -24,6 +24,8 @@ import (
 	"testing/fstest"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const Refused = "refused: "
@@ -132,7 +134,7 @@ func checkThatEachKeyOfAFileMatters(t *testing.T, kinds fs.FS, name, file string
 	t.Helper()
 
 	var document interface{}
-	if err := yaml.Unmarshal(data, &document); err != nil {
+	if err := yaml12.Decode(data, &document); err != nil {
 		t.Fatalf("reading %s: %v", file, err)
 	}
 

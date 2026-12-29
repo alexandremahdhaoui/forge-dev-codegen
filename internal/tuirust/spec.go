@@ -22,10 +22,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -54,7 +53,7 @@ type spec struct {
 }
 
 func parseSpec(doc []byte) (spec, error) {
-	raw, err := yaml.YAMLToJSONStrict(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}

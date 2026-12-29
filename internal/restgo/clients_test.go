@@ -301,7 +301,7 @@ func casesOfFakeServers() map[string]fakeCase {
 		"a slow server":                           {find.within(shortLimit), time.Second, []string{silence}},
 		"a slow answer":                           {find.within(shortLimit), time.Second, []string{found}},
 		"a slow body":                             {find.within(shortLimit), time.Second / 10, []string{half + silence + silence + silence + silence + silence + silence}},
-		"slow answers that all repeat":            {find.within(shortLimit), 300 * time.Millisecond, []string{busy}},
+		"slow answers that all repeat":            {find.within(10 * shortLimit), 3 * time.Second, []string{busy}},
 		"a slow server for a write":               {write.within(shortLimit), time.Second, []string{found}},
 		"a slow server for a stream":              {watch.within(shortLimit), time.Second, []string{stream}},
 		"a stream that is longer than the limit":  {watch.within(limitOfALongStream), limitOfALongStream / 2, []string{stream + silence + silence + silence + silence + "data: {\"id\":\"late\",\"tone\":\"calm\"}\n\n"}},
@@ -345,7 +345,7 @@ func casesOfFakeServers() map[string]fakeCase {
 		unusual.answers = append(unusual.answers, answer("200 OK", body))
 	}
 
-	for _, body := range []string{`{"type":"runtime"}`, `{"type":1,"message":"m"}`, "\xff\xe4 text", `{"type":"semantic","message":"m\n\"","other":[1]}`} {
+	for _, body := range []string{`{"type":"runtime"}`, `{"type":1,"message":"m"}`, "\xff\xe4 text", "{\"type\":\"semantic\",\"message\":\"a\xffb\"}", `{"type":"semantic","message":"m\n\"","other":[1]}`} {
 		unusual.answers = append(unusual.answers, answer("404 Not Found", body))
 	}
 
@@ -381,6 +381,10 @@ func compareTheClientsWithFakeServers(t *testing.T, inGo, inRust *program) {
 			for _, client := range []*program{inGo, inRust} {
 				server, started := startFake(t, test.pause, test.answers...), time.Now()
 				told[client] = client.ask(t, server.url, test.call) + server.requests()
+
+				if strings.Contains(told[client], "\uFFFD") {
+					t.Errorf("the %s client replaces bytes that are not valid UTF-8\n%s", client.language, told[client])
+				}
 
 				if waited := time.Since(started); strings.Contains(told[client], "timeLimit") && waited < test.call.limit {
 					t.Errorf("the %s client waits only %s", client.language, waited)

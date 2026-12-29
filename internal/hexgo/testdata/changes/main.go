@@ -31,6 +31,7 @@ const secret = "typed-secret"
 type fixed struct {
 	name          string
 	before, after *runtypes.FileContent
+	fromHistory   bool
 }
 
 func failed(kept string) error {
@@ -64,7 +65,7 @@ func (f fixed) Check(context.Context, desktypes.Draft) (changescontroller.Checke
 
 func (f fixed) Show() []runtypes.ShownChange {
 	announcement := runtypes.Announcement{Text: "line 14 gets lost: a\tb\x1b[31m"}.Shown()
-	change := runtypes.ShownChange{Action: "change", Target: "a.txt", Before: f.before, After: f.after}
+	change := runtypes.ShownChange{Action: "change", Target: "a.txt", Before: f.before, After: f.after, FromHistory: f.fromHistory}
 
 	switch f.name {
 	case "only an announcement":
@@ -117,7 +118,7 @@ func screenOf(name string) *clidriver.Screen {
 
 func run(words []string) error {
 	ctx := context.Background()
-	f := fixed{name: words[1], before: contentOf(words, 2), after: contentOf(words, 3)}
+	f := fixed{name: words[1], before: contentOf(words, 2), after: contentOf(words, 3), fromHistory: len(words) > 4 && words[4] == "history"}
 	changes := clidriver.NewDriverOfChanges[desktypes.Draft](f, f, screenOf(f.name))
 
 	switch words[0] {

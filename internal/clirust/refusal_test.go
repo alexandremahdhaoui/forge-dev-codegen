@@ -221,7 +221,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"an unknown key of a command":               {"description: Print a greeting", "description: Print a greeting\n    alias: hi", `command "greet": unknown key "alias", ` + commandKeys},
 		"an unknown key of a parameter":             {"default: world", "default: world\n    x-flag: who", `parameter "name": unknown key "x-flag", ` + parameterKeys},
 		"a key without a value":                     {"description: Print a greeting", "description:", `command "greet": key "description" has no value`},
-		"a key that appears twice":                  {"commands:\n", "commands: {}\ncommands:\n", `key "commands" already set`},
+		"a key that appears twice":                  {"commands:\n", "commands: {}\ncommands:\n", `mapping key "commands" already defined at line`},
 		"no command":                                {"commands:\n  greet:\n    description: Print a greeting\n" + lists + greets, "commands: {}\n", "commands is empty, a tool has at least one command"},
 		"an unknown parameter name":                 {lists, lists + "      - nam\n", `command "greet": it lists the parameter "nam", the parameters are homeDir, name`},
 		"a parameter listed twice":                  {lists, lists + "      - name\n", `command "greet": it lists the parameter "name" twice`},

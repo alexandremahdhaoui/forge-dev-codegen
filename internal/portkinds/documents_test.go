@@ -162,9 +162,27 @@ func TestAPlainBraceInAPatternIsRefusedAndEveryOtherBraceIsAccepted(t *testing.T
 }
 
 func TestAPortWhoseSchemaNobodyReadGivesNoFile(t *testing.T) {
-	_, err := portsOfDocuments(t, "Menu").RustFiles(sampleHeader, "crate::")
-	if err == nil || err.Error() != "the schema Menu of a port is not read yet" {
-		t.Fatalf("want a refusal, got %v", err)
+	_, inRust := portsOfDocuments(t, "Menu").RustFiles(sampleHeader, "crate::")
+	_, inGo := portsOfDocuments(t, "Menu").GoFiles(GoProgram{Header: sampleHeader})
+
+	for language, err := range map[string]error{Rust: inRust, Go: inGo} {
+		if err == nil || err.Error() != "the schema Menu of a port is not read yet" {
+			t.Errorf("want a refusal in %s, got %v", language, err)
+		}
+	}
+}
+
+func TestTwoPropertiesWithOneNameInGoAreRefused(t *testing.T) {
+	document := strings.Replace(menus, "        minutes:\n", "        time_1:\n          type: integer\n        time1:\n", 1)
+
+	ports, err := portsOfDocuments(t, "Menu").Described([]byte(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = ports.GoFiles(GoProgram{Header: sampleHeader})
+	if want := `the schema Dish of a port: the properties "time1" and "time_1" both have the name Time1 in Go`; err == nil || err.Error() != want {
+		t.Errorf("got  %v\nwant %s", err, want)
 	}
 }
 

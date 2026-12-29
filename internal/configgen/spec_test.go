@@ -119,6 +119,40 @@ shutdown_timeout:
 	}
 }
 
+func TestAWordOfYAML11IsAKeyAnEnumAndADefault(t *testing.T) {
+	keys := keysOf(t, specOf(`
+y:
+  type: string
+  enum:
+    - yes
+    - no
+    - off
+  default: off
+mode:
+  type: string
+  default: 0b11
+days:
+  type: array
+  items:
+    type: string
+  default:
+    - on
+    - 2026-12-29
+`), "demo")
+
+	if k := keys["y"]; k.Default != "off" || !reflect.DeepEqual(k.Values, []string{"yes", "no", "off"}) {
+		t.Errorf("the key y is %+v", k)
+	}
+
+	if k := keys["mode"]; k.Default != "0b11" {
+		t.Errorf("the key mode is %+v", k)
+	}
+
+	if k := keys["days"]; !reflect.DeepEqual(k.DefaultList, []string{"on", "2026-12-29"}) {
+		t.Errorf("the key days is %+v", k)
+	}
+}
+
 func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 	for _, tc := range []struct {
 		name string

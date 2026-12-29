@@ -1,0 +1,264 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
+	"github.com/alexandremahdhaoui/forge/pkg/documenttypes"
+	"gopkg.in/yaml.v3"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func readTypedDocuments[T any](_ context.Context, directory, schema string, read reader[T], request runtypes.ReadTypedDocuments) ([]runtypes.TypedDocument[T], error) {
+	root := directory
+
+	if request.Path != "" {
+		first, err := newPlace(directory, request.Path)
+		if err != nil {
+			return nil, err
+		}
+
+		root = first.path()
+	}
+
+	names, err := yamlFilesBelow(root, directory)
+	if err != nil {
+		return nil, err
+	}
+
+	described := documentcontroller.ReadDocument("openapi", openAPI)
+	files, paths, findings := []documenttypes.Source{}, []string{}, []documenttypes.Finding{}
+
+	for _, name := range names {
+		file, finding, err := yamlFile(root, name)
+
+		switch {
+		case err != nil:
+			return nil, err
+		case finding != nil:
+			findings = append(findings, *finding)
+		default:
+			file.Document, file.Schema = described, schema
+			files, paths = append(files, file), append(paths, filepath.Join(request.Path, name))
+		}
+	}
+
+	if err := refuseWrongFiles(schema, append(findings, documentcontroller.Check(files, nil)...)); err != nil {
+		return nil, err
+	}
+
+	documents, findings := []runtypes.TypedDocument[T]{}, []documenttypes.Finding{}
+
+	for i, file := range files {
+		roots, err := documentsIn(file)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, root := range roots {
+			document, err := read(root)
+			if wrong, isWrong := errors.AsType[*wrongValue](err); isWrong {
+				findings = append(findings, findingOf(file, *wrong))
+			}
+
+			documents = append(documents, runtypes.TypedDocument[T]{Path: paths[i], Text: file.Text, Document: document})
+		}
+	}
+
+	if err := refuseWrongFiles(schema, findings); err != nil {
+		return nil, err
+	}
+
+	return documents, nil
+}
+
+func yamlFilesBelow(root, mayBeMissing string) ([]string, error) {
+	directories, files := []string{""}, []string{}
+
+	for len(directories) > 0 {
+		below := directories[0]
+		directories = directories[1:]
+
+		entries, err := entriesOf(root, below, mayBeMissing)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, entry := range entries {
+			name := filepath.Join(below, entry.Name())
+
+			switch {
+			case entry.IsDir():
+				directories = append(directories, name)
+			case isYAML(entry.Name()) || leadsToADirectory(root, name, entry):
+				files = append(files, name)
+			}
+		}
+	}
+
+	slices.SortFunc(files, func(one, two string) int {
+		return slices.Compare(strings.Split(one, "/"), strings.Split(two, "/"))
+	})
+
+	return files, nil
+}
+
+func entriesOf(root, below, mayBeMissing string) ([]fs.DirEntry, error) {
+	listed := filepath.Join(root, below)
+
+	entries, err := os.ReadDir(listed)
+
+	switch {
+	case err == nil:
+		return entries, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("listing the directory %s: %w", texts.Quoted(listed), reasonOf(err))
+	case below != "":
+		return nil, disappeared(texts.Quoted(listed))
+	case listed == filepath.Clean(mayBeMissing):
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("the directory %s does not exist, add the directory and start the command again", texts.Quoted(listed))
+	}
+}
+
+func isYAML(name string) bool {
+	ending := filepath.Ext(name)
+
+	return name != ending && (ending == ".yaml" || ending == ".yml")
+}
+
+func leadsToADirectory(root, name string, entry fs.DirEntry) bool {
+	if entry.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+
+	facts, err := os.Stat(filepath.Join(root, name))
+
+	return err == nil && facts.IsDir()
+}
+
+func disappeared(place string) error {
+	return fmt.Errorf("%s disappeared while the command read the directory, start the command again", place)
+}
+
+func yamlFile(root, name string) (documenttypes.Source, *documenttypes.Finding, error) {
+	if !utf8.ValidString(name) {
+		return documenttypes.Source{}, nil, fmt.Errorf(`the name of "%s" is not written in UTF-8, rename the file and start the command again`, texts.Escape(filepath.Join(root, name)))
+	}
+
+	target, err := newPlace(root, name)
+	if err != nil {
+		return documenttypes.Source{}, nil, err
+	}
+
+	seen, err := look(target)
+
+	switch {
+	case err != nil:
+		return documenttypes.Source{}, nil, err
+	case !seen.exists:
+		return documenttypes.Source{}, nil, disappeared(target.String())
+	case seen.content == nil:
+		return documenttypes.Source{}, nil, inTheWay(target, seen.kind, "file")
+	}
+
+	text := string(seen.content.Content)
+	if before := beforeAnotherEncoding(text); before != text {
+		line := strings.Count(before, "\n")
+		column := utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+
+		return documenttypes.Source{}, &documenttypes.Finding{
+			Path: target.path(), Line: line + 1, Column: column + 1,
+			Rule: "encoding", Message: "the text is not written in UTF-8, save the file in UTF-8",
+		}, nil
+	}
+
+	return documenttypes.Source{Path: target.path(), Text: text}, nil, nil
+}
+
+func beforeAnotherEncoding(text string) string {
+	for at, letter := range text {
+		if letter == utf8.RuneError && !strings.HasPrefix(text[at:], string(utf8.RuneError)) {
+			return text[:at]
+		}
+	}
+
+	return text
+}
+
+func documentsIn(file documenttypes.Source) ([]*yaml.Node, error) {
+	decoder := yaml.NewDecoder(strings.NewReader(file.Text))
+	roots := []*yaml.Node{}
+
+	for {
+		var document yaml.Node
+
+		err := decoder.Decode(&document)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", texts.Quoted(file.Path), err)
+		}
+
+		if root := followed(document.Content[0]); !isNull(root) {
+			roots = append(roots, root)
+		}
+	}
+
+	if len(roots) == 0 {
+		roots = append(roots, &yaml.Node{Kind: yaml.MappingNode})
+	}
+
+	return roots, nil
+}
+
+var (
+	lineBreak    = regexp.MustCompile(`\r\n|\r|\n`)
+	beforeAValue = regexp.MustCompile(`^([&!]\S*|\s+|#.*)*`)
+)
+
+func findingOf(file documenttypes.Source, wrong wrongValue) documenttypes.Finding {
+	lines := lineBreak.Split(strings.TrimPrefix(file.Text, "\uFEFF"), -1)[wrong.line-1:]
+	lines[0] = string([]rune(lines[0])[wrong.column-1:])
+
+	line, column := wrong.line, wrong.column
+
+	before := beforeAValue.FindString(strings.Join(lines, "\n"))
+	if last := strings.LastIndex(before, "\n"); last >= 0 {
+		line, column, before = line+strings.Count(before, "\n"), 1, before[last+1:]
+	}
+
+	return documenttypes.Finding{
+		Path: file.Path, Line: line, Column: column + utf8.RuneCountInString(before),
+		Rule: documenttypes.RuleWrongType, Message: wrong.message,
+	}
+}
+
+func refuseWrongFiles(schema string, findings []documenttypes.Finding) error {
+	if len(findings) == 0 {
+		return nil
+	}
+
+	refusal := documentcontroller.Refusal{Findings: documentcontroller.Sorted(findings)}
+
+	return fmt.Errorf("invalid %s files:\n%w", strings.ToLower(schema), &refusal)
+}
+{{ end -}}

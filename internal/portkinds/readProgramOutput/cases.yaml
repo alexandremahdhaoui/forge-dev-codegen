@@ -87,6 +87,15 @@
         arguments: []
         environment: {}
       refuses: "SANDBOX/program ended with signal: 9 (SIGKILL)"
+- name: a program that the system cannot start is reported with the reason of the system
+  calls:
+    - given:
+        - "printf '#!/nowhere/sh\n' > program"
+        - "chmod +x program"
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "starting SANDBOX/program: No such file or directory (os error 2)"
 - name: a program that is missing or that nobody may start is refused
   calls:
     - takes:

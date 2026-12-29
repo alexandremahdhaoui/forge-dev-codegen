@@ -135,7 +135,8 @@ func TestAMethodThatOnlyReadsReadsADirectoryAndCannotOpenAnEditorOrFetchABranch(
 		refusedByTheCompiler(t, root, "ports.Reads."+function+" undefined")
 	}
 
-	goprogramtest.Write(t, root, note, strings.Replace(written, "return desktypes.NewNoteIsEmpty(input.Title)", "_ = ports.Reads.EditFileInNoteDir\n\t\t_ = ports.Reads.GitFetchInNoteDir\n\n\t\treturn desktypes.NewNoteIsEmpty(input.Title)", 1))
+	goprogramtest.Write(t, root, note, written)
+	goprogramtest.Change(t, root, note, "return desktypes.NewNoteIsEmpty(input.Title)", "_ = ports.Reads.EditFileInNoteDir\n\t\t_ = ports.Reads.GitFetchInNoteDir\n\n\t\treturn desktypes.NewNoteIsEmpty(input.Title)")
 	goprogramtest.Go(t, root, "build", "./...")
 }
 

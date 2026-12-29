@@ -304,12 +304,20 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		compared.check(t, "the stream", firstEvents(t, inGo), firstEvents(t, inRust))
 
 		for _, p := range []*program{inGo, inRust} {
+			const position = `"position":{"x":3,"y":5}`
+
+			answer := send(t, p.players, request("PUT", player, `{"alias":"Linus","homes":[],`+position+`}`))
+			if !strings.Contains(strings.ReplaceAll(answer, `\"`, `"`), position) {
+				t.Errorf("the controller in %s does not get %s: %s", p.language, position, answer)
+			}
+
 			if missing := missingNotesOfClientsThatLeft(t, p); missing != "" {
 				t.Errorf("%s does not save the notes of clients that left: %s", p.language, missing)
 			}
 		}
 	})
 
+	t.Run("the form of every error", func(t *testing.T) { checkTheFormOfEveryError(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })

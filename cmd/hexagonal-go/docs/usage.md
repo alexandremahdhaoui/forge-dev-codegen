@@ -317,14 +317,22 @@ A port kind is an adapter that the generator writes completely.
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
 | `readFiles` | `directory` | reads every file below the path with its path, its mode and its content |
+| `readTypedDocuments` | `directory`, `schema` | reads every YAML file below the path, checks each file against a schema and returns structs |
 | `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `directory` | removes one file that the program wrote |
 | `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
+| `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
+| `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
+| `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
+| `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
+| `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
+| `gitPush` | `program`, `repository` | pushes one commit to a branch of a remote, after the files are written |
 | `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
@@ -449,23 +457,167 @@ the error lists the files of this owner.
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
 
+`gitClone` does nothing when `Path` already exists. The clone gets a hidden name until
+git is ready, so a stopped command never leaves a part of a repository. A complete
+clone stays when a later change of the same run fails. The port refuses an address
+with a password, because the list of changes shows the address. After Ctrl-C or
+SIGTERM git gets 10 seconds to end.
+
+`gitBuildCommit` returns the hash of the new commit and all its files. `Content` is
+either the working directory or some paths of an old commit. The port answers the
+parent when the content does not change. The port refuses a repository with an open
+merge, rebase, cherry-pick, revert or `git am`, and a changed file with the marks
+`<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
+
+```go
+built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommit{
+	Parent:  "HEAD",
+	Content: runtypes.CommitContent{WorkingDirectory: true},
+	Message: "Save the settings",
+})
+```
+
+`gitBuildMerge` joins the commits `Ours` and `Theirs` and returns the merged commit
+like `gitBuildCommit`. The port answers the newer commit when it already contains the
+other one. A conflict is an error that names each file with a conflict, and the
+working directory stays without marks.
+
+`gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
+that the working files show, and the port refuses a file with another content. The
+commit `To` must contain the commit of the branch, so no commit gets lost. The list
+of changes shows each file, the branch and each staged version that gets lost. A
+stopped run moves the branch, the index and the files back together. A commit that a
+person made in the meantime always stays.
+
+A run tries each `gitPush`, also after another push failed, and the error names each
+failure. A `runProgram` after a failed push does not start and stops the run. A failed
+`runProgram` stops the run too. The error lists each change that did not start.
+
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
 every new commit needs a signature of one of these keys. The error names the first
-commit without an allowed signature. After Ctrl-C or SIGTERM git gets 10 seconds to end.
+commit without an allowed signature. Pass the returned hash to the next call, because the
+branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
+seconds to end.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the
 request to end lives up to 10 seconds longer.
 
+`readCronTable` returns an empty table for a user without a cron table.
+`writeCronTable` gets this table as `Known` and refuses a table that somebody changed
+in the meantime. A stopped run brings the old table back, and an edit that a person
+made after the stop stays. Each table must end with a line break.
+
 `readProgramOutput` starts the program at once, and no list of changes shows the
 start. An exit code above 0 is an answer and no error. The port stops the program
 after 10 seconds or after 10000000 bytes of one output, and answers an error.
 
-The kinds for files and programs need the library `golang.org/x/sys`, and
+The kinds for files and programs need the library `golang.org/x/sys`,
+`readTypedDocuments` also needs `github.com/alexandremahdhaoui/forge`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
-needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
+needs `gopkg.in/yaml.v3` for its config file. The generator names every missing
 library of a port kind.
+
+### Typed documents
+
+The kind `readTypedDocuments` gives a controller the content of YAML files as Go
+structs. The kind reads every file below a directory whose name ends with `.yaml`
+or `.yml`. The kind refuses all wrong files together, before the controller gets a
+value. A schema is the description of one kind of file in an OpenAPI document.
+`openapi.specPath` in the `forge-dev.yaml` of the root names the document.
+
+```yaml
+openapi:
+  specPath: ./media.yaml
+```
+
+```yaml
+settings:
+  shelfDir:
+    type: string
+    format: directory
+    description: Directory of the books and films
+types:
+  Place:
+    path: string
+  FileOfAMedium:
+    path: string
+controllers:
+  Library:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: shelfDir
+          schema: Medium
+    methods:
+      listFiles:
+        input: Place
+        answer:
+          list: FileOfAMedium
+```
+
+The controller calls
+`ports.Reads.ReadTypedDocumentsInShelfDir(ctx, runtypes.ReadTypedDocuments{Path: input.Path})`.
+`Path` is a directory below `shelfDir`, and an empty `Path` reads all files. The
+answer is a list in the order of the paths. Each entry has the fields `Path`, `Text`
+and `Document`. A file with several YAML documents gives one entry for each document.
+A missing `shelfDir` gives an empty list, because a new program has no files yet.
+
+The generator writes one struct for each object of the schema into the package of
+the types.
+
+| Schema | Go |
+|---|---|
+| `type: string`, also with `enum` and `pattern` | `string` |
+| `type: integer`, `type: number`, `type: boolean` | `int64`, `float64`, `bool` |
+| `type: array` with `items` | a slice |
+| `type: object` with a schema in `additionalProperties` | a map with `string` keys |
+| an object with `properties`, also joined with `allOf` | a struct |
+| `oneOf` with `discriminator` | a struct with one pointer for each choice |
+| a property that `required` does not name, or a value with `nullable: true` | a pointer |
+
+Exactly one pointer of a `oneOf` is set, for example `Book` or `Film` in a `Medium`.
+
+A method can answer the schema that a port of its controller reads. A command can
+then print the content of the files, and nobody describes the fields a second time
+below `types`. A command with a `oneOf` as its answer needs `formatting`.
+
+```yaml
+controllers:
+  Library:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: shelfDir
+          schema: Medium
+    methods:
+      listMedia:
+        input: Place
+        answer:
+          list: Medium
+```
+
+The library `documentcontroller` of forge checks the files. Go and Rust name the same
+mistakes with the same words, except in a text that is not YAML. The message for such
+a text comes from the YAML library of the language, and the line in Go can be too small.
+
+```text
+invalid medium files:
+/home/ada/shelf/june.yaml:2:1: unknown key "titel", did you mean "title"?
+/home/ada/shelf/june.yaml:4:8: expected a string but found 8080, add quotes: "8080"
+```
+
+The YAML libraries of Go and Rust read a few rare texts differently. Go refuses the
+line `%YAML 1.2` and an emoji that is written as two `\u` codes, and Rust accepts both.
+Rust refuses an alias to an anchor of an earlier document in the same file and a byte
+order mark as a value, and Go accepts both. A message about a wrong value with a tab
+shows the tab in Go and `\t` in Rust.
+
+The kind also refuses a file that the user cannot read, a file that is not written
+in UTF-8, and a symlink that has the name of a YAML file or leads to a directory. A
+file has no limit for its size. A file is refused when more than 128 lists and
+objects stand inside of each other, or when its aliases give more than 100000 values.
 
 ## Tools of another program
 

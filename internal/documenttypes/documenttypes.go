@@ -23,10 +23,9 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -148,7 +147,7 @@ func unreadable(err error) error {
 }
 
 func Read(document []byte, name string) ([]Type, error) {
-	raw, err := yaml.YAMLToJSONStrict(document)
+	raw, err := yaml12.ToJSON(document)
 	if err != nil {
 		return nil, unreadable(err)
 	}

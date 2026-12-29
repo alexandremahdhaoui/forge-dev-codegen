@@ -25,7 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
-	"sigs.k8s.io/yaml"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 type Finding struct {
@@ -67,7 +67,7 @@ func Check(opts Options) ([]Finding, error) {
 	}
 
 	var cfg forgeConfig
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+	if err := yaml12.Decode(raw, &cfg); err != nil {
 		return nil, fmt.Errorf("parsing %q: %w", forgeYAMLPath, err)
 	}
 

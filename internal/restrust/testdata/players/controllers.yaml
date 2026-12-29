@@ -67,6 +67,12 @@ types:
     badges:
       optional:
         map: string
+    position:
+      optional: Position
+  Position:
+    x: integer
+    y:
+      optional: integer
   PutPlayer:
     tag: string
     lang:
@@ -105,6 +111,8 @@ types:
     badges:
       optional:
         map: string
+    position:
+      optional: Position
     alias: string
     part:
       optional: string

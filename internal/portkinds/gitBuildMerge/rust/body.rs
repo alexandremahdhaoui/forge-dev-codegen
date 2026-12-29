@@ -21,12 +21,12 @@ pub fn read(program: &Path, repository: &Path, request: &GitBuildMerge) -> Resul
     if git.holds(&ours, &theirs)? {
         return built(&git, theirs);
     }
-    let tree = merged_tree(&git, &ours, &theirs)?;
+    let tree = merged_tree(&git, program, &ours, &theirs)?;
     let commit = git.commit_tree(&tree, &[&ours, &theirs], &request.message, request.sign)?;
     built(&git, commit)
 }
 
-fn merged_tree(git: &Git, ours: &str, theirs: &str) -> Result<String, Cause> {
+fn merged_tree(git: &Git, program: &Path, ours: &str, theirs: &str) -> Result<String, Cause> {
     let arguments = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs];
     let output = git.finish(&arguments)?;
     let text = String::from_utf8_lossy(&output.stdout);
@@ -39,7 +39,7 @@ fn merged_tree(git: &Git, ours: &str, theirs: &str) -> Result<String, Cause> {
             names.dedup();
             Err(Cause::new(format!("the merge has a conflict in {}", names.join(", "))))
         }
-        _ => Err(git.failed(&arguments, run_programs::refusal("git", &output))),
+        _ => Err(git.failed(&arguments, run_programs::refusal(&program.display().to_string(), &output))),
     }
 }
 

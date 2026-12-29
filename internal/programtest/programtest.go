@@ -24,8 +24,6 @@ import (
 	"strings"
 	"testing"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
@@ -40,6 +38,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
@@ -155,7 +154,7 @@ func readCell(t *testing.T, root, directory string) cell {
 	t.Helper()
 
 	var c cell
-	if err := yaml.Unmarshal([]byte(Read(t, root, filepath.Join(directory, program.CellConfigFile))), &c); err != nil {
+	if err := yaml12.Decode([]byte(Read(t, root, filepath.Join(directory, program.CellConfigFile))), &c); err != nil {
 		t.Fatalf("reading the cell %q: %v", directory, err)
 	}
 
