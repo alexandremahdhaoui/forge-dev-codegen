@@ -97,20 +97,20 @@ mod common;
 use std::sync::Arc;
 
 use players::controller::{DepthControllerPorts, DepthControllerWithPorts};
-use players::driver::depth::{HttpDriver, HttpDriverConfig};
+use players::driver::depth::{HttpDriver, HttpDriverConfig, HttpDriverParts};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_pattern_at_the_deepest_level_compiles_and_answers() {
-    let mut driver = HttpDriver::new(
-        HttpDriverConfig {
+    let mut driver = HttpDriver::new(HttpDriverParts {
+        config: HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 256,
         },
-        common::random_number,
-        common::now,
-        Arc::new(DepthControllerWithPorts::new(DepthControllerPorts {})),
-        Arc::new(common::NothingRecorded),
-    );
+        random_number: common::random_number,
+        now: common::now,
+        depth_controller: Arc::new(DepthControllerWithPorts::new(DepthControllerPorts {})),
+        observability_controller: Arc::new(common::NothingRecorded),
+    });
     driver.bind().await.unwrap();
     let url = format!("http://127.0.0.1:{}/depths", driver.local_port().unwrap());
     tokio::spawn(async move { driver.serve().await.unwrap() });

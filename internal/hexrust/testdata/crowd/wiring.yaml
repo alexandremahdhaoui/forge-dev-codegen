@@ -1,0 +1,21 @@
+binary: crowd
+storage:
+  crowd:
+    default: memory
+ports:
+  CrowdClient:
+    timeLimit: 5s
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
+drivers:
+  grpc:
+    enabled: true
+    limits:
+      openRequests: 256
+  rest:
+    enabled: true
+    limits:
+      openRequests: 256
+  udp:
+    enabled: true

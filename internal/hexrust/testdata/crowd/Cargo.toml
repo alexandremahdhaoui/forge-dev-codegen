@@ -1,0 +1,49 @@
+[workspace]
+
+[package]
+name = "crowd"
+version = "0.1.0"
+edition = "2021"
+build = "zz_generated_build.rs"
+
+[[bin]]
+name = "crowd"
+path = "src/bin/zz_generated_crowd.rs"
+
+[features]
+default = ["layer-main"]
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
+layer-controller = ["layer-port", "layer-controller-port"]
+layer-adapter = ["layer-port", "dep:opentelemetry", "dep:opentelemetry-proto", "dep:opentelemetry_sdk", "dep:prost", "dep:reqwest", "dep:rusqlite", "dep:tokio"]
+layer-driver = ["layer-controller-port", "dep:axum", "dep:prost", "dep:regex", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:serde-saphyr", "dep:tokio"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+axum = { version = "0.8", optional = true }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["metrics", "trace"], optional = true }
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "metrics", "trace"], optional = true }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace"], optional = true }
+prost = { version = "0.14", optional = true }
+regex = { version = "1", optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", optional = true }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"], optional = true }
+tonic = { version = "0.14", optional = true }
+tonic-prost = { version = "0.14", optional = true }
+
+[build-dependencies]
+protox = "0.10"
+tonic-prost-build = "0.14"
+
+[dev-dependencies]
+mockall = "0.15"
+
+[lints.rust]
+warnings = "deny"

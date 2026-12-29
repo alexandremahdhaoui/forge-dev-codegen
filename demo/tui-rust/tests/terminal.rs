@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
 use demo_tui_rust::controller::{BoardController, BoardControllerPorts, BoardControllerWithPorts, ControllerError};
-use demo_tui_rust::driver::tui::{TuiDriver, TuiDriverConfig, TuiDriverError};
+use demo_tui_rust::driver::tui::{TuiDriver, TuiDriverConfig, TuiDriverError, TuiDriverParts};
 use demo_tui_rust::types::board_ports::BoardSettings;
 use demo_tui_rust::types::frame::Frame;
 use demo_tui_rust::types::key_press::KeyPress;
@@ -350,15 +350,22 @@ fn board() -> Arc<dyn BoardController> {
     Arc::new(BoardControllerWithPorts::new(BoardControllerPorts { reads }))
 }
 
+fn driver_with(config: TuiDriverConfig, board_controller: Arc<dyn BoardController>) -> TuiDriver {
+    TuiDriver::new(TuiDriverParts {
+        config,
+        board_controller,
+    })
+}
+
 async fn play(tick_ms: i64, controller: Arc<dyn BoardController>) -> Result<(), TuiDriverError> {
-    let mut driver = TuiDriver::new(TuiDriverConfig { tick_ms }, controller);
+    let mut driver = driver_with(TuiDriverConfig { tick_ms }, controller);
     driver.bind().await?;
     driver.announce()?;
     driver.serve().await
 }
 
 async fn bind_and_drop() -> Result<(), TuiDriverError> {
-    let mut driver = TuiDriver::new(TuiDriverConfig::default(), board());
+    let mut driver = driver_with(TuiDriverConfig::default(), board());
     driver.bind().await
 }
 
@@ -753,7 +760,7 @@ fn a_process_without_a_terminal_fails_bind_with_the_enter_error() {
 
 #[tokio::test]
 async fn serving_before_bind_is_refused_by_name() {
-    let driver = TuiDriver::new(TuiDriverConfig::default(), board());
+    let driver = driver_with(TuiDriverConfig::default(), board());
 
     assert!(matches!(driver.announce(), Err(TuiDriverError::NotBound)));
     assert!(matches!(driver.serve().await, Err(TuiDriverError::NotBound)));
@@ -761,7 +768,7 @@ async fn serving_before_bind_is_refused_by_name() {
 
 #[tokio::test]
 async fn a_tick_of_zero_is_refused_at_bind_naming_the_key() {
-    let mut driver = TuiDriver::new(TuiDriverConfig { tick_ms: 0 }, board());
+    let mut driver = driver_with(TuiDriverConfig { tick_ms: 0 }, board());
 
     let error = driver.bind().await.expect_err("a refusal");
 
