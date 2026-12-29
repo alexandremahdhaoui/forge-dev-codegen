@@ -110,6 +110,19 @@ func TestAProgramAfterAFailedPushStopsTheRun(t *testing.T) {
 	}
 }
 
+func TestAPushThatOutlivesAKilledRunBlocksTheNextStartUntilItEnds(t *testing.T) {
+	p := newPushes(t)
+	program, gate, slow := gitBehindAGate(t, "push")
+
+	p.killWhileAProgramWaits(apply, gate, program, slow, "GATE="+gate, "REPOSITORY="+p.path, "PUSH=eighth")
+	p.theNextStartWaitsForTheProgram(gate, p.snapshot)
+	p.hasNoRunLeft()
+
+	if !p.hasPushed("eighth") {
+		t.Error("the next start did not wait for the end of the push")
+	}
+}
+
 func TestAPushAfterAFailedProgramDoesNotStart(t *testing.T) {
 	p := newPushes(t)
 	p.changes.RunProgramShell(runtypes.RunProgram{Arguments: []string{"-c", "exit 3"}})

@@ -1,6 +1,7 @@
 package runs_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"example.org/runs/internal/adapter/runadapter"
 	"example.org/runs/internal/types/runtypes"
@@ -51,9 +53,12 @@ func act(ctx context.Context, action, home, state string) error {
 	}
 
 	repository := os.Getenv("REPOSITORY")
-	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: home, Git: "git", Repository: repository})
+	settings := runtypes.SampleSettings{HomeDir: home, Git: cmp.Or(os.Getenv("GIT_PROGRAM"), "git"), Repository: repository}
+	changes := runtypes.NewSampleChanges(settings)
 
-	if repository != "" {
+	if branch := os.Getenv("PUSH"); branch != "" {
+		changes.GitPushInRepository(runtypes.GitPush{Commit: "HEAD", Remote: "origin", Branch: branch})
+	} else if repository != "" {
 		changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: "move"})
 	}
 
@@ -158,14 +163,79 @@ func (s sandbox) snapshot() map[string]string {
 	return files
 }
 
-func (s sandbox) start(action string, variables ...string) (string, error) {
+func (s sandbox) command(action string, variables ...string) *exec.Cmd {
 	command := exec.Command(os.Args[0])
 	command.Env = append(os.Environ(), "ACTION="+action, "HOME_DIR="+s.home, "STATE_DIR="+s.state)
 	command.Env = append(command.Env, variables...)
 
-	out, err := command.CombinedOutput()
+	return command
+}
+
+func (s sandbox) start(action string, variables ...string) (string, error) {
+	out, err := s.command(action, variables...).CombinedOutput()
 
 	return string(out), err
+}
+
+func (s sandbox) killWhileAProgramWaits(action, gate string, variables ...string) {
+	s.t.Helper()
+
+	command := s.command(action, variables...)
+	if err := command.Start(); err != nil {
+		s.t.Fatal(err)
+	}
+
+	ended := make(chan error, 1)
+	go func() { ended <- command.Wait() }()
+
+	for {
+		if _, err := os.Stat(gate); err == nil {
+			break
+		}
+
+		select {
+		case err := <-ended:
+			s.t.Fatalf("the run ended before its program started: %v", err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+
+	if err := command.Process.Kill(); err != nil {
+		s.t.Fatal(err)
+	}
+
+	<-ended
+}
+
+func (s sandbox) theNextStartWaitsForTheProgram(gate string, everything func() map[string]string) {
+	s.t.Helper()
+
+	const isBusy = "another run is active"
+
+	before := everything()
+
+	if out, err := s.start("recover"); err == nil || !strings.Contains(out, isBusy) {
+		s.t.Errorf("the next start gives %v while the program of the killed run still works\n%s", err, out)
+	}
+
+	if after := everything(); !maps.Equal(before, after) {
+		s.t.Errorf("the next start changed\n%q to\n%q while the program of the killed run still works", before, after)
+	}
+
+	if err := os.WriteFile(filepath.Join(gate, "open"), nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+
+	for {
+		out, err := s.start("recover")
+		if err == nil {
+			return
+		}
+
+		if !strings.Contains(out, isBusy) {
+			s.t.Fatalf("recovering: %v\n%s", err, out)
+		}
+	}
 }
 
 func (s sandbox) recover(variables ...string) string {

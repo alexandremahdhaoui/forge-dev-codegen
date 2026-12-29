@@ -28,7 +28,11 @@ var variablesOfAnotherRepository = []string{
 
 var codesOfAnUnknownName = []int{1, 2}
 
-type git struct{ program, repository string }
+type git struct {
+	program, repository string
+
+	lock *os.File
+}
 
 type endOfGitError struct {
 	code         int
@@ -60,6 +64,13 @@ func newGit(program, repository string) (git, error) {
 	return git{program: program, repository: repository}, nil
 }
 
+func newGitThatHolds(lock *os.File, program, repository string) (git, error) {
+	g, err := newGit(program, repository)
+	g.lock = lock
+
+	return g, err
+}
+
 func refuseAnOption(name string) error {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return fmt.Errorf(`"%s" names nothing in git`, texts.Escape(name))
@@ -69,7 +80,12 @@ func refuseAnOption(name string) error {
 }
 
 func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
-	return gitCommand(ctx, g.program, append([]string{"--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	command := gitCommand(ctx, g.program, append([]string{"--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	if g.lock != nil {
+		command.Stdin = g.lock
+	}
+
+	return command
 }
 
 func gitCommand(ctx context.Context, program string, arguments ...string) *exec.Cmd {

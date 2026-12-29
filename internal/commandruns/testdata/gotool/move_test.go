@@ -204,6 +204,53 @@ exec git "$@"
 	}
 }
 
+func gitBehindAGate(t *testing.T, command string) (program, gate, slow string) {
+	t.Helper()
+
+	const script = `#!/bin/sh
+case "${GIT_INDEX_FILE-real} $* " in "real "*" $SLOW_COMMAND "*)
+	mkdir "$GATE" 2> /dev/null
+	until [ -e "$GATE/open" ] || [ ! -e "$0" ]; do sleep 0.01; done ;;
+esac
+exec git "$@"
+`
+
+	program, gate = filepath.Join(t.TempDir(), "git"), filepath.Join(t.TempDir(), "gate")
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return "GIT_PROGRAM=" + program, gate, "SLOW_COMMAND=" + command
+}
+
+func TestGitThatOutlivesAKilledRunOrAKilledRecoveryBlocksTheNextStartUntilItEnds(t *testing.T) {
+	_, _, _, commit := movedRepository(t)
+
+	for _, action := range []string{apply, "recover"} {
+		for _, command := range []string{"update-ref", "read-tree"} {
+			t.Run(action+" "+command, func(t *testing.T) {
+				r := newRepository(t)
+				before := r.everything()
+				program, gate, slow := gitBehindAGate(t, command)
+
+				if action == "recover" {
+					if out, err := r.move(program, fmt.Sprint("KILL_AT=", commit)); err == nil {
+						t.Fatalf("the run did not stop\n%s", out)
+					}
+				}
+
+				r.killWhileAProgramWaits(action, gate, program, slow, "GATE="+gate, "REPOSITORY="+r.path)
+				r.theNextStartWaitsForTheProgram(gate, r.everything)
+				r.hasNoRunLeft()
+
+				if after := r.everything(); !maps.Equal(before, after) {
+					t.Errorf("the recovery leaves\n%q, want\n%q", after, before)
+				}
+			})
+		}
+	}
+}
+
 func TestATextThatTheLogCannotKeepIsRefusedBeforeAnyChange(t *testing.T) {
 	r := newRepository(t)
 	before := r.everything()

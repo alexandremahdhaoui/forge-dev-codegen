@@ -37,8 +37,8 @@ func (s sendGitPush) show() runtypes.ShownChange {
 
 func (sendGitPush) isIndependent() bool { return true }
 
-func (s sendGitPush) send(ctx context.Context, _ *os.File) error {
-	g, err := newGit(s.Program, s.Repository)
+func (s sendGitPush) send(ctx context.Context, lock *os.File) error {
+	g, err := newGitThatHolds(lock, s.Program, s.Repository)
 	if err != nil {
 		return err
 	}
