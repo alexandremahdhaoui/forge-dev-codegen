@@ -168,6 +168,9 @@ A controller lists the port of the client. The name of the port in small letters
 and the word `adapter` give the name of the directory:
 
 ```yaml
+types:
+  Place:
+    name: string
 controllers:
   Slip:
     ports:

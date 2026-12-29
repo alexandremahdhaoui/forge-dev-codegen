@@ -207,6 +207,11 @@ An event is a message that the server sends without a request. The method of an
 event has the key `stream` in `controllers.yaml`.
 
 ```yaml
+types:
+  Listener:
+    sessionId: bytes
+  Count:
+    total: integer
 controllers:
   Game:
     methods:
