@@ -1481,6 +1481,7 @@ writes the loader from this file.
 | `<setting>` | one setting of `controllers.yaml` |
 | `<domain>_storage` | the storage of all stores of this domain, `sqlite` or `memory` |
 | `<domain>_storage_sqlite_path` | the sqlite file of this domain, required with the storage `sqlite` |
+| `<domain>_storage_sqlite_create_missing_tables` | whether a start creates the tables that a sqlite file with other tables lacks, with the default `false` |
 | `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
