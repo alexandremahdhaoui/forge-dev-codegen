@@ -30,7 +30,7 @@ import (
 
 type sendRunProgram struct{ runtypes.RunProgramChange }
 
-func (s sendRunProgram) check(context.Context) error {
+func (s sendRunProgram) check(context.Context, *os.File) error {
 	return refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment))
 }
 

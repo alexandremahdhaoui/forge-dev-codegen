@@ -69,7 +69,7 @@ type checkedRun struct {
 }
 
 type impossible interface {
-	check(ctx context.Context) error
+	check(ctx context.Context, lock *os.File) error
 	show() runtypes.ShownChange
 	isIndependent() bool
 	send(ctx context.Context, lock *os.File) error
@@ -157,7 +157,7 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 		return runtypes.RunReport{}, err
 	}
 
-	held := journal{stateDir: r.stateDir}
+	held := journal{stateDir: r.stateDir, lock: r.lock}
 	if err := held.refuseALogThatCannotBeRead(); err != nil {
 		return runtypes.RunReport{}, refused(err)
 	}
@@ -180,6 +180,8 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		return nil, refused(err)
 	}
 
+	empty.lock = r.lock
+
 	checked := &checkedRun{run: r, plan: empty}
 
 	for _, change := range changes {
@@ -193,7 +195,7 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		case runtypes.RunProgramChange:
 			send := sendRunProgram{held}
 			checked.sends = append(checked.sends, send)
-			err = send.check(ctx)
+			err = send.check(ctx, r.lock)
 		}
 
 		if err != nil {
