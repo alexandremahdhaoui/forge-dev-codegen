@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
-	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+{{ if .BuildsCommits }}	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+{{ end }}	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
 const executableInGit = "100755"
@@ -328,7 +328,7 @@ func (g git) refuseACommitThatGitRefuses(ctx context.Context, commit string) err
 
 	return err
 }
-
+{{ if .BuildsCommits }}
 func (g git) built(ctx context.Context, commit string) (*runtypes.BuiltCommit, error) {
 	if err := g.refuseACommitThatGitRefuses(ctx, commit); err != nil {
 		return nil, err
@@ -373,3 +373,4 @@ func (g git) built(ctx context.Context, commit string) (*runtypes.BuiltCommit, e
 
 	return built, nil
 }
+{{ end }}

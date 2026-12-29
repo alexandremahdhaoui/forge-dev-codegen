@@ -85,6 +85,8 @@ type ShownChange struct {
 	Target string
 	Before *FileContent
 	After  *FileContent
+
+	FromHistory bool
 }
 
 func (a Announcement) Shown() ShownChange { return ShownChange{Action: a.Text} }

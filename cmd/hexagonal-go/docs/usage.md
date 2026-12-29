@@ -328,6 +328,7 @@ A port kind is an adapter that the generator writes completely.
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 | `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
+| `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
 | `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
@@ -471,6 +472,13 @@ built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommi
 	Message: "Save the settings",
 })
 ```
+
+`gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
+that the working files show, and the port refuses a file with another content. The
+commit `To` must contain the commit of the branch, so no commit gets lost. The list
+of changes shows each file, the branch and each staged version that gets lost. A
+stopped run moves the branch, the index and the files back together. A commit that a
+person made in the meantime always stays.
 
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,

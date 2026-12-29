@@ -151,7 +151,7 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 		return runtypes.RunReport{}, refused(err)
 	}
 
-	report, err := held.recover()
+	report, err := held.recover(ctx)
 	if err != nil {
 		return report, stopped(err)
 	}
@@ -162,7 +162,7 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 {{- end }}
 }
 
-func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, error) {
+func (r *run) Check({{ if .Journal }}ctx{{ else }}_{{ end }} context.Context, changes []runtypes.Change) (CheckedRun, error) {
 	if err := refuseARelativePath(r.stateDir); err != nil {
 		return nil, refused(err)
 	}
@@ -183,7 +183,7 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 			checked.announcements = append(checked.announcements, held.Shown())
 {{- range .Planned }}
 		case runtypes.{{ . }}Change:
-			err = plan{{ . }}(checked.plan, held)
+			err = plan{{ . }}(ctx, checked.plan, held)
 {{- end }}
 {{- range .Impossibles }}
 		case runtypes.{{ . }}Change:

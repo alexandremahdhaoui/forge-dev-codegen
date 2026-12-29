@@ -53,8 +53,8 @@ func TestTheProgramCarriesFiveKindsForServersAndNineteenForCommandsAndEachIsName
 	}
 
 	inGo := []string{
-		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitClone", "gitFetch", "readClock", "readConfig", "readFile",
-		"readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram", "verifyToken", "writeFile",
+		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitClone", "gitFetch", "gitMoveBranch", "readClock", "readConfig",
+		"readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram", "verifyToken", "writeFile",
 		"writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {

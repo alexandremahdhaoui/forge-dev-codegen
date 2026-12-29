@@ -37,7 +37,7 @@ func TestADriverReportsTheSameTextsInGoAsInRust(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "changes")
 	goprogramtest.Go(t, root, "build", "-o", program, "./cmd/changes")
 
-	changecases.Check(t, program, slices.DeleteFunc(changecases.Cases(), changecases.Case.IsFromHistory))
+	changecases.Check(t, program, changecases.Cases())
 }
 
 const (

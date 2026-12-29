@@ -38,6 +38,7 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 
 	declared = append(declared,
 		portkinds.CommandPort{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "git"}},
+		portkinds.CommandPort{Kind: "gitMoveBranch", Settings: map[string]string{"program": "git", "repository": "repository"}},
 		portkinds.CommandPort{Kind: "runProgram", Settings: map[string]string{"program": "shell"}},
 	)
 
@@ -46,6 +47,7 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 		Parameters: []portkinds.Parameter{
 			{Name: "git", Format: cellmanifest.FormatProgram},
 			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
+			{Name: "repository", Format: cellmanifest.FormatDirectory},
 			{Name: "shell", Format: cellmanifest.FormatProgram},
 		},
 		Commands: []portkinds.Command{{Name: "sample", Ports: declared}},
@@ -69,7 +71,7 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 	goprogramtest.Write(t, root, texts.Path, texts.Content)
 	goprogramtest.Write(t, root, "internal/adapter/runadapter/steps.go", goprogramtest.Read(t, "testdata/gotool", "steps.go"))
 
-	for _, file := range []string{"clone_test.go", "runs_test.go"} {
+	for _, file := range []string{"clone_test.go", "move_test.go", "runs_test.go"} {
 		goprogramtest.Write(t, root, file, goprogramtest.Read(t, "testdata/gotool", file))
 	}
 

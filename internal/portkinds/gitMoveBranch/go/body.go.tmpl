@@ -1,0 +1,376 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"golang.org/x/sys/unix"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const (
+	executedByUser = 0o100
+	readByAll      = 0o444
+	executedByAll  = 0o111
+)
+
+type gitBranch struct {
+	Program    string `json:"program"`
+	Repository string `json:"repository"`
+	Reference  string `json:"reference"`
+	Message    string `json:"message"`
+}
+
+type gitIndex struct {
+	Program    string `json:"program"`
+	Repository string `json:"repository"`
+	Reference  string `json:"reference"`
+	OldCommit  string `json:"oldCommit"`
+	NewCommit  string `json:"newCommit"`
+}
+
+type trackedVersion struct {
+	isExecutable bool
+	content      []byte
+}
+
+func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBranchChange) error {
+	g, err := newGit(change.Program, change.Repository)
+	if err != nil {
+		return err
+	}
+
+	if err := g.refuseAPartOfARepository(ctx); err != nil {
+		return err
+	}
+
+	if err := g.refuseAnOpenMerge(ctx); err != nil {
+		return err
+	}
+
+	reference, err := g.text(ctx, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return whenTheNameIsUnknown(err, fmt.Errorf("no branch is checked out in %s", texts.Quoted(g.repository)))
+	}
+
+	old, err := g.commit(ctx, "HEAD")
+	if err != nil {
+		return err
+	}
+
+	from, err := g.commit(ctx, change.Request.From)
+	if err != nil {
+		return err
+	}
+
+	wanted, err := g.commit(ctx, change.Request.To)
+	if err != nil {
+		return err
+	}
+
+	isPart, err := g.holds(ctx, old, wanted)
+	if err != nil {
+		return err
+	}
+
+	if !isPart {
+		return fmt.Errorf("%s does not contain the commit %s of %s", wanted, old, reference)
+	}
+
+	if err := g.refuseACommitThatGitRefuses(ctx, wanted); err != nil {
+		return err
+	}
+
+	if err := replaceTheFiles(ctx, g, p, from, wanted); err != nil {
+		return err
+	}
+
+	branch := &gitBranch{Program: g.program, Repository: g.repository, Reference: reference, Message: change.Request.Message}
+	if err := moveTheBranch(ctx, g, p, branch, from, old, wanted); err != nil {
+		return err
+	}
+
+	index := &gitIndex{Program: g.program, Repository: g.repository, Reference: reference, OldCommit: old, NewCommit: wanted}
+
+	return replaceTheIndex(ctx, g, p, index, from)
+}
+
+func replaceTheFiles(ctx context.Context, g git, p *plan, from, to string) error {
+	differences, err := g.differences(ctx, from, to)
+	if err != nil {
+		return err
+	}
+
+	before, after := []*fileInGit{}, []*fileInGit{}
+	for _, changed := range differences {
+		before, after = append(before, changed.before), append(after, changed.after)
+	}
+
+	known, err := g.versions(ctx, before)
+	if err != nil {
+		return err
+	}
+
+	wanted, err := g.versions(ctx, after)
+	if err != nil {
+		return err
+	}
+
+	for i, changed := range differences {
+		target, err := newPlace(g.repository, changed.name)
+		if err != nil {
+			return err
+		}
+
+		if err := p.replace(target, known[i], wanted[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (g git) versions(ctx context.Context, files []*fileInGit) ([]*trackedVersion, error) {
+	blobs := []string{}
+
+	for _, file := range files {
+		if file != nil {
+			blobs = append(blobs, file.blob)
+		}
+	}
+
+	contents, err := g.contents(ctx, blobs)
+	if err != nil {
+		return nil, err
+	}
+
+	versions := make([]*trackedVersion, len(files))
+
+	for i, file := range files {
+		if file != nil {
+			versions[i], contents = &trackedVersion{isExecutable: file.mode == executableInGit, content: contents[0]}, contents[1:]
+		}
+	}
+
+	return versions, nil
+}
+
+func (p *plan) replace(target place, known, wanted *trackedVersion) error {
+	if err := p.refuseASecondChange(target.String()); err != nil {
+		return err
+	}
+
+	current, err := currentFile(target)
+	if err != nil {
+		return err
+	}
+
+	isKnown := (current == nil) == (known == nil)
+	if isKnown && known != nil {
+		isKnown = (current.Mode&executedByUser != 0) == known.isExecutable && slices.Equal(current.Content, known.content)
+	}
+
+	if !isKnown {
+		return editedSinceTheRead(target.String())
+	}
+
+	var file *runtypes.FileContent
+	if wanted != nil {
+		file = &runtypes.FileContent{Mode: modeThatFollows(current, wanted.isExecutable), Content: wanted.content}
+	}
+
+	shown := len(p.shown)
+	p.changeFile(" tracked", target, current, file)
+
+	for i := range p.shown[shown:] {
+		p.shown[shown+i].FromHistory = true
+	}
+
+	return nil
+}
+
+func modeThatFollows(current *runtypes.FileContent, isExecutable bool) uint32 {
+	mode := modeOfNewFiles()
+	if current != nil {
+		mode = current.Mode
+	}
+
+	switch wasExecutable := mode&executedByUser != 0; {
+	case isExecutable && !wasExecutable:
+		return mode | (mode&readByAll)>>2
+	case !isExecutable && wasExecutable:
+		return mode &^ executedByAll
+	default:
+		return mode
+	}
+}
+
+func modeOfNewFiles() uint32 {
+	mask := unix.Umask(0o077)
+	unix.Umask(mask)
+
+	return 0o666 &^ uint32(mask)
+}
+
+func moveTheBranch(ctx context.Context, g git, p *plan, branch *gitBranch, from, old, wanted string) error {
+	isMoved, err := p.changeState(ctx, state{GitBranch: branch}, []byte(old), []byte(wanted))
+	if !isMoved || err != nil {
+		return err
+	}
+
+	repository := texts.Quoted(g.repository)
+	p.shown = append(p.shown, runtypes.ShownChange{
+		Action: "move the branch in", Target: repository + ": " + texts.Quoted(branch.Reference) + " to " + wanted,
+	})
+
+	left, err := g.filesLeftByRuns(ctx, from)
+	for _, name := range left {
+		p.shown = append(p.shown, runtypes.ShownChange{Action: "leave", Target: texts.Quoted(name) + " out of the commit in " + repository})
+	}
+
+	return err
+}
+
+func replaceTheIndex(ctx context.Context, g git, p *plan, index *gitIndex, from string) error {
+	staged, err := g.treeOfTheIndex(ctx)
+	if err != nil {
+		return err
+	}
+
+	tree, err := g.tree(ctx, index.NewCommit)
+	if err != nil {
+		return err
+	}
+
+	lost, err := g.differences(ctx, index.OldCommit, staged)
+	if err != nil {
+		return err
+	}
+
+	for _, commit := range []string{from, index.NewCommit} {
+		differences, err := g.differences(ctx, commit, staged)
+		if err != nil {
+			return err
+		}
+
+		lost = slices.DeleteFunc(lost, func(file difference) bool {
+			return !slices.ContainsFunc(differences, func(other difference) bool { return other.name == file.name })
+		})
+	}
+
+	files := []*fileInGit{}
+	for _, file := range lost {
+		files = append(files, file.after)
+	}
+
+	versions, err := g.versions(ctx, files)
+	if err != nil {
+		return err
+	}
+
+	for i, version := range versions {
+		shown, kind := runtypes.ShownChange{Action: "forget"}, "removal"
+		if version != nil {
+			shown.Before, kind = &runtypes.FileContent{Content: version.content}, "version"
+		}
+
+		shown.Target = "the staged " + kind + " of " + texts.Quoted(lost[i].name) + " in " + texts.Quoted(g.repository)
+		p.shown = append(p.shown, shown)
+	}
+
+	_, err = p.changeState(ctx, state{GitIndex: index}, []byte(staged), []byte(tree))
+
+	return err
+}
+
+func (g git) treeOfTheIndex(ctx context.Context) (string, error) {
+	index, err := g.newTemporaryIndex(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	defer index.remove()
+
+	present := filepath.Join(filepath.Dir(index.path), "index")
+
+	content, err := os.ReadFile(present)
+	if err == nil {
+		err = os.WriteFile(index.path, content, privateMode)
+	}
+
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("copying %s: %w", texts.Quoted(present), reasonOf(err))
+	}
+
+	return index.writeTree(ctx)
+}
+
+func (b *gitBranch) name() string {
+	return texts.Quoted(b.Reference) + " in " + texts.Quoted(b.Repository)
+}
+
+func (b *gitBranch) read(ctx context.Context) ([]byte, error) {
+	g, err := newGit(b.Program, b.Repository)
+	if err != nil {
+		return nil, err
+	}
+
+	commit, err := g.commit(ctx, b.Reference)
+
+	return []byte(commit), err
+}
+
+func (b *gitBranch) write(ctx context.Context, from, to []byte) error {
+	g, err := newGit(b.Program, b.Repository)
+	if err != nil {
+		return err
+	}
+
+	_, err = g.bytes(ctx, "update-ref", "-m", b.Message, b.Reference, string(to), string(from))
+
+	return err
+}
+
+func (i *gitIndex) name() string { return "the index of " + texts.Quoted(i.Repository) }
+
+func (i *gitIndex) read(ctx context.Context) ([]byte, error) {
+	g, err := newGit(i.Program, i.Repository)
+	if err != nil {
+		return nil, err
+	}
+
+	commit, err := g.commit(ctx, i.Reference)
+	if err != nil {
+		return nil, err
+	}
+
+	if commit != i.OldCommit && commit != i.NewCommit {
+		return []byte("the index of " + commit), nil
+	}
+
+	tree, err := g.treeOfTheIndex(ctx)
+
+	return []byte(tree), err
+}
+
+func (i *gitIndex) write(ctx context.Context, _, to []byte) error {
+	g, err := newGit(i.Program, i.Repository)
+	if err != nil {
+		return err
+	}
+
+	_, err = g.bytes(ctx, "read-tree", string(to))
+
+	return err
+}
+{{ end -}}

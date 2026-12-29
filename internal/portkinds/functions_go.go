@@ -77,8 +77,11 @@ type goData struct {
 	Journal        bool
 	Planned        []string
 	Impossibles    []string
+	States         []goState
 	Command        goCommand
 }
+
+type goState struct{ Name, Type string }
 
 func (d goData) BuildsCommits() bool {
 	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
@@ -275,6 +278,10 @@ func (c CommandPorts) goData(program GoProgram) (goData, error) {
 		}
 
 		data.Kinds = append(data.Kinds, held)
+
+		for _, state := range kind.languages[Go].States {
+			data.States = append(data.States, goState{Name: rustname.Pascal(state), Type: state})
+		}
 
 		switch kind.Undo {
 		case UndoKeep, UndoRestore:
