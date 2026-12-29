@@ -51,7 +51,17 @@ func act(ctx context.Context, action, home, state string) error {
 	}
 
 	repository := os.Getenv("REPOSITORY")
-	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: home, Git: "git", Repository: repository})
+	settings := runtypes.SampleSettings{HomeDir: home, Crontab: os.Getenv("CRONTAB"), Git: "git", Repository: repository}
+	changes := runtypes.NewSampleChanges(settings)
+
+	if settings.Crontab != "" {
+		known, err := runadapter.NewSampleReads(settings).ReadCronTableWithCrontab(ctx)
+		if err != nil {
+			return err
+		}
+
+		changes.WriteCronTableWithCrontab(runtypes.WriteCronTable{Table: []byte(newCronTable), Known: known})
+	}
 
 	if repository != "" {
 		changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: "move"})

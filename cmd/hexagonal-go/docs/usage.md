@@ -323,6 +323,8 @@ A port kind is an adapter that the generator writes completely.
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `directory` | removes one file that the program wrote |
 | `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
+| `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
+| `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
@@ -499,6 +501,11 @@ commit without an allowed signature. After Ctrl-C or SIGTERM git gets 10 seconds
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the
 request to end lives up to 10 seconds longer.
+
+`readCronTable` returns an empty table for a user without a cron table.
+`writeCronTable` gets this table as `Known` and refuses a table that somebody changed
+in the meantime. A stopped run brings the old table back, and an edit that a person
+made after the stop stays. Each table must end with a line break.
 
 `readProgramOutput` starts the program at once, and no list of changes shows the
 start. An exit code above 0 is an answer and no error. The port stops the program

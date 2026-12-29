@@ -1,0 +1,59 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"bytes"
+	"context"
+	"errors"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+type cronTable struct {
+	Program string `json:"program"`
+}
+
+func planWriteCronTable(ctx context.Context, p *plan, change runtypes.WriteCronTableChange) error {
+	known, wanted := change.Request.Known, change.Request.Table
+	if hasAnOpenLine(wanted) {
+		return errors.New("the last line of the new cron table has no line break")
+	}
+
+	if hasAnOpenLine(known) {
+		return errors.New("the last line of the current cron table has no line break, open the table with crontab -e and save it once")
+	}
+
+	isChanged, err := p.changeState(ctx, state{CronTable: &cronTable{Program: change.Program}}, known, wanted)
+	if isChanged {
+		p.shown = append(p.shown, runtypes.ShownChange{
+			Action: "change the cron table with", Target: texts.Quoted(change.Program),
+			Before: &runtypes.FileContent{Content: known}, After: &runtypes.FileContent{Content: wanted},
+		})
+	}
+
+	return err
+}
+
+func hasAnOpenLine(table []byte) bool { return len(table) > 0 && !bytes.HasSuffix(table, []byte("\n")) }
+
+func (*cronTable) name() string { return "the cron table" }
+
+func (c *cronTable) read(ctx context.Context) ([]byte, error) { return readTheCronTable(ctx, c.Program) }
+
+func (c *cronTable) write(ctx context.Context, aside place, _, to []byte) error {
+	if err := removeIfPresent(aside); err != nil {
+		return err
+	}
+
+	if err := writeNewFile(aside, privateMode, to); err != nil {
+		return err
+	}
+
+	_, err := answerOfCron(ctx, "writing", c.Program, aside.path())
+
+	return err
+}
+{{ end -}}

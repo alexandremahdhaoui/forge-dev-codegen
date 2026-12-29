@@ -103,6 +103,7 @@ type goCommand struct {
 }
 
 type goFunction struct {
+	Takes     bool
 	Function  string
 	Kind      string
 	Body      string
@@ -319,7 +320,12 @@ func (c CommandPorts) GoReads(name, typesPackage string) []GoReadingFunction {
 }
 
 func (f goFunction) Signature() string {
-	return f.Function + "(ctx context.Context, request " + typesInAdapters + f.Kind + ") (" + f.Answers + ", error)"
+	request := ""
+	if f.Takes {
+		request = ", request " + typesInAdapters + f.Kind
+	}
+
+	return f.Function + "(ctx context.Context" + request + ") (" + f.Answers + ", error)"
 }
 
 func (c commandPorts) goCommand(typesPackage string) goCommand {
@@ -330,6 +336,7 @@ func (c commandPorts) goCommand(typesPackage string) goCommand {
 
 	for _, function := range c.functions {
 		entry := goFunction{
+			Takes:    len(function.kind.Takes) > 0,
 			Function: rustname.Pascal(function.name),
 			Kind:     rustname.Pascal(function.kind.Kind),
 			Body:     function.kind.Kind,

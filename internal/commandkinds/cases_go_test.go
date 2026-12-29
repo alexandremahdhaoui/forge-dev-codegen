@@ -233,9 +233,14 @@ func goCases(kind portkinds.Kind) string {
 			request := "runtypes." + name + "{" + strings.Join(takes, ", ") + "}"
 			out += "\t{\n"
 
+			passed := ", " + request
+			if len(kind.Takes) == 0 {
+				passed = ""
+			}
+
 			switch kind.Undo {
 			case "":
-				out += "\t\tanswer, err := runadapter.NewSampleReads(settings)." + function + "(context.Background(), " + request + ")\n"
+				out += "\t\tanswer, err := runadapter.NewSampleReads(settings)." + function + "(context.Background()" + passed + ")\n"
 			default:
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}

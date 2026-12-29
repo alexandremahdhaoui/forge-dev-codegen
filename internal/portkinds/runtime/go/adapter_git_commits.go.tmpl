@@ -76,7 +76,7 @@ func (g git) tree(ctx context.Context, commit string) (string, error) {
 func (g git) holds(ctx context.Context, ancestor, commit string) (bool, error) {
 	_, err := g.bytes(ctx, "merge-base", "--is-ancestor", ancestor, commit)
 
-	var ended endOfGitError
+	var ended endOfProgram
 	if errors.As(err, &ended) && ended.code == 1 {
 		return false, nil
 	}
@@ -209,7 +209,7 @@ func (g git) openCommand(ctx context.Context) (string, error) {
 			return open[1], nil
 		}
 
-		var ended endOfGitError
+		var ended endOfProgram
 		if !errors.As(err, &ended) {
 			return "", err
 		}

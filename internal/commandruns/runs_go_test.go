@@ -40,12 +40,15 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 		portkinds.CommandPort{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "git"}},
 		portkinds.CommandPort{Kind: "gitMoveBranch", Settings: map[string]string{"program": "git", "repository": "repository"}},
 		portkinds.CommandPort{Kind: "gitPush", Settings: map[string]string{"program": "git", "repository": "repository"}},
+		portkinds.CommandPort{Kind: "readCronTable", Settings: map[string]string{"program": "crontab"}},
+		portkinds.CommandPort{Kind: "writeCronTable", Settings: map[string]string{"program": "crontab"}},
 		portkinds.CommandPort{Kind: "runProgram", Settings: map[string]string{"program": "shell"}},
 	)
 
 	ports, err := table.ResolveCommands(portkinds.Go, portkinds.CommandCell{
 		Tool: "sample-tool",
 		Parameters: []portkinds.Parameter{
+			{Name: "crontab", Format: cellmanifest.FormatProgram},
 			{Name: "git", Format: cellmanifest.FormatProgram},
 			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
 			{Name: "repository", Format: cellmanifest.FormatDirectory},
@@ -72,7 +75,7 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 	goprogramtest.Write(t, root, texts.Path, texts.Content)
 	goprogramtest.Write(t, root, "internal/adapter/runadapter/steps.go", goprogramtest.Read(t, "testdata/gotool", "steps.go"))
 
-	for _, file := range []string{"clone_test.go", "move_test.go", "push_test.go", "runs_test.go"} {
+	for _, file := range []string{"clone_test.go", "cron_test.go", "move_test.go", "push_test.go", "runs_test.go"} {
 		goprogramtest.Write(t, root, file, goprogramtest.Read(t, "testdata/gotool", file))
 	}
 

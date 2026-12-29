@@ -11,7 +11,7 @@ import (
 
 type {{ .Command.Name }}Reads interface {
 {{- range .Command.Reads }}
-	{{ .Function }}(ctx context.Context, request runtypes.{{ .Kind }}) ({{ .Answers }}, error)
+	{{ .Signature }}
 {{- end }}
 }
 
@@ -22,7 +22,7 @@ func New{{ .Command.Name }}Reads(settings runtypes.{{ .Command.Name }}Settings) 
 }
 {{ $command := .Command.Name }}
 {{- range .Command.Reads }}
-func (r *readsOf{{ $command }}) {{ .Function }}(ctx context.Context, request runtypes.{{ .Kind }}) ({{ .Answers }}, error) {
-	return {{ .Body }}(ctx, {{ range .Arguments }}{{ . }}, {{ end }}request)
+func (r *readsOf{{ $command }}) {{ .Signature }} {
+	return {{ .Body }}(ctx{{ range .Arguments }}, {{ . }}{{ end }}{{ if .Takes }}, request{{ end }})
 }
 {{ end }}

@@ -330,7 +330,7 @@ func (b *gitBranch) read(ctx context.Context) ([]byte, error) {
 	return []byte(commit), err
 }
 
-func (b *gitBranch) write(ctx context.Context, from, to []byte) error {
+func (b *gitBranch) write(ctx context.Context, _ place, from, to []byte) error {
 	g, err := newGit(b.Program, b.Repository)
 	if err != nil {
 		return err
@@ -363,7 +363,7 @@ func (i *gitIndex) read(ctx context.Context) ([]byte, error) {
 	return []byte(tree), err
 }
 
-func (i *gitIndex) write(ctx context.Context, _, to []byte) error {
+func (i *gitIndex) write(ctx context.Context, _ place, _, to []byte) error {
 	g, err := newGit(i.Program, i.Repository)
 	if err != nil {
 		return err
