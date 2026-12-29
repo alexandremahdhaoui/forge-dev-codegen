@@ -1,13 +1,20 @@
 package runs_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"example.org/runs/internal/adapter/runadapter"
+	"example.org/runs/internal/types/runtypes"
 )
 
 const (
@@ -133,6 +140,99 @@ func TestAKillOrAFailureAtEachStepNeverSeparatesTheBranchTheIndexAndTheFiles(t *
 				}
 			})
 		})
+	}
+}
+
+func TestACancelWhileGitMovesTheBranchOrTheIndexBringsEverythingBack(t *testing.T) {
+	const slowGit = `#!/bin/sh
+case " $* " in *" $SLOW_COMMAND "*) if mkdir "$MARKER" 2> /dev/null; then sleep 2; fi ;; esac
+exec git "$@"
+`
+
+	for _, command := range []string{"update-ref", "read-tree"} {
+		t.Run(command, func(t *testing.T) {
+			r := newRepository(t)
+			before := r.everything()
+			program, marker := filepath.Join(t.TempDir(), "git"), filepath.Join(t.TempDir(), "marker")
+
+			if err := os.WriteFile(program, []byte(slowGit), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Git: program, Repository: r.path})
+			changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: "move"})
+
+			run := runadapter.New(r.state)
+			defer run.Release()
+
+			checked, err := run.Check(t.Context(), changes.List())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Setenv("SLOW_COMMAND", command)
+			t.Setenv("MARKER", marker)
+
+			canceled, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			go func() {
+				for canceled.Err() == nil {
+					if _, err := os.Stat(marker); err == nil {
+						cancel()
+					}
+
+					time.Sleep(time.Millisecond)
+				}
+			}()
+
+			var stopped *runadapter.RunError
+			if _, err := checked.Perform(canceled); !errors.As(err, &stopped) || !stopped.IsUndone {
+				t.Errorf("a canceled move gives %v", err)
+			}
+
+			if _, err := os.Stat(marker); err != nil {
+				t.Errorf("git %s never started: %v", command, err)
+			}
+
+			r.hasNoRunLeft()
+
+			if after := r.everything(); !maps.Equal(before, after) {
+				t.Errorf("the canceled move leaves %q, want %q", after, before)
+			}
+		})
+	}
+}
+
+func TestATextThatTheLogCannotKeepIsRefusedBeforeAnyChange(t *testing.T) {
+	r := newRepository(t)
+	before := r.everything()
+	program := filepath.Join(t.TempDir(), "git\xff")
+
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nexec git \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, test := range map[string]struct{ program, message string }{
+		"the message": {"git", "bad\xff"},
+		"the program": {program, "move"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Git: test.program, Repository: r.path})
+			changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: test.message})
+
+			run := runadapter.New(r.state)
+			defer run.Release()
+
+			const want = "refs/heads/main in "
+			if _, err := run.Check(t.Context(), changes.List()); err == nil || !strings.HasPrefix(err.Error(), "refusing the changes: a text for the change of "+want) {
+				t.Errorf("the check gives %v", err)
+			}
+		})
+	}
+
+	if after := r.everything(); !maps.Equal(before, after) {
+		t.Errorf("the refused run changed the repository: %q", after)
 	}
 }
 

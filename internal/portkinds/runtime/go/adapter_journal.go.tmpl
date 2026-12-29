@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -215,9 +216,31 @@ func editedSinceTheRead(name string) error {
 	return fmt.Errorf("%s was edited in the meantime, start the command again", name)
 }
 
+func refuseAStateThatTheLogChanges(changed state) error {
+	written, err := json.Marshal(changed)
+	if err != nil {
+		return fmt.Errorf("writing the log: %w", err)
+	}
+
+	var asRead state
+	if err := json.Unmarshal(written, &asRead); err != nil {
+		return fmt.Errorf("reading the log: %w", err)
+	}
+
+	if !reflect.DeepEqual(asRead, changed) {
+		return fmt.Errorf("a text for the change of %s is not written in UTF-8", changed.tracked().name())
+	}
+
+	return nil
+}
+
 func (p *plan) changeState(ctx context.Context, changed state, known, wanted []byte) (bool, error) {
 	tracked := changed.tracked()
 	if err := p.refuseASecondChange(tracked.name()); err != nil {
+		return false, err
+	}
+
+	if err := refuseAStateThatTheLogChanges(changed); err != nil {
 		return false, err
 	}
 
