@@ -1036,7 +1036,11 @@ controllers:
 - `methods` lists the tools. A name such as `create-test-env` becomes the
   function `create_test_env`, and the program receives the name as written.
 - `takes` lists the input of the tool with the types of the table above. An
-  absent value of an `optional` input is not sent.
+  absent value of an `optional` input is not sent. The function takes one struct with a
+  field for each value, for example
+  `ports.forge_program.lint(LintInput { path, text: None })`. The struct has the name of
+  the tool with the ending `Input` and stands in `crate::port::forge_program`. A tool
+  without `takes` has no struct.
 - `answers` is a type with fields or `string`. A type with fields comes from the
   structured content of the answer, or from its text when the text is a JSON
   object. `string` is the text of the answer. A tool without `answers` only

@@ -38,9 +38,24 @@ type toolPort struct {
 type toolCall struct {
 	concreteMethod
 
-	Tool   string
-	Inputs []string
-	Reads  string
+	Tool      string
+	InputType string
+	Fields    []fieldPlan
+	Inputs    []string
+	Reads     string
+}
+
+func (c *toolCall) takeOneInput(module string, takes []controllers.ConcreteArgument) {
+	if len(takes) == 0 {
+		return
+	}
+
+	for _, value := range takes {
+		c.Fields = append(c.Fields, fieldPlan{Name: rustname.RustIdent(value.Name), Expr: value.Shape.Rust(rustOfType)})
+	}
+
+	c.InputType = rustname.Pascal(c.Name) + "Input"
+	c.Takes = []fieldPlan{{Name: "input", Expr: "crate::" + module + "::" + c.InputType}}
 }
 
 func (w *writer) toolPortOf(declared controllers.ToolPort) toolPort {
@@ -53,9 +68,11 @@ func (w *writer) toolPortOf(declared controllers.ToolPort) toolPort {
 
 	for i, tool := range declared.Tools {
 		call := toolCall{concreteMethod: port.Methods[i], Tool: configgen.Quote(tool.Name), Reads: ".map(drop)"}
+		call.takeOneInput(rustlayers.Port+"::"+port.Snake, tool.Takes)
+		port.Methods[i] = call.concreteMethod
 
 		for _, argument := range tool.Takes {
-			name, value := configgen.Quote(argument.Name), rustname.RustIdent(argument.Name)
+			name, value := configgen.Quote(argument.Name), "input."+rustname.RustIdent(argument.Name)
 			input := fmt.Sprintf("Some((%s, serde_json::json!(%s)))", name, value)
 
 			if argument.Shape.Kind == controllers.Optional {
@@ -142,6 +159,14 @@ pub enum {{ .Trait }}Error {
     },
 {{- end }}
 }
+{{- range .Calls }}{{ if .InputType }}
+
+pub struct {{ .InputType }} {
+{{- range .Fields }}
+    pub {{ .Name }}: {{ .Expr }},
+{{- end }}
+}
+{{- end }}{{ end }}
 
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ .Trait }}: Send + Sync {
