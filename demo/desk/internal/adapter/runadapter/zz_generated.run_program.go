@@ -30,7 +30,7 @@ import (
 
 type sendRunProgram struct{ runtypes.RunProgramChange }
 
-func (s sendRunProgram) check(context.Context) error {
+func (s sendRunProgram) check(context.Context, *os.File) error {
 	return refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment))
 }
 
@@ -74,7 +74,7 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 	}
 
 	if err != nil {
-		return fmt.Errorf("starting %s: %w", s.Program, err)
+		return failedStart(s.Program, err)
 	}
 
 	return nil
