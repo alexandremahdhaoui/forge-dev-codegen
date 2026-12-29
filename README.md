@@ -225,7 +225,7 @@ refuses two ports of one command whose lines start with the same words.
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote |
-| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. The command stops when a file belongs to an owner that the list `owners` does not contain |
+| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
 | `gitFetch` | none | fetches one branch, and can refuse a commit without an allowed signature |

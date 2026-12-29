@@ -347,7 +347,7 @@ A port kind is an adapter that the generator writes completely.
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `directory` | removes one file that the program wrote |
-| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
+| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of the owners in the list `UnchangedOwners` |
 | `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
 | `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
@@ -477,6 +477,10 @@ its `Owner`. The owner is a name that the controller chooses, for example the
 repository from which the file comes. `removeOtherManagedFiles` gets the known
 owners in `Owners`. The command stops when an installed file has another owner, and
 the error lists the files of this owner.
+
+`removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
+stay as they are. Use this list for a command that works on one repository only. The
+command stops when another change of the same run would change a file of these owners.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the

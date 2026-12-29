@@ -222,6 +222,24 @@ func (p *plan) removeManaged(kind string, target place) error {
 	return nil
 }
 
+func (p *plan) refuseAChangeOfAnUnchangedOwner() error {
+	changed := map[string]bool{}
+	for _, target := range p.places() {
+		changed[target.path()] = true
+	}
+
+	for _, target := range sortedPlaces(p.recorded) {
+		owner := p.recorded[target].owner
+		_, isStillWritten := p.written[target]
+
+		if slices.Contains(p.unchangedOwners, owner) && (changed[target.path()] || !isStillWritten) {
+			return fmt.Errorf("cannot change %s, because it belongs to %s. Start the command again and include %s", target, owner, owner)
+		}
+	}
+
+	return nil
+}
+
 func (p *plan) removeOtherManaged(directory string, kept []place, owners []string) error {
 	unused, withoutOwner := []place{}, map[string][]string{}
 
@@ -231,6 +249,10 @@ func (p *plan) removeOtherManaged(directory string, kept []place, owners []strin
 		}
 
 		owner := p.recorded[target].owner
+		if slices.Contains(p.unchangedOwners, owner) {
+			continue
+		}
+
 		if slices.Contains(owners, owner) {
 			unused = append(unused, target)
 			continue
