@@ -77,8 +77,11 @@ type goData struct {
 	Journal        bool
 	Planned        []string
 	Impossibles    []string
+	States         []goState
 	Command        goCommand
 }
+
+type goState struct{ Name, Type string }
 
 func (d goData) BuildsCommits() bool {
 	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
@@ -100,6 +103,7 @@ type goCommand struct {
 }
 
 type goFunction struct {
+	Takes     bool
 	Function  string
 	Kind      string
 	Body      string
@@ -276,6 +280,10 @@ func (c CommandPorts) goData(program GoProgram) (goData, error) {
 
 		data.Kinds = append(data.Kinds, held)
 
+		for _, state := range kind.languages[Go].States {
+			data.States = append(data.States, goState{Name: rustname.Pascal(state), Type: state})
+		}
+
 		switch kind.Undo {
 		case UndoKeep, UndoRestore:
 			data.Planned = append(data.Planned, held.Name)
@@ -312,7 +320,12 @@ func (c CommandPorts) GoReads(name, typesPackage string) []GoReadingFunction {
 }
 
 func (f goFunction) Signature() string {
-	return f.Function + "(ctx context.Context, request " + typesInAdapters + f.Kind + ") (" + f.Answers + ", error)"
+	request := ""
+	if f.Takes {
+		request = ", request " + typesInAdapters + f.Kind
+	}
+
+	return f.Function + "(ctx context.Context" + request + ") (" + f.Answers + ", error)"
 }
 
 func (c commandPorts) goCommand(typesPackage string) goCommand {
@@ -323,6 +336,7 @@ func (c commandPorts) goCommand(typesPackage string) goCommand {
 
 	for _, function := range c.functions {
 		entry := goFunction{
+			Takes:    len(function.kind.Takes) > 0,
 			Function: rustname.Pascal(function.name),
 			Kind:     rustname.Pascal(function.kind.Kind),
 			Body:     function.kind.Kind,

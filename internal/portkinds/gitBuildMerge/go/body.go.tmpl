@@ -57,7 +57,7 @@ func gitBuildMerge(ctx context.Context, program, repository string, request runt
 func mergedTree(ctx context.Context, g git, ours, theirs string) (string, error) {
 	answer, err := g.text(ctx, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
 
-	var ended endOfGitError
+	var ended endOfProgram
 	if errors.As(err, &ended) && ended.code == 1 {
 		return "", conflictIn(wordsBetweenZeros(ended.stdout), ours, theirs)
 	}

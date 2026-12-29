@@ -20,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -43,8 +42,6 @@ type Case struct {
 	Stdout string
 	Stderr string
 }
-
-func (c Case) IsFromHistory() bool { return slices.Contains(c.Words, FromHistory) }
 
 func files() map[string]string {
 	written := map[string]string{

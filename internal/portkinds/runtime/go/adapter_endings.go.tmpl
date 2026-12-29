@@ -3,14 +3,74 @@
 package runadapter
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
+
+const timeToStop = 10 * time.Second
+
+type endOfProgram struct {
+	code                 int
+	text, stdout, stderr string
+}
+
+func (e endOfProgram) Error() string { return e.text }
+
+func commandWithTimeToStop(ctx context.Context, program string, arguments ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, program, arguments...)
+	command.Cancel, command.WaitDelay = func() error { return command.Process.Signal(syscall.SIGTERM) }, timeToStop
+
+	return command
+}
+
+func inItsOwnGroup(command *exec.Cmd) *exec.Cmd {
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
+	return command
+}
+
+func answerOf(program string, command *exec.Cmd) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+
+	command.Stdout, command.Stderr = &stdout, &stderr
+
+	err := command.Run()
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return stdout.Bytes(), nil
+	}
+
+	var ended *exec.ExitError
+	if errors.As(err, &ended) {
+		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
+
+		return nil, endOfProgram{
+			code:   ended.ExitCode(),
+			text:   fmt.Sprintf("%s ended with %s: %s", program, endOf(ended.ProcessState), message),
+			stdout: stdout.String(),
+			stderr: stderr.String(),
+		}
+	}
+
+	return nil, failedStart(program, err)
+}
+
+func failedStart(program string, err error) error {
+	if errors.Is(err, exec.ErrNotFound) {
+		err = unix.ENOENT
+	}
+
+	return fmt.Errorf("starting %s: %w", program, reasonOf(err))
+}
 
 func runWithoutStoppingIt(command *exec.Cmd) error {
 	requests, ended := make(chan os.Signal, 1), make(chan struct{})

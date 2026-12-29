@@ -49,16 +49,16 @@ func (_m *mockimpossible) EXPECT() *mockimpossible_Expecter {
 }
 
 // check provides a mock function for the type mockimpossible
-func (_mock *mockimpossible) check() error {
-	ret := _mock.Called()
+func (_mock *mockimpossible) check(ctx context.Context, lock *os.File) error {
+	ret := _mock.Called(ctx, lock)
 
 	if len(ret) == 0 {
 		panic("no return value specified for check")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func() error); ok {
-		r0 = returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) error); ok {
+		r0 = returnFunc(ctx, lock)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -71,13 +71,26 @@ type mockimpossible_check_Call struct {
 }
 
 // check is a helper method to define mock.On call
-func (_e *mockimpossible_Expecter) check() *mockimpossible_check_Call {
-	return &mockimpossible_check_Call{Call: _e.mock.On("check")}
+//   - ctx context.Context
+//   - lock *os.File
+func (_e *mockimpossible_Expecter) check(ctx any, lock any) *mockimpossible_check_Call {
+	return &mockimpossible_check_Call{Call: _e.mock.On("check", ctx, lock)}
 }
 
-func (_c *mockimpossible_check_Call) Run(run func()) *mockimpossible_check_Call {
+func (_c *mockimpossible_check_Call) Run(run func(ctx context.Context, lock *os.File)) *mockimpossible_check_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run()
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *os.File
+		if args[1] != nil {
+			arg1 = args[1].(*os.File)
+		}
+		run(
+			arg0,
+			arg1,
+		)
 	})
 	return _c
 }
@@ -87,7 +100,51 @@ func (_c *mockimpossible_check_Call) Return(err error) *mockimpossible_check_Cal
 	return _c
 }
 
-func (_c *mockimpossible_check_Call) RunAndReturn(run func() error) *mockimpossible_check_Call {
+func (_c *mockimpossible_check_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) error) *mockimpossible_check_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// isIndependent provides a mock function for the type mockimpossible
+func (_mock *mockimpossible) isIndependent() bool {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for isIndependent")
+	}
+
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func() bool); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	return r0
+}
+
+// mockimpossible_isIndependent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'isIndependent'
+type mockimpossible_isIndependent_Call struct {
+	*mock.Call
+}
+
+// isIndependent is a helper method to define mock.On call
+func (_e *mockimpossible_Expecter) isIndependent() *mockimpossible_isIndependent_Call {
+	return &mockimpossible_isIndependent_Call{Call: _e.mock.On("isIndependent")}
+}
+
+func (_c *mockimpossible_isIndependent_Call) Run(run func()) *mockimpossible_isIndependent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *mockimpossible_isIndependent_Call) Return(b bool) *mockimpossible_isIndependent_Call {
+	_c.Call.Return(b)
+	return _c
+}
+
+func (_c *mockimpossible_isIndependent_Call) RunAndReturn(run func() bool) *mockimpossible_isIndependent_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -37,6 +37,18 @@
         table: 0 5 * * * backup
         known: ""
       refuses: the last line of the new cron table has no line break
+- name: a crontab that is missing or that nobody may start is refused before any change
+  calls:
+    - takes:
+        table: "0 5 * * * backup\n"
+        known: ""
+      refuses: "refusing the changes: cannot run SANDBOX/program: file not found or not executable"
+    - given:
+        - "printf text > program"
+      takes:
+        table: "0 5 * * * backup\n"
+        known: ""
+      refuses: "refusing the changes: cannot run SANDBOX/program: file not found or not executable"
 - name: a table that differs from the known table is refused
   calls:
     - given: *crontab

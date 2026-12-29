@@ -323,12 +323,16 @@ A port kind is an adapter that the generator writes completely.
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `directory` | removes one file that the program wrote |
 | `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
+| `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
+| `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 | `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
 | `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
+| `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
+| `gitPush` | `program`, `repository` | pushes one commit to a branch of a remote, after the files are written |
 | `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
@@ -478,6 +482,17 @@ like `gitBuildCommit`. The port answers the newer commit when it already contain
 other one. A conflict is an error that names each file with a conflict, and the
 working directory stays without marks.
 
+`gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
+that the working files show, and the port refuses a file with another content. The
+commit `To` must contain the commit of the branch, so no commit gets lost. The list
+of changes shows each file, the branch and each staged version that gets lost. A
+stopped run moves the branch, the index and the files back together. A commit that a
+person made in the meantime always stays.
+
+A run tries each `gitPush`, also after another push failed, and the error names each
+failure. A `runProgram` after a failed push does not start and stops the run. A failed
+`runProgram` stops the run too. The error lists each change that did not start.
+
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
 every new commit needs a signature of one of these keys. The error names the first
@@ -488,6 +503,11 @@ seconds to end.
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the
 request to end lives up to 10 seconds longer.
+
+`readCronTable` returns an empty table for a user without a cron table.
+`writeCronTable` gets this table as `Known` and refuses a table that somebody changed
+in the meantime. A stopped run brings the old table back, and an edit that a person
+made after the stop stays. Each table must end with a line break.
 
 `readProgramOutput` starts the program at once, and no list of changes shows the
 start. An exit code above 0 is an answer and no error. The port stops the program

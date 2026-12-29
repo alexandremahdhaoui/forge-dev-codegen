@@ -13,7 +13,7 @@ import (
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-func planGitClone(p *plan, change runtypes.GitCloneChange) error {
+func planGitClone(_ context.Context, p *plan, change runtypes.GitCloneChange) error {
 	address := change.Request.Address
 	if err := refuseAnOption(address); err != nil {
 		return err

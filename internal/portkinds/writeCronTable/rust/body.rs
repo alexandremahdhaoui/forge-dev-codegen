@@ -57,6 +57,7 @@ impl Tracked for CronTable {
     }
 
     fn write(&self, programs: &Programs, _from: &[u8], _to: &[u8], file_with_to: &Path) -> Result<(), Cause> {
+        run_programs::refuse_a_missing_program(&self.program, None)?;
         let command = run_programs::in_its_own_group(programs.command(&self.program, &[file_with_to])?);
         run_programs::answer(command)
             .map(|_| ())

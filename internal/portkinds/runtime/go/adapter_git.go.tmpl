@@ -3,7 +3,6 @@
 package runadapter
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,16 +10,10 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 	"unicode/utf8"
-
-	"golang.org/x/sys/unix"
 
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
-
-const timeToStopGit = 10 * time.Second
 
 var variablesOfAnotherRepository = []string{
 	"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_WORK_TREE",
@@ -28,17 +21,14 @@ var variablesOfAnotherRepository = []string{
 
 var codesOfAnUnknownName = []int{1, 2}
 
-type git struct{ program, repository string }
+type git struct {
+	program, repository string
 
-type endOfGitError struct {
-	code         int
-	text, stdout string
+	lock *os.File
 }
 
-func (e endOfGitError) Error() string { return e.text }
-
 func whenTheNameIsUnknown(cause, refusal error) error {
-	var ended endOfGitError
+	var ended endOfProgram
 	if errors.As(cause, &ended) && slices.Contains(codesOfAnUnknownName, ended.code) {
 		return refusal
 	}
@@ -60,6 +50,13 @@ func newGit(program, repository string) (git, error) {
 	return git{program: program, repository: repository}, nil
 }
 
+func newGitThatHolds(lock *os.File, program, repository string) (git, error) {
+	g, err := newGit(program, repository)
+	g.lock = lock
+
+	return g, err
+}
+
 func refuseAnOption(name string) error {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return fmt.Errorf(`"%s" names nothing in git`, texts.Escape(name))
@@ -69,12 +66,16 @@ func refuseAnOption(name string) error {
 }
 
 func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
-	return gitCommand(ctx, g.program, append([]string{"--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	command := gitCommand(ctx, g.program, append([]string{"--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	if g.lock != nil {
+		command.Stdin = g.lock
+	}
+
+	return command
 }
 
 func gitCommand(ctx context.Context, program string, arguments ...string) *exec.Cmd {
-	command := exec.CommandContext(ctx, program, append([]string{"-c", "core.fsync=all"}, arguments...)...)
-	command.Cancel, command.WaitDelay = func() error { return command.Process.Signal(syscall.SIGTERM) }, timeToStopGit
+	command := commandWithTimeToStop(ctx, program, append([]string{"-c", "core.fsync=all"}, arguments...)...)
 	command.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 
@@ -93,34 +94,6 @@ func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
 	return answer, nil
 }
 
-func answerOf(program string, command *exec.Cmd) ([]byte, error) {
-	var stdout, stderr bytes.Buffer
-
-	command.Stdout, command.Stderr = &stdout, &stderr
-
-	err := command.Run()
-	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
-		return stdout.Bytes(), nil
-	}
-
-	if errors.Is(err, exec.ErrNotFound) {
-		err = unix.ENOENT
-	}
-
-	var ended *exec.ExitError
-	if errors.As(err, &ended) {
-		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
-
-		return nil, endOfGitError{
-			code:   ended.ExitCode(),
-			text:   fmt.Sprintf("%s ended with %s: %s", program, endOf(ended.ProcessState), message),
-			stdout: stdout.String(),
-		}
-	}
-
-	return nil, fmt.Errorf("starting %s: %w", program, reasonOf(err))
-}
-
 func (g git) failed(arguments []string, cause error) error {
 	return fmt.Errorf("running git %s in %s: %w", arguments[0], texts.Quoted(g.repository), cause)
 }
@@ -133,12 +106,6 @@ func (g git) inTheTerminal(ctx context.Context, arguments ...string) error {
 
 func (g git) bytes(ctx context.Context, arguments ...string) ([]byte, error) {
 	return g.answer(inItsOwnGroup(g.command(ctx, arguments)), arguments)
-}
-
-func inItsOwnGroup(command *exec.Cmd) *exec.Cmd {
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	return command
 }
 
 func (g git) text(ctx context.Context, arguments ...string) (string, error) {
