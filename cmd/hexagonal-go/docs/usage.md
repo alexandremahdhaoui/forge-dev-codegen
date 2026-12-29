@@ -491,6 +491,8 @@ settings:
 types:
   Place:
     path: string
+  FileOfAMedium:
+    path: string
 controllers:
   Library:
     ports:
@@ -499,10 +501,10 @@ controllers:
           directory: shelfDir
           schema: Medium
     methods:
-      listMedia:
+      listFiles:
         input: Place
         answer:
-          list: Medium
+          list: FileOfAMedium
 ```
 
 The controller calls
@@ -526,8 +528,25 @@ the types.
 | a property that `required` does not name, or a value with `nullable: true` | a pointer |
 
 Exactly one pointer of a `oneOf` is set, for example `Book` or `Film` in a `Medium`.
-A method can answer the schema that a port of its controller reads. A command with a
-`oneOf` as its answer needs `formatting`.
+
+A method can answer the schema that a port of its controller reads. A command can
+then print the content of the files, and nobody describes the fields a second time
+below `types`. A command with a `oneOf` as its answer needs `formatting`.
+
+```yaml
+controllers:
+  Library:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: shelfDir
+          schema: Medium
+    methods:
+      listMedia:
+        input: Place
+        answer:
+          list: Medium
+```
 
 The library `documentcontroller` of forge checks the files. Go and Rust name the same
 mistakes with the same words, except in a text that is not YAML. The message for such
