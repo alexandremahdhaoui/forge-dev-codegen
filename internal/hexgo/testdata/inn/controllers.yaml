@@ -53,6 +53,7 @@ types:
     party: integer
 stores:
   RoomStore:
+    storage: inn
     row: Room
     key: id
     lookups:

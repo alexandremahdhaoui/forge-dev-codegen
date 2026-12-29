@@ -37,7 +37,7 @@ layout:
 | Path | Holds | Written by |
 |---|---|---|
 | `controllers.yaml` | settings, types, ports, controllers and errors | a person |
-| `wiring.yaml` | the name of the binary and the default adapter of a port | a person |
+| `wiring.yaml` | the name of the binary, the default storage of a domain and the default adapter of a port | a person |
 | `internal/controller/NAMEcontroller/*.go` | the methods of the controller | a person |
 | `internal/adapter/PORTadapter/*.go` | one file for each function of an adapter | a person |
 | `internal/types/BINARYtypes` | the types and the errors | hexagonal-go |
@@ -322,7 +322,7 @@ A port kind is an adapter that the generator writes completely.
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `directory` | removes one file that the program wrote |
-| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` |
+| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of the owners in the list `UnchangedOwners` |
 | `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
 | `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
@@ -452,6 +452,10 @@ its `Owner`. The owner is a name that the controller chooses, for example the
 repository from which the file comes. `removeOtherManagedFiles` gets the known
 owners in `Owners`. The command stops when an installed file has another owner, and
 the error lists the files of this owner.
+
+`removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
+stay as they are. Use this list for a command that works on one repository only. The
+command stops when another change of the same run would change a file of these owners.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
@@ -721,6 +725,7 @@ types:
       x-secret: true
 stores:
   TicketStore:
+    storage: tickets
     row: Ticket
     key: id
     lookups:
@@ -741,6 +746,22 @@ controllers:
       find:
         input: Ticket
 ```
+
+`storage` names the domain of the store. All stores of a domain live in one database,
+and the user chooses this database once for the domain, for example with
+`--tickets-storage sqlite --tickets-storage-sqlite-path tickets.db`. `wiring.yaml`
+names the default:
+
+```yaml
+binary: desk
+storage:
+  tickets:
+    default: sqlite
+```
+
+The guide of `hexagonal-rust` describes the settings of a domain, the message for a
+missing table and the move of an older file. The rules are the same in Go. A method
+can change the tables of only one domain.
 
 All stores of a program are in the package `storeadapter`. The package gets the
 interface `TicketStore`:

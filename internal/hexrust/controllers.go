@@ -126,7 +126,7 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 	v.ReadOnlyFields = w.readOnlyFields(c)
 
 	for _, m := range c.Methods {
-		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes, ReadOnly: w.isReadOnly(c.Name, m.Name)}
+		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes, ReadOnly: w.merged.OnlyReads(c.Name, m.Name)}
 		ports, arguments, answer := "", "", "()"
 		passes := []string{}
 

@@ -36,6 +36,14 @@ types:
     count: integer
 stores:
   GreetingStore:
+    storage: helloWorld
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
+  ReplyStore:
+    storage: helloWorld
     row: Greeting
     key: id
     lookups: []
@@ -45,6 +53,7 @@ controllers:
   Greeting:
     ports:
       - GreetingStore
+      - ReplyStore
     methods:
       find:
         answer: Greeting
@@ -68,26 +77,26 @@ func writeProject(t *testing.T) string {
 	return root
 }
 
-func TestTheSpecParsesFromAForgeYamlSpecBlockAndRefusesAMissingStoresList(t *testing.T) {
-	spec, err := FromMap(map[string]any{"specPath": "a.yaml", "stores": []any{"GreetingStore"}, "seed": "cases.json", "keep": true})
+func TestTheSpecParsesFromAForgeYamlSpecBlockAndRefusesAMissingListOfDomains(t *testing.T) {
+	spec, err := FromMap(map[string]any{"specPath": "a.yaml", "storage": []any{"helloWorld"}, "seed": "cases.json", "keep": true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if spec.SpecPath != "a.yaml" || len(spec.Stores) != 1 || spec.Seed != "cases.json" || !spec.Keep {
+	if spec.SpecPath != "a.yaml" || len(spec.Storage) != 1 || spec.Seed != "cases.json" || !spec.Keep {
 		t.Errorf("spec: %+v", spec)
 	}
 
 	if out := ValidateMap(map[string]any{"specPath": "a.yaml"}); out.Valid {
-		t.Error("a spec without stores must be invalid")
+		t.Error("a spec without storage must be invalid")
 	}
 
-	if out := ValidateMap(map[string]any{"stores": []any{"GreetingStore"}}); out.Valid {
+	if out := ValidateMap(map[string]any{"storage": []any{"helloWorld"}}); out.Valid {
 		t.Error("a spec without specPath must be invalid")
 	}
 }
 
-func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
+func TestCreateWritesOneSeededDatabaseForTheStoresOfADomainAndExportsItsPath(t *testing.T) {
 	writer, err := testenvsqlite.DetectWriter()
 	if err != nil {
 		t.Skip(err)
@@ -97,28 +106,28 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: tmpDir, RootDir: root}
-	spec := &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}, Seed: "cases.json"}
+	spec := &Spec{SpecPath: "hello.yaml", Storage: []string{"helloWorld"}, Seed: "cases.json"}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(tmpDir, "greeting.db")
+	path := filepath.Join(tmpDir, "hello_world.db")
 
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("the database is not private to its owner: %v, %v", info, err)
 	}
 
-	if artifact.Files["sqlite.greeting"] != "greeting.db" {
+	if len(artifact.Files) != 1 || artifact.Files["sqlite.hello_world"] != "hello_world.db" {
 		t.Errorf("files: %v", artifact.Files)
 	}
 
-	if artifact.Env["STORE_GREETING_PATH"] != path {
+	if artifact.Env["STORAGE_HELLO_WORLD_PATH"] != path {
 		t.Errorf("env: %v", artifact.Env)
 	}
 
-	if artifact.Metadata["testenv-sqlite.greeting.rows"] != "1" || artifact.Metadata["testenv-sqlite.writer"] != writer.Name {
+	if artifact.Metadata["testenv-sqlite.greeting.rows"] != "1" || artifact.Metadata["testenv-sqlite.reply.rows"] != "0" || artifact.Metadata["testenv-sqlite.writer"] != writer.Name {
 		t.Errorf("metadata: %v", artifact.Metadata)
 	}
 
@@ -131,7 +140,7 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 	}
 }
 
-func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *testing.T) {
+func TestADomainWithAPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *testing.T) {
 	writer, err := testenvsqlite.DetectWriter()
 	if err != nil {
 		t.Skip(err)
@@ -143,9 +152,9 @@ func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: tmpDir, RootDir: root}
 	spec := &Spec{
 		SpecPath: "hello.yaml",
-		Stores:   []string{"GreetingStore"},
+		Storage:  []string{"helloWorld"},
 		Seed:     "cases.json",
-		PathEnv:  map[string]string{"GreetingStore": "GREETER_NODE_GREETING_SQLITE_PATH"},
+		PathEnv:  map[string]string{"helloWorld": "GREETER_NODE_HELLO_WORLD_STORAGE_SQLITE_PATH"},
 	}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
@@ -153,18 +162,18 @@ func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(tmpDir, "greeting.db")
+	path := filepath.Join(tmpDir, "hello_world.db")
 
-	if artifact.Env["GREETER_NODE_GREETING_SQLITE_PATH"] != path {
+	if artifact.Env["GREETER_NODE_HELLO_WORLD_STORAGE_SQLITE_PATH"] != path {
 		t.Errorf("env: %v", artifact.Env)
 	}
 
-	if _, taken := artifact.Env["STORE_GREETING_PATH"]; taken {
+	if _, taken := artifact.Env["STORAGE_HELLO_WORLD_PATH"]; taken {
 		t.Errorf("the default name is still exported alongside the named one: %v", artifact.Env)
 	}
 }
 
-func TestAStoreThatNamesNoPathEnvKeepsTheDefaultName(t *testing.T) {
+func TestADomainWithoutAPathEnvKeepsTheDefaultName(t *testing.T) {
 	writer, err := testenvsqlite.DetectWriter()
 	if err != nil {
 		t.Skip(err)
@@ -176,7 +185,7 @@ func TestAStoreThatNamesNoPathEnvKeepsTheDefaultName(t *testing.T) {
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: tmpDir, RootDir: root}
 	spec := &Spec{
 		SpecPath: "hello.yaml",
-		Stores:   []string{"GreetingStore"},
+		Storage:  []string{"helloWorld"},
 		Seed:     "cases.json",
 		PathEnv:  map[string]string{"Other": "SOMETHING_ELSE"},
 	}
@@ -186,7 +195,7 @@ func TestAStoreThatNamesNoPathEnvKeepsTheDefaultName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if artifact.Env["STORE_GREETING_PATH"] != filepath.Join(tmpDir, "greeting.db") {
+	if artifact.Env["STORAGE_HELLO_WORLD_PATH"] != filepath.Join(tmpDir, "hello_world.db") {
 		t.Errorf("env: %v", artifact.Env)
 	}
 }
@@ -200,7 +209,7 @@ func TestCreateWithKeepLeavesTheDatabaseOutOfTheManagedResources(t *testing.T) {
 	root := writeProject(t)
 
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: t.TempDir(), RootDir: root}
-	spec := &Spec{SpecPath: filepath.Join(root, "hello.yaml"), Stores: []string{"GreetingStore"}, Keep: true}
+	spec := &Spec{SpecPath: filepath.Join(root, "hello.yaml"), Storage: []string{"helloWorld"}, Keep: true}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
 	if err != nil {
@@ -221,16 +230,16 @@ func TestCreateReportsAMissingDocumentAMissingSeedAndAnUnknownStore(t *testing.T
 	root := writeProject(t)
 	input := engineframework.CreateInput{TestID: "t1", Stage: "s", TmpDir: t.TempDir(), RootDir: root}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "none.yaml", Stores: []string{"GreetingStore"}}, writer); err == nil {
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "none.yaml", Storage: []string{"helloWorld"}}, writer); err == nil {
 		t.Error("a missing document must be reported")
 	}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}, Seed: "none.json"}, writer); err == nil {
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Storage: []string{"helloWorld"}, Seed: "none.json"}, writer); err == nil {
 		t.Error("a missing seed must be reported")
 	}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"Nope"}}, writer); err == nil {
-		t.Error("an unknown store must be reported")
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Storage: []string{"nope"}}, writer); err == nil {
+		t.Error("an unknown domain must be reported")
 	}
 }
 
@@ -243,7 +252,7 @@ func TestCreateReportsAWriterThatFails(t *testing.T) {
 		t.Skip(err)
 	}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}}, writer); err == nil {
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Storage: []string{"helloWorld"}}, writer); err == nil {
 		t.Error("a database that cannot be written must be reported")
 	}
 }
@@ -271,16 +280,16 @@ func TestResolveKeepsAbsolutePathsAndJoinsRelativeOnesToTheRoot(t *testing.T) {
 func TestTheEngineNamesTheVariablesThatCreateReturns(t *testing.T) {
 	input := mcptypes.ConfigValidateInput{DirectoryParams: &mcptypes.DirectoryParams{RootDir: writeProject(t)}}
 
-	names, err := Provides(input, &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}})
+	names, err := Provides(input, &Spec{SpecPath: "hello.yaml", Storage: []string{"helloWorld"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if want := []forge.ProvidedName{{Name: "STORE_GREETING_PATH", Kind: "file", Field: "stores[0]"}}; !slices.Equal(names, want) {
+	if want := []forge.ProvidedName{{Name: "STORAGE_HELLO_WORLD_PATH", Kind: "file", Field: "storage[0]"}}; !slices.Equal(names, want) {
 		t.Errorf("Provides() = %v, want %v", names, want)
 	}
 
-	if _, err := Provides(input, &Spec{SpecPath: "hello.yaml", Stores: []string{"OrderStore"}}); err == nil {
-		t.Error("a store that the controller file does not declare must be refused")
+	if _, err := Provides(input, &Spec{SpecPath: "hello.yaml", Storage: []string{"GreetingStore"}}); err == nil {
+		t.Error("the name of a store is no domain and must be refused")
 	}
 }

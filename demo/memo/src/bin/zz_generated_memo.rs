@@ -139,25 +139,25 @@ static PROGRAM: Program = Program {
             help: "Whether a test can make a port fail, only a test environment sets true [env: MEMO_INJECT_ERRORS] [default: false]",
         },
         Flag {
-            name: "memo-memory-capacity",
+            name: "memos-storage",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Storage of the domain memos, one of memory, sqlite [env: MEMO_MEMOS_STORAGE] [default: sqlite]",
+        },
+        Flag {
+            name: "memos-storage-memory-capacity",
             value: "INTEGER",
             switch: false,
             secret: false,
-            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMO_MEMORY_CAPACITY] [default: 100]",
+            help: "How many rows each table of the domain memos holds in memory before it refuses a new one [env: MEMO_MEMOS_STORAGE_MEMORY_CAPACITY] [default: 100]",
         },
         Flag {
-            name: "memo-sqlite-path",
+            name: "memos-storage-sqlite-path",
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "The sqlite file the memo store opens [env: MEMO_MEMO_SQLITE_PATH] [default: :memory:]",
-        },
-        Flag {
-            name: "memo-store",
-            value: "TEXT",
-            switch: false,
-            secret: false,
-            help: "Which MemoStore adapter to build, one of memo_memory, memo_sqlite [env: MEMO_MEMO_STORE] [default: memo_sqlite]",
+            help: "The sqlite file of the domain memos [env: MEMO_MEMOS_STORAGE_SQLITE_PATH] [required when memos_storage is sqlite]",
         },
             ],
             asks: false,
@@ -234,25 +234,25 @@ static PROGRAM: Program = Program {
             help: "Whether a test can make a port fail, only a test environment sets true [env: MEMO_INJECT_ERRORS] [default: false]",
         },
         Flag {
-            name: "memo-memory-capacity",
+            name: "memos-storage",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Storage of the domain memos, one of memory, sqlite [env: MEMO_MEMOS_STORAGE] [default: sqlite]",
+        },
+        Flag {
+            name: "memos-storage-memory-capacity",
             value: "INTEGER",
             switch: false,
             secret: false,
-            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMO_MEMORY_CAPACITY] [default: 100]",
+            help: "How many rows each table of the domain memos holds in memory before it refuses a new one [env: MEMO_MEMOS_STORAGE_MEMORY_CAPACITY] [default: 100]",
         },
         Flag {
-            name: "memo-sqlite-path",
+            name: "memos-storage-sqlite-path",
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "The sqlite file the memo store opens [env: MEMO_MEMO_SQLITE_PATH] [default: :memory:]",
-        },
-        Flag {
-            name: "memo-store",
-            value: "TEXT",
-            switch: false,
-            secret: false,
-            help: "Which MemoStore adapter to build, one of memo_memory, memo_sqlite [env: MEMO_MEMO_STORE] [default: memo_sqlite]",
+            help: "The sqlite file of the domain memos [env: MEMO_MEMOS_STORAGE_SQLITE_PATH] [required when memos_storage is sqlite]",
         },
         Flag {
             name: "rest-addr",
@@ -430,21 +430,21 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
 
     let sqlite_database = memo::adapter::sqlite::SqliteDatabases::default();
 
-    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match config.memo_store.as_str() {
-        "memo_memory" => Arc::new(
+    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match config.memos_storage.as_str() {
+        "memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
-                capacity: config.memo_memory_capacity,
+                capacity: config.memos_storage_memory_capacity,
             }, &memory_database)
             .context("building the memo_memory adapter of memo")?,
         ),
-        "memo_sqlite" => Arc::new(
+        "sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
-                path: config.memo_sqlite_path.clone(),
+                path: config.memos_storage_sqlite_path.clone(),
             }, &sqlite_database)
             .context("building the memo_sqlite adapter of memo")?,
         ),
         _ => bail!(
-            "building MemoStore: unknown adapter, expected memo_memory, memo_sqlite. The value is not shown because it may contain a secret"
+            "unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret"
         ),
     };
 
@@ -527,21 +527,21 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
     let sqlite_database = memo::adapter::sqlite::SqliteDatabases::default();
 
-    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match config.memo_store.as_str() {
-        "memo_memory" => Arc::new(
+    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match config.memos_storage.as_str() {
+        "memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
-                capacity: config.memo_memory_capacity,
+                capacity: config.memos_storage_memory_capacity,
             }, &memory_database)
             .context("building the memo_memory adapter of memo")?,
         ),
-        "memo_sqlite" => Arc::new(
+        "sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
-                path: config.memo_sqlite_path.clone(),
+                path: config.memos_storage_sqlite_path.clone(),
             }, &sqlite_database)
             .context("building the memo_sqlite adapter of memo")?,
         ),
         _ => bail!(
-            "building MemoStore: unknown adapter, expected memo_memory, memo_sqlite. The value is not shown because it may contain a secret"
+            "unknown value of --memos-storage, expected memory, sqlite. The value is not shown because it may contain a secret"
         ),
     };
 

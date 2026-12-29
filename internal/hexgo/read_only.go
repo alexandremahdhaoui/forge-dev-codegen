@@ -21,7 +21,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -56,12 +55,6 @@ func (p readOnlyPort) Type() string {
 	}
 
 	return p.Package + "." + p.Port
-}
-
-func (w *writer) isReadOnly(controller, method string) bool {
-	return slices.ContainsFunc(w.tool.Commands, func(c cellmanifest.Command) bool {
-		return c.ReadOnly && c.Calls == controller+"."+method
-	})
 }
 
 func (w *writer) readsOfStore(port string, view storeView) {

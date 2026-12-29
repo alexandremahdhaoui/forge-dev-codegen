@@ -67,6 +67,7 @@ type portPlan struct {
 	ConfigVar  string
 	Candidates []candidatePlan
 	Names      string
+	Unknown    string
 
 	ReadsSetting bool
 	Injected     bool
@@ -77,6 +78,7 @@ type portPlan struct {
 
 type candidatePlan struct {
 	Name       string
+	Word       string
 	Database   string
 	New        string
 	ConfigType string
@@ -364,7 +366,7 @@ func (v view) ports(planned []program.Port) []portPlan {
 
 func (v view) port(planned program.Port) portPlan {
 	port := portPlan{
-		Trait: planned.Trait, Var: rustname.Snake(planned.Trait), ConfigVar: program.ConfigKey(planned.Trait), Names: planned.Names,
+		Trait: planned.Trait, Var: rustname.Snake(planned.Trait), ConfigVar: planned.Key, Names: planned.Names, Unknown: planned.Unknown,
 		ReadsSetting: planned.ReadsSetting, Injected: planned.IsInjected, IsStore: v.isStore(planned.Trait),
 		BuiltBefore: v.controllers(planned.BuiltBefore),
 	}
@@ -383,10 +385,11 @@ func (v view) port(planned program.Port) portPlan {
 	return port
 }
 
-func (v view) candidate(adapter cellmanifest.Adapter) candidatePlan {
+func (v view) candidate(adapter program.Adapter) candidatePlan {
 	c := candidatePlan{
 		Name:       adapter.Name,
-		Database:   v.databases[adapter.Name],
+		Word:       adapter.Word,
+		Database:   adapter.Database,
 		New:        adapter.Type + "::new",
 		ConfigType: adapter.Type + "Config",
 		Fallible:   adapter.Fallible,
@@ -411,7 +414,7 @@ func (v view) candidate(adapter cellmanifest.Adapter) candidatePlan {
 	}
 
 	for _, field := range sortedKeys(adapter.Config) {
-		c.Fields = append(c.Fields, fieldPlan{Name: field, Expr: readExpr(program.ConfigKey(adapter.Name, field), adapter.Config[field])})
+		c.Fields = append(c.Fields, fieldPlan{Name: field, Expr: readExpr(adapter.KeyOf(field), adapter.Config[field])})
 	}
 
 	for _, field := range sortedKeys(adapter.Settings) {

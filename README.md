@@ -91,7 +91,7 @@ in any of the four languages, from one shared renderer
 | resilience-gen | `kind: resilience` | the resilience module |
 | containerfile-gen | `kind: delivery` | one `zz_generated.Containerfile` per layout binary |
 | configgen-gen | the `configGenerator` of any kind | the config loader of one binary, from the Spec schema of its OpenAPI document |
-| testenv-sqlite | testenv subengine | one sqlite file for each named store of controllers.yaml, seeded from vectors, exports STORE_<UPPER>_PATH |
+| testenv-sqlite | testenv subengine | one sqlite file for each named domain of controllers.yaml, seeded from vectors, exports STORAGE_<UPPER>_PATH |
 | e2e-test-runner | test runner | plays the cases of `e2e/cases.yaml` with the finished program of a command line tool, each case in its own bubblewrap sandbox. A case can be a story of calls to a running server |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |
@@ -234,7 +234,7 @@ refuses two ports of one command whose lines start with the same words.
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote |
-| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. The command stops when a file belongs to an owner that the list `owners` does not contain |
+| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
 | `gitFetch` | none | fetches one branch, and can refuse a commit without an allowed signature |

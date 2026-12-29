@@ -27,5 +27,6 @@ ports:
     maxConcurrentCalls: 4
   Openings:
     maxConcurrentCalls: 2
-  RoomStore:
-    default: room_memory
+storage:
+  inn:
+    default: memory

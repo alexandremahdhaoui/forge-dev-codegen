@@ -172,7 +172,7 @@ func checkTheInn(t *testing.T, both bothPrograms, program string) {
 	})
 
 	t.Run("more guests than rooms and more guests than calls at the same time", func(t *testing.T) {
-		for _, database := range [][]string{nil, {"--room-store=room_sqlite", "--room-sqlite-path=" + filepath.Join(t.TempDir(), "inn.db")}} {
+		for _, database := range [][]string{nil, {"--inn-storage=sqlite", "--inn-storage-sqlite-path=" + filepath.Join(t.TempDir(), "inn.db")}} {
 			names := guestsNamed(fiftyOne)
 			words := slices.Concat([]string{"simulate", "--rooms=10"}, database, names)
 			checkThatEachRoomHasOneGuest(t, outcomesIn(t, run(t, words...).out), names, 10)

@@ -103,7 +103,7 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 		"a limit below zero":       {wiring, "ports/Guests/maxConcurrentCalls", "-1", `port "Guests" has maxConcurrentCalls: -1 below ports.Guests, write a number from 1 to 4294967295`},
 		"a limit above all limits": {wiring, "ports/Guests/maxConcurrentCalls", "4294967296", `port "Guests" has maxConcurrentCalls: 4294967296 below ports.Guests`},
 		"a limit as a text":        {wiring, "ports/Guests/maxConcurrentCalls", `"50"`, `key "ports.Guests.maxConcurrentCalls" holds a text, it takes a whole number`},
-		"a limit of a store":       {wiring, "ports/RoomStore/maxConcurrentCalls", "5", `port "RoomStore" calls nothing in parallel, so maxConcurrentCalls limits nothing, remove maxConcurrentCalls`},
+		"a limit of another port":  {wiring, "ports/Door", "maxConcurrentCalls: 5", `port "Door" calls nothing in parallel, so maxConcurrentCalls limits nothing, remove maxConcurrentCalls`},
 		"a time limit":             {wiring, "ports/Guests/timeLimit", "5s", `port "Guests" calls in parallel, and nothing can stop a call that already runs, so remove timeLimit. The clients of the called method have their own timeLimit`},
 		"a needless default":       {wiring, "ports/Guests/default", "guests_threads", `wiring port "Guests": guests_threads is its only adapter, so default chooses nothing, remove default`},
 	} {

@@ -306,7 +306,7 @@ fn guests_in_a_full_file(name: &str) -> GuestSqliteStore {
     let path = free_path(name).display().to_string();
     let databases = SqliteDatabases::default();
     let guests = GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.clone() }, &databases).unwrap();
-    databases.open(&path).unwrap().create("PRAGMA max_page_count = 1").unwrap();
+    databases.open(&path, "").unwrap().create("guest", "PRAGMA max_page_count = 1").unwrap();
 
     guests
 }

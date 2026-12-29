@@ -162,6 +162,7 @@ const (
 	TimeLimitKey      = "timeLimit"
 	OpenRequestsField = "open_requests"
 	OpenRequestsKey   = "openRequests"
+	StorageKey        = "storage"
 
 	MaxConcurrentCallsField = "max_concurrent_calls"
 	MaxConcurrentCallsKey   = "maxConcurrentCalls"

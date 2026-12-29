@@ -323,12 +323,12 @@ struct MemoFile {
     inject_errors: Option<String>,
     #[serde(rename = "memoDir", deserialize_with = "present")]
     memo_dir: Option<String>,
-    #[serde(rename = "memoMemoryCapacity", deserialize_with = "present")]
-    memo_memory_capacity: Option<String>,
-    #[serde(rename = "memoSqlitePath", deserialize_with = "present")]
-    memo_sqlite_path: Option<String>,
-    #[serde(rename = "memoStore", deserialize_with = "present")]
-    memo_store: Option<String>,
+    #[serde(rename = "memosStorage", deserialize_with = "present")]
+    memos_storage: Option<String>,
+    #[serde(rename = "memosStorageMemoryCapacity", deserialize_with = "present")]
+    memos_storage_memory_capacity: Option<String>,
+    #[serde(rename = "memosStorageSqlitePath", deserialize_with = "present")]
+    memos_storage_sqlite_path: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
     mood: Option<String>,
     #[serde(rename = "restAddr", deserialize_with = "present")]
@@ -354,10 +354,10 @@ struct MemoFileStrings {
     health_addr: Option<String>,
     #[serde(rename = "memoDir", deserialize_with = "present")]
     memo_dir: Option<String>,
-    #[serde(rename = "memoSqlitePath", deserialize_with = "present")]
-    memo_sqlite_path: Option<String>,
-    #[serde(rename = "memoStore", deserialize_with = "present")]
-    memo_store: Option<String>,
+    #[serde(rename = "memosStorage", deserialize_with = "present")]
+    memos_storage: Option<String>,
+    #[serde(rename = "memosStorageSqlitePath", deserialize_with = "present")]
+    memos_storage_sqlite_path: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
     mood: Option<String>,
     #[serde(rename = "restAddr", deserialize_with = "present")]
@@ -417,7 +417,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqlitePath", "mood", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -459,10 +459,10 @@ impl MemoFile {
             return Err(refuse("entry \"memoDir\": the value is empty".to_string()));
         }
 
-        if let Some(raw) = &file.memo_memory_capacity {
+        if let Some(raw) = &file.memos_storage_memory_capacity {
             raw.trim()
                 .parse::<i64>()
-                .map_err(|_| refuse(format!("entry \"memoMemoryCapacity\": {}", hidden("memo_memory_capacity", "int"))))?;
+                .map_err(|_| refuse(format!("entry \"memosStorageMemoryCapacity\": {}", hidden("memos_storage_memory_capacity", "int"))))?;
         }
 
         if let Some(raw) = &file.mood {
@@ -685,12 +685,12 @@ pub struct MemoShowConfig {
     pub inject_errors: bool,
     /// Directory that holds the memos
     pub memo_dir: String,
-    /// How many memo rows the memory store holds before it refuses a new one
-    pub memo_memory_capacity: i64,
-    /// The sqlite file the memo store opens
-    pub memo_sqlite_path: String,
-    /// Which MemoStore adapter to build, one of memo_memory, memo_sqlite
-    pub memo_store: String,
+    /// Storage of the domain memos, one of memory, sqlite
+    pub memos_storage: String,
+    /// How many rows each table of the domain memos holds in memory before it refuses a new one
+    pub memos_storage_memory_capacity: i64,
+    /// The sqlite file of the domain memos
+    pub memos_storage_sqlite_path: String,
     /// Directory that holds the lock, the log and the list of written files
     pub state_dir: String,
     /// Name of the memo
@@ -702,9 +702,9 @@ impl std::fmt::Debug for MemoShowConfig {
         f.debug_struct("MemoShowConfig")
             .field("inject_errors", &self.inject_errors)
             .field("memo_dir", &self.memo_dir)
-            .field("memo_memory_capacity", &self.memo_memory_capacity)
-            .field("memo_sqlite_path", &self.memo_sqlite_path)
-            .field("memo_store", &self.memo_store)
+            .field("memos_storage", &self.memos_storage)
+            .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
+            .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
             .field("state_dir", &self.state_dir)
             .field("title", &self.title)
             .finish()
@@ -719,9 +719,9 @@ impl MemoShowConfig {
         known.insert("home-dir", false);
         known.insert("inject-errors", true);
         known.insert("memo-dir", false);
-        known.insert("memo-memory-capacity", false);
-        known.insert("memo-sqlite-path", false);
-        known.insert("memo-store", false);
+        known.insert("memos-storage", false);
+        known.insert("memos-storage-memory-capacity", false);
+        known.insert("memos-storage-sqlite-path", false);
         known.insert("state-dir", false);
         known.insert("title", false);
 
@@ -775,41 +775,29 @@ impl MemoShowConfig {
             None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/memos"].concat(),
         };
-        let from_memo_memory_capacity = Source {
-            key: "memo_memory_capacity",
-            flag: "memo-memory-capacity",
-            variable: "MEMO_MEMO_MEMORY_CAPACITY",
+        let from_memos_storage = Source {
+            key: "memos_storage",
+            flag: "memos-storage",
+            variable: "MEMO_MEMOS_STORAGE",
             argument: false,
         };
-        let raw_memo_memory_capacity: Option<String> = from_memo_memory_capacity.read(&flags)?
-            .or_else(|| file.memo_memory_capacity.clone());
-        let raw_memo_memory_capacity = match raw_memo_memory_capacity {
+        let raw_memos_storage: Option<String> = from_memos_storage.read(&flags)?
+            .or_else(|| file.memos_storage.clone());
+        let raw_memos_storage = match raw_memos_storage {
+            Some(v) => v,
+            None => "sqlite".to_string(),
+        };
+        let from_memos_storage_memory_capacity = Source {
+            key: "memos_storage_memory_capacity",
+            flag: "memos-storage-memory-capacity",
+            variable: "MEMO_MEMOS_STORAGE_MEMORY_CAPACITY",
+            argument: false,
+        };
+        let raw_memos_storage_memory_capacity: Option<String> = from_memos_storage_memory_capacity.read(&flags)?
+            .or_else(|| file.memos_storage_memory_capacity.clone());
+        let raw_memos_storage_memory_capacity = match raw_memos_storage_memory_capacity {
             Some(v) => v,
             None => "100".to_string(),
-        };
-        let from_memo_sqlite_path = Source {
-            key: "memo_sqlite_path",
-            flag: "memo-sqlite-path",
-            variable: "MEMO_MEMO_SQLITE_PATH",
-            argument: false,
-        };
-        let raw_memo_sqlite_path: Option<String> = from_memo_sqlite_path.read(&flags)?
-            .or_else(|| file.memo_sqlite_path.clone());
-        let raw_memo_sqlite_path = match raw_memo_sqlite_path {
-            Some(v) => v,
-            None => ":memory:".to_string(),
-        };
-        let from_memo_store = Source {
-            key: "memo_store",
-            flag: "memo-store",
-            variable: "MEMO_MEMO_STORE",
-            argument: false,
-        };
-        let raw_memo_store: Option<String> = from_memo_store.read(&flags)?
-            .or_else(|| file.memo_store.clone());
-        let raw_memo_store = match raw_memo_store {
-            Some(v) => v,
-            None => "memo_sqlite".to_string(),
         };
         let from_state_dir = Source {
             key: "stateDir",
@@ -836,16 +824,29 @@ impl MemoShowConfig {
             Some(v) => v,
             None => "today".to_string(),
         };
+        let from_memos_storage_sqlite_path = Source {
+            key: "memos_storage_sqlite_path",
+            flag: "memos-storage-sqlite-path",
+            variable: "MEMO_MEMOS_STORAGE_SQLITE_PATH",
+            argument: false,
+        };
+        let raw_memos_storage_sqlite_path: Option<String> = from_memos_storage_sqlite_path.read(&flags)?
+            .or_else(|| file.memos_storage_sqlite_path.clone());
+        let raw_memos_storage_sqlite_path = match raw_memos_storage_sqlite_path {
+            Some(v) => v,
+            None if raw_memos_storage == "sqlite" => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
+            None => "".to_string(),
+        };
 
         Ok(Self {
             inject_errors: parse_bool(&raw_inject_errors).map_err(|_| from_inject_errors.refuse(&flags, hidden("inject_errors", "bool")))?,
             memo_dir: raw_memo_dir,
-            memo_memory_capacity: raw_memo_memory_capacity
+            memos_storage: raw_memos_storage,
+            memos_storage_memory_capacity: raw_memos_storage_memory_capacity
                 .trim()
                 .parse::<i64>()
-                .map_err(|_| from_memo_memory_capacity.refuse(&flags, hidden("memo_memory_capacity", "int")))?,
-            memo_sqlite_path: raw_memo_sqlite_path,
-            memo_store: raw_memo_store,
+                .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
+            memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
             state_dir: raw_state_dir,
             title: raw_title,
         })
@@ -856,9 +857,9 @@ impl MemoShowConfig {
         let mut pairs: [String; 7] = [
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
-            format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
-            format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
-            format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),
+            format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
+            format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
+            format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
             format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
             format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
         ];
@@ -1077,12 +1078,12 @@ pub struct MemoServeConfig {
     pub health_addr: String,
     /// Whether a test can make a port fail, only a test environment sets true
     pub inject_errors: bool,
-    /// How many memo rows the memory store holds before it refuses a new one
-    pub memo_memory_capacity: i64,
-    /// The sqlite file the memo store opens
-    pub memo_sqlite_path: String,
-    /// Which MemoStore adapter to build, one of memo_memory, memo_sqlite
-    pub memo_store: String,
+    /// Storage of the domain memos, one of memory, sqlite
+    pub memos_storage: String,
+    /// How many rows each table of the domain memos holds in memory before it refuses a new one
+    pub memos_storage_memory_capacity: i64,
+    /// The sqlite file of the domain memos
+    pub memos_storage_sqlite_path: String,
     /// The host and port the http driver binds
     pub rest_addr: String,
     /// Largest number of requests that the rest server works on at the same time
@@ -1095,9 +1096,9 @@ impl std::fmt::Debug for MemoServeConfig {
             .field("driver_rest", &self.driver_rest)
             .field("health_addr", &self.health_addr)
             .field("inject_errors", &self.inject_errors)
-            .field("memo_memory_capacity", &self.memo_memory_capacity)
-            .field("memo_sqlite_path", &self.memo_sqlite_path)
-            .field("memo_store", &self.memo_store)
+            .field("memos_storage", &self.memos_storage)
+            .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
+            .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
             .field("rest_addr", &self.rest_addr)
             .field("rest_open_requests", &self.rest_open_requests)
             .finish()
@@ -1114,9 +1115,9 @@ impl MemoServeConfig {
         known.insert("home-dir", false);
         known.insert("inject-errors", true);
         known.insert("memo-dir", false);
-        known.insert("memo-memory-capacity", false);
-        known.insert("memo-sqlite-path", false);
-        known.insert("memo-store", false);
+        known.insert("memos-storage", false);
+        known.insert("memos-storage-memory-capacity", false);
+        known.insert("memos-storage-sqlite-path", false);
         known.insert("rest-addr", false);
         known.insert("rest-open-requests", false);
         known.insert("state-dir", false);
@@ -1189,41 +1190,29 @@ impl MemoServeConfig {
             argument: false,
         };
         from_memo_dir.read(&flags)?;
-        let from_memo_memory_capacity = Source {
-            key: "memo_memory_capacity",
-            flag: "memo-memory-capacity",
-            variable: "MEMO_MEMO_MEMORY_CAPACITY",
+        let from_memos_storage = Source {
+            key: "memos_storage",
+            flag: "memos-storage",
+            variable: "MEMO_MEMOS_STORAGE",
             argument: false,
         };
-        let raw_memo_memory_capacity: Option<String> = from_memo_memory_capacity.read(&flags)?
-            .or_else(|| file.memo_memory_capacity.clone());
-        let raw_memo_memory_capacity = match raw_memo_memory_capacity {
+        let raw_memos_storage: Option<String> = from_memos_storage.read(&flags)?
+            .or_else(|| file.memos_storage.clone());
+        let raw_memos_storage = match raw_memos_storage {
+            Some(v) => v,
+            None => "sqlite".to_string(),
+        };
+        let from_memos_storage_memory_capacity = Source {
+            key: "memos_storage_memory_capacity",
+            flag: "memos-storage-memory-capacity",
+            variable: "MEMO_MEMOS_STORAGE_MEMORY_CAPACITY",
+            argument: false,
+        };
+        let raw_memos_storage_memory_capacity: Option<String> = from_memos_storage_memory_capacity.read(&flags)?
+            .or_else(|| file.memos_storage_memory_capacity.clone());
+        let raw_memos_storage_memory_capacity = match raw_memos_storage_memory_capacity {
             Some(v) => v,
             None => "100".to_string(),
-        };
-        let from_memo_sqlite_path = Source {
-            key: "memo_sqlite_path",
-            flag: "memo-sqlite-path",
-            variable: "MEMO_MEMO_SQLITE_PATH",
-            argument: false,
-        };
-        let raw_memo_sqlite_path: Option<String> = from_memo_sqlite_path.read(&flags)?
-            .or_else(|| file.memo_sqlite_path.clone());
-        let raw_memo_sqlite_path = match raw_memo_sqlite_path {
-            Some(v) => v,
-            None => ":memory:".to_string(),
-        };
-        let from_memo_store = Source {
-            key: "memo_store",
-            flag: "memo-store",
-            variable: "MEMO_MEMO_STORE",
-            argument: false,
-        };
-        let raw_memo_store: Option<String> = from_memo_store.read(&flags)?
-            .or_else(|| file.memo_store.clone());
-        let raw_memo_store = match raw_memo_store {
-            Some(v) => v,
-            None => "memo_sqlite".to_string(),
         };
         let from_rest_addr = Source {
             key: "rest_addr",
@@ -1256,17 +1245,30 @@ impl MemoServeConfig {
             argument: false,
         };
         from_state_dir.read(&flags)?;
+        let from_memos_storage_sqlite_path = Source {
+            key: "memos_storage_sqlite_path",
+            flag: "memos-storage-sqlite-path",
+            variable: "MEMO_MEMOS_STORAGE_SQLITE_PATH",
+            argument: false,
+        };
+        let raw_memos_storage_sqlite_path: Option<String> = from_memos_storage_sqlite_path.read(&flags)?
+            .or_else(|| file.memos_storage_sqlite_path.clone());
+        let raw_memos_storage_sqlite_path = match raw_memos_storage_sqlite_path {
+            Some(v) => v,
+            None if raw_memos_storage == "sqlite" => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
+            None => "".to_string(),
+        };
 
         Ok(Self {
             driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
             health_addr: raw_health_addr,
             inject_errors: parse_bool(&raw_inject_errors).map_err(|_| from_inject_errors.refuse(&flags, hidden("inject_errors", "bool")))?,
-            memo_memory_capacity: raw_memo_memory_capacity
+            memos_storage: raw_memos_storage,
+            memos_storage_memory_capacity: raw_memos_storage_memory_capacity
                 .trim()
                 .parse::<i64>()
-                .map_err(|_| from_memo_memory_capacity.refuse(&flags, hidden("memo_memory_capacity", "int")))?,
-            memo_sqlite_path: raw_memo_sqlite_path,
-            memo_store: raw_memo_store,
+                .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
+            memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
             rest_addr: raw_rest_addr,
             rest_open_requests: raw_rest_open_requests
                 .trim()
@@ -1281,9 +1283,9 @@ impl MemoServeConfig {
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
-            format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
-            format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
-            format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),
+            format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
+            format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
+            format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
             format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)),
             format!("{}:{}", "\"rest_open_requests\"", self.rest_open_requests),
         ];

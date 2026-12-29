@@ -24,6 +24,9 @@ const IN_MEMORY: &str = ":memory:";
 const START_READING: &str = "BEGIN; SELECT 1 FROM sqlite_schema;";
 const START_WRITING: &str = "BEGIN IMMEDIATE";
 
+pub const SCHEMA_OF_MEMOS: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#;
+
 #[derive(Debug, thiserror::Error)]
 pub enum SqliteDatabaseError {
     #[error("opening sqlite {path:?}")]
@@ -49,6 +52,8 @@ pub struct SqliteDatabase(Arc<Shared>);
 struct Shared {
     lock: Arc<Lock>,
     connection: Mutex<rusqlite::Connection>,
+    path: String,
+    is_new: bool,
 }
 
 struct Begun {
@@ -57,7 +62,7 @@ struct Begun {
 }
 
 impl SqliteDatabases {
-    pub fn open(&self, path: &str) -> Result<SqliteDatabase, SqliteDatabaseError> {
+    pub fn open(&self, path: &str, schema: &str) -> Result<SqliteDatabase, SqliteDatabaseError> {
         let file = private_file(path).map_err(|source| SqliteDatabaseError::Mode {
             path: path.to_string(),
             source,
@@ -68,13 +73,26 @@ impl SqliteDatabases {
             return Ok(database.clone());
         }
 
-        let connection = overwriting_connection(path).map_err(|source| SqliteDatabaseError::Open {
+        let opening = |source| SqliteDatabaseError::Open {
             path: path.to_string(),
             source,
-        })?;
+        };
+        let connection = overwriting_connection(path).map_err(opening)?;
+        let is_new: bool = connection
+            .query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))
+            .map_err(opening)?;
+
+        if is_new {
+            connection
+                .execute_batch(&format!("{START_WRITING};\n{schema}\nCOMMIT;"))
+                .map_err(opening)?;
+        }
+
         let database = SqliteDatabase(Arc::new(Shared {
             lock: Arc::default(),
             connection: Mutex::new(connection),
+            path: path.to_string(),
+            is_new,
         }));
         databases.insert(file, database.clone());
 
@@ -100,10 +118,25 @@ fn overwriting_connection(path: &str) -> rusqlite::Result<rusqlite::Connection> 
 }
 
 impl SqliteDatabase {
-    pub fn create(&self, schema: &str) -> Result<(), Cause> {
+    pub fn create(&self, table: &str, schema: &str) -> Result<(), Cause> {
         let _held = self.0.lock.hold()?;
+        let connection = locked(&self.0.connection);
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)",
+            [table],
+            |row| row.get(0),
+        )?;
 
-        Ok(locked(&self.0.connection).execute_batch(schema)?)
+        connection.execute_batch(schema)?;
+
+        if !exists && !self.0.is_new {
+            eprintln!(
+                "created the table {table:?} in the sqlite file {:?}, because the file existed without this table",
+                self.0.path
+            );
+        }
+
+        Ok(())
     }
 
     pub fn run<T, E: From<TransactionError>>(

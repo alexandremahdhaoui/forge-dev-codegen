@@ -88,10 +88,10 @@ with the adapter `system`.
 
 `run` takes the arguments of the command as words without a flag, such as
 `run: [show, friday]`. `run` also takes each flag of the command and the flags
-that `wiring.yaml` adds, such as `--memo-store` and `--sqlite-path`. A file of
-the case can hold the database of the server, for example
-`run: [show, "--sqlite-path={homeDir}/server.db"]`. A run with `--help` or
-`-h` proves nothing to `forge-lint`.
+that `wiring.yaml` adds, such as `--memos-storage` and
+`--memos-storage-sqlite-path`. A file of the case can hold the database of the
+server, for example `run: [show, "--memos-storage-sqlite-path={homeDir}/server.db"]`.
+A run with `--help` or `-h` proves nothing to `forge-lint`.
 
 Each case gets its own directory. Every parameter with `format: directory` or
 `format: program` points into this directory through its environment variable.

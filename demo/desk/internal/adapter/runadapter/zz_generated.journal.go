@@ -90,6 +90,7 @@ type plan struct {
 
 	record            *runtypes.FileContent
 	recorded, written map[place]recordedFile
+	unchangedOwners   []string
 }
 
 type journalLog struct {
@@ -301,6 +302,10 @@ func (p *plan) changeFile(kind string, target place, current, wanted *runtypes.F
 }
 
 func (p *plan) finish() error {
+	if err := p.refuseAChangeOfAnUnchangedOwner(); err != nil {
+		return err
+	}
+
 	missing := map[string]bool{}
 
 	for _, target := range p.places() {

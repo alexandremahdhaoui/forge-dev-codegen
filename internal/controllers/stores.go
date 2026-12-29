@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -38,6 +39,7 @@ const (
 
 type Store struct {
 	Name      string
+	Domain    string
 	Row       string
 	Key       string
 	Lookups   []Lookup
@@ -93,12 +95,20 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 		return Store{}, fmt.Errorf("table name %q is reserved, rename the store", table)
 	}
 
-	held, err := keysOf(raw, "adapters", "key", "lookups", "order", "publishes", "row")
+	held, err := keysOf(raw, "adapters", "key", "lookups", "order", "publishes", "row", cellmanifest.StorageKey)
 	if err != nil {
 		return Store{}, err
 	}
 
 	store := Store{Name: name}
+
+	if err := readText(held, cellmanifest.StorageKey, "the domain of the store, such as hotel, and all stores of a domain live in one database", &store.Domain); err != nil {
+		return Store{}, err
+	}
+
+	if err := checkCamelCase(store.Domain); err != nil {
+		return Store{}, refusal.At(fmt.Errorf("%s %q: %w", cellmanifest.StorageKey, store.Domain, err), cellmanifest.StorageKey)
+	}
 
 	if err := readText(held, "row", "the type that the store holds", &store.Row); err != nil {
 		return Store{}, err
