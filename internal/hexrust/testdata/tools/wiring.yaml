@@ -1,1 +1,7 @@
 binary: tools
+ports:
+  HelperProgram:
+    adapters:
+      helper_program_system:
+        adapterPolicy:
+          timeLimit: 25s

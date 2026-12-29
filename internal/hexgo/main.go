@@ -330,7 +330,15 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 			}
 
 			if built.Config[field].Wiring == cellmanifest.MaxConcurrentCallsKey {
+				if declared.Policy.MaxConcurrentCalls == nil {
+					continue
+				}
+
 				adapter.MaxConcurrentCalls = limitNamed(key)
+
+				if declared.HasAnOptionalLimit() {
+					value = "new(" + value + ")"
+				}
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})

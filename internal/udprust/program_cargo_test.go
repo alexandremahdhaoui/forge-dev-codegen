@@ -76,6 +76,11 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
 	}
 
+	const noPlace = "calling Hello: no answer came within the timeLimit of 2s\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_call_above_the_limit", "--", "--nocapture"); strings.Count(printed, noPlace) != 3 {
+		t.Errorf("the client does not print three lines %q\n%s", noPlace, printed)
+	}
+
 	const tooLong = ": a datagram is longer than the limit of 508 bytes\n"
 	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_datagram_that_breaks_the_frame", "--", "--nocapture"); strings.Count(printed, tooLong) != 1 {
 		t.Errorf("the server does not print exactly one line %q\n%s", tooLong, printed)
@@ -116,6 +121,8 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
+		"a_call_above_the_limit_sends_nothing_and_its_waiting_time_counts":               {"arena", "Semaphore::new(calls as usize)", "Semaphore::new(calls as usize + 1)"},
+		"a_place_is_free_again_after_each_call":                                          {"arena", "if matches!(place, Some(Err(_))) {", "let place = place.map(|place| place.map(|place| place.map(tokio::sync::SemaphorePermit::forget)));\n        if matches!(place, Some(Err(_))) {"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
 	} {
 		file := driver
@@ -294,7 +301,7 @@ func TestTheHashOfAnRpcIsTheFoldedFNVOfItsFullName(t *testing.T) {
 	}
 }
 
-func TestOnlyAClientThatWaitsForAnAnswerHasATimeLimit(t *testing.T) {
+func TestOnlyAClientThatWaitsForAnAnswerHasLimits(t *testing.T) {
 	root := programtest.Copy(t, program)
 
 	for _, waits := range []bool{true, false} {
@@ -309,8 +316,10 @@ func TestOnlyAClientThatWaitsForAnAnswerHasATimeLimit(t *testing.T) {
 		}
 
 		manifest := files["src/adapter/arena_client/zz_generated_cell.yaml"]
-		if strings.Contains(manifest, "wiring: timeLimit") != waits || strings.Contains(manifest, "time_limit:") != waits {
-			t.Errorf("a client that waits for an answer: %t\n%s", waits, manifest)
+		for _, held := range []string{"wiring: timeLimit", "time_limit:", "wiring: maxConcurrentCalls", "max_concurrent_calls:"} {
+			if strings.Contains(manifest, held) != waits {
+				t.Errorf("a client that waits for an answer: %t, and its manifest holds %q: %t\n%s", waits, held, !waits, manifest)
+			}
 		}
 	}
 }

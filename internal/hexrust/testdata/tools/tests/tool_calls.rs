@@ -88,7 +88,11 @@ done
     }
 
     fn port(&self) -> HelperProgramSystem {
-        HelperProgramSystem::new(HelperProgramSystemConfig { helper: self.path("helper") })
+        self.port_within(Duration::from_secs(60))
+    }
+
+    fn port_within(&self, time_limit: Duration) -> HelperProgramSystem {
+        HelperProgramSystem::new(HelperProgramSystemConfig { helper: self.path("helper"), time_limit })
     }
 
     fn lint(&self) -> Result<LintAnswer, HelperProgramError> {
@@ -363,9 +367,10 @@ fn a_program_that_ends_leaves_no_child() {
 fn a_program_that_never_answers_is_stopped_after_the_limit() {
     let helper = Helper::that_runs("slow", "sleep 100 & echo $! > child; wait");
     let start = Instant::now();
-    let wanted = "calling the tool lint of DIR/helper: DIR/helper gave no answer within 25 seconds";
-    refuses!(helper, helper.lint(), TooSlow, wanted);
-    assert!((25..29).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+    let wanted = "calling the tool lint of DIR/helper: no answer came within the timeLimit of 1.5s";
+    let limit = Duration::from_millis(1500);
+    refuses!(helper, helper.port_within(limit).lint("a.yaml", None), TooSlow, wanted);
+    assert!((limit..limit + Duration::from_secs(4)).contains(&start.elapsed()), "{:?}", start.elapsed());
     helper.has_stopped("process");
     helper.has_stopped("child");
 }

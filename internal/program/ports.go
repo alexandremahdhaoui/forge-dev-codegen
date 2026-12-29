@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -41,11 +42,14 @@ type Adapter struct {
 	Word     string
 	Prefix   string
 	Database string
+	Policy   AdapterPolicy
 
 	owner string
 }
 
 func (a Adapter) KeyOf(field string) string { return ConfigKey(a.Prefix, field) }
+
+func (a Adapter) HasAnOptionalLimit() bool { return limitsItsCalls(a.Adapter) && a.Calls == "" }
 
 func (p *planner) addPorts() error {
 	ports, keys, err := p.portsOf(p.Controllers)
@@ -183,7 +187,7 @@ func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.
 	for _, adapter := range port.Adapters {
 		words = append(words, adapter.Word)
 		port.ReadsSetting = len(adapter.Settings) > 0
-		keys = append(keys, keysOfAnAdapter(adapter, chosen.Key, p.Wiring.Ports[trait])...)
+		keys = append(keys, keysOfAnAdapter(adapter, chosen.Key)...)
 	}
 
 	port.Names = list(words)
@@ -195,7 +199,7 @@ func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.
 	return port, append(keys, Key{Key: chosen.Key, Owner: chosen.Owner, Type: "string", Default: chosen.Default, Description: chosen.Description}), nil
 }
 
-func keysOfAnAdapter(adapter Adapter, choice string, wired WiringPort) []Key {
+func keysOfAnAdapter(adapter Adapter, choice string) []Key {
 	keys := []Key{}
 
 	for _, field := range sortedKeys(adapter.Config) {
@@ -203,9 +207,13 @@ func keysOfAnAdapter(adapter Adapter, choice string, wired WiringPort) []Key {
 
 		switch declared.Wiring {
 		case cellmanifest.TimeLimitKey:
-			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *wired.TimeLimit
+			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *adapter.Policy.TimeLimit
 		case cellmanifest.MaxConcurrentCallsKey:
-			declared.Default = *wired.Adapters[adapter.Name].AdapterPolicy.MaxConcurrentCalls
+			if adapter.Policy.MaxConcurrentCalls == nil {
+				continue
+			}
+
+			declared.Default = *adapter.Policy.MaxConcurrentCalls
 		}
 
 		keys = append(keys, DeclaredKey(adapter.KeyOf(field), adapter.owner, declared).PickedBy(choice, adapter.Word))
@@ -244,30 +252,21 @@ func inOrderOfTheirNeeds(planned map[string]Port, needs map[string][]string) ([]
 }
 
 func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
-	provided := []string{}
-	parallel := []string{}
-	isAClient := false
+	adapters := map[string]cellmanifest.Adapter{}
 
 	for _, entry := range p.Merged.Adapters {
 		if entry.Adapter.Implements == trait {
-			provided = append(provided, entry.Adapter.Name)
-
-			if entry.Adapter.Calls != "" {
-				parallel = append(parallel, entry.Adapter.Name)
-			}
-
-			isAClient = isAClient || entry.Adapter.Config[cellmanifest.TimeLimitField].Wiring == cellmanifest.TimeLimitKey
+			adapters[entry.Adapter.Name] = entry.Adapter
 		}
 	}
 
-	slices.Sort(provided)
-
+	provided := sortedKeys(adapters)
 	if len(provided) == 0 {
 		return nil, "", fmt.Errorf("wiring the ports: %s consumes port %q and no cell provides an adapter for it", consumer, trait)
 	}
 
 	block, isWired := p.Wiring.Ports[trait]
-	if err := errors.Join(checkTimeLimit(trait, isAClient, len(parallel) > 0, block), checkPolicies(trait, provided, parallel, block)); err != nil {
+	if err := checkPolicies(trait, adapters, block); err != nil {
 		return nil, "", err
 	}
 
@@ -284,7 +283,7 @@ func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
 		), place...)
 	case block.Default == "":
 		return provided, provided[0], nil
-	case len(provided) == 1 && (block.TimeLimit != nil || len(block.Adapters) > 0):
+	case len(provided) == 1 && len(block.Adapters) > 0:
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so default chooses nothing, remove default", trait, provided[0]), "ports", trait, "default")
 	case len(provided) == 1:
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0]), "ports", trait)
@@ -298,44 +297,95 @@ func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
 	}
 }
 
-func checkTimeLimit(trait string, isAClient, callsInParallel bool, block WiringPort) error {
-	switch {
-	case isAClient && block.TimeLimit == nil:
-		return refusal.At(fmt.Errorf("port %q calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.%s", trait, trait), "ports", trait, cellmanifest.TimeLimitKey)
-	case callsInParallel && block.TimeLimit != nil:
-		return refusal.At(fmt.Errorf("port %q calls in parallel, and nothing can stop a call that already runs, so remove timeLimit. The clients of the called method have their own timeLimit", trait), "ports", trait, cellmanifest.TimeLimitKey)
-	case !isAClient && block.TimeLimit != nil:
-		return refusal.At(fmt.Errorf("port %q waits for no other server, so timeLimit limits nothing, remove timeLimit", trait), "ports", trait, cellmanifest.TimeLimitKey)
-	default:
-		return nil
-	}
+func waitsForAnAnswer(adapter cellmanifest.Adapter) bool {
+	return adapter.Config[cellmanifest.TimeLimitField].Wiring == cellmanifest.TimeLimitKey
 }
 
-func checkPolicies(trait string, provided, parallel []string, block WiringPort) error {
+func limitsItsCalls(adapter cellmanifest.Adapter) bool {
+	return adapter.Config[cellmanifest.MaxConcurrentCallsField].Wiring == cellmanifest.MaxConcurrentCallsKey
+}
+
+func checkPolicies(trait string, adapters map[string]cellmanifest.Adapter, block WiringPort) error {
+	if block.MisplacedTimeLimit != nil {
+		return refuseAMisplacedTimeLimit(trait, adapters)
+	}
+
 	mistakes := []error{}
 
-	for _, adapter := range sortedKeys(block.Adapters) {
-		place := placeOfThePolicy(trait, adapter)
+	for _, name := range sortedKeys(block.Adapters) {
+		adapter, isProvided := adapters[name]
+		if !isProvided {
+			place := placeOfThePolicy(trait, name)
+			unknown := fmt.Errorf("port %q has no adapter %q, the adapters are %s", trait, name, list(sortedKeys(adapters)))
+			mistakes = append(mistakes, refusal.At(unknown, place[:len(place)-1]...))
 
-		switch {
-		case !slices.Contains(provided, adapter):
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("port %q has no adapter %q, the adapters are %s", trait, adapter, list(provided)), place[:len(place)-1]...))
-		case !slices.Contains(parallel, adapter):
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q calls nothing in parallel, so maxConcurrentCalls limits nothing, remove the adapter", adapter, trait), append(place, cellmanifest.MaxConcurrentCallsKey)...))
+			continue
 		}
+
+		mistakes = append(mistakes, refuseUselessKeys(trait, adapter, block.Adapters[name].AdapterPolicy))
 	}
 
-	if len(mistakes) > 0 {
-		return errors.Join(mistakes...)
+	if err := errors.Join(mistakes...); err != nil {
+		return err
 	}
 
-	for _, adapter := range parallel {
-		if place := placeOfThePolicy(trait, adapter); block.Adapters[adapter].AdapterPolicy.MaxConcurrentCalls == nil {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("port %q calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below %s", trait, dotted(place)), place...))
-		}
+	for _, name := range sortedKeys(adapters) {
+		mistakes = append(mistakes, refuseMissingKeys(trait, adapters[name], block.Adapters[name].AdapterPolicy))
 	}
 
 	return errors.Join(mistakes...)
+}
+
+func refuseAMisplacedTimeLimit(trait string, adapters map[string]cellmanifest.Adapter) error {
+	places := []string{}
+
+	for _, name := range sortedKeys(adapters) {
+		if waitsForAnAnswer(adapters[name]) {
+			places = append(places, dotted(placeOfThePolicy(trait, name)))
+		}
+	}
+
+	advice := "write timeLimit below " + strings.Join(places, " and below ")
+	if len(places) == 0 {
+		advice = "remove timeLimit, because no adapter of the port has a timeLimit"
+	}
+
+	return refusal.At(fmt.Errorf("unknown key %q below ports.%s, %s", cellmanifest.TimeLimitKey, trait, advice), "ports", trait, cellmanifest.TimeLimitKey)
+}
+
+func refuseUselessKeys(trait string, adapter cellmanifest.Adapter, policy AdapterPolicy) error {
+	mistakes := []error{}
+
+	if policy.TimeLimit != nil && !waitsForAnAnswer(adapter) {
+		reason := "waits for no answer, so timeLimit limits nothing, remove timeLimit"
+		if adapter.Calls != "" {
+			reason = "calls in parallel, and nothing can stop a call that already runs, so remove timeLimit. The clients of the called method have their own timeLimit"
+		}
+
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q %s", adapter.Name, trait, reason), placeInThePolicy(trait, adapter.Name, cellmanifest.TimeLimitKey)...))
+	}
+
+	if policy.MaxConcurrentCalls != nil && !limitsItsCalls(adapter) {
+		mistakes = append(mistakes, refusal.At(
+			fmt.Errorf("adapter %q of port %q takes no maxConcurrentCalls, remove maxConcurrentCalls", adapter.Name, trait),
+			placeInThePolicy(trait, adapter.Name, cellmanifest.MaxConcurrentCallsKey)...,
+		))
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func refuseMissingKeys(trait string, adapter cellmanifest.Adapter, policy AdapterPolicy) error {
+	place := placeOfThePolicy(trait, adapter.Name)
+
+	switch {
+	case waitsForAnAnswer(adapter) && policy.TimeLimit == nil:
+		return refusal.At(fmt.Errorf("adapter %q of port %q waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below %s", adapter.Name, trait, dotted(place)), place...)
+	case adapter.Calls != "" && policy.MaxConcurrentCalls == nil:
+		return refusal.At(fmt.Errorf("adapter %q of port %q calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below %s", adapter.Name, trait, dotted(place)), place...)
+	default:
+		return nil
+	}
 }
 
 func (p *planner) refuseChoicesWithoutAPort() error {

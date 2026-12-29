@@ -19,12 +19,12 @@ import (
 {{- end }}
 )
 
-type portOf{{ .Adapter.Exported }} struct{ program string }
+type portOf{{ .Adapter.Exported }} struct{ config {{ .Adapter.Exported }}Config }
 
 func New{{ .Adapter.Exported }}(_ context.Context, config {{ .Adapter.Exported }}Config) ({{ .Port }}, error) {
-	return &portOf{{ .Adapter.Exported }}{program: config.{{ .Program }}}, nil
+	return &portOf{{ .Adapter.Exported }}{config: config}, nil
 }
-{{- $adapter := .Adapter.Exported }}
+{{- $adapter := .Adapter.Exported }}{{ $program := .Program }}
 {{ range .Calls }}
 func (port *portOf{{ $adapter }}) {{ .Signature }} {
 	input := map[string]any{
@@ -39,11 +39,11 @@ func (port *portOf{{ $adapter }}) {{ .Signature }} {
 	}
 {{- end }}{{ end }}
 {{ if not .Answer }}
-	_, err := callTool(ctx, port.program, {{ quote .Declared }}, input)
+	_, err := callTool(ctx, port.config.{{ $program }}, {{ quote .Declared }}, input, port.config.TimeLimit)
 
 	return err
 {{- else }}
-	answer, err := callTool(ctx, port.program, {{ quote .Declared }}, input)
+	answer, err := callTool(ctx, port.config.{{ $program }}, {{ quote .Declared }}, input, port.config.TimeLimit)
 	if err != nil {
 		var none {{ .Answer }}
 

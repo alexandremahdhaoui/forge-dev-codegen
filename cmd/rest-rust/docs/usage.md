@@ -453,13 +453,24 @@ longest time of one call together with all repeated calls, and there is no defau
 binary: memo
 ports:
   IdentityClient:
-    timeLimit: 5s
+    adapters:
+      identity_client:
+        adapterPolicy:
+          timeLimit: 5s
+          maxConcurrentCalls: 20
 ```
 
 A call without an answer in this time is a `Runtime` error. The client also logs
 one line with the operation and the time limit. For a stream, the time limit ends
 when the server accepts the request, so an open stream has no time limit. An
 operator changes the time with `--identity-client-time-limit`.
+
+The key `maxConcurrentCalls` is optional and limits the calls of the client that run at
+the same time. The next call waits until another call ends, and the waiting time counts as
+a part of `timeLimit`. A call that finds no free place in this time fails, logs the same
+line and never reaches the other server. An open stream occupies no place. An operator
+changes the number with `--identity-client-max-concurrent-calls`. A client without the
+key makes every call at once.
 
 The error of a client has two variants. `Refused` holds the `error_type` and the
 message of the other server, and `error_type` is the `type` of its answer. A

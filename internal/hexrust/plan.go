@@ -414,7 +414,12 @@ func (v view) candidate(adapter program.Adapter) candidatePlan {
 	}
 
 	for _, field := range sortedKeys(adapter.Config) {
-		c.Fields = append(c.Fields, fieldPlan{Name: field, Expr: readExpr(adapter.KeyOf(field), adapter.Config[field])})
+		expr := readExpr(adapter.KeyOf(field), adapter.Config[field])
+		if field == cellmanifest.MaxConcurrentCallsField && adapter.HasAnOptionalLimit() {
+			expr = optionalExpr(expr, adapter.Policy.MaxConcurrentCalls != nil)
+		}
+
+		c.Fields = append(c.Fields, fieldPlan{Name: field, Expr: expr})
 	}
 
 	for _, field := range sortedKeys(adapter.Settings) {
@@ -422,6 +427,14 @@ func (v view) candidate(adapter program.Adapter) candidatePlan {
 	}
 
 	return c
+}
+
+func optionalExpr(expr string, isDeclared bool) string {
+	if !isDeclared {
+		return "None"
+	}
+
+	return "Some(" + expr + ")"
 }
 
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

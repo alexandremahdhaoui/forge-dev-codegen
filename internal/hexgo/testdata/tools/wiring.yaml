@@ -14,3 +14,9 @@
 
 binary: tools
 envPrefix: KIT
+ports:
+  HelperProgram:
+    adapters:
+      helper_program_system:
+        adapterPolicy:
+          timeLimit: 25s

@@ -68,9 +68,7 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 		return err
 	}
 
-	adapter := controllers.ConcreteAdapter{Name: controllers.ToolAdapter, Config: map[string]cellmanifest.ConfigField{
-		declared.Program: declared.Config[declared.Program],
-	}}
+	adapter := controllers.ConcreteAdapter{Name: controllers.ToolAdapter, Config: declared.Config}
 	port := toolPort{
 		concreteView: concreteView{
 			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()), Adapter: viewOfAdapter(adapter),

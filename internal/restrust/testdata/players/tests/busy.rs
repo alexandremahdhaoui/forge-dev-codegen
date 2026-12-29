@@ -91,6 +91,7 @@ async fn players(behind: &Behind) -> String {
     let places_client = PlacesRestClient::new(PlacesRestClientConfig {
         base_url: slow_server(behind.clone()).await,
         time_limit: LONGEST_ANSWER,
+        max_concurrent_calls: None,
     });
 
     players_with(Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {

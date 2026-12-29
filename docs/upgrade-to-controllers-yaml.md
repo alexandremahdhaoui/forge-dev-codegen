@@ -67,7 +67,10 @@ A UDP controller never sees a network address. The controller answers a type or 
 - `testenv-sqlite` reads the domains from `controllers.yaml`, creates one file for each domain in its list `storage` and exports a variable such as `STORAGE_HOTEL_PATH`.
 - A program with a secret never prints a wrong command, a wrong argument or a wrong name of an adapter. An address that the program cannot read stays hidden in every program.
 - A driver may not call a function that reads or changes files, that starts a program or that creates a random value. A controller does this work through a port, for example a port of the kind `createUuid`.
-- An entry of `ports` in `wiring.yaml` chooses between adapters. The generator refuses an entry for a port with only one adapter and an entry for a port that no controller uses.
+- An entry of `ports` in `wiring.yaml` has the keys `default` and `adapters`. `default` chooses between several adapters, and `adapters` holds the `adapterPolicy` of an adapter. The generator refuses `default` for a port with only one adapter and an entry for a port that no controller uses.
+- `timeLimit` in `wiring.yaml` stands below the adapter and no longer below the port. The generator refuses the old place and names the new one, for example `write timeLimit below ports.HotelClient.adapters.hotel_client.adapterPolicy`. The flag, such as `--hotel-client-time-limit`, stays the same.
+- `timeLimit` is required for the adapter `system` of a port of the kind `callTool`. A call ended after 25 seconds before, so `timeLimit: 25s` keeps the old behavior. The new setting has a flag, such as `--other-desk-system-time-limit`.
+- A client accepts the optional key `maxConcurrentCalls` in its `adapterPolicy`. Without the key, a client makes every call at once, as before. A handwritten test that builds the configuration of a Rust client adds the line `max_concurrent_calls: None`.
 - A second YAML document after `---` in one file is refused.
 - The generator adds the setting `homeDir` when a default names `{homeDir}`, and refuses a line in `settings` that repeats this setting.
 - The generated main needs the crate `anyhow`. A program with a driver or with a command that uses a port needs the crate `tokio` too. The generator refuses a `Cargo.toml` without these crates and names the missing crate.

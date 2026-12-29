@@ -100,9 +100,14 @@ func (w *writer) addToolPorts(program string) error {
 		}
 
 		w.describe(port.injected())
+
+		config := map[string]cellmanifest.ConfigField{}
+		for name, field := range declared.Config {
+			config[rustname.Snake(name)] = field
+		}
+
 		w.adapt(cellmanifest.Adapter{
-			Name: name, Type: port.Struct, Module: rustlayers.Adapter + "::" + name, Implements: port.Trait,
-			Config: map[string]cellmanifest.ConfigField{rustname.Snake(declared.Program): declared.Config[declared.Program]},
+			Name: name, Type: port.Struct, Module: rustlayers.Adapter + "::" + name, Implements: port.Trait, Config: config,
 		})
 	}
 
@@ -151,6 +156,7 @@ pub trait {{ .Trait }}: Send + Sync {
 {{ .Header }}
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::adapter::run_names::quoted_path;
 use crate::adapter::tool_calls::{self, Failure};
@@ -158,16 +164,19 @@ use crate::port::{{ .Snake }}::{{ "{" }}{{ .Trait }}, {{ .Trait }}Error{{ "}" }}
 
 pub struct {{ .Struct }}Config {
     pub {{ .Program }}: PathBuf,
+    pub time_limit: Duration,
 }
 
 pub struct {{ .Struct }} {
     program: PathBuf,
+    time_limit: Duration,
 }
 
 impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config) -> Self {
         Self {
             program: config.{{ .Program }},
+            time_limit: config.time_limit,
         }
     }
 }
@@ -193,7 +202,7 @@ impl {{ .Trait }} for {{ .Struct }} {
             {{ . }},
 {{- end }}
         ]);
-        tool_calls::call(&self.program, {{ .Tool }}, input)
+        tool_calls::call(&self.program, {{ .Tool }}, input, self.time_limit)
             {{ .Reads }}
             .map_err(self::failed(&self.program, {{ .Tool }}))
     }

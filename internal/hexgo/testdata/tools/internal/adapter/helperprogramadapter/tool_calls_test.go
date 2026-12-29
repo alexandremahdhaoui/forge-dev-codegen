@@ -77,14 +77,20 @@ func helperThatIs(t *testing.T, content string) *helper {
 		h.write(content)
 	}
 
-	port, err := helperprogramadapter.NewSystem(t.Context(), helperprogramadapter.SystemConfig{Helper: h.path("helper")})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	h.port = port
+	h.port = h.portWithin(time.Minute)
 
 	return h
+}
+
+func (h *helper) portWithin(timeLimit time.Duration) helperprogramadapter.HelperProgram {
+	h.t.Helper()
+
+	port, err := helperprogramadapter.NewSystem(h.t.Context(), helperprogramadapter.SystemConfig{Helper: h.path("helper"), TimeLimit: timeLimit})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+
+	return port
 }
 
 func helperWith(t *testing.T, greets, calls, lists string) *helper {
@@ -329,7 +335,7 @@ func TestAProgramThatDoesNotStartIsNamed(t *testing.T) {
 		"./helper":           "./helper is not an absolute path",
 		"no-such-helper-1-2": "cannot run no-such-helper-1-2: program not found in PATH",
 	} {
-		port, err := helperprogramadapter.NewSystem(t.Context(), helperprogramadapter.SystemConfig{Helper: name})
+		port, err := helperprogramadapter.NewSystem(t.Context(), helperprogramadapter.SystemConfig{Helper: name, TimeLimit: time.Minute})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -511,12 +517,16 @@ func TestAProgramThatEndsLeavesNoChild(t *testing.T) {
 }
 
 func TestAProgramThatNeverAnswersIsStoppedAfterTheLimit(t *testing.T) {
+	const limit = 1500 * time.Millisecond
+
 	h := helperThatRuns(t, "sleep 100 & echo $! > child; wait")
+	h.port = h.portWithin(limit)
+
 	start := time.Now()
 	_, err := h.lint()
-	h.refuses(err, helperprogramadapter.HelperProgramTooSlow, calling+"DIR/helper gave no answer within 25 seconds")
+	h.refuses(err, helperprogramadapter.HelperProgramTooSlow, calling+"no answer came within the timeLimit of 1.5s")
 
-	if spent := time.Since(start); spent < 25*time.Second || spent > 29*time.Second {
+	if spent := time.Since(start); spent < limit || spent > limit+4*time.Second {
 		t.Errorf("the call takes %v", spent)
 	}
 

@@ -75,6 +75,23 @@ done
 			t.Errorf("%s\nstdout %q\nstderr %q\nwant   %+v", program, stdout, stderr, want)
 		}
 	}
+
+	slow := home + "/slow"
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\nexec sleep 100\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	line := "calling the tool lint of " + slow + ": no answer came within the timeLimit of 500ms\n"
+
+	stdout, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-helper="+slow, "--helper-program-system-time-limit=500ms")
+	if stdout != "" || stderr != line+"tools: asking for the mistakes: "+line {
+		t.Errorf("a program that never answers\nstdout %q\nstderr %q\nwant   %q twice", stdout, stderr, line)
+	}
+
+	const zero = "tools: reading the parameter helper_program_system_time_limit: the time is not above 0\n"
+	if _, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-time-limit=0s"); stderr != zero {
+		t.Errorf("a time limit of zero gives %q, want %q", stderr, zero)
+	}
 }
 
 func TestNoNameOfATypeMeetsAFunctionOfAToolPort(t *testing.T) {

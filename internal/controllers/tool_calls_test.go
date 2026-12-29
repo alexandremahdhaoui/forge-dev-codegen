@@ -84,7 +84,8 @@ func TestAPortWithToolsNamesItsProgramAndItsTools(t *testing.T) {
 		},
 		Program: "forge",
 		Config: map[string]cellmanifest.ConfigField{
-			"forge": {Type: "string", Format: "program", Default: "forge", Description: "Program forge that answers the questions"},
+			"forge":     {Type: "string", Format: "program", Default: "forge", Description: "Program forge that answers the questions"},
+			"timeLimit": {Type: "duration", Wiring: "timeLimit", Description: "Longest time of one call of a tool of ForgeProgram"},
 		},
 	}}
 
@@ -107,6 +108,7 @@ func TestAPortWithToolsThatDoesNotFitIsRefusedByName(t *testing.T) {
 		"no block of the adapter":            {block, "", `adapter "system": its block in spec is missing, the block has the keys program and config`},
 		"an unknown key of the block":        {"            program: forge\n", "            program: forge\n            timeLimit: 3\n", `adapter "system": unknown key "timeLimit", the keys are config, program`},
 		"a program without its entry":        {"program: forge\n", "program: other\n", `adapter "system": program is "other" and config holds forge, program names the one entry of config`},
+		"a program with a taken name":        {"program: forge\n            config:\n              forge:\n", "program: timeLimit\n            config:\n              timeLimit:\n", `adapter "system": config "timeLimit": the adapter has a setting with this name already, choose another name`},
 		"a program that is a directory":      {"format: program", "format: directory", `config "forge": it needs format: program`},
 		"a program without a format":         {"                format: program\n", "", `config "forge": it needs format: program`},
 		"a tool in another form":             {"name: test-run", "name: Test run", `method 1: its name is "Test run", the name of a tool starts with a lowercase letter and holds letters, digits, - and _`},

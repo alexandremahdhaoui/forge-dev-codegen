@@ -221,12 +221,28 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"a login without a time limit": {
-			"  GoogleVerifier:\n    timeLimit: 60s\n", "",
-			`port "GoogleVerifier" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier`,
+			goprogramtest.PolicyOfTheLogin, "",
+			`adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`,
+		},
+		"a login with a time limit in the old place": {
+			goprogramtest.PolicyOfTheLogin, "  GoogleVerifier:\n    timeLimit: 60s\n",
+			`unknown key "timeLimit" below ports.GoogleVerifier, write timeLimit below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`,
+		},
+		"a login with a limit of concurrent calls": {
+			goprogramtest.PolicyOfTheLogin, goprogramtest.PolicyOfTheLogin + "          maxConcurrentCalls: 5\n",
+			`adapter "google_verifier_jwks" of port "GoogleVerifier" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
 		},
 		"a client without a time limit": {
-			"  PlacesClient:\n    timeLimit: 5s\n", "",
-			`port "PlacesClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient`,
+			goprogramtest.PolicyOfThePlaces, "",
+			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+		},
+		"a client with a time limit in the old place": {
+			goprogramtest.PolicyOfThePlaces, "  PlacesClient:\n    timeLimit: 5s\n",
+			`unknown key "timeLimit" below ports.PlacesClient, write timeLimit below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+		},
+		"a client with a limit of concurrent calls and no time limit": {
+			goprogramtest.PolicyOfThePlaces, strings.Replace(goprogramtest.PolicyOfThePlaces, "timeLimit: 5s", "maxConcurrentCalls: 5", 1),
+			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy`,
 		},
 		"a server without a limit of open requests": {
 			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",

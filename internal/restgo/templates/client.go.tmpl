@@ -67,12 +67,14 @@ func (e *{{ $port }}Error) RefusedWith() (errorType, message string, isRefused b
 }
 
 type RestConfig struct {
-	BaseUrl   string
-	TimeLimit time.Duration
+	BaseUrl            string
+	TimeLimit          time.Duration
+	MaxConcurrentCalls *int64
 }
 
 type rest struct {
 	config RestConfig
+	places chan struct{}
 	client *http.Client
 {{- if .HasLogin }}
 	token  func(ctx context.Context) (string, error)
@@ -166,7 +168,12 @@ func NewRest(_ context.Context, config RestConfig{{ if .HasLogin }}, token func(
 		}},
 	}
 
-	return &rest{config: config, client: client{{ if .HasLogin }}, token: token{{ end }}}, nil
+	var places chan struct{}
+	if config.MaxConcurrentCalls != nil {
+		places = make(chan struct{}, *config.MaxConcurrentCalls)
+	}
+
+	return &rest{config: config, places: places, client: client{{ if .HasLogin }}, token: token{{ end }}}, nil
 }
 {{ range .Calls }}
 func (c *rest) {{ .Name }}(ctx context.Context, {{ if .HasInput }}request{{ else }}_{{ end }} {{ .Request }}) ({{ if .Stream }}<-chan {{ end }}{{ .Reply }}, error) {
@@ -321,6 +328,15 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 	limit := time.AfterFunc(c.config.TimeLimit, func() { end(errTooSlow) })
 	defer limit.Stop()
 
+	if c.places != nil {
+		select {
+		case c.places <- struct{}{}:
+			defer func() { <-c.places }()
+		case <-ctx.Done():
+			return c.endedInTheQueue(ctx, asked.operation)
+		}
+	}
+
 	for try := 0; ; try++ {
 		request, err := requestIn(ctx)
 		if err != nil {
@@ -344,6 +360,14 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 		case <-time.After(asked.pauses[try]):
 		}
 	}
+}
+
+func (c *rest) endedInTheQueue(ctx context.Context, operation string) error {
+	if context.Cause(ctx) == errTooSlow {
+		return c.tooSlow(operation)
+	}
+
+	return brokenTransport(operation, ctx.Err())
 }
 
 func (c *rest) tooSlow(operation string) error {

@@ -200,6 +200,7 @@ fn places_client(base_url: String) -> PlacesRestClient {
     PlacesRestClient::new(PlacesRestClientConfig {
         base_url,
         time_limit: Duration::from_secs(60),
+        max_concurrent_calls: None,
     })
 }
 

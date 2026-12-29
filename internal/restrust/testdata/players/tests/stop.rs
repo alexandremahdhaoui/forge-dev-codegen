@@ -22,6 +22,7 @@ async fn driver() -> (HttpDriver, String) {
         places_client: Arc::new(PlacesRestClient::new(PlacesRestClientConfig {
             base_url: "http://127.0.0.1:8080".to_string(),
             time_limit: Duration::from_secs(5),
+            max_concurrent_calls: None,
         })),
     }));
     let config = HttpDriverConfig {

@@ -87,6 +87,7 @@ fn client_with_limit(url: &str, ticket: &'static str, time_limit: Duration) -> N
         NotesRestClientConfig {
             base_url: url.to_string(),
             time_limit,
+            max_concurrent_calls: None,
         },
         Arc::new(Token(ticket)),
     )

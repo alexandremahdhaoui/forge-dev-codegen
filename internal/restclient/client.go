@@ -249,6 +249,8 @@ func (c *Client) Adapter(name, typeName, module, port string) cellmanifest.Adapt
 		Config: map[string]cellmanifest.ConfigField{
 			"base_url":                  {Type: cellmanifest.FieldTypeString, Default: DefaultBaseURL, Description: "The base url the " + name + " calls"},
 			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(name),
+
+			cellmanifest.MaxConcurrentCallsField: cellmanifest.MaxConcurrentCalls(name),
 		},
 	}
 

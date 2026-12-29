@@ -50,6 +50,7 @@ type program struct {
 	players  string
 	notes    string
 	health   string
+	root     string
 	bin      string
 	probe    string
 	stderr   string
@@ -115,6 +116,7 @@ func buildGo(t *testing.T) *program {
 	root := goprogramtest.Copy(t, "testdata/go")
 	goprogramtest.DeclarePlayers(t, root)
 	declareTheInjection(t, root)
+	declareTheLimitOfThePlaces(t, root)
 	goprogramtest.Build(t, root)
 	goprogramtest.Go(t, root, "vet", "./...")
 
@@ -128,9 +130,10 @@ func buildGo(t *testing.T) *program {
 	goprogramtest.Write(t, root, "cmd/probe/main.go", goprogramtest.Read(t, "testdata/probe", "probe.go"))
 
 	built := t.TempDir()
-	goprogramtest.Go(t, root, "build", "-race", "-o", built, "./cmd/players", "./cmd/probe")
+	p := &program{language: "Go", root: root, bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe")}
+	p.compile(t)
 
-	return &program{language: "Go", bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe")}
+	return p
 }
 
 func buildRust(t *testing.T) *program {
@@ -139,6 +142,7 @@ func buildRust(t *testing.T) *program {
 	root := programtest.Copy(t, "testdata/rust")
 	goprogramtest.DeclarePlayers(t, root)
 	declareTheInjection(t, root)
+	declareTheLimitOfThePlaces(t, root)
 	programtest.Build(t, root)
 
 	pause := fmt.Sprintf("PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(%d)", pauseBetweenFetches/time.Second)
@@ -147,9 +151,10 @@ func buildRust(t *testing.T) *program {
 	goprogramtest.Write(t, root, "src/bin/probe.rs", goprogramtest.Read(t, "testdata/probe", "probe.rs"))
 
 	target := t.TempDir()
-	programtest.MustCargo(t, root, target, "build")
+	p := &program{language: "Rust", root: root, bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe")}
+	p.compile(t)
 
-	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe")}
+	return p
 }
 
 func send(t *testing.T, address, raw string) string {
@@ -336,4 +341,6 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("a login through a client", func(t *testing.T) { compareTheLoginThroughAClient(t, inGo, inRust) })
 	t.Run("errors on request", func(t *testing.T) { compareTheInjection(t, inGo, inRust) })
 	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
+	t.Run("concurrent calls of a client", func(t *testing.T) { bothLanguagesLimitTheConcurrentCalls(t, inGo, inRust) })
+	t.Run("a wrong limit of concurrent calls", func(t *testing.T) { aWrongLimitOfConcurrentCallsIsFound(t, inGo, inRust) })
 }

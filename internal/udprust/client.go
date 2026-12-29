@@ -106,6 +106,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	}
 	if v.Waits {
 		config[cellmanifest.TimeLimitField] = cellmanifest.TimeLimit(c.name)
+		config[cellmanifest.MaxConcurrentCallsField] = cellmanifest.MaxConcurrentCalls(c.name)
 	}
 
 	if c.hello != "" {
@@ -134,10 +135,16 @@ use std::time::{Duration, Instant};
 {{- else if .Sessions }}
 use std::time::Duration;
 {{- end }}
-{{- if .Sessions }}
+{{- if or .Sessions .Waits }}
 
 use tokio::runtime::Handle;
+{{- end }}
+{{- if and .Sessions .Waits }}
+use tokio::sync::{watch, Semaphore};
+{{- else if .Sessions }}
 use tokio::sync::watch;
+{{- else if .Waits }}
+use tokio::sync::Semaphore;
 {{- end }}
 
 use crate::port::{{ .Cell }}::{ {{- .Trait }}, {{ .Trait }}Error};
@@ -156,6 +163,7 @@ pub struct {{ .Struct }}Config {
     pub session_id: String,
 {{- if .Waits }}
     pub time_limit: Duration,
+    pub max_concurrent_calls: Option<u32>,
 {{- end }}
 {{- if .Sessions }}
     pub max_idle_ms: i64,
@@ -177,6 +185,7 @@ pub struct {{ .Struct }} {
     session_id: [u8; wire::SESSION_ID_LEN],
 {{- if .Waits }}
     time_limit: Duration,
+    free_places: Option<Semaphore>,
 {{- end }}
 {{- if .Sessions }}
     max_idle: Duration,
@@ -204,6 +213,7 @@ impl {{ .Struct }} {
             session_id,
 {{- if .Waits }}
             time_limit: config.time_limit,
+            free_places: config.max_concurrent_calls.map(|calls| Semaphore::new(calls as usize)),
 {{- end }}
 {{- if .Sessions }}
             max_idle,
@@ -246,8 +256,24 @@ impl {{ .Struct }} {
     }
 {{- if .Waits }}
 
+    fn too_slow(&self, operation: &str) -> Error {
+        let message = format!("no answer came within the timeLimit of {:?}", self.time_limit);
+        eprintln!("calling {operation}: {message}");
+
+        Error::new(ErrorKind::TimedOut, message)
+    }
+
     fn wait_for_answer<M: prost::Message + Default>(&self, operation: &str, hash: u8, message: &impl prost::Message) -> Result<M, Error> {
         let started = Instant::now();
+        let place = self
+            .free_places
+            .as_ref()
+            .map(|places| Handle::current().block_on(tokio::time::timeout(self.time_limit, places.acquire())));
+
+        if matches!(place, Some(Err(_))) {
+            return Err(self.too_slow(operation));
+        }
+
         let socket = self.send_datagram(hash, message)?;
         let mut buffer = [0u8; wire::MAX_DATAGRAM_LEN + 1];
 
@@ -255,10 +281,7 @@ impl {{ .Struct }} {
             let left = self.time_limit.saturating_sub(started.elapsed());
 
             if left.is_zero() {
-                let message = format!("no answer came within the timeLimit of {:?}", self.time_limit);
-                eprintln!("calling {operation}: {message}");
-
-                return Err(Error::new(ErrorKind::TimedOut, message));
+                return Err(self.too_slow(operation));
             }
 
             socket.set_read_timeout(Some(left))?;

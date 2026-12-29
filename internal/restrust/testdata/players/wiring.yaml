@@ -2,7 +2,10 @@ binary: players
 envPrefix: GAME
 ports:
   PlacesClient:
-    timeLimit: 5s
+    adapters:
+      places_client:
+        adapterPolicy:
+          timeLimit: 5s
 drivers:
   players:
     enabled: true

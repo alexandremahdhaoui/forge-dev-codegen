@@ -277,6 +277,7 @@ impl Cable {
             address: self.address.clone(),
             session_id: ADA.to_string(),
             time_limit: PATIENCE,
+            max_concurrent_calls: None,
             max_idle_ms,
         };
 
@@ -679,6 +680,7 @@ async fn an_idle_time_below_one_millisecond_is_refused_by_name() {
             address: "127.0.0.1:1".to_string(),
             session_id: ADA.to_string(),
             time_limit: Duration::from_millis(1),
+            max_concurrent_calls: None,
             max_idle_ms,
         };
 

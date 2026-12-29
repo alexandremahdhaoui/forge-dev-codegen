@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	cellOfRooms = "internal/adapter/hotelroomsclientadapter"
+	cellOfRooms   = "internal/adapter/hotelroomsclientadapter"
+	policyOfRooms = "ports:\n  HotelRoomsClient:\n    adapters:\n      hotel_rooms_client:\n        adapterPolicy:\n          timeLimit: 5s\n"
 
 	documentOfRooms = `openapi: 3.1.0
 paths:
@@ -100,7 +101,7 @@ func storesWithAClient(t *testing.T) string {
 	root := copyOfTheStores(t)
 	goprogramtest.Change(t, root, "controllers.yaml", bookMethod, bookMethod+"      find:\n        answer: Stay\n")
 	goprogramtest.Change(t, root, "controllers.yaml", "      - StaySubscribe\n", "      - StaySubscribe\n      - HotelRoomsClient\n")
-	goprogramtest.Change(t, root, "wiring.yaml", "storage:\n", "ports:\n  HotelRoomsClient:\n    timeLimit: 5s\nstorage:\n")
+	goprogramtest.Change(t, root, "wiring.yaml", "storage:\n", policyOfRooms+"storage:\n")
 	goprogramtest.Change(t, root, "internal/driver/clidriver/cli.yaml", bookCommand, bookCommand+findCommand)
 	goprogramtest.Change(t, root, "forge-dev.yaml", "    - driver/clidriver\n", "    - driver/clidriver\n    - adapter/hotelroomsclientadapter\n")
 	goprogramtest.Write(t, root, cellOfRooms+"/forge-dev.yaml", "name: stores\nkind: rest\nopenapi:\n  specPath: ../../../api/rooms.v1.yaml\n")
@@ -143,8 +144,8 @@ func TestAClientThatNoProgramCanUseIsRefusedByName(t *testing.T) {
 			`controller "FrontDesk": port HotelRoomsClient is not declared, give the entry a kind, or add the cell of a client such as adapter/placesclientadapter`,
 		},
 		"a client without a time limit": {
-			"wiring.yaml", "ports:\n  HotelRoomsClient:\n    timeLimit: 5s\n", "",
-			`port "HotelRoomsClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.HotelRoomsClient`,
+			"wiring.yaml", policyOfRooms, "",
+			`adapter "hotel_rooms_client" of port "HotelRoomsClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.HotelRoomsClient.adapters.hotel_rooms_client.adapterPolicy`,
 		},
 		"a client that needs a token": {
 			"api/rooms.v1.yaml", "      operationId: findRoom\n", "      operationId: findRoom\n      x-auth: bearer\n",

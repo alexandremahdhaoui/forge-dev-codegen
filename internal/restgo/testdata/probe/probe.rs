@@ -75,9 +75,9 @@ async fn main() {
     let time_limit = Duration::from_millis(time_limit.parse().unwrap());
     let token = Arc::new(Token(token.clone()));
     let mut notes: Arc<dyn NotesClient + Send + Sync> =
-        Arc::new(NotesRestClient::new(NotesRestClientConfig { base_url: base_url.clone(), time_limit }, token));
+        Arc::new(NotesRestClient::new(NotesRestClientConfig { base_url: base_url.clone(), time_limit, max_concurrent_calls: None }, token));
     let mut places: Arc<dyn PlacesClient + Send + Sync> =
-        Arc::new(PlacesRestClient::new(PlacesRestClientConfig { base_url: base_url.clone(), time_limit }));
+        Arc::new(PlacesRestClient::new(PlacesRestClientConfig { base_url: base_url.clone(), time_limit, max_concurrent_calls: Some(1) }));
 
     if let Ok(wish) = std::env::var(injection::VARIABLE) {
         let injected = Arc::new(Injection::default());
@@ -128,6 +128,11 @@ fn play(notes: &dyn NotesClient, places: &dyn PlacesClient, operation: &str, inp
             events(&stream, |event| format!("{} {}", event.id, event.tone))
         })),
         "getPlace" => print(places.get_place(GetPlaceRequest { name: text(0) }).map(|found| place(&found))),
+        "getPlaceBesideAStream" => {
+            let stream = places.watch_places(WatchPlacesRequest {}).unwrap();
+
+            print(places.get_place(GetPlaceRequest { name: text(0) }).map(|found| place(&found) + ", " + &events(&stream, place)));
+        }
         "watchPlaces" => print(places.watch_places(WatchPlacesRequest {}).map(|stream| events(&stream, place))),
         other => panic!("no operation has the name {other}"),
     }
