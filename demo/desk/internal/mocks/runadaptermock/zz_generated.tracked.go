@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 
+	"example.org/desk/internal/adapter/runadapter"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -160,16 +161,16 @@ func (_c *mocktracked_read_Call) RunAndReturn(run func(ctx context.Context, lock
 }
 
 // write provides a mock function for the type mocktracked
-func (_mock *mocktracked) write(ctx context.Context, lock *os.File, from []byte, to []byte) error {
-	ret := _mock.Called(ctx, lock, from, to)
+func (_mock *mocktracked) write(ctx context.Context, lock *os.File, aside runadapter.place, from []byte, to []byte) error {
+	ret := _mock.Called(ctx, lock, aside, from, to)
 
 	if len(ret) == 0 {
 		panic("no return value specified for write")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File, []byte, []byte) error); ok {
-		r0 = returnFunc(ctx, lock, from, to)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File, runadapter.place, []byte, []byte) error); ok {
+		r0 = returnFunc(ctx, lock, aside, from, to)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -184,13 +185,14 @@ type mocktracked_write_Call struct {
 // write is a helper method to define mock.On call
 //   - ctx context.Context
 //   - lock *os.File
+//   - aside runadapter.place
 //   - from []byte
 //   - to []byte
-func (_e *mocktracked_Expecter) write(ctx any, lock any, from any, to any) *mocktracked_write_Call {
-	return &mocktracked_write_Call{Call: _e.mock.On("write", ctx, lock, from, to)}
+func (_e *mocktracked_Expecter) write(ctx any, lock any, aside any, from any, to any) *mocktracked_write_Call {
+	return &mocktracked_write_Call{Call: _e.mock.On("write", ctx, lock, aside, from, to)}
 }
 
-func (_c *mocktracked_write_Call) Run(run func(ctx context.Context, lock *os.File, from []byte, to []byte)) *mocktracked_write_Call {
+func (_c *mocktracked_write_Call) Run(run func(ctx context.Context, lock *os.File, aside runadapter.place, from []byte, to []byte)) *mocktracked_write_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -200,19 +202,24 @@ func (_c *mocktracked_write_Call) Run(run func(ctx context.Context, lock *os.Fil
 		if args[1] != nil {
 			arg1 = args[1].(*os.File)
 		}
-		var arg2 []byte
+		var arg2 runadapter.place
 		if args[2] != nil {
-			arg2 = args[2].([]byte)
+			arg2 = args[2].(runadapter.place)
 		}
 		var arg3 []byte
 		if args[3] != nil {
 			arg3 = args[3].([]byte)
+		}
+		var arg4 []byte
+		if args[4] != nil {
+			arg4 = args[4].([]byte)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -223,7 +230,7 @@ func (_c *mocktracked_write_Call) Return(err error) *mocktracked_write_Call {
 	return _c
 }
 
-func (_c *mocktracked_write_Call) RunAndReturn(run func(ctx context.Context, lock *os.File, from []byte, to []byte) error) *mocktracked_write_Call {
+func (_c *mocktracked_write_Call) RunAndReturn(run func(ctx context.Context, lock *os.File, aside runadapter.place, from []byte, to []byte) error) *mocktracked_write_Call {
 	_c.Call.Return(run)
 	return _c
 }

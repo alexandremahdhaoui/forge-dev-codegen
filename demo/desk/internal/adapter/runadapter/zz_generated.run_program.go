@@ -74,7 +74,7 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 	}
 
 	if err != nil {
-		return fmt.Errorf("starting %s: %w", s.Program, err)
+		return failedStart(s.Program, err)
 	}
 
 	return nil

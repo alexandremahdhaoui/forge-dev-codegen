@@ -43,6 +43,7 @@ const (
 	stagePart = "run.stage"
 	swapPart  = "run.swap"
 	donePart  = "run.done"
+	stateFile = "run.state"
 
 	privateMode = 0o600
 	readByUser  = 0o400
@@ -62,7 +63,7 @@ type keptDirectory struct {
 type tracked interface {
 	name() string
 	read(ctx context.Context, lock *os.File) ([]byte, error)
-	write(ctx context.Context, lock *os.File, from, to []byte) error
+	write(ctx context.Context, lock *os.File, aside place, from, to []byte) error
 }
 
 type state struct {
@@ -669,7 +670,7 @@ func expect(p place, wanted, message string) error {
 	return nil
 }
 
-func (l loggedState) enter(ctx context.Context, lock *os.File) error {
+func (l loggedState) enter(ctx context.Context, lock *os.File, aside place) error {
 	tracked := l.State.tracked()
 
 	current, err := tracked.read(ctx, lock)
@@ -681,10 +682,10 @@ func (l loggedState) enter(ctx context.Context, lock *os.File) error {
 		return fmt.Errorf("%s was edited during the run", tracked.name())
 	}
 
-	return tracked.write(ctx, lock, l.Old, l.New)
+	return tracked.write(ctx, lock, aside, l.Old, l.New)
 }
 
-func (l loggedState) putBack(ctx context.Context, lock *os.File, kept *[]string) error {
+func (l loggedState) putBack(ctx context.Context, lock *os.File, aside place, kept *[]string) error {
 	tracked := l.State.tracked()
 
 	current, err := tracked.read(ctx, lock)
@@ -698,7 +699,7 @@ func (l loggedState) putBack(ctx context.Context, lock *os.File, kept *[]string)
 		return nil
 	}
 
-	return tracked.write(ctx, lock, l.New, l.Old)
+	return tracked.write(ctx, lock, aside, l.New, l.Old)
 }
 
 func (j journal) swap(ctx context.Context, log journalLog) error {
@@ -720,7 +721,7 @@ func (j journal) swap(ctx context.Context, log journalLog) error {
 	}
 
 	for _, changed := range log.States {
-		if err := changed.enter(ctx, j.lock); err != nil {
+		if err := changed.enter(ctx, j.lock, j.place(stateFile)); err != nil {
 			return err
 		}
 	}
@@ -797,7 +798,7 @@ func (j journal) goBack(ctx context.Context, log journalLog) ([]string, error) {
 	kept := []string{}
 
 	for _, changed := range slices.Backward(log.States) {
-		if err := changed.putBack(ctx, j.lock, &kept); err != nil {
+		if err := changed.putBack(ctx, j.lock, j.place(stateFile), &kept); err != nil {
 			return kept, err
 		}
 	}
@@ -819,6 +820,12 @@ func (j journal) goBack(ctx context.Context, log journalLog) ([]string, error) {
 }
 
 func (j journal) forget(log journalLog, part string) error {
+	if len(log.States) > 0 {
+		if err := removeIfPresent(j.place(stateFile)); err != nil {
+			return err
+		}
+	}
+
 	if err := log.syncDirectories(); err != nil {
 		return err
 	}
