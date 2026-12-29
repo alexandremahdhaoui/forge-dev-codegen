@@ -126,8 +126,8 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 
 			inGo, inRust := generateTheInn(t, documents)
 			for language, err := range map[string]error{"Go": inGo, "Rust": inRust} {
-				if err == nil || !strings.Contains(err.Error(), test.want) {
-					t.Errorf("%s refuses with\n%v\nwant\n%s", language, err, test.want)
+				if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "\n") {
+					t.Errorf("%s refuses with\n%v\nwant one line with\n%s", language, err, test.want)
 				}
 			}
 		})

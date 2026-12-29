@@ -325,6 +325,10 @@ func checkPolicies(trait string, provided, parallel []string, block WiringPort) 
 		}
 	}
 
+	if len(mistakes) > 0 {
+		return errors.Join(mistakes...)
+	}
+
 	for _, adapter := range parallel {
 		if place := placeOfThePolicy(trait, adapter); block.Adapters[adapter].AdapterPolicy.MaxConcurrentCalls == nil {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("port %q calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below %s", trait, dotted(place)), place...))

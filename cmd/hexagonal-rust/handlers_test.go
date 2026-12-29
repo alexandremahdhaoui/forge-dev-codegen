@@ -99,13 +99,18 @@ func TestAnInputThatTheEngineCannotFillIsRefusedByName(t *testing.T) {
 }
 
 func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
-	const cells = `
+	const (
+		cells = `
 layout:
   cells:
     - driver/lines
     - driver/tray
     - adapter/identity_client
 `
+		keysOfTheWiring = "the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, " +
+			"an entry of ports has the keys adapters, default and timeLimit, an entry of adapters has the key adapterPolicy, adapterPolicy has the key maxConcurrentCalls, " +
+			"an entry of drivers has the keys enabled and limits, and limits has the key openRequests"
+	)
 
 	for name, test := range map[string]struct {
 		wiring, config string
@@ -140,6 +145,10 @@ layout:
 			`wiring:4: port "Clock": adapters is empty, name an adapter with its adapterPolicy or remove adapters`,
 			`wiring:7: adapter "identity_client" of port "IdentityClient" has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below ports.IdentityClient.adapters.identity_client.adapterPolicy, or remove the adapter`,
 			`wiring:11: adapter "ticket_verifier_client" of port "TicketVerifier" has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below ports.TicketVerifier.adapters.ticket_verifier_client.adapterPolicy, or remove the adapter`,
+		}},
+		"a policy with a wrong name and a limit in the wrong place": {"binary: social\nports:\n  Guests:\n    adapters:\n      guests_threads:\n        adapterPolicie:\n          maxConcurrentCalls: 5\n  Openings:\n    adapters:\n      openings_threads:\n        maxConcurrentCalls: 5\n", cells, []string{
+			`wiring:6: unknown key "adapterPolicie", ` + keysOfTheWiring,
+			`wiring:11: unknown key "maxConcurrentCalls", ` + keysOfTheWiring,
 		}},
 		"a policy with a wrong number": {"binary: social\nports:\n  Guests:\n    adapters:\n      guests_threads:\n        adapterPolicy:\n          maxConcurrentCalls: 0\n", cells, []string{
 			`wiring:7: adapter "guests_threads" of port "Guests": maxConcurrentCalls is 0, write a number from 1 to 4294967295 such as 50`,

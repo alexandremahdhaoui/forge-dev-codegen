@@ -209,9 +209,11 @@ func checkKeysOfAdapters(trait string, adapters any) error {
 		adapter, isMap := given[name].(map[string]any)
 		policy, isPolicy := adapter[adapterPolicyKey].(map[string]any)
 
-		mistakes = append(mistakes, refusal.At(unknownIn(adapter, adapterPolicyKey), place[:len(place)-1]...), refusal.At(unknownIn(policy, cellmanifest.MaxConcurrentCallsKey), place...))
+		isEmpty := given[name] == nil || isMap && adapter[adapterPolicyKey] == nil || isPolicy && len(policy) == 0
 
-		if isNoValue := given[name] == nil || isMap && adapter[adapterPolicyKey] == nil; isNoValue || isPolicy && len(policy) == 0 {
+		if unknown := errors.Join(refusal.At(unknownIn(adapter, adapterPolicyKey), place[:len(place)-1]...), refusal.At(unknownIn(policy, cellmanifest.MaxConcurrentCallsKey), place...)); unknown != nil {
+			mistakes = append(mistakes, unknown)
+		} else if isEmpty {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below %s, or remove the adapter", name, trait, dotted(place)), place...))
 		}
 	}
