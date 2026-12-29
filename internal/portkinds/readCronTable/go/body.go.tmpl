@@ -6,6 +6,6 @@ package runadapter
 import "context"
 
 func readCronTable(ctx context.Context, program string) ([]byte, error) {
-	return readTheCronTable(ctx, program)
+	return readTheCronTable(ctx, nil, program)
 }
 {{ end -}}

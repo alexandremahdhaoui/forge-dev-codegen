@@ -6,17 +6,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 )
 
 const noCronTable = "no crontab for "
 
-func answerOfCron(ctx context.Context, action, program string, arguments ...string) ([]byte, error) {
+func answerOfCron(ctx context.Context, lock *os.File, action, program string, arguments ...string) ([]byte, error) {
 	if err := refuseAMissingProgram(program, ""); err != nil {
 		return nil, err
 	}
 
-	answer, err := answerOf(program, inItsOwnGroup(commandWithTimeToStop(ctx, program, arguments...)))
+	command := inItsOwnGroup(commandWithTimeToStop(ctx, program, arguments...))
+	if lock != nil {
+		command.Stdin = lock
+	}
+
+	answer, err := answerOf(program, command)
 	if err != nil {
 		return nil, fmt.Errorf("%s the cron table: %w", action, err)
 	}
@@ -24,8 +30,8 @@ func answerOfCron(ctx context.Context, action, program string, arguments ...stri
 	return answer, nil
 }
 
-func readTheCronTable(ctx context.Context, program string) ([]byte, error) {
-	table, err := answerOfCron(ctx, "reading", program, "-l")
+func readTheCronTable(ctx context.Context, lock *os.File, program string) ([]byte, error) {
+	table, err := answerOfCron(ctx, lock, "reading", program, "-l")
 
 	var ended endOfProgram
 	if errors.As(err, &ended) && strings.HasPrefix(ended.stderr, noCronTable) {

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
@@ -41,9 +42,11 @@ func hasAnOpenLine(table []byte) bool { return len(table) > 0 && !bytes.HasSuffi
 
 func (*cronTable) name() string { return "the cron table" }
 
-func (c *cronTable) read(ctx context.Context) ([]byte, error) { return readTheCronTable(ctx, c.Program) }
+func (c *cronTable) read(ctx context.Context, lock *os.File) ([]byte, error) {
+	return readTheCronTable(ctx, lock, c.Program)
+}
 
-func (c *cronTable) write(ctx context.Context, aside place, _, to []byte) error {
+func (c *cronTable) write(ctx context.Context, lock *os.File, aside place, _, to []byte) error {
 	if err := removeIfPresent(aside); err != nil {
 		return err
 	}
@@ -52,7 +55,7 @@ func (c *cronTable) write(ctx context.Context, aside place, _, to []byte) error 
 		return err
 	}
 
-	_, err := answerOfCron(ctx, "writing", c.Program, aside.path())
+	_, err := answerOfCron(ctx, lock, "writing", c.Program, aside.path())
 
 	return err
 }

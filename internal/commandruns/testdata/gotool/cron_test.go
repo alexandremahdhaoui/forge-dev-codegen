@@ -16,7 +16,13 @@ const (
 
 	fakeCrontab = `#!/bin/sh
 table="${0%/*}/table"
-if [ "$1" != -l ]; then exec cp "$1" "$table"; fi
+if [ "$1" != -l ]; then
+	if [ -n "$GATE" ]; then
+		mkdir "$GATE" 2> /dev/null
+		until [ -e "$GATE/open" ] || [ ! -e "$0" ]; do sleep 0.01; done
+	fi
+	exec cp "$1" "$table"
+fi
 if [ -e "$table" ]; then exec cat "$table"; fi
 echo "no crontab for sample" >&2
 exit 1
@@ -119,6 +125,30 @@ func TestAKillOrAFailureAtEachStepNeverSeparatesTheCronTableAndTheFiles(t *testi
 					t.Errorf("after %s the files are\n%q, want\n%q", steps[step-1], found, want)
 				}
 			})
+		})
+	}
+}
+
+func TestACrontabThatOutlivesAKilledRunOrAKilledRecoveryBlocksTheNextStartUntilItEnds(t *testing.T) {
+	before, _, _, commit := changedCronTable(t)
+
+	for _, action := range []string{apply, "recover"} {
+		t.Run(action, func(t *testing.T) {
+			s, gate := newCronSandbox(t), filepath.Join(t.TempDir(), "gate")
+
+			if action == "recover" {
+				if out, err := s.change(fmt.Sprint("KILL_AT=", commit)); err == nil {
+					t.Fatalf("the run did not stop\n%s", out)
+				}
+			}
+
+			s.killWhileAProgramWaits(action, gate, "CRONTAB="+s.program, "GATE="+gate)
+			s.theNextStartWaitsForTheProgram(gate, s.everything)
+			s.hasNoRunLeft()
+
+			if found := s.everything(); !maps.Equal(found, before) {
+				t.Errorf("the recovery leaves\n%q, want\n%q", found, before)
+			}
 		})
 	}
 }
