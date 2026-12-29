@@ -29,7 +29,7 @@ func TestAMethodThatCanChangeTablesOfTwoDomainsIsRefusedWithBothDomainsAndTheirS
 		lines := []string{}
 		for _, method := range methods {
 			lines = append(lines, `controller "Friend": the method `+method+" can change tables of the domains friendList with ChatStore and identity with PassStore. "+
-				"A method runs in one transaction, and a transaction cannot span two databases. When these tables belong together, give their stores the same storage. When they are separate domains, split the controller")
+				"A method runs in one transaction, and a transaction cannot span two databases. When these tables belong together, give their stores the same storage. When the tables belong to separate domains, split the controller")
 		}
 
 		return strings.Join(lines, "\n")
