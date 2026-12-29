@@ -16,9 +16,13 @@
 
 package runadapter
 
-import "example.org/desk/internal/types/runtypes"
+import (
+	"context"
 
-func planWriteFile(p *plan, change runtypes.WriteFileChange) error {
+	"example.org/desk/internal/types/runtypes"
+)
+
+func planWriteFile(_ context.Context, p *plan, change runtypes.WriteFileChange) error {
 	target, err := newPlace(change.Directory, change.Request.Path)
 	if err != nil {
 		return err
