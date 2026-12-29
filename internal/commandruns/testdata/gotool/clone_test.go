@@ -120,6 +120,26 @@ func TestAKillOrAFailureAtEachStepWithACloneKeepsAWholeCloneOrNone(t *testing.T)
 	}
 }
 
+func TestASymlinkThatAppearsDuringACloneNeverLeadsOutsideTheHomeDirectory(t *testing.T) {
+	remote := "REMOTE=" + remoteRepository(t)
+
+	out, err := newSandbox(t).start(apply, "TRACE=1", remote)
+	if err != nil {
+		t.Fatalf("applying: %v\n%s", err, out)
+	}
+
+	eachStep(t, len(stepsOf(out)), func(t *testing.T, step int) {
+		s, outside := newSandbox(t), t.TempDir()
+
+		_, _ = s.start(apply, remote, "EDIT=symlink", fmt.Sprint("EDIT_AT=", step), "EDITED_FILE="+filepath.Join(s.home, "code"), "OUTSIDE="+outside)
+		_, _ = s.start("recover")
+
+		if entries, err := os.ReadDir(outside); err != nil || len(entries) > 0 {
+			t.Errorf("the run changed the directory behind the symlink: %v with the error %v", entries, err)
+		}
+	})
+}
+
 func TestACanceledCloneLeavesNothing(t *testing.T) {
 	s := newSandbox(t)
 	before := s.snapshot()
