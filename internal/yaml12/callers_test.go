@@ -45,7 +45,9 @@ func TestOnlyThisPackageReadsAValueWithALibraryOfYAML(t *testing.T) {
 			return err
 		}
 
-		if entry.IsDir() && (entry.Name() == "testdata" || path == filepath.Join(root, "demo")) {
+		isWithoutSources := filepath.Dir(path) == root && slices.Contains([]string{".forge", ".git", "build", "demo", "tmp"}, entry.Name())
+
+		if entry.IsDir() && (entry.Name() == "testdata" || isWithoutSources) {
 			return filepath.SkipDir
 		}
 
