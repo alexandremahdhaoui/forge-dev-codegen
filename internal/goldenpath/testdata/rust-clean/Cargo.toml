@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 arboard = { version = "3", optional = true }
 axum = { version = "0.8", optional = true }
-rusqlite = { version = "0.40", optional = true }
+rusqlite = { version = "0.44", optional = true }
 rust-lsp-common = { version = "0.1", optional = true }
 tokio = { version = "1", optional = true }
 

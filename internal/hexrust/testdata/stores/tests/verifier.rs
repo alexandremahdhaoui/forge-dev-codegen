@@ -502,8 +502,8 @@ async fn a_symmetric_key_in_the_set_is_refused() {
     let (url, _set) = serve(json!({ "keys": [rsa_key(), shared] }), 3600).await;
     let mut header = Header::new(Algorithm::HS256);
     header.kid = Some(SHARED_KEY_ID.to_string());
-    let token = encode(&header, &claims(), &EncodingKey::from_secret(SHARED_SECRET))
-        .expect("signing with the shared secret");
+    let key = EncodingKey::from_secret(SHARED_SECRET).expect("reading the shared secret");
+    let token = encode(&header, &claims(), &key).expect("signing with the shared secret");
 
     let reason = refusal(verifier(url).verify(&token));
 
