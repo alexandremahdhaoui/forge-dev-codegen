@@ -151,8 +151,8 @@ func TestAClientThatNoProgramCanUseIsRefusedByName(t *testing.T) {
 			`consumes port "TokenSource" and no cell provides an adapter for it`,
 		},
 		"a login through a stream": {
-			"controllers.yaml", "controllers:\n  FrontDesk:\n",
-			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: HotelRoomsClient\n      rpc: watchRooms\n      request: {}\n      reply:\n        id: guestURL\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  FrontDesk:\n",
+			"controllers.yaml", "controllers:\n",
+			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: HotelRoomsClient\n      rpc: watchRooms\n      request: {}\n      reply:\n        id: guestURL\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n",
 			`login: declaring the client adapter of TicketVerifier: rpc "watchRooms" of port "HotelRoomsClient" answers a stream, and a login needs exactly one answer`,
 		},
 	} {
