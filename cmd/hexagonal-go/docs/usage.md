@@ -452,7 +452,9 @@ time to save.
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
 every new commit needs a signature of one of these keys. The error names the first
-commit without an allowed signature. After Ctrl-C or SIGTERM git gets 10 seconds to end.
+commit without an allowed signature. Pass the returned hash to the next call, because the
+branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
+seconds to end.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the

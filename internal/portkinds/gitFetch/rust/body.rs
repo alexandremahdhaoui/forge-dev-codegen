@@ -26,17 +26,18 @@ pub fn read(program: &Path, repository: &Path, request: &GitFetch) -> Result<Str
     let fetched = format!("refs/remotes/{}/{}", request.remote, request.branch);
     let update = format!("+{branch}:{fetched}");
     git.in_the_terminal(&["fetch", "--quiet", &request.remote, &update])?;
+    let newest = git.commit(&fetched)?;
     if let Some(signers) = &request.allowed_signers {
-        refuse_a_commit_without_a_known_signature(&git, &fetched, signers)?;
+        refuse_a_commit_without_a_known_signature(&git, &newest, &fetched, signers)?;
     }
-    git.commit(&fetched)
+    Ok(newest)
 }
 
-fn refuse_a_commit_without_a_known_signature(git: &Git, fetched: &str, signers: &str) -> Result<(), Cause> {
+fn refuse_a_commit_without_a_known_signature(git: &Git, newest: &str, fetched: &str, signers: &str) -> Result<(), Cause> {
     let setting = format!("gpg.ssh.allowedSignersFile={signers}");
     let mut arguments = REFUSE_OTHER_FORMATS.to_vec();
     arguments.extend(["-c", &setting, "verify-commit"]);
-    let commits = git.text(&["rev-list", fetched, "--not", "HEAD"])?;
+    let commits = git.text(&["rev-list", newest, "--not", "HEAD"])?;
     for commit in commits.lines() {
         if let Err(failed) = git.bytes(&[&arguments[..], &[commit]].concat()) {
             let reason = another_format(git, commit)?.unwrap_or(failed);

@@ -92,6 +92,10 @@ func (s sandbox) answers(got, want string, err error) {
 		s.t.Fatalf("the call was refused: %s", s.hidden(err.Error()))
 	}
 
+	if err := os.WriteFile(s.path("answer"), []byte(got), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+
 	if got = s.hidden(got); got != want {
 		s.t.Errorf("the answer is\n%s\nwant\n%s", got, want)
 	}
