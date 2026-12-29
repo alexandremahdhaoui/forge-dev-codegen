@@ -19,7 +19,6 @@ helpers:
   - endings
   - git
   - git_commits
-  - reasons
 states:
   - gitBranch
   - gitIndex
