@@ -25,6 +25,7 @@ const (
 	modeOfTheOwner   = 0o600
 	codeOfBusy       = 5
 	maskOfACode      = 0xff
+	kindOfAName      = "SELECT coalesce((SELECT type FROM sqlite_schema WHERE type IN ('table', 'view') AND name = ?1 COLLATE NOCASE), '')"
 )
 
 type SqliteDomain struct {
@@ -36,6 +37,7 @@ type SqliteDomain struct {
 type sqliteContents struct {
 	isNew         bool
 	missingTables []string
+	views         []string
 }
 {{ range .Databases }}
 var {{ .Var }} = SqliteDomain{
@@ -83,15 +85,15 @@ func (d *SqliteDatabases) Open(ctx context.Context, path string, domain SqliteDo
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
-	if !contents.isNew && len(contents.missingTables) > 0 && !createsMissingTables {
-		names := []string{}
-		for _, table := range contents.missingTables {
-			names = append(names, quoted(table))
-		}
+	if len(contents.views) > 0 {
+		return nil, fmt.Errorf("the sqlite file %s holds a view in place of these tables of the program: %s. "+
+			"Check the path of the file, or remove the view", quoted(path), allQuoted(contents.views))
+	}
 
+	if !contents.isNew && len(contents.missingTables) > 0 && !createsMissingTables {
 		return nil, fmt.Errorf("the sqlite file %s is not empty and lacks these tables of the program: %s. "+
 			"Check the path of the file. If the tables are new in this version of the program, "+
-			"start it once with %s, and the program creates them without rows", quoted(path), strings.Join(names, ", "), domain.flagThatCreatesTheTables)
+			"start it once with %s, and the program creates them without rows", quoted(path), allQuoted(contents.missingTables), domain.flagThatCreatesTheTables)
 	}
 
 	if database == nil {
@@ -113,6 +115,15 @@ func (d *SqliteDatabases) Open(ctx context.Context, path string, domain SqliteDo
 	}
 
 	return database, nil
+}
+
+func allQuoted(tables []string) string {
+	names := make([]string, 0, len(tables))
+	for _, table := range tables {
+		names = append(names, quoted(table))
+	}
+
+	return strings.Join(names, ", ")
 }
 
 func (d *SqliteDatabases) start(ctx context.Context, path string, isNew bool) (*SqliteDatabase, error) {
@@ -186,12 +197,16 @@ func contentsOf(ctx context.Context, database *sql.DB, domain SqliteDomain) (sql
 	}
 
 	for _, table := range domain.tables {
-		var exists bool
-		if err := database.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)", table).Scan(&exists); err != nil {
+		var kind string
+		if err := database.QueryRowContext(ctx, kindOfAName, table).Scan(&kind); err != nil {
 			return sqliteContents{}, err
 		}
 
-		if !exists {
+		switch kind {
+		case "table":
+		case "view":
+			contents.views = append(contents.views, table)
+		default:
 			contents.missingTables = append(contents.missingTables, table)
 		}
 	}

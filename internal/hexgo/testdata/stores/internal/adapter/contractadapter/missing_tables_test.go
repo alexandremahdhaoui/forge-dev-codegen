@@ -17,6 +17,7 @@ package contractadapter_test
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -185,6 +186,20 @@ func TestAFileOfAnotherProgramIsRefusedUntilTheUserAllowsTheNewTables(t *testing
 	done(t, openRecords(t, path, true))
 	same(t, textsOf(t, path, "SELECT text FROM note"), "of another program")
 	done(t, openRecords(t, path, false))
+}
+
+func TestAViewInPlaceOfATableIsRefusedByItsNameEvenWhenTheUserAllowsNewTables(t *testing.T) {
+	path := fileWith(t, oneBadge+" CREATE VIEW Audit AS SELECT 1")
+	before := bytesOf(t, path)
+
+	for _, createsMissingTables := range []bool{false, true} {
+		refused(t, openRecords(t, path, createsMissingTables), `the sqlite file "`+path+`" holds a view in place of these tables of the program: "audit". `+
+			"Check the path of the file, or remove the view")
+
+		if !maps.Equal(bytesOf(t, path), before) {
+			t.Error("the refused start changed the file")
+		}
+	}
 }
 
 func TestARefusedStartLeavesTheWriteAheadLogOfAnotherProgramAlone(t *testing.T) {
