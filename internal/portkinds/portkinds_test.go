@@ -53,9 +53,9 @@ func TestTheProgramCarriesFiveKindsForServersAndNineteenForCommandsAndEachIsName
 	}
 
 	inGo := []string{
-		"callEngineTool", "countUp", "createUuid", "editFile", "gitFetch", "readClock", "readConfig", "readFile", "readFiles",
-		"readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram", "verifyToken", "writeFile",
-		"writeManagedFile",
+		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush",
+		"readClock", "readConfig", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles",
+		"runProgram", "verifyToken", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {
 		t.Errorf("the kinds with a body in Go are %v, want %v", got, inGo)

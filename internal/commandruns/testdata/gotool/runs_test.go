@@ -50,7 +50,16 @@ func act(ctx context.Context, action, home, state string) error {
 		return err
 	}
 
-	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: home})
+	repository := os.Getenv("REPOSITORY")
+	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: home, Git: "git", Repository: repository})
+
+	if repository != "" {
+		changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: "move"})
+	}
+
+	if remote := os.Getenv("REMOTE"); remote != "" {
+		changes.GitCloneInHomeDir(runtypes.GitClone{Address: remote, Path: "code/copy"})
+	}
 
 	if action == manage {
 		changes.WriteManagedFileInHomeDir(runtypes.WriteManagedFile{Path: "managed", Content: []byte("new managed"), Mode: 0o600, Owner: "list"})

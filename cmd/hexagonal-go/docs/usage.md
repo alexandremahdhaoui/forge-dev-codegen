@@ -326,6 +326,11 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
+| `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
+| `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
+| `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
+| `gitPush` | `program`, `repository` | pushes one commit to a branch of a remote, after the files are written |
 | `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
@@ -449,6 +454,42 @@ the error lists the files of this owner.
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
+
+`gitClone` does nothing when `Path` already exists. The clone gets a hidden name until
+git is ready, so a stopped command never leaves a part of a repository. A complete
+clone stays when a later change of the same run fails. The port refuses an address
+with a password, because the list of changes shows the address. After Ctrl-C or
+SIGTERM git gets 10 seconds to end.
+
+`gitBuildCommit` returns the hash of the new commit and all its files. `Content` is
+either the working directory or some paths of an old commit. The port answers the
+parent when the content does not change. The port refuses a repository with an open
+merge, rebase, cherry-pick, revert or `git am`, and a changed file with the marks
+`<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
+
+```go
+built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommit{
+	Parent:  "HEAD",
+	Content: runtypes.CommitContent{WorkingDirectory: true},
+	Message: "Save the settings",
+})
+```
+
+`gitBuildMerge` joins the commits `Ours` and `Theirs` and returns the merged commit
+like `gitBuildCommit`. The port answers the newer commit when it already contains the
+other one. A conflict is an error that names each file with a conflict, and the
+working directory stays without marks.
+
+`gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
+that the working files show, and the port refuses a file with another content. The
+commit `To` must contain the commit of the branch, so no commit gets lost. The list
+of changes shows each file, the branch and each staged version that gets lost. A
+stopped run moves the branch, the index and the files back together. A commit that a
+person made in the meantime always stays.
+
+A run tries each `gitPush`, also after another push failed, and the error names each
+failure. A `runProgram` after a failed push does not start and stops the run. A failed
+`runProgram` stops the run too. The error lists each change that did not start.
 
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,

@@ -148,7 +148,7 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			`controller "Mail": port PostOffice is not declared, give the entry a kind`,
 		},
 		"a kind without a body in Go": {
-			"controllers.yaml", "kind: readFile", "kind: gitPush", "the kind gitPush has no go body, the languages are rust",
+			"controllers.yaml", "kind: readFile", "kind: readCronTable", "the kind readCronTable has no go body, the languages are rust",
 		},
 		"a type and a value of an enum with one name": {
 			"controllers.yaml", "  Mood:\n", "  MoodCalm:\n    text: string\n  Mood:\n",

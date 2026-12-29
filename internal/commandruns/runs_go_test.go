@@ -36,12 +36,22 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 		declared = append(declared, portkinds.CommandPort{Kind: kind, Settings: map[string]string{"directory": "homeDir"}})
 	}
 
-	declared = append(declared, portkinds.CommandPort{Kind: "runProgram", Settings: map[string]string{"program": "shell"}})
+	declared = append(declared,
+		portkinds.CommandPort{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "git"}},
+		portkinds.CommandPort{Kind: "gitMoveBranch", Settings: map[string]string{"program": "git", "repository": "repository"}},
+		portkinds.CommandPort{Kind: "gitPush", Settings: map[string]string{"program": "git", "repository": "repository"}},
+		portkinds.CommandPort{Kind: "runProgram", Settings: map[string]string{"program": "shell"}},
+	)
 
 	ports, err := table.ResolveCommands(portkinds.Go, portkinds.CommandCell{
-		Tool:       "sample-tool",
-		Parameters: []portkinds.Parameter{{Name: "homeDir", Format: cellmanifest.FormatDirectory}, {Name: "shell", Format: cellmanifest.FormatProgram}},
-		Commands:   []portkinds.Command{{Name: "sample", Ports: declared}},
+		Tool: "sample-tool",
+		Parameters: []portkinds.Parameter{
+			{Name: "git", Format: cellmanifest.FormatProgram},
+			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
+			{Name: "repository", Format: cellmanifest.FormatDirectory},
+			{Name: "shell", Format: cellmanifest.FormatProgram},
+		},
+		Commands: []portkinds.Command{{Name: "sample", Ports: declared}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +71,10 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 	goprogramtest.WriteModule(t, root, "../../demo/desk", module)
 	goprogramtest.Write(t, root, texts.Path, texts.Content)
 	goprogramtest.Write(t, root, "internal/adapter/runadapter/steps.go", goprogramtest.Read(t, "testdata/gotool", "steps.go"))
-	goprogramtest.Write(t, root, "runs_test.go", goprogramtest.Read(t, "testdata/gotool", "runs_test.go"))
+
+	for _, file := range []string{"clone_test.go", "move_test.go", "push_test.go", "runs_test.go"} {
+		goprogramtest.Write(t, root, file, goprogramtest.Read(t, "testdata/gotool", file))
+	}
 
 	for _, file := range files {
 		goprogramtest.Write(t, root, file.Origin, file.Content)
