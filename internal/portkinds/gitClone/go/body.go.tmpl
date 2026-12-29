@@ -1,0 +1,76 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func planGitClone(p *plan, change runtypes.GitCloneChange) error {
+	address := change.Request.Address
+	if err := refuseAnOption(address); err != nil {
+		return err
+	}
+
+	target, err := newPlace(change.Directory, change.Request.Path)
+	if err != nil {
+		return err
+	}
+
+	if holdsASecret(address) {
+		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", target)
+	}
+
+	if err := refuseAMissingProgram(change.Program, ""); err != nil {
+		return err
+	}
+
+	add := func(ctx context.Context, lock *os.File, hidden place) error {
+		return clone(ctx, change.Program, address, lock, hidden)
+	}
+	shown := runtypes.ShownChange{Action: "clone into", Target: target.String() + ": " + texts.Quoted(address)}
+
+	return p.keep(keptDirectory{place: target, add: add}, shown)
+}
+
+func clone(ctx context.Context, program, address string, lock *os.File, hidden place) error {
+	if err := createDirectory(hidden); err != nil {
+		return err
+	}
+
+	@step "clone to " + hidden.String()
+
+	isThere, err := exists(hidden)
+	if err != nil {
+		return err
+	}
+
+	if !isThere {
+		return fmt.Errorf("%s disappeared during the run", hidden)
+	}
+
+	command := gitCommand(ctx, program, "clone", "--quiet", "--", address, hidden.path())
+	command.Stdin = lock
+
+	if _, err := answerOf(program, command); err != nil {
+		return fmt.Errorf("cloning %s: %w", texts.Quoted(address), err)
+	}
+
+	return nil
+}
+
+func holdsASecret(address string) bool {
+	scheme, rest, isURL := strings.Cut(address, "://")
+	host, _, _ := strings.Cut(rest, "/")
+	end := strings.LastIndex(host, "@")
+
+	return isURL && end >= 0 && (scheme != "ssh" || strings.Contains(host[:end], ":"))
+}
+{{ end -}}

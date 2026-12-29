@@ -5,7 +5,8 @@ package runadapter
 import (
 	"context"
 
-	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+{{ if .Command.ReadsDocuments }}	{{ printf "%q" .Types }}
+{{ end }}	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 )
 
 type {{ .Command.Name }}Reads interface {
@@ -22,6 +23,6 @@ func New{{ .Command.Name }}Reads(settings runtypes.{{ .Command.Name }}Settings) 
 {{ $command := .Command.Name }}
 {{- range .Command.Reads }}
 func (r *readsOf{{ $command }}) {{ .Function }}(ctx context.Context, request runtypes.{{ .Kind }}) ({{ .Answers }}, error) {
-	return {{ .Body }}(ctx, {{ range .Settings }}r.settings.{{ .Parameter }}, {{ end }}request)
+	return {{ .Body }}(ctx, {{ range .Arguments }}{{ . }}, {{ end }}request)
 }
 {{ end }}

@@ -34,6 +34,10 @@ func (w *dataWriter) add(types []controllers.Type) {
 		}
 
 		data := answerView{Name: t.Name, Type: w.types + "." + t.Name}
+		for _, choice := range t.Choices {
+			data.Choices = append(data.Choices, answerChoice{Name: choice.Variant, Value: "dataOf" + choice.Type + "(*value." + choice.Variant + ")"})
+		}
+
 		for _, f := range t.Fields {
 			data.Fields = append(data.Fields, answerField{JSON: f.Name, Value: w.convert("value."+goname.Exported(f.Name), f.Shape)})
 		}

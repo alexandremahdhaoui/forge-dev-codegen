@@ -1,0 +1,200 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	{{ printf "%q" .Types }}
+)
+
+const openAPI = {{ quote .OpenAPI }}
+
+type reader[T any] func(node *yaml.Node) (T, error)
+
+type wrongValue struct {
+	line    int
+	column  int
+	message string
+}
+
+func (w *wrongValue) Error() string { return w.message }
+
+func wrong(node *yaml.Node, message string) error {
+	return &wrongValue{line: node.Line, column: node.Column, message: message}
+}
+
+func followed(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+
+	return node
+}
+
+func isNull(node *yaml.Node) bool {
+	if node.Kind != yaml.ScalarNode {
+		return false
+	}
+
+	if node.Style&yaml.TaggedStyle != 0 {
+		return node.Tag == "!!null"
+	}
+
+	switch node.Value {
+	case "", "~", "null", "Null", "NULL":
+		return node.Style == 0
+	default:
+		return false
+	}
+}
+
+func valueAt(node *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if followed(node.Content[i]).Value == key {
+			return followed(node.Content[i+1])
+		}
+	}
+
+	return &yaml.Node{Kind: yaml.ScalarNode, Line: node.Line, Column: node.Column}
+}
+
+func fill[T any](node *yaml.Node, key string, read reader[T], into *T) error {
+	value, err := read(valueAt(node, key))
+	*into = value
+
+	return err
+}
+
+func textIn(node *yaml.Node) (string, error) { return node.Value, nil }
+
+func truthIn(node *yaml.Node) (bool, error) { return strings.EqualFold(node.Value, "true"), nil }
+
+func digitsOf(text string) (digits string, base int) {
+	switch {
+	case strings.HasPrefix(text, "0x"):
+		return text[2:], 16
+	case strings.HasPrefix(text, "0o"):
+		return text[2:], 8
+	default:
+		return text, 10
+	}
+}
+
+func wholeNumberIn(node *yaml.Node) (int64, error) {
+	digits, base := digitsOf(node.Value)
+
+	number, err := strconv.ParseInt(digits, base, 64)
+	if err != nil {
+		return 0, wrong(node, fmt.Sprintf("the value %s does not fit into 64 bits, write a number from %d to %d", node.Value, math.MinInt64, math.MaxInt64))
+	}
+
+	return number, nil
+}
+
+func numberIn(node *yaml.Node) (float64, error) {
+	digits, base := digitsOf(strings.NewReplacer(".inf", "inf", ".nan", "nan").Replace(strings.ToLower(node.Value)))
+
+	number := 0.0
+	if base == 10 {
+		number, _ = strconv.ParseFloat(digits, 64)
+	} else {
+		number = numberInBase(digits, base)
+	}
+
+	if math.IsInf(number, 0) && !strings.HasSuffix(digits, "inf") {
+		return 0, wrong(node, "the value "+node.Value+" does not fit into 64 bits, write a number between -1.7976931348623157e308 and 1.7976931348623157e308")
+	}
+
+	return number, nil
+}
+
+func numberInBase(digits string, base int) float64 {
+	number := 0.0
+
+	for _, digit := range digits {
+		value, _ := strconv.ParseInt(string(digit), base, 64)
+		number = float64(number*float64(base)) + float64(value)
+	}
+
+	return number
+}
+
+func optionalOf[T any](read reader[T]) reader[*T] {
+	return func(node *yaml.Node) (*T, error) {
+		if isNull(node) {
+			return nil, nil
+		}
+
+		value, err := read(node)
+
+		return &value, err
+	}
+}
+
+func listOf[T any](read reader[T]) reader[[]T] {
+	return func(node *yaml.Node) ([]T, error) {
+		values := make([]T, 0, len(node.Content))
+
+		for _, entry := range node.Content {
+			value, err := read(followed(entry))
+			if err != nil {
+				return nil, err
+			}
+
+			values = append(values, value)
+		}
+
+		return values, nil
+	}
+}
+
+func mapOf[T any](read reader[T]) reader[map[string]T] {
+	return func(node *yaml.Node) (map[string]T, error) {
+		values := make(map[string]T, len(node.Content)/2)
+
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			value, err := read(followed(node.Content[i+1]))
+			if err != nil {
+				return nil, err
+			}
+
+			values[followed(node.Content[i]).Value] = value
+		}
+
+		return values, nil
+	}
+}
+{{ $types := .TypesPackage }}
+{{- range .Documents }}
+func {{ .Reader }}(node *yaml.Node) ({{ $types }}.{{ .Name }}, error) {
+	var value {{ $types }}.{{ .Name }}
+{{ if .Choices }}
+	switch valueAt(node, {{ quote .Discriminator }}).Value {
+{{- range .Choices }}
+	case {{ quote .Word }}:
+		chosen, err := {{ .Reader }}(node)
+		value.{{ .Name }} = &chosen
+
+		return value, err
+{{- end }}
+	default:
+		return value, wrong(node, {{ quote (printf "missing required key %q" .Discriminator) }})
+	}
+{{- else }}
+	err := cmp.Or(
+{{- range .Fields }}
+		fill(node, {{ quote .Key }}, {{ .Reader }}, &value.{{ .Name }}),
+{{- end }}
+	)
+
+	return value, err
+{{- end }}
+}
+{{ end }}

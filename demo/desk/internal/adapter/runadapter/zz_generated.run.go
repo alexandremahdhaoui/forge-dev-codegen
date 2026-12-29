@@ -254,7 +254,7 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 
 	report := runtypes.RunReport{}
 
-	held := journal{stateDir: c.run.stateDir}
+	held := journal{stateDir: c.run.stateDir, lock: c.run.lock}
 
 	isStopped, err := held.holdsAStoppedRun()
 	if err != nil {
@@ -265,7 +265,7 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 		return report, refused(errors.New("a stopped run waits for its recovery"))
 	}
 
-	if report, err = held.perform(c.plan); err != nil {
+	if report, err = held.perform(ctx, c.plan); err != nil {
 		return report, err
 	}
 

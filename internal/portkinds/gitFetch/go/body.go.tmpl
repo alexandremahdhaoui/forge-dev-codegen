@@ -37,17 +37,22 @@ func gitFetch(ctx context.Context, program, repository string, request runtypes.
 		return "", err
 	}
 
+	newest, err := g.commit(ctx, fetched)
+	if err != nil {
+		return "", err
+	}
+
 	if request.AllowedSigners != nil {
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, fetched, *request.AllowedSigners); err != nil {
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, newest, fetched, *request.AllowedSigners); err != nil {
 			return "", err
 		}
 	}
 
-	return g.commit(ctx, fetched)
+	return newest, nil
 }
 
-func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, fetched, signers string) error {
-	commits, err := g.text(ctx, "rev-list", fetched, "--not", "HEAD")
+func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, newest, fetched, signers string) error {
+	commits, err := g.text(ctx, "rev-list", newest, "--not", "HEAD")
 	if err != nil {
 		return err
 	}

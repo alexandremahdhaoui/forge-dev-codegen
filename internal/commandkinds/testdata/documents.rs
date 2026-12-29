@@ -100,6 +100,18 @@ fn every_wrong_file_of_a_thousand_is_named_in_one_refusal() {
 }
 
 #[test]
+fn an_open_bracket_is_refused_with_the_line_where_the_reader_noticed_it() {
+    let sandbox = sandbox::Sandbox::new();
+    let reads = reads(&sandbox);
+    let text = "kind: Profile\nmetadata: { name: laptop\nrefs: [ }\n";
+    std::fs::write(sandbox.path("directory/broken.yaml"), text).expect("writing a file");
+
+    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory(every_file()).expect_err("the broken file was accepted"));
+
+    assert!(refusal.starts_with("invalid resource files:\nSANDBOX/directory/broken.yaml:3:"), "{refusal}");
+}
+
+#[test]
 fn a_file_that_disappears_between_the_list_and_the_read_is_refused() {
     let sandbox = sandbox::Sandbox::new();
     let reads = reads(&sandbox);

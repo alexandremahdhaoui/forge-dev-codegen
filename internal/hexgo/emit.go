@@ -57,6 +57,7 @@ type Options struct {
 	SrcDir      string
 	Cells       []string
 	Wiring      []byte
+	OpenAPI     []byte
 	Version     string
 	Description string
 }
@@ -106,7 +107,7 @@ func generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	spec, err := controllers.Go.Read(opts.SrcDir)
+	spec, err := controllers.Go.ReadBeside(opts.SrcDir, opts.OpenAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +141,11 @@ func generate(opts Options) ([]File, error) {
 
 func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	functions, err := w.spec.Functions(w.binary)
+	if err != nil {
+		return err
+	}
+
+	functions, err = functions.Described(opts.OpenAPI)
 	if err != nil {
 		return err
 	}
@@ -303,7 +309,7 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 }
 
 func (w *writer) addFunctions() error {
-	files, err := w.functions.GoFiles(portkinds.GoProgram{Header: header, Module: w.module})
+	files, err := w.functions.GoFiles(portkinds.GoProgram{Header: header, Module: w.module, Types: w.packageOf(w.typesPlace())})
 	if err != nil {
 		return err
 	}

@@ -213,7 +213,7 @@ refuses two ports of one command whose lines start with the same words.
 |---|---|---|
 | `readFile` | none | reads one file below a directory |
 | `readFiles` | none | reads every file below a directory with its path and mode |
-| `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns Rust structs |
+| `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns structs |
 | `readProgramOutput` | none | starts a program and answers its exit code and both outputs |
 | `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `restore` | writes one file below a directory |

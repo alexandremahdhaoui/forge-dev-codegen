@@ -1,3 +1,13 @@
+{{- define "choices" }}
+	switch {
+{{- range . }}
+	case value.{{ .Name }} != nil:
+		return {{ .Value }}
+{{- end }}
+	default:
+		return nil
+	}
+{{- end -}}
 {{ .Header }}
 
 package clidriver
@@ -8,10 +18,14 @@ import (
 )
 {{ range .Data }}
 func dataOf{{ .Name }}(value {{ .Type }}) any {
+{{- if .Choices }}
+{{- template "choices" .Choices }}
+{{- else }}
 	return formattingtypes.Record(map[string]any{
 {{- range .Fields }}
 		{{ quote .JSON }}: {{ .Value }},
 {{- end }}
 	})
+{{- end }}
 }
 {{ end }}

@@ -71,6 +71,12 @@ func (w *writer) addTypes() error {
 		return nil
 	}
 
+	for _, schema := range w.functions.DocumentTypes() {
+		if err := take(schema.Name, "the schema "+schema.Name+" of the OpenAPI document"); err != nil {
+			return err
+		}
+	}
+
 	storedFrom := w.addStoredTypes()
 	declaredTypes := w.spec.Types
 

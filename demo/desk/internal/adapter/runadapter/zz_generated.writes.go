@@ -144,6 +144,64 @@ func createDirectory(p place) error {
 	return nil
 }
 
+func removeUnfinishedDirectory(p place) error {
+	directory, err := openDirectory(p)
+	if directory == nil || err != nil {
+		return err
+	}
+
+	defer func() { _ = directory.Close() }()
+
+	if err := emptyDirectory(directory); err != nil {
+		return fmt.Errorf("emptying %s: %w", p, reasonOf(err))
+	}
+
+	return removeWith(p, unix.AT_REMOVEDIR)
+}
+
+func emptyDirectory(directory *os.File) error {
+	names, err := directory.Readdirnames(-1)
+	if err != nil {
+		return err
+	}
+
+	for _, name := range names {
+		if err := removeBelow(directory, name); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func removeBelow(directory *os.File, name string) error {
+	above := int(directory.Fd())
+
+	var facts unix.Stat_t
+	if err := unix.Fstatat(above, name, &facts, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+
+	if kindOf(uint32(facts.Mode)) != "directory" {
+		return unix.Unlinkat(above, name, 0)
+	}
+
+	open, err := unix.Openat(above, name, openDirectoryFlags|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+
+	inner := os.NewFile(uintptr(open), name)
+	err = emptyDirectory(inner)
+	_ = inner.Close()
+
+	if err != nil {
+		return err
+	}
+
+	return unix.Unlinkat(above, name, unix.AT_REMOVEDIR)
+}
+
 func removeDirectoryIfEmpty(p place) error {
 	isThere, err := exists(p)
 	if !isThere || err != nil {
