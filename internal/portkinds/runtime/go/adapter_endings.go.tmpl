@@ -61,10 +61,10 @@ func answerOf(program string, command *exec.Cmd) ([]byte, error) {
 		}
 	}
 
-	return nil, notStarted(program, err)
+	return nil, failedStart(program, err)
 }
 
-func notStarted(program string, err error) error {
+func failedStart(program string, err error) error {
 	if errors.Is(err, exec.ErrNotFound) {
 		err = unix.ENOENT
 	}
