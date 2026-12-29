@@ -75,7 +75,8 @@ type loggedState struct {
 
 type plan struct {
 	stateDir string
-	keeps    []keptDirectory
+	lock     *os.File
+	keeps   []keptDirectory
 	files    []fileChange
 	states   []loggedState
 	shown    []runtypes.ShownChange
@@ -245,7 +246,7 @@ func (p *plan) changeState(ctx context.Context, changed state, known, wanted []b
 		return false, err
 	}
 
-	current, err := tracked.read(ctx, nil)
+	current, err := tracked.read(ctx, p.lock)
 	if err != nil {
 		return false, err
 	}

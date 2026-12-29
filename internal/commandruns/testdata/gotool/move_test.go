@@ -226,8 +226,11 @@ exec git "$@"
 func TestGitThatOutlivesAKilledRunOrAKilledRecoveryBlocksTheNextStartUntilItEnds(t *testing.T) {
 	_, _, _, commit := movedRepository(t)
 
-	for _, action := range []string{apply, "recover"} {
-		for _, command := range []string{"update-ref", "read-tree"} {
+	for action, commands := range map[string][]string{
+		apply:     {"symbolic-ref", "update-ref", "read-tree"},
+		"recover": {"update-ref", "read-tree"},
+	} {
+		for _, command := range commands {
 			t.Run(action+" "+command, func(t *testing.T) {
 				r := newRepository(t)
 				before := r.everything()

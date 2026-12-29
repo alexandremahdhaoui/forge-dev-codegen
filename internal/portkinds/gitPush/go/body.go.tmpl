@@ -14,8 +14,8 @@ import (
 
 type sendGitPush struct{ runtypes.GitPushChange }
 
-func (s sendGitPush) check(ctx context.Context) error {
-	g, err := newGit(s.Program, s.Repository)
+func (s sendGitPush) check(ctx context.Context, lock *os.File) error {
+	g, err := newGitThatHolds(lock, s.Program, s.Repository)
 	if err != nil {
 		return err
 	}

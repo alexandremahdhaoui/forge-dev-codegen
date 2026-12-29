@@ -111,15 +111,19 @@ func TestAProgramAfterAFailedPushStopsTheRun(t *testing.T) {
 }
 
 func TestAPushThatOutlivesAKilledRunBlocksTheNextStartUntilItEnds(t *testing.T) {
-	p := newPushes(t)
-	program, gate, slow := gitBehindAGate(t, "push")
+	for command, isPushed := range map[string]bool{"get-url": false, "push": true} {
+		t.Run(command, func(t *testing.T) {
+			p := newPushes(t)
+			program, gate, slow := gitBehindAGate(t, command)
 
-	p.killWhileAProgramWaits(apply, gate, program, slow, "GATE="+gate, "REPOSITORY="+p.path, "PUSH=eighth")
-	p.theNextStartWaitsForTheProgram(gate, p.snapshot)
-	p.hasNoRunLeft()
+			p.killWhileAProgramWaits(apply, gate, program, slow, "GATE="+gate, "REPOSITORY="+p.path, "PUSH=eighth")
+			p.theNextStartWaitsForTheProgram(gate, p.snapshot)
+			p.hasNoRunLeft()
 
-	if !p.hasPushed("eighth") {
-		t.Error("the next start did not wait for the end of the push")
+			if p.hasPushed("eighth") != isPushed {
+				t.Errorf("after git %s the branch is pushed: %t, want %t", command, !isPushed, isPushed)
+			}
+		})
 	}
 }
 
