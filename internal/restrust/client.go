@@ -269,7 +269,7 @@ pub struct {{ .Struct }}Config {
 pub struct {{ .Struct }} {
     base_url: String,
     time_limit: std::time::Duration,
-    free_places: Option<tokio::sync::Semaphore>,
+    free_places: Option<(u32, tokio::sync::Semaphore)>,
     client: reqwest::Client,
 {{- if .Auth }}
     token_source: Arc<dyn TokenSource>,
@@ -322,7 +322,7 @@ impl {{ .Struct }} {
         Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
             time_limit: config.time_limit,
-            free_places: config.max_concurrent_calls.map(|calls| tokio::sync::Semaphore::new(calls as usize)),
+            free_places: config.max_concurrent_calls.map(|calls| (calls, tokio::sync::Semaphore::new(calls as usize))),
             client: client.expect("the settings of the client are valid"),
 {{- if .Auth }}
             token_source,

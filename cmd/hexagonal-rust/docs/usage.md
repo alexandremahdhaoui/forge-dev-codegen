@@ -713,15 +713,18 @@ The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in `wiring.yaml`.
 binary: notes
 ports:
   GoogleVerifier:
+    default: google_verifier_jwks
     adapters:
       google_verifier_jwks:
         adapterPolicy:
           timeLimit: 10s
 ```
 
-The adapter `secret` waits for no answer, so `google_verifier_secret` has no entry.
+The adapter `secret` waits for no answer, so `google_verifier_secret` has no entry below
+`adapters`. The adapter `jwks` needs `timeLimit` also when `default` names
+`google_verifier_secret`, because an operator can change the choice.
 
-There is no default. An operator changes the value with
+`timeLimit` has no default. An operator changes the value with
 `--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
 line with the name of the port and the limit.
 
@@ -1265,11 +1268,13 @@ The clients of the called method have their own `timeLimit`.
 
 `maxConcurrentCalls` is the largest number of calls that run at the same time. In a
 server, all requests share this number. The next call waits until another call ends. For a
-client, the waiting time counts as a part of `timeLimit`, so a call that finds no free
-place in this time fails and never reaches the other server. A client without the key
-makes every call at once. An open event stream occupies no place, because the call ends
-when the server accepts the stream. A method of a UDP client without an answer occupies no
-place either.
+client, the waiting time counts as a part of `timeLimit`. A call that waits too long
+fails, and its log line tells the operator how long the call waited:
+`calling getPlace: no answer came within the timeLimit of 5s. The call waited 4.9s of this time for a free place, because maxConcurrentCalls is 20`.
+A waiting time below 0.1 seconds does not appear in the line. The caller of the program
+never sees this text. A client without the key makes every call at once. An open event
+stream occupies no place, because the call ends when the server accepts the stream. A
+method of a UDP client without an answer occupies no place either.
 
 Every number in `wiring.yaml` is the default of a setting. An operator changes the two
 numbers of the example with `--identity-client-time-limit` and

@@ -154,7 +154,7 @@ pub enum {{ .Struct }}Error {
 pub struct {{ .Struct }} {
     channel: tonic::transport::Channel,
     time_limit: std::time::Duration,
-    free_places: Option<tokio::sync::Semaphore>,
+    free_places: Option<(u32, tokio::sync::Semaphore)>,
 }
 
 impl {{ .Struct }} {
@@ -166,7 +166,7 @@ impl {{ .Struct }} {
         Ok(Self {
             channel,
             time_limit: config.time_limit,
-            free_places: config.max_concurrent_calls.map(|calls| tokio::sync::Semaphore::new(calls as usize)),
+            free_places: config.max_concurrent_calls.map(|calls| (calls, tokio::sync::Semaphore::new(calls as usize))),
         })
     }
 }

@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -76,9 +77,11 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
 	}
 
-	const noPlace = "calling Hello: no answer came within the timeLimit of 2s\n"
-	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_call_above_the_limit", "--", "--nocapture"); strings.Count(printed, noPlace) != 3 {
-		t.Errorf("the client does not print three lines %q\n%s", noPlace, printed)
+	const slow = "calling Hello: no answer came within the timeLimit of 2s"
+
+	printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_call_above_the_limit", "--", "--nocapture")
+	if waiting := programtest.WaitingTimes(printed, slow, 2); strings.Count(printed, slow+"\n") != 2 || len(waiting) != 1 || waiting[0] <= 0 || waiting[0] > 2*time.Second {
+		t.Errorf("the client prints not two lines %q and one line with a waiting time of at most 2s\n%s", slow, printed)
 	}
 
 	const tooLong = ": a datagram is longer than the limit of 508 bytes\n"
@@ -122,7 +125,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
 		"a_call_above_the_limit_sends_nothing_and_its_waiting_time_counts":               {"arena", "Semaphore::new(calls as usize)", "Semaphore::new(calls as usize + 1)"},
-		"a_place_is_free_again_after_each_call":                                          {"arena", "if matches!(place, Some(Err(_))) {", "let place = place.map(|place| place.map(|place| place.map(tokio::sync::SemaphorePermit::forget)));\n        if matches!(place, Some(Err(_))) {"},
+		"a_place_is_free_again_after_each_call":                                          {"arena", "Ok(place) => place.ok(),", "Ok(place) => place.ok().map(tokio::sync::SemaphorePermit::forget),"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
 	} {
 		file := driver

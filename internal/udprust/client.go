@@ -185,7 +185,7 @@ pub struct {{ .Struct }} {
     session_id: [u8; wire::SESSION_ID_LEN],
 {{- if .Waits }}
     time_limit: Duration,
-    free_places: Option<Semaphore>,
+    free_places: Option<(u32, Semaphore)>,
 {{- end }}
 {{- if .Sessions }}
     max_idle: Duration,
@@ -213,7 +213,7 @@ impl {{ .Struct }} {
             session_id,
 {{- if .Waits }}
             time_limit: config.time_limit,
-            free_places: config.max_concurrent_calls.map(|calls| Semaphore::new(calls as usize)),
+            free_places: config.max_concurrent_calls.map(|calls| (calls, Semaphore::new(calls as usize))),
 {{- end }}
 {{- if .Sessions }}
             max_idle,
@@ -256,23 +256,32 @@ impl {{ .Struct }} {
     }
 {{- if .Waits }}
 
-    fn too_slow(&self, operation: &str) -> Error {
+    fn too_slow(&self, operation: &str, waited: Duration) -> Error {
         let message = format!("no answer came within the timeLimit of {:?}", self.time_limit);
-        eprintln!("calling {operation}: {message}");
+        let tenths = waited.min(self.time_limit).as_millis() / 100;
+
+        match &self.free_places {
+            Some((calls, _)) if tenths > 0 => eprintln!(
+                "calling {operation}: {message}. The call waited {}.{}s of this time for a free place, because maxConcurrentCalls is {calls}",
+                tenths / 10,
+                tenths % 10
+            ),
+            _ => eprintln!("calling {operation}: {message}"),
+        }
 
         Error::new(ErrorKind::TimedOut, message)
     }
 
     fn wait_for_answer<M: prost::Message + Default>(&self, operation: &str, hash: u8, message: &impl prost::Message) -> Result<M, Error> {
         let started = Instant::now();
-        let place = self
-            .free_places
-            .as_ref()
-            .map(|places| Handle::current().block_on(tokio::time::timeout(self.time_limit, places.acquire())));
-
-        if matches!(place, Some(Err(_))) {
-            return Err(self.too_slow(operation));
-        }
+        let _place = match &self.free_places {
+            Some((_, places)) => match Handle::current().block_on(tokio::time::timeout(self.time_limit, places.acquire())) {
+                Ok(place) => place.ok(),
+                Err(_) => return Err(self.too_slow(operation, self.time_limit)),
+            },
+            None => None,
+        };
+        let waited = started.elapsed();
 
         let socket = self.send_datagram(hash, message)?;
         let mut buffer = [0u8; wire::MAX_DATAGRAM_LEN + 1];
@@ -281,7 +290,7 @@ impl {{ .Struct }} {
             let left = self.time_limit.saturating_sub(started.elapsed());
 
             if left.is_zero() {
-                return Err(self.too_slow(operation));
+                return Err(self.too_slow(operation, waited));
             }
 
             socket.set_read_timeout(Some(left))?;

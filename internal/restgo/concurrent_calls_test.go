@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -165,13 +166,16 @@ func faultsOfTheWaitingTime(t *testing.T, p *program) []string {
 	}
 
 	for _, got := range answers {
-		if !strings.HasPrefix(got, "500 ") {
+		if !strings.HasPrefix(got, "500 ") || strings.Contains(got, "maxConcurrentCalls") {
 			faults = append(faults, "a call without a free place gives the answer "+got)
 		}
 	}
 
-	if printed := string(must(os.ReadFile(p.stderr))); strings.Count(printed, line) != 3 {
-		faults = append(faults, fmt.Sprintf("the program prints not exactly three lines %q\n%s", line, printed))
+	printed := string(must(os.ReadFile(p.stderr)))
+	if waiting := programtest.WaitingTimes(printed, "calling getPlace: no answer came within the timeLimit of 1s", 1); strings.Count(printed, line) != 1 || len(waiting) != 2 || strings.Count(printed, "maxConcurrentCalls") != 2 {
+		faults = append(faults, fmt.Sprintf("the program prints not one line %q and two lines with the waiting time\n%s", line, printed))
+	} else if slices.Min(waiting) <= 0 || slices.Max(waiting) > limit {
+		faults = append(faults, fmt.Sprintf("the waiting times %v do not lie between 0 and %s", waiting, limit))
 	}
 
 	return faults
@@ -221,11 +225,12 @@ func aWrongLimitOfConcurrentCallsIsFound(t *testing.T, inGo, inRust *program) {
 		program              *program
 		file, old, new, want string
 	}{
-		"Go never waits for a place":           {inGo, clientInGo, "\tif c.places != nil {\n", "\tif c.places != nil && cap(c.places) == 0 {\n", "6 calls at the same time"},
-		"Go never frees a place":               {inGo, clientInGo, "defer func() { <-c.places }()", "", "gives the answer 500"},
-		"Go prints no line for a waiting call": {inGo, clientInGo, "return c.endedInTheQueue(ctx, asked.operation)", "return brokenTransport(asked.operation, ctx.Err())", "not exactly three lines"},
-		"Rust never waits for a place":         {inRust, clientInRust, "Some(places) => places.acquire().await.ok(),", "Some(places) => places.try_acquire().ok(),", "6 calls at the same time"},
-		"Rust never frees a place":             {inRust, clientInRust, "Some(places) => places.acquire().await.ok(),\n            None => None,", "Some(places) => places.acquire().await.ok().map(tokio::sync::SemaphorePermit::forget),\n            None => None,", "gives the answer 500"},
+		"Go never waits for a place":        {inGo, clientInGo, "\tif c.places != nil {\n", "\tif c.places != nil && cap(c.places) == 0 {\n", "6 calls at the same time"},
+		"Go never frees a place":            {inGo, clientInGo, "defer func() { <-c.places }()", "", "gives the answer 500"},
+		"Go never tells the waiting time":   {inGo, clientInGo, "tenths > 0", "tenths > 1000", "two lines with the waiting time"},
+		"Rust never waits for a place":      {inRust, clientInRust, "places.acquire().await.ok(),", "places.try_acquire().ok(),", "6 calls at the same time"},
+		"Rust never frees a place":          {inRust, clientInRust, "places.acquire().await.ok(),", "places.acquire().await.ok().map(tokio::sync::SemaphorePermit::forget),", "gives the answer 500"},
+		"Rust never tells the waiting time": {inRust, clientInRust, "tenths > 0", "tenths > 1000", "two lines with the waiting time"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			right := goprogramtest.Read(t, wrong.program.root, wrong.file)

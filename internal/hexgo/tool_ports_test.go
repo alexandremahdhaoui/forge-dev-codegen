@@ -125,6 +125,24 @@ func TestEveryVariableOfAProgramStartsWithTheDeclaredPrefix(t *testing.T) {
 	}
 }
 
+func TestAWrongPolicyOfAToolPortIsRefusedByName(t *testing.T) {
+	const policy = "ports.HelperProgram.adapters.helper_program_system.adapterPolicy"
+
+	for ports, want := range map[string]string{
+		"": `adapter "helper_program_system" of port "HelperProgram" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ` + policy,
+		"ports:\n  HelperProgram:\n    timeLimit: 25s\n": `unknown key "timeLimit" below ports.HelperProgram, write timeLimit below ` + policy,
+		"ports:\n  HelperProgram:\n    adapters:\n      helper_program_system:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n          timeLimit: 25s\n": `adapter "helper_program_system" of port "HelperProgram" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
+	} {
+		root := goprogramtest.Copy(t, tools)
+		goprogramtest.Build(t, root)
+		goprogramtest.Write(t, root, "wiring.yaml", "binary: tools\nenvPrefix: KIT\n"+ports)
+
+		if _, err := goprogramtest.GenerateRoot(t, root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("the wiring\n%s\ngives %v\nwant  %s", ports, err, want)
+		}
+	}
+}
+
 func TestAToolPortWithoutItsLibraryIsRefusedByName(t *testing.T) {
 	root := goprogramtest.Copy(t, tools)
 	goprogramtest.Build(t, root)

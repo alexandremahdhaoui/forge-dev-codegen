@@ -264,6 +264,30 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 	}
 }
 
+func TestAnAdapterThatIsNotTheDefaultNeedsItsTimeLimitToo(t *testing.T) {
+	t.Parallel()
+
+	const want = `adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`
+
+	for language, generator := range map[string]struct {
+		build    func(*testing.T, string) map[string]string
+		generate func(*testing.T, string) (map[string]string, error)
+	}{
+		"go":   {goprogramtest.Build, goprogramtest.GenerateRoot},
+		"rust": {programtest.Build, programtest.GenerateRoot},
+	} {
+		root := goprogramtest.Copy(t, "testdata/"+language)
+		goprogramtest.DeclarePlayers(t, root)
+		generator.build(t, root)
+		goprogramtest.Change(t, root, "controllers.yaml", "          - jwks\n        spec:\n", "          - jwks\n          - secret\n        spec:\n")
+		goprogramtest.Change(t, root, "wiring.yaml", goprogramtest.PolicyOfTheLogin, "  GoogleVerifier:\n    default: google_verifier_secret\n")
+
+		if _, err := generator.generate(t, root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got  %v\nwant %s", language, err, want)
+		}
+	}
+}
+
 func TestAServerStandsInADirectoryOfItsOwn(t *testing.T) {
 	for _, place := range []string{"internal/driver/driver", "internal/driver/rest", "internal/adapter/restdriver", "internal/driver/rest_driver", "internal/adapter/clientadapter", "internal/adapter/places_client", "internal/driver/placesclientadapter"} {
 		if _, err := restgo.Generate([]byte("openapi: 3.1.0"), restgo.Options{Program: "players", SrcDir: place}); err == nil || !strings.Contains(err.Error(), "invalid directory "+place+", rest-go writes to internal/driver/NAMEdriver, such as internal/driver/restdriver") {

@@ -328,6 +328,8 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 	limit := time.AfterFunc(c.config.TimeLimit, func() { end(errTooSlow) })
 	defer limit.Stop()
 
+	started, waited := time.Now(), time.Duration(0)
+
 	if c.places != nil {
 		select {
 		case c.places <- struct{}{}:
@@ -335,6 +337,8 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 		case <-ctx.Done():
 			return c.endedInTheQueue(ctx, asked.operation)
 		}
+
+		waited = time.Since(started)
 	}
 
 	for try := 0; ; try++ {
@@ -348,7 +352,7 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 
 		switch {
 		case !isInTime || context.Cause(ctx) == errTooSlow:
-			return c.tooSlow(asked.operation)
+			return c.tooSlow(asked.operation, waited)
 		case failed == nil:
 			return nil
 		case !failed.mayPass || try == len(asked.pauses) || ctx.Err() != nil:
@@ -364,20 +368,26 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 
 func (c *rest) endedInTheQueue(ctx context.Context, operation string) error {
 	if context.Cause(ctx) == errTooSlow {
-		return c.tooSlow(operation)
+		return c.tooSlow(operation, c.config.TimeLimit)
 	}
 
 	return brokenTransport(operation, ctx.Err())
 }
 
-func (c *rest) tooSlow(operation string) error {
+func (c *rest) tooSlow(operation string, waited time.Duration) error {
 	limit := c.config.TimeLimit.String()
 	if c.config.TimeLimit >= time.Second {
 		limit = strconv.FormatFloat(c.config.TimeLimit.Seconds(), 'f', -1, 64) + "s"
 	}
 
 	message := errTooSlow.Error() + " of " + limit
-	_, _ = fmt.Fprintln(os.Stderr, "calling "+operation+": "+message)
+	line := "calling " + operation + ": " + message
+
+	if tenths := min(waited, c.config.TimeLimit).Milliseconds() / 100; tenths > 0 {
+		line += fmt.Sprintf(". The call waited %d.%ds of this time for a free place, because maxConcurrentCalls is %d", tenths/10, tenths%10, *c.config.MaxConcurrentCalls)
+	}
+
+	_, _ = fmt.Fprintln(os.Stderr, line)
 
 	return failed(operation, message, nil)
 }

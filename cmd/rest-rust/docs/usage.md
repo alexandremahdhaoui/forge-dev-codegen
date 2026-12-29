@@ -467,8 +467,8 @@ operator changes the time with `--identity-client-time-limit`.
 
 The key `maxConcurrentCalls` is optional and limits the calls of the client that run at
 the same time. The next call waits until another call ends, and the waiting time counts as
-a part of `timeLimit`. A call that finds no free place in this time fails, logs the same
-line and never reaches the other server. An open stream occupies no place. An operator
+a part of `timeLimit`. When such a call has no answer in time, its log line also tells how
+long the call waited for a free place. An open stream occupies no place. An operator
 changes the number with `--identity-client-max-concurrent-calls`. A client without the
 key makes every call at once.
 
