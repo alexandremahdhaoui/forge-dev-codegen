@@ -147,7 +147,7 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 		return runtypes.RunReport{}, err
 	}
 {{ if .Journal }}
-	held := journal{stateDir: r.stateDir}
+	held := journal{stateDir: r.stateDir, lock: r.lock}
 	if err := held.refuseALogThatCannotBeRead(); err != nil {
 		return runtypes.RunReport{}, refused(err)
 	}
