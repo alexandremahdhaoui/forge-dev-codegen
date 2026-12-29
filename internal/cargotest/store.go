@@ -208,14 +208,13 @@ func (s *store) storedUnits() (map[string]bool, error) {
 func (s *store) lend(place string, needs crateNeeds) error {
 	return s.locked(syscall.LOCK_SH, func() error {
 		for area, units := range needs.Units {
-			for _, part := range []string{".fingerprint", "build", "deps"} {
-				if err := os.MkdirAll(filepath.Join(place, area, part), 0o755); err != nil {
-					return err
-				}
+			present, err := placesOfUnits(filepath.Join(place, area))
+			if err != nil {
+				return err
 			}
 
 			for _, unit := range units {
-				if _, err := os.Stat(filepath.Join(place, area, ".fingerprint", unit)); err == nil {
+				if present[unit] != "" {
 					continue
 				}
 
@@ -392,22 +391,22 @@ func (s *store) buildBelow(place, versions string) (build, error) {
 	own, libraries := packagesOf(versions)
 	compiled := build{areas: map[string][]unit{}, noted: map[string]string{}, own: own, hasSource: libraries}
 
-	fingerprints, err := fingerprintsBelow(place)
+	areas, err := areasBelow(place)
 	if err != nil {
 		return compiled, err
 	}
 
-	for _, directory := range fingerprints {
-		area, err := filepath.Rel(place, filepath.Dir(directory))
+	for _, directory := range areas {
+		area, err := filepath.Rel(place, directory)
 		if err != nil {
 			return compiled, err
 		}
 
-		if compiled.areas[area], err = s.unitsOf(filepath.Dir(directory)); err != nil {
+		if compiled.areas[area], err = s.unitsOf(directory); err != nil {
 			return compiled, err
 		}
 
-		noted, err := os.ReadFile(filepath.Join(place, area, librariesOfTheCrate))
+		noted, err := os.ReadFile(filepath.Join(directory, librariesOfTheCrate))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return compiled, err
 		}
@@ -415,7 +414,37 @@ func (s *store) buildBelow(place, versions string) (build, error) {
 		compiled.noted[area] = string(noted)
 	}
 
-	return compiled, nil
+	return compiled, compiled.refuseUnknownPlaces(place)
+}
+
+func (b build) refuseUnknownPlaces(place string) error {
+	known := map[string]bool{}
+
+	for _, units := range b.areas {
+		for _, unit := range units {
+			if !unit.isLent {
+				return nil
+			}
+
+			known[hashOf(unit.name)] = true
+		}
+	}
+
+	return filepath.WalkDir(place, func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		if err != nil || entry.IsDir() || !slices.Contains([]string{".rlib", ".rmeta"}, filepath.Ext(path)) {
+			return err
+		}
+
+		if hash := hashOfAUnit.FindStringSubmatch(entry.Name()); hash == nil || known[hash[1]] {
+			return nil
+		}
+
+		return fmt.Errorf("cargo compiled %s, and its fingerprint stands neither in .fingerprint nor in build/NAME/HASH/fingerprint. This version of cargo uses another place, so add the place to placesOfUnits in internal/cargotest/store.go", path)
+	})
 }
 
 func (b build) isOwn(u unit) bool { return b.own[packageOf(u.name)] }
@@ -515,7 +544,7 @@ func hostOf(area string) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(area)), filepath.Base(area))
 }
 
-func fingerprintsBelow(place string) ([]string, error) {
+func areasBelow(place string) ([]string, error) {
 	var found []string
 
 	err := filepath.WalkDir(place, func(path string, entry fs.DirEntry, err error) error {
@@ -524,22 +553,59 @@ func fingerprintsBelow(place string) ([]string, error) {
 			return nil
 		case err != nil:
 			return err
-		case entry.Name() == ".fingerprint":
-			found = append(found, path)
+		case path == place || !entry.IsDir():
+			return nil
+		case entry.Name() == ".fingerprint" || entry.Name() == "build":
+			found = append(found, filepath.Dir(path))
 
 			return fs.SkipDir
-		case entry.IsDir() && slices.Contains([]string{"build", "deps", "examples"}, entry.Name()):
+		case entry.Name() == "deps" || entry.Name() == "examples":
 			return fs.SkipDir
 		}
 
 		return nil
 	})
 
-	return found, err
+	slices.Sort(found)
+
+	return slices.Compact(found), err
+}
+
+func placesOfUnits(area string) (map[string]string, error) {
+	places := map[string]string{}
+
+	for _, pattern := range []string{".fingerprint/*", "build/*/*/fingerprint"} {
+		found, err := filepath.Glob(filepath.Join(area, pattern))
+		if err != nil {
+			return nil, err
+		}
+
+		for _, fingerprints := range found {
+			place := strings.TrimSuffix(fingerprints, "/fingerprint")
+
+			name := filepath.Base(place)
+			if place != fingerprints {
+				name = filepath.Base(filepath.Dir(place)) + "-" + name
+			}
+
+			if hashOfAUnit.MatchString(name) {
+				places[name] = fingerprints
+			}
+		}
+	}
+
+	return places, nil
+}
+
+func NamesOfUnits(area string) ([]string, error) {
+	places, err := placesOfUnits(area)
+
+	return slices.Sorted(maps.Keys(places)), err
 }
 
 type unit struct {
 	name         string
+	parts        []string
 	artifacts    []string
 	finished     bool
 	isLent       bool
@@ -554,39 +620,59 @@ func (u unit) isOrNeedsOneOf(foreign map[uint64]bool) bool {
 }
 
 func (s *store) unitsOf(area string) ([]unit, error) {
-	directories, err := os.ReadDir(filepath.Join(area, ".fingerprint"))
+	places, err := placesOfUnits(area)
 	if err != nil {
 		return nil, err
 	}
 
-	artifacts, err := os.ReadDir(filepath.Join(area, "deps"))
+	shared, err := artifactsIn(area, "deps")
 	if err != nil {
 		return nil, err
-	}
-
-	files := map[string][]string{}
-
-	for _, artifact := range artifacts {
-		if found := hashOfAUnit.FindStringSubmatch(artifact.Name()); found != nil {
-			files[found[1]] = append(files[found[1]], artifact.Name())
-		}
 	}
 
 	var units []unit
 
-	for _, directory := range directories {
-		name := directory.Name()
-
-		read, err := s.readUnit(filepath.Join(area, ".fingerprint", name))
+	for _, name := range slices.Sorted(maps.Keys(places)) {
+		read, err := s.readUnit(places[name])
 		if err != nil {
 			return nil, fmt.Errorf("reading the unit %s: %w", name, err)
 		}
 
-		read.name, read.artifacts = name, files[hashOf(name)]
+		read.name = name
+
+		if own := filepath.Join("build", packageOf(name), hashOf(name)); places[name] == filepath.Join(area, own, "fingerprint") {
+			built, err := artifactsIn(area, filepath.Join(own, "out"))
+			if err != nil {
+				return nil, err
+			}
+
+			read.parts, read.artifacts = []string{own}, built[hashOf(name)]
+		} else {
+			read.artifacts = shared[hashOf(name)]
+			read.parts = append([]string{filepath.Join(".fingerprint", name), filepath.Join("build", name)}, read.artifacts...)
+		}
+
 		units = append(units, read)
 	}
 
 	return units, nil
+}
+
+func artifactsIn(area, directory string) (map[string][]string, error) {
+	entries, err := os.ReadDir(filepath.Join(area, directory))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+
+	artifacts := map[string][]string{}
+
+	for _, entry := range entries {
+		if found := hashOfAUnit.FindStringSubmatch(entry.Name()); found != nil {
+			artifacts[found[1]] = append(artifacts[found[1]], filepath.Join(directory, entry.Name()))
+		}
+	}
+
+	return artifacts, nil
 }
 
 func (s *store) readUnit(directory string) (unit, error) {
@@ -680,7 +766,7 @@ func (s *store) takeArea(area string, units []unit, isLibrary func(unit) bool, f
 			continue
 		}
 
-		if err := s.takeUnit(area, unit.name, unit.artifacts); err != nil {
+		if err := s.takeUnit(area, unit); err != nil {
 			return err
 		}
 	}
@@ -701,7 +787,7 @@ func (s *store) holds(area string, unit unit) (held, same bool, err error) {
 			continue
 		}
 
-		same, err := sameContent(filepath.Join(area, "deps", artifact), filepath.Join(directory, "deps", artifact))
+		same, err := sameContent(filepath.Join(area, artifact), filepath.Join(directory, artifact))
 		if !same || err != nil {
 			return true, false, err
 		}
@@ -743,34 +829,24 @@ func sameContent(compiled, stored string) (bool, error) {
 	return bytes.Equal(content, kept), err
 }
 
-func (s *store) takeUnit(area, name string, artifacts []string) error {
+func (s *store) takeUnit(area string, unit unit) error {
 	unfinished := filepath.Join(s.directory, "unfinished")
 	if err := os.RemoveAll(unfinished); err != nil {
 		return err
 	}
 
-	for _, part := range []string{".fingerprint", "build"} {
-		from := filepath.Join(area, part, name)
+	for _, part := range unit.parts {
+		from, to := filepath.Join(area, part), filepath.Join(unfinished, part)
 		if _, err := os.Stat(from); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 
-		if err := s.copyUnit(from, filepath.Join(unfinished, part, name)); err != nil {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), s.copyUnit(from, to)); err != nil {
 			return err
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Join(unfinished, "deps"), 0o755); err != nil {
-		return err
-	}
-
-	for _, artifact := range artifacts {
-		if err := s.share(filepath.Join(area, "deps", artifact), filepath.Join(unfinished, "deps", artifact)); err != nil {
-			return err
-		}
-	}
-
-	return os.Rename(unfinished, filepath.Join(s.directory, "units", name))
+	return os.Rename(unfinished, filepath.Join(s.directory, "units", unit.name))
 }
 
 func packageOf(unit string) string {

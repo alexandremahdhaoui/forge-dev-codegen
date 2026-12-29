@@ -42,7 +42,7 @@ if [ -n "$CARGO_PRIMARY_PACKAGE" ]; then
         [ "$before" = --out-dir ] && area=$word
         before=$word
     done
-    [ -n "$area" ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "$(sed -E 's#/(deps|examples|build/[^/]+)$##' <<< "$area")/` + librariesOfTheCrate + `"
+    [ -n "$area" ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "$(sed -E 's#/(deps|examples|build/[^/]+(/[0-9a-f]{16}/out)?)$##' <<< "$area")/` + librariesOfTheCrate + `"
 fi
 exec "$@"
 `

@@ -28,12 +28,16 @@ use memo::driver::cli as tool;
 use memo::driver::cli::program::{Argument, Command, Flag, Program};
 use memo::adapter::memo_memory::{MemoMemoryStore, MemoMemoryStoreConfig};
 use memo::adapter::memo_sqlite::{MemoSqliteStore, MemoSqliteStoreConfig};
+use memo::adapter::observability_collector::{ObservabilityCollector, ObservabilityCollectorConfig};
+use memo::adapter::observability_directory::{ObservabilityDirectory, ObservabilityDirectoryConfig};
 use memo::adapter::show_reads_system::ShowReadsSystem;
 use memo::adapter::write_reads_system::WriteReadsSystem;
 use memo::controller::{MemoController, MemoControllerWithPorts, MemoControllerPorts};
+use memo::controller::{ObservabilityController, ObservabilityControllerImpl, ObservabilityControllerPorts};
 use memo::controller::{ShowController, ShowControllerWithPorts, ShowControllerPorts};
 use memo::controller::{WriteController, WriteControllerWithPorts, WriteControllerPorts};
 use memo::port::memo_store::MemoStore;
+use memo::port::observability::Observability;
 use memo::port::transaction::Transactional;
 use memo::types::show_ports::ShowSettings;
 use memo::types::write_ports::WriteSettings;
@@ -255,6 +259,34 @@ static PROGRAM: Program = Program {
             help: "The sqlite file of the domain memos [env: MEMO_MEMOS_STORAGE_SQLITE_PATH] [required when memos_storage is sqlite]",
         },
         Flag {
+            name: "observability",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Which Observability adapter to build, one of observability_collector, observability_directory [env: MEMO_OBSERVABILITY] [default: observability_directory]",
+        },
+        Flag {
+            name: "observability-collector-time-limit",
+            value: "DURATION",
+            switch: false,
+            secret: false,
+            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT] [default: 5s]",
+        },
+        Flag {
+            name: "observability-collector-url",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318 [env: MEMO_OBSERVABILITY_COLLECTOR_URL] [required when observability is observability_collector]",
+        },
+        Flag {
+            name: "observability-directory-path",
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "The directory that receives the files metrics.jsonl and traces.jsonl, which grow with each request [env: MEMO_OBSERVABILITY_DIRECTORY_PATH] [default: observability]",
+        },
+        Flag {
             name: "rest-addr",
             value: "TEXT",
             switch: false,
@@ -373,6 +405,18 @@ fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
 
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
+}
+
+fn now() -> (std::time::SystemTime, std::time::Instant) {
+    (std::time::SystemTime::now(), std::time::Instant::now())
+}
+
+fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>) {
+    let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
+
+    if let Err(error) = ended {
+        eprintln!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"));
+    }
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -552,14 +596,47 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         None => memo_store,
     };
 
+    let observability: Arc<dyn Observability + Send + Sync> = match config.observability.as_str() {
+        "observability_collector" => Arc::new(
+            ObservabilityCollector::new(ObservabilityCollectorConfig {
+                time_limit: u64::try_from(config.observability_collector_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_time_limit: the time is not above 0")?,
+                url: config.observability_collector_url.clone(),
+                service: env!("CARGO_BIN_NAME").to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+            })
+            .context("building the observability_collector adapter of memo")?,
+        ),
+        "observability_directory" => Arc::new(
+            ObservabilityDirectory::new(ObservabilityDirectoryConfig {
+                path: std::path::absolute(&config.observability_directory_path).context("reading the parameter observability_directory_path")?,
+                service: env!("CARGO_BIN_NAME").to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+            })
+            .context("building the observability_directory adapter of memo")?,
+        ),
+        _ => bail!(
+            "building Observability: unknown adapter, expected observability_collector, observability_directory. The value is not shown because it may contain a secret"
+        ),
+    };
+
     let memo_controller: Arc<dyn MemoController + Send + Sync> =
         Arc::new(MemoControllerWithPorts::new(MemoControllerPorts {
             memo_store: memo_store.clone(),
         }));
 
+    let observability_controller: Arc<dyn ObservabilityController + Send + Sync> =
+        Arc::new(ObservabilityControllerImpl::new(ObservabilityControllerPorts {
+            observability: observability.clone(),
+        }));
+
     let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
     let unfinished = running.clone();
-    let stopped = stop_after_a_signal(move || log_requests(&unfinished)).context("preparing the signals that stop memo")?;
+    let observability = Arc::new(std::sync::Mutex::new(observability));
+    let last_data = observability.clone();
+    let stopped = stop_after_a_signal(move || {
+        log_requests(&unfinished);
+        close(&last_data);
+    }).context("preparing the signals that stop memo")?;
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_rest {
@@ -568,7 +645,10 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
                 addr: config.rest_addr.clone(),
                 open_requests: u32::try_from(config.rest_open_requests).ok().filter(|limit| *limit > 0).context("reading the parameter rest_open_requests: the number is not from 1 to 4294967295")?,
             },
+            random_number,
+            now,
             memo_controller.clone(),
+            observability_controller.clone(),
         );
 
         rest_driver
@@ -582,7 +662,6 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
         rest_driver.stop_with(stopped.clone());
         rest_driver.list_running_in(running.clone());
-        rest_driver.trace_with(random_number);
 
         if injection.is_some() {
             rest_driver.wrap_with(memo::driver::injection::with_injection);
@@ -597,9 +676,18 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
     health.ready_until(stopped);
 
+    let mut result = Ok(());
+
     while let Some(ended) = servers.join_next().await {
-        ended.context("joining a driver")??;
+        result = ended.context("joining a driver").and_then(|served| served);
+
+        if result.is_err() {
+            break;
+        }
     }
+
+    tokio::task::block_in_place(|| close(&observability));
+    result?;
 
     Ok(0)
 }

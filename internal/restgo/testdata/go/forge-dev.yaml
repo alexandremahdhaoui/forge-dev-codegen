@@ -1,5 +1,6 @@
 name: players
 kind: hexagonal
+version: 0.1.0
 configGenerator:
   outputDir: cmd/players
 wiring:

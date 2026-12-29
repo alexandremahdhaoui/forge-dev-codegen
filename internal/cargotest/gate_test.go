@@ -224,10 +224,11 @@ func TestTheCompilerWrapperNotesTheLibrariesOfTheTestedCrateAlsoWhenTheCompilerF
 	compile("1", "deps", "libnear-0000000000000001.rmeta")
 	compile("1", "examples", "libmacros-0000000000000002.so")
 	compile("1", "build/sample-0000000000000009", "libcc-0000000000000004.rlib")
+	compile("1", "build/sample/0000000000000009/out", "libfar-0000000000000005.rmeta")
 	compile("", "deps", "liblost-0000000000000003.rlib")
 
 	noted, err := os.ReadFile(filepath.Join(area, librariesOfTheCrate))
-	if want := "libnear-0000000000000001.rmeta\nlibmacros-0000000000000002.so\nlibcc-0000000000000004.rlib\n"; err != nil || string(noted) != want {
+	if want := "libnear-0000000000000001.rmeta\nlibmacros-0000000000000002.so\nlibcc-0000000000000004.rlib\nlibfar-0000000000000005.rmeta\n"; err != nil || string(noted) != want {
 		t.Fatalf("the wrapper notes %q, want %q: %v", noted, want, err)
 	}
 }

@@ -31,6 +31,9 @@ ports:
       meetings_threads:
         adapterPolicy:
           maxConcurrentCalls: 4
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
   Openings:
     adapters:
       openings_threads:

@@ -15,13 +15,18 @@ layer-types = []
 layer-port = ["layer-types"]
 layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
-layer-adapter = ["layer-port"]
+layer-adapter = ["layer-port", "dep:opentelemetry", "dep:opentelemetry-proto", "dep:opentelemetry_sdk", "dep:prost", "dep:reqwest"]
 layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio"]
 layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:serde-saphyr", "dep:tokio"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 axum = { version = "0.8", optional = true }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["metrics", "trace"], optional = true }
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "metrics", "trace"], optional = true }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace"], optional = true }
+prost = { version = "0.14", optional = true }
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "rustls"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", optional = true }
 serde_json = { version = "1", features = ["float_roundtrip"] }

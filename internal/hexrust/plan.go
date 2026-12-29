@@ -25,6 +25,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -164,10 +165,6 @@ func (p plan) InjectVariable() string {
 	return program.EnvName(p.Document.EnvPrefix, program.InjectErrorsKey)
 }
 
-func (p plan) Traces() bool {
-	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
-}
-
 func rustType(fieldType string) string {
 	switch fieldType {
 	case cellmanifest.FieldTypeInteger, cellmanifest.FieldTypeDuration:
@@ -303,7 +300,7 @@ func (v view) controller(planned program.Controller) controllerPlan {
 		c.PortVars = append(c.PortVars, rustname.Snake(port))
 	}
 
-	if trait == authenticationController {
+	if trait == authenticationController || trait == observability.Controller {
 		c.Impl = trait + "Impl"
 	} else if use := v.functions.Command(planned.Name); use.Reads || planned.Changes {
 		c.Settings = v.settings(planned, use.Reads, use.Settings)

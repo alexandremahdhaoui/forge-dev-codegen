@@ -42,6 +42,7 @@ func checkHealthOverHTTP(t *testing.T, binary string) {
 	server.Env = []string{
 		"HOME=" + t.TempDir(),
 		"ARENA_HEALTH_ADDR=" + address,
+		"ARENA_OBSERVABILITY_DIRECTORY_PATH=" + t.TempDir(),
 		"ARENA_ENTRY_VERIFIER_SECRET_GREETING=welcome",
 		"ARENA_ENTRY_VERIFIER_SECRET_SECRET=only-for-this-test",
 	}
@@ -83,6 +84,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 	programtest.CheckLayers(t, root)
 	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
+	checkTheMeasurements(t, root, filepath.Join(target, "debug", "arena"))
 
 	const (
 		driver = "src/driver/udp/mod.rs"
@@ -97,8 +99,8 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"the_end_of_a_silent_session_goes_to_stderr":                                     {"sessions", "ending the session of {address}", "ending a session at {address}"},
 		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;", "let _ = peer;"},
 		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", "peer.address = address;", "peer.address = address;\n        peer.silent_ticks = 0;"},
-		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", newPeer, "std::mem::forget(" + newPeer + ")"},
-		"a_client_that_repeats_its_hello_keeps_one_stream":                               {"sessions", newPeer, "std::mem::forget(" + newPeer + ")"},
+		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", newPeer, newPeer + ".map(std::mem::forget)"},
+		"a_client_that_repeats_its_hello_keeps_one_stream":                               {"sessions", newPeer, newPeer + ".map(std::mem::forget)"},
 		"sessions_that_end_at_once_leave_no_stream_behind":                               {"sessions", "self.peers().remove(session_id).is_some()", "self.peers().remove(session_id).map(std::mem::forget).is_some()"},
 		"the_streams_end_with_the_server":                                                {"sessions", "peers: Arc::downgrade(&self.sessions.peers)", "peers: { std::mem::forget(self.sessions.peers.clone()); Arc::downgrade(&self.sessions.peers) }"},
 		"a_server_sends_events_without_a_new_thread":                                     {"sessions", "peer.streams.spawn(events);", "peer.streams.spawn(async {});\n            std::thread::spawn(move || drop(events));"},
@@ -112,7 +114,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_count_reaches_its_session":                                                    {"zz_generated_vectors", "wire::COUNT_HASH, events", "wire::HELLO_HASH, events"},
 		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "Err(cause) => told.drop_from(peer, cause)", "Err(_) => send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await"},
 		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
-		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", newPeer, "std::mem::forget(" + newPeer + ")"},
+		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", newPeer, newPeer + ".map(std::mem::forget)"},
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},

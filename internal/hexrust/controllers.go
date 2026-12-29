@@ -285,6 +285,10 @@ func (w *writer) planControllerError() error {
 		isOfAKind["crate::port::ticket_verifier::"+crateports.TicketVerifierPort+"Error"] = true
 	}
 
+	if w.traces() {
+		isOfAKind["crate::port::observability::ObservabilityError"] = false
+	}
+
 	if len(formatsOf(w.merged)) > 0 {
 		isOfAKind["crate::port::formatter::FormatterError"] = false
 	}

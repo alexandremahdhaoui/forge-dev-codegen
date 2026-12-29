@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -7,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use arena::adapter::arena_client::{ArenaUdpClient, ArenaUdpClientConfig, ArenaUdpClientError};
 use arena::controller::{ControllerError, GameController, SessionController};
-use arena::driver::udp::{UdpDriver, UdpDriverConfig, UdpDriverError};
+use arena::driver::udp::{UdpDriverConfig, UdpDriverError};
 use arena::port::arena_client::{ArenaClient, ArenaClientError};
 use arena::types::arena_messages::{Hello, Measures as MeasuresMessage, Nothing};
 use arena::types::count::Count;
@@ -146,6 +148,7 @@ struct Server {
     address: String,
     game: Arc<Game>,
     peer: Peer,
+    recorded: Arc<common::Recorded>,
 }
 
 impl Server {
@@ -156,7 +159,8 @@ impl Server {
             max_idle_ms,
             ..UdpDriverConfig::default()
         };
-        let mut driver = UdpDriver::new(config, game.clone(), Arc::new(Door));
+        let recorded = Arc::new(common::Recorded::default());
+        let mut driver = common::driver(config, game.clone(), Arc::new(Door), recorded.clone());
         driver.bind().await.unwrap();
 
         let address = format!("127.0.0.1:{}", driver.local_port().unwrap());
@@ -165,7 +169,7 @@ impl Server {
 
         let peer = Peer::of(&address).await;
 
-        Self { address, game, peer }
+        Self { address, game, peer, recorded }
     }
 
     async fn pass(&self, seconds: u64) {
@@ -445,6 +449,7 @@ async fn a_goodbye_frees_the_place_and_a_second_goodbye_changes_nothing() {
 
     assert_eq!(server.game.ended(), [ADA]);
     assert!(server.is_open(BOB).await);
+    assert_eq!(*server.recorded.sessions.lock().unwrap(), [1, -1, 1]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -457,6 +462,7 @@ async fn the_events_of_a_silent_session_end_with_the_session() {
 
     server.game.wait_for_streams(&[false]).await;
     assert_eq!(server.game.ended(), [ADA]);
+    assert_eq!(*server.recorded.sessions.lock().unwrap(), [1, -1]);
 }
 
 #[test]
@@ -519,7 +525,7 @@ async fn sessions_that_end_at_once_leave_no_stream_behind() {
 #[tokio::test]
 async fn the_streams_end_with_the_server() {
     let game = Arc::new(Game::default());
-    let mut driver = UdpDriver::new(UdpDriverConfig::default(), game.clone(), Arc::new(Door));
+    let mut driver = common::driver(UdpDriverConfig::default(), game.clone(), Arc::new(Door), Arc::default());
     driver.bind().await.unwrap();
     let peer = Peer::of(&format!("127.0.0.1:{}", driver.local_port().unwrap())).await;
     let serving = tokio::spawn(async move { driver.serve().await.unwrap() });
@@ -671,7 +677,7 @@ async fn an_idle_time_below_one_millisecond_is_refused_by_name() {
             max_idle_ms,
             ..UdpDriverConfig::default()
         };
-        let refused = UdpDriver::new(config, Arc::new(Game::default()), Arc::new(Door)).bind().await.unwrap_err();
+        let refused = common::driver(config, Arc::new(Game::default()), Arc::new(Door), Arc::default()).bind().await.unwrap_err();
 
         assert!(matches!(refused, UdpDriverError::MaxIdle { max_idle_ms: given } if given == max_idle_ms), "{refused}");
 

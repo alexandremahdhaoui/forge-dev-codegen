@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::Arc;
 
 use ledger::adapter::ledger_client::{LedgerGrpcClient, LedgerGrpcClientConfig};
@@ -7,7 +9,7 @@ use ledger::controller::{
     AccountController, AccountControllerPorts, AccountControllerWithPorts, ControllerError, MeasureController,
     MeasureControllerPorts, MeasureControllerWithPorts,
 };
-use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
+use ledger::driver::grpc::GrpcDriverConfig;
 use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
 use ledger::types::ledger_messages::{
     CloseAllReply, CloseAllRequest, ListRequest, Measures as MeasuresMessage, OpenRequest, Owner, RefuseRequest,
@@ -45,7 +47,11 @@ async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn Mea
 }
 
 async fn endpoint_of(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> String {
-    let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, measures);
+    recorded_endpoint_of(accounts, measures, Arc::default()).await
+}
+
+async fn recorded_endpoint_of(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>, recorded: Arc<common::Recorded>) -> String {
+    let mut driver = common::driver(config("127.0.0.1:0"), accounts, measures, recorded);
     driver.bind().await.unwrap();
 
     let endpoint = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -98,6 +104,39 @@ fn open(owner: Option<Owner>, deputy: Option<Owner>, mood: &str) -> OpenRequest 
         deputy,
         mood: mood.to_string(),
     }
+}
+
+struct Front(LedgerGrpcClient);
+
+impl MeasureController for Front {
+    fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
+        self.0.list(ListRequest {}).unwrap();
+
+        Ok(input)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_inside_of_a_call_keeps_the_trace() {
+    let accounts = || Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
+    let recorded = Arc::new(common::Recorded::default());
+    let time_limit = std::time::Duration::from_secs(5);
+
+    let behind = recorded_endpoint_of(accounts(), Arc::new(Broken), recorded.clone()).await;
+    let front = Arc::new(Front(client_with_limit(behind, time_limit)));
+    let endpoint = recorded_endpoint_of(accounts(), front, recorded.clone()).await;
+
+    client_with_limit(endpoint, time_limit).measure(measures()).unwrap();
+
+    let calls = recorded.0.lock().unwrap();
+    let [inner, outer] = &calls[..] else {
+        panic!("the servers recorded {calls:?}");
+    };
+
+    assert_eq!((inner.operation, outer.operation), (Some("List"), Some("Measure")));
+    assert_eq!(inner.trace_id, outer.trace_id);
+    assert_eq!(inner.parent_span_id.as_ref(), Some(&outer.span_id));
+    assert_eq!(outer.parent_span_id, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -227,7 +266,7 @@ async fn every_error_has_the_code_of_its_http_status_and_its_name_in_the_metadat
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(config("typed-secret"), accounts, Arc::new(Broken));
+    let mut driver = common::driver(config("typed-secret"), accounts, Arc::new(Broken), Arc::default());
 
     assert_eq!(
         driver.bind().await.unwrap_err().to_string(),
@@ -244,7 +283,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_stops_ends_without_an_error() {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, Arc::new(Broken));
+    let mut driver = common::driver(config("127.0.0.1:0"), accounts, Arc::new(Broken), Arc::default());
     driver.bind().await.unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(());
     driver.stop_with(stopped);

@@ -341,7 +341,7 @@ func aCollectorThatRunsNowhereStopsNothing(t *testing.T, program string) {
 	gone.Close()
 
 	holds(t, printed(t, program, "requests", gone.URL, longLimit),
-		`losing spans, because sending 3 spans to "`+gone.URL+pathOfSpans+`" failed: "`,
+		`losing spans, because sending 4 spans to "`+gone.URL+pathOfSpans+`" failed: "`,
 		`losing the last metrics, because the program stops and sending them to "`+gone.URL+pathOfMetrics+`" failed: "`,
 		"connection refused",
 	)
@@ -352,7 +352,7 @@ func aStatusThatIsNoSuccessIsPrinted(t *testing.T, program string) {
 		to := newCollector(t, status(code))
 
 		holds(t, printed(t, program, "requests", to.URL, longLimit),
-			`sending 3 spans to "`+to.URL+pathOfSpans+`" failed: "the collector answered with the status `+strconv.Itoa(code)+`"`,
+			`sending 4 spans to "`+to.URL+pathOfSpans+`" failed: "the collector answered with the status `+strconv.Itoa(code)+`"`,
 			`sending them to "`+to.URL+pathOfMetrics+`" failed: "the collector answered with the status `+strconv.Itoa(code)+`"`,
 		)
 
@@ -392,7 +392,7 @@ func theStopWaitsAtMostFiveSecondsForTheMetrics(t *testing.T, program string) {
 		t.Errorf("the program printed\n%s\nand not once\n%s", out, want)
 	}
 
-	holds(t, out, "3 spans", "no answer came within the timeLimit of 6s")
+	holds(t, out, "4 spans", "no answer came within the timeLimit of 6s")
 }
 
 func aRunningCallNeverMakesTheStopLonger(t *testing.T, program string) {

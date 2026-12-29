@@ -331,6 +331,14 @@ struct MemoFile {
     memos_storage_sqlite_path: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
     mood: Option<String>,
+    #[serde(rename = "observability", deserialize_with = "present")]
+    observability: Option<String>,
+    #[serde(rename = "observabilityCollectorTimeLimit", deserialize_with = "present")]
+    observability_collector_time_limit: Option<String>,
+    #[serde(rename = "observabilityCollectorUrl", deserialize_with = "present")]
+    observability_collector_url: Option<String>,
+    #[serde(rename = "observabilityDirectoryPath", deserialize_with = "present")]
+    observability_directory_path: Option<String>,
     #[serde(rename = "restAddr", deserialize_with = "present")]
     rest_addr: Option<String>,
     #[serde(rename = "restOpenRequests", deserialize_with = "present")]
@@ -360,6 +368,12 @@ struct MemoFileStrings {
     memos_storage_sqlite_path: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
     mood: Option<String>,
+    #[serde(rename = "observability", deserialize_with = "present")]
+    observability: Option<String>,
+    #[serde(rename = "observabilityCollectorUrl", deserialize_with = "present")]
+    observability_collector_url: Option<String>,
+    #[serde(rename = "observabilityDirectoryPath", deserialize_with = "present")]
+    observability_directory_path: Option<String>,
     #[serde(rename = "restAddr", deserialize_with = "present")]
     rest_addr: Option<String>,
     #[serde(rename = "stateDir", deserialize_with = "present")]
@@ -417,7 +431,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqlitePath", "mood", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -468,6 +482,15 @@ impl MemoFile {
         if let Some(raw) = &file.mood {
             MoodChoice::parse(raw)
                 .map_err(|error| refuse(format!("entry \"mood\": {error}")))?;
+        }
+
+        if let Some(raw) = &file.observability_collector_time_limit {
+            parse_duration_ms(raw).map_err(|_| hidden("observability_collector_time_limit", "duration"))
+                .map_err(|error| refuse(format!("entry \"observabilityCollectorTimeLimit\": {error}")))?;
+        }
+
+        if file.observability_directory_path.as_ref().is_some_and(String::is_empty) {
+            return Err(refuse("entry \"observabilityDirectoryPath\": the value is empty".to_string()));
         }
 
         if let Some(raw) = &file.rest_open_requests {
@@ -1084,6 +1107,14 @@ pub struct MemoServeConfig {
     pub memos_storage_memory_capacity: i64,
     /// The sqlite file of the domain memos
     pub memos_storage_sqlite_path: String,
+    /// Which Observability adapter to build, one of observability_collector, observability_directory
+    pub observability: String,
+    /// Longest time of one call of observability_collector together with all repeated calls
+    pub observability_collector_time_limit: i64,
+    /// The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318
+    pub observability_collector_url: String,
+    /// The directory that receives the files metrics.jsonl and traces.jsonl, which grow with each request
+    pub observability_directory_path: String,
     /// The host and port the http driver binds
     pub rest_addr: String,
     /// Largest number of requests that the rest server works on at the same time
@@ -1099,6 +1130,10 @@ impl std::fmt::Debug for MemoServeConfig {
             .field("memos_storage", &self.memos_storage)
             .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
             .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
+            .field("observability", &self.observability)
+            .field("observability_collector_time_limit", &self.observability_collector_time_limit)
+            .field("observability_collector_url", &self.observability_collector_url)
+            .field("observability_directory_path", &self.observability_directory_path)
             .field("rest_addr", &self.rest_addr)
             .field("rest_open_requests", &self.rest_open_requests)
             .finish()
@@ -1118,6 +1153,10 @@ impl MemoServeConfig {
         known.insert("memos-storage", false);
         known.insert("memos-storage-memory-capacity", false);
         known.insert("memos-storage-sqlite-path", false);
+        known.insert("observability", false);
+        known.insert("observability-collector-time-limit", false);
+        known.insert("observability-collector-url", false);
+        known.insert("observability-directory-path", false);
         known.insert("rest-addr", false);
         known.insert("rest-open-requests", false);
         known.insert("state-dir", false);
@@ -1214,6 +1253,42 @@ impl MemoServeConfig {
             Some(v) => v,
             None => "100".to_string(),
         };
+        let from_observability = Source {
+            key: "observability",
+            flag: "observability",
+            variable: "MEMO_OBSERVABILITY",
+            argument: false,
+        };
+        let raw_observability: Option<String> = from_observability.read(&flags)?
+            .or_else(|| file.observability.clone());
+        let raw_observability = match raw_observability {
+            Some(v) => v,
+            None => "observability_directory".to_string(),
+        };
+        let from_observability_collector_time_limit = Source {
+            key: "observability_collector_time_limit",
+            flag: "observability-collector-time-limit",
+            variable: "MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT",
+            argument: false,
+        };
+        let raw_observability_collector_time_limit: Option<String> = from_observability_collector_time_limit.read(&flags)?
+            .or_else(|| file.observability_collector_time_limit.clone());
+        let raw_observability_collector_time_limit = match raw_observability_collector_time_limit {
+            Some(v) => v,
+            None => "5s".to_string(),
+        };
+        let from_observability_directory_path = Source {
+            key: "observability_directory_path",
+            flag: "observability-directory-path",
+            variable: "MEMO_OBSERVABILITY_DIRECTORY_PATH",
+            argument: false,
+        };
+        let raw_observability_directory_path: Option<String> = from_observability_directory_path.read_filled(&flags)?
+            .or_else(|| file.observability_directory_path.clone());
+        let raw_observability_directory_path = match raw_observability_directory_path {
+            Some(v) => v,
+            None => "observability".to_string(),
+        };
         let from_rest_addr = Source {
             key: "rest_addr",
             flag: "rest-addr",
@@ -1258,6 +1333,19 @@ impl MemoServeConfig {
             None if raw_memos_storage == "sqlite" => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
             None => "".to_string(),
         };
+        let from_observability_collector_url = Source {
+            key: "observability_collector_url",
+            flag: "observability-collector-url",
+            variable: "MEMO_OBSERVABILITY_COLLECTOR_URL",
+            argument: false,
+        };
+        let raw_observability_collector_url: Option<String> = from_observability_collector_url.read(&flags)?
+            .or_else(|| file.observability_collector_url.clone());
+        let raw_observability_collector_url = match raw_observability_collector_url {
+            Some(v) => v,
+            None if raw_observability == "observability_collector" => return Err(ConfigError::MissingRequired("observability_collector_url when observability is observability_collector: set it with --observability-collector-url, MEMO_OBSERVABILITY_COLLECTOR_URL or the config file".to_string())),
+            None => "".to_string(),
+        };
 
         Ok(Self {
             driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
@@ -1269,6 +1357,10 @@ impl MemoServeConfig {
                 .parse::<i64>()
                 .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
             memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
+            observability: raw_observability,
+            observability_collector_time_limit: parse_duration_ms(&raw_observability_collector_time_limit).map_err(|_| from_observability_collector_time_limit.refuse(&flags, hidden("observability_collector_time_limit", "duration")))?,
+            observability_collector_url: raw_observability_collector_url,
+            observability_directory_path: raw_observability_directory_path,
             rest_addr: raw_rest_addr,
             rest_open_requests: raw_rest_open_requests
                 .trim()
@@ -1279,13 +1371,17 @@ impl MemoServeConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 8] = [
+        let mut pairs: [String; 12] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
             format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
             format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
+            format!("{}:\"{}\"", "\"observability\"", json_escape(&self.observability)),
+            format!("{}:{}", "\"observability_collector_time_limit\"", self.observability_collector_time_limit),
+            format!("{}:\"{}\"", "\"observability_collector_url\"", json_escape(&self.observability_collector_url)),
+            format!("{}:\"{}\"", "\"observability_directory_path\"", json_escape(&self.observability_directory_path)),
             format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)),
             format!("{}:{}", "\"rest_open_requests\"", self.rest_open_requests),
         ];

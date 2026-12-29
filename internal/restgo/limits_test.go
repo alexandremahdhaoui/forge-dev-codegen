@@ -23,7 +23,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -304,7 +303,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 				}
 			}
 
-			command := exec.Command(p.bin, settings("--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))...)
+			command := p.command(t, "--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
@@ -400,7 +399,7 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 
 	for _, number := range []string{"0", "-1", "4294967296"} {
 		for _, p := range []*program{inGo, inRust} {
-			command := exec.Command(p.bin, settings("--players-open-requests="+number, "--health-addr="+programtest.FreeAddress(t))...)
+			command := p.command(t, "--players-open-requests="+number, "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			const want = "players: reading the parameter players_open_requests: the number is not from 1 to 4294967295\n"

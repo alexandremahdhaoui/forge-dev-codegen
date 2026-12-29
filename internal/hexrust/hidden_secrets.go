@@ -63,6 +63,10 @@ func (w *writer) addHiddenSecrets() error {
 		})
 	}
 
+	if w.traces() {
+		views = append(views, hiddenSecretsOfObservability())
+	}
+
 	exports := []string{hiddenSecrets}
 
 	for _, view := range views {

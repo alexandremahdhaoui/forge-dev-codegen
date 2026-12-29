@@ -1,4 +1,8 @@
 binary: weather
+ports:
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
 drivers:
   rest:
     enabled: true

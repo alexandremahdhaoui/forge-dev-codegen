@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -135,6 +136,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "UdpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolUDP, Calls: called, Config: config,
+		Metrics: observability.MetricsOfUDP(c.hello != ""), Operations: surface,
 	}}
 
 	return files, manifest, err
@@ -310,7 +312,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError{{ if .Events }}, Weak{{ end 
 {{- else }}
 use std::sync::Arc;
 {{- end }}
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::net::UdpSocket;
 {{- if .Events }}
@@ -320,10 +322,12 @@ use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 {{- end }}
 
-use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end -}} };
+use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError, ` + observability.Controller + `};
 {{- if .Events }}
 use crate::types::event_stream::Events;
 {{- end }}
+use crate::types::observability::{Message, OpenedTrace{{ if .Hello }}, SessionsChanged{{ end }}};
+use ` + wire.PathOfRequestIDs + `::{with_ids, RequestIds};
 
 mod zz_generated_wire;
 
@@ -440,8 +444,10 @@ impl Sessions {
         peers.len() < limit || peers.contains_key(session_id)
     }
 
-    fn open(&self, session_id: SessionId, address: SocketAddr) {
-        self.peers().insert(session_id, Peer { address, silent_ticks: 0{{ if .Events }}, streams: JoinSet::new(){{ end }} });
+    fn open(&self, session_id: SessionId, address: SocketAddr) -> bool {
+        let earlier = self.peers().insert(session_id, Peer { address, silent_ticks: 0{{ if .Events }}, streams: JoinSet::new(){{ end }} });
+
+        earlier.is_none()
     }
 {{- if .Events }}
 
@@ -546,11 +552,42 @@ pub struct UdpDriver {
     sessions: Sessions,
 {{- end }}
     socket: Option<Arc<UdpSocket>>,
+    random_number: fn() -> u64,
+    now: fn() -> (SystemTime, Instant),
+    observability_controller: Arc<dyn ` + observability.Controller + `>,
+}
+
+` + wire.LogALoss + `
+
+fn operation_of(hash: u8) -> Option<&'static str> {
+    match hash {
+{{- range .Rpcs }}
+        wire::{{ .Hash }} => Some("{{ .Name }}"),
+{{- end }}
+{{- range .Events }}
+        wire::{{ .Hash }} => Some("{{ .Name }}"),
+{{- end }}
+{{- with .Goodbye }}
+        wire::{{ .Hash }} => Some("{{ .Name }}"),
+{{- end }}
+        _ => None,
+    }
 }
 
 impl UdpDriver {
-    pub fn new(config: UdpDriverConfig{{ range .Controllers }}, {{ .Ident }}: Arc<dyn {{ .Trait }}>{{ end }}) -> Self {
+    pub fn new(
+        config: UdpDriverConfig,
+        random_number: fn() -> u64,
+        now: fn() -> (SystemTime, Instant),
+{{- range .Controllers }}
+        {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+        observability_controller: Arc<dyn ` + observability.Controller + `>,
+    ) -> Self {
         Self {
+            random_number,
+            now,
+            observability_controller,
             config,
 {{- range .Controllers }}
             {{ .Ident }},
@@ -621,9 +658,16 @@ impl UdpDriver {
             .ok_or(UdpDriverError::MaxIdle { max_idle_ms })
     }
 
+    fn count_sessions(&self, by: i32) {
+        let changed = SessionsChanged { time: (self.now)().0, by };
+
+        log_a_loss("the open sessions", self.observability_controller.count_sessions(&changed));
+    }
+
     fn end_silent_sessions(&self, max_silent_ticks: u64) {
         for ({{ if not .Goodbye }}_{{ end }}session_id, address) in self.sessions.ended_by_a_tick(max_silent_ticks) {
             eprintln!("ending the session of {address}: no valid datagram for {} ms", self.config.max_idle_ms);
+            self.count_sessions(-1);
 {{- if .Goodbye }}
             self.tell_the_end_of(&session_id);
 {{- end }}
@@ -632,12 +676,31 @@ impl UdpDriver {
 {{- end }}
 {{- with .Goodbye }}
 
-    fn tell_the_end_of(&self, session_id: &SessionId) {
-        if let Err(error) = {{ .Call }} {
-            eprintln!("running {{ .Name }} after the end of a session: {}", error_chain(&error));
+    fn tell_the_end_of(&self, session_id: &SessionId) -> bool {
+        let told = {{ .Call }};
+
+        if let Err(error) = &told {
+            eprintln!("running {{ .Name }} after the end of a session: {}", error_chain(error));
         }
+
+        told.is_ok()
     }
 {{- end }}
+
+    fn record(&self, hash: u8, is_failed: bool, (started_at, started): (SystemTime, Instant), opened: Option<&RequestIds>) {
+        let message = Message {
+            started_at,
+            duration: (self.now)().1.saturating_duration_since(started),
+            operation: operation_of(hash),
+            is_failed,
+            opened_trace: opened.map(|ids| OpenedTrace {
+                trace_id: ids.trace_id.clone(),
+                span_id: ids.span_id.clone(),
+            }),
+        };
+
+        log_a_loss(message.operation.unwrap_or("an unknown rpc"), self.observability_controller.record_message(&message));
+    }
 
     pub async fn serve(self) -> Result<(), UdpDriverError> {
         let socket = self.bound()?;
@@ -720,7 +783,12 @@ impl UdpDriver {
 
             if frame.hash == wire::{{ .Hash }} {
                 if self.sessions.close(&frame.session_id) {
-                    self.tell_the_end_of(&frame.session_id);
+                    let start = (self.now)();
+                    let ids = Arc::new(RequestIds::after(None, self.random_number));
+                    let is_told = with_ids(Some(ids), async { self.tell_the_end_of(&frame.session_id) }).await;
+
+                    self.count_sessions(-1);
+                    self.record(frame.hash, !is_told, start, None);
                 }
 
                 continue;
@@ -749,11 +817,19 @@ impl UdpDriver {
             }
 {{- end }}
 
-            match self.answer(&frame) {
+            let start = (self.now)();
+            let ids = Arc::new(RequestIds::after(None, self.random_number));
+            let answered = with_ids(Some(ids.clone()), async { self.answer(&frame) }).await;
+
+            self.record(frame.hash, answered.is_err(), start, {{ if .Hello }}opens.then_some(&*ids){{ else }}None{{ end }});
+
+            match answered {
                 Err(cause) => told.drop_from(peer, cause),
 {{- if .Hello }}
                 Ok(answer) if opens => {
-                    self.sessions.open(frame.session_id, peer);
+                    if self.sessions.open(frame.session_id, peer) {
+                        self.count_sessions(1);
+                    }
 
                     if let Some(answer) = answer {
                         send(&socket, &answer, peer).await;
