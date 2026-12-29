@@ -335,8 +335,8 @@ A transaction cannot span two databases, so a method can change the tables of on
 one domain. The generator, the linter and the editor refuse each method of a
 controller whose `ports` list stores of two domains. The message names the method,
 both domains and their stores. Such a method can be a sign that the tables belong to
-one domain. In this case give their stores the same `storage`. When the tables are
-separate domains, split the controller. A method that a command calls with `readOnly: true`
+one domain. In this case give their stores the same `storage`. When the tables
+belong to separate domains, split the controller. A method that a command calls with `readOnly: true`
 can read from several domains, because this method gets no function that writes. The
 reads of each domain then have their own transaction.
 

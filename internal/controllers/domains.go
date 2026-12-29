@@ -104,7 +104,7 @@ func (s *Spec) CheckTransactions(onlyReads func(controller, method string) bool)
 		for _, method := range c.Methods {
 			if !onlyReads(c.Name, method.Name) {
 				mistakes = append(mistakes, refusal.In(refusal.Controllers, fmt.Errorf(
-					"controller %q: the method %s can change tables of the domains %s. A method runs in one transaction, and a transaction cannot span two databases. When these tables belong together, give their stores the same %s. When they are separate domains, split the controller",
+					"controller %q: the method %s can change tables of the domains %s. A method runs in one transaction, and a transaction cannot span two databases. When these tables belong together, give their stores the same %s. When the tables belong to separate domains, split the controller",
 					c.Name, method.Name, strings.Join(shown, " and "), cellmanifest.StorageKey,
 				), "controllers", c.Name, "methods", method.Name))
 			}
