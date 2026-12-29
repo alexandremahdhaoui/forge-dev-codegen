@@ -22,6 +22,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -35,6 +36,7 @@ type parallelPort struct {
 	Input   string
 	Answer  string
 	Injects bool
+	HasIDs  bool
 }
 
 func (w *writer) addParallelPorts(wiring program.Wiring) error {
@@ -46,7 +48,7 @@ func (w *writer) addParallelPorts(wiring program.Wiring) error {
 
 		port := parallelPort{
 			Header: header, Trait: declared.Name, Snake: rustname.Snake(declared.Name), Struct: declared.Name + rustname.Pascal(controllers.ParallelAdapter),
-			Calls: declared.Calls, Input: rustOfType(declared.Input), Answer: "()", Injects: wiring.InjectErrors != nil,
+			Calls: declared.Calls, Input: rustOfType(declared.Input), Answer: "()", Injects: wiring.InjectErrors != nil, HasIDs: w.hasRequestIDs(),
 		}
 		if declared.Answer != nil {
 			port.Answer = declared.Answer.Rust(rustOfType)
@@ -100,6 +102,9 @@ use tokio::runtime::Handle;
 use crate::port::{{ .Snake }}::{{ "{" }}{{ .Trait }}, {{ .Trait }}Error{{ "}" }};
 {{- if .Injects }}
 use crate::types::injection;
+{{- end }}
+{{- if .HasIDs }}
+use ` + wire.PathOfRequestIDs + `::{keep, RequestIds};
 {{- end }}
 
 type Called = Result<{{ .Answer }}, Box<dyn std::error::Error + Send + Sync>>;
@@ -156,6 +161,9 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if .Injects }}
         let wish = injection::current();
 {{- end }}
+{{- if .HasIDs }}
+        let ids = RequestIds::current();
+{{- end }}
 
         std::thread::scope(|scope| {
             for (result, input) in results.iter_mut().zip(inputs) {
@@ -164,11 +172,17 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if .Injects }}
                 let wish = wish.clone();
 {{- end }}
+{{- if .HasIDs }}
+                let ids = ids.clone();
+{{- end }}
                 let started = std::thread::Builder::new().spawn_scoped(scope, move || {
                     let _open = open;
                     let _entered = runtime.as_ref().map(Handle::enter);
 {{- if .Injects }}
                     injection::keep(wish);
+{{- end }}
+{{- if .HasIDs }}
+                    let _kept = keep(ids);
 {{- end }}
                     *result = self.result_of(input).map_err({{ .Trait }}Error);
                 });

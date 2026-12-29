@@ -24,10 +24,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-func (w *writer) addRequestIDs() error {
-	hasClient := slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Ports)), func(p cellmanifest.PortEntry) bool { return len(p.Port.Rpcs) > 0 })
+func (w *writer) hasRequestIDs() bool {
+	return w.traces() || slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Ports)), func(p cellmanifest.PortEntry) bool { return len(p.Port.Rpcs) > 0 })
+}
 
-	if !w.traces() && !hasClient {
+func (w *writer) addRequestIDs() error {
+	if !w.hasRequestIDs() {
 		return nil
 	}
 
@@ -97,15 +99,20 @@ impl<F: Future> Future for WithIds<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
-        let _before = Before(CURRENT.replace(self.ids.clone()));
+        let _kept = keep(self.ids.clone());
 
         self.work.as_mut().poll(context)
     }
 }
 
-struct Before(Option<Arc<RequestIds>>);
+#[must_use]
+pub struct KeptIds(Option<Arc<RequestIds>>);
 
-impl Drop for Before {
+pub fn keep(ids: Option<Arc<RequestIds>>) -> KeptIds {
+    KeptIds(CURRENT.replace(ids))
+}
+
+impl Drop for KeptIds {
     fn drop(&mut self) {
         CURRENT.set(self.0.take());
     }

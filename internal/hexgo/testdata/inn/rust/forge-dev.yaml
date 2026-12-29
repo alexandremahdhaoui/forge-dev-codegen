@@ -4,5 +4,6 @@ wiring:
   specPath: ./wiring.yaml
 layout:
   cells:
+    - adapter/bell_client
     - driver/cli
     - driver/rest

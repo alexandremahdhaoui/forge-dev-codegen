@@ -110,6 +110,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", newPeer, newPeer + ".map(std::mem::forget)"},
 		"a_client_that_repeats_its_hello_keeps_one_stream":                               {"sessions", newPeer, newPeer + ".map(std::mem::forget)"},
 		"sessions_that_end_at_once_leave_no_stream_behind":                               {"sessions", "self.peers().remove(session_id).is_some()", "self.peers().remove(session_id).map(std::mem::forget).is_some()"},
+		"the_events_of_a_session_open_with_the_trace_of_its_hello":                       {"sessions", "with_ids(Some(ids), async { self.send_events(&socket, frame.session_id) }).await;", "self.send_events(&socket, frame.session_id);"},
 		"the_streams_end_with_the_server":                                                {"sessions", "peers: Arc::downgrade(&self.sessions.peers)", "peers: { std::mem::forget(self.sessions.peers.clone()); Arc::downgrade(&self.sessions.peers) }"},
 		"a_server_sends_events_without_a_new_thread":                                     {"sessions", "peer.streams.spawn(events);", "peer.streams.spawn(async {});\n            std::thread::spawn(move || drop(events));"},
 		"a_session_survives_two_lost_heartbeats_and_ends_after_three":                    {"sessions", " + TICKS_FOR_THE_NETWORK", " + 0 * TICKS_FOR_THE_NETWORK"},
