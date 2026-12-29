@@ -161,6 +161,7 @@ const (
 	TimeLimitKey      = "timeLimit"
 	OpenRequestsField = "open_requests"
 	OpenRequestsKey   = "openRequests"
+	StorageKey        = "storage"
 )
 
 func OpenRequests(server string) ConfigField {

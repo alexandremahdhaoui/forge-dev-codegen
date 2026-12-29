@@ -17,6 +17,7 @@ package program
 import (
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -41,6 +42,10 @@ func ConfigKey(parts ...string) string {
 
 func DriverEnabledKey(driver string) string {
 	return ConfigKey("driver", driver)
+}
+
+func StorageKey(domain string, parts ...string) string {
+	return ConfigKey(append([]string{domain, cellmanifest.StorageKey}, parts...)...)
 }
 
 func FlagName(key string) string {

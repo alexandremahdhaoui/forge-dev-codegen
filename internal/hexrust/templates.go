@@ -221,10 +221,10 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- range .Candidates }}
 {{- if .Target }}
         #[cfg(not(target_os = "{{ .Target }}"))]
-        "{{ .Name }}" => runs_only_on("{{ .Target }}", "{{ .Name }}")?,
+        "{{ .Word }}" => runs_only_on("{{ .Target }}", "{{ .Name }}")?,
         #[cfg(target_os = "{{ .Target }}")]
 {{- end }}
-        "{{ .Name }}" => Arc::new(
+        "{{ .Word }}" => Arc::new(
             {{ .New }}({{ .ConfigType }} {
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
@@ -238,11 +238,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if $.HidesWrongWords }}
         _ => bail!(
-            "building {{ .Trait }}: unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret"
+            "{{ .Unknown }}, expected {{ .Names }}. The value is not shown because it may contain a secret"
         ),
 {{- else }}
         other => bail!(
-            "building {{ .Trait }}: unknown adapter {other:?}, expected {{ .Names }}"
+            "{{ .Unknown }} {other:?}, expected {{ .Names }}"
         ),
 {{- end }}
     };

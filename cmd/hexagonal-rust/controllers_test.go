@@ -42,7 +42,7 @@ func TestAMistakeInTheControllersStandsInThatFile(t *testing.T) {
 }
 
 func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
-	const store = "  MemoStore:\n    row: Memo\n"
+	const store = "  MemoStore:\n    storage: memos\n    row: Memo\n"
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"an unknown key of a setting": {
@@ -52,40 +52,46 @@ func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
 		"a setting without a description": {
 			"    description: Directory that holds the memos\n", "", `16: setting "memoDir": `,
 		},
-		"a wrong name of a type":        {"  Draft:\n", "  draft:\n", `22: type "draft": the name starts with an upper case letter`},
-		"an unknown type of a field":    {"    mood: Mood\n", "    mood: Moody\n", `26: type "Draft": field "mood": Moody is not a type`},
-		"an unknown scalar of a field":  {"    text: string\n    title: string\n", "    text: text\n    title: string\n", `29: field "text": "text" is not a type`},
-		"a type that holds itself":      {"  Title:\n    title: string\n", "  Title:\n    title: Title\n", `38: type "Title": it holds itself`},
-		"an unknown key of a store":     {store, store + "    colour: red\n", `43: unknown key "colour"`},
-		"an unknown row of a store":     {store, "  MemoStore:\n    row: Note\n", `41: store "MemoStore": its row Note is not a type`},
+		"a wrong name of a type":       {"  Draft:\n", "  draft:\n", `22: type "draft": the name starts with an upper case letter`},
+		"an unknown type of a field":   {"    mood: Mood\n", "    mood: Moody\n", `26: type "Draft": field "mood": Moody is not a type`},
+		"an unknown scalar of a field": {"    text: string\n    title: string\n", "    text: text\n    title: string\n", `29: field "text": "text" is not a type`},
+		"a type that holds itself":     {"  Title:\n    title: string\n", "  Title:\n    title: Title\n", `38: type "Title": it holds itself`},
+		"an unknown key of a store":    {store, store + "    colour: red\n", `44: unknown key "colour"`},
+		"an unknown row of a store":    {store, "  MemoStore:\n    storage: memos\n    row: Note\n", `41: store "MemoStore": its row Note is not a type`},
+		"a store without a domain":     {store, "  MemoStore:\n    row: Memo\n", `41: store "MemoStore": it names no storage`},
+		"a domain that is no name":     {store, "  MemoStore:\n    storage: my memos\n    row: Memo\n", `42: storage "my memos": the name is not camel case`},
+		"a method that changes tables of two domains": {
+			"controllers:\n  Memo:\n    ports:\n", "  TitleStore:\n    storage: titles\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Memo:\n    ports:\n      - TitleStore\n",
+			`62: controller "Memo": the method create can change tables of the domains memos with MemoStore and titles with TitleStore`,
+		},
 		"an unknown adapter of a store": {"      - sqlite\n", "      - postgres\n", `41: store "MemoStore": it names the adapter "postgres"`},
 		"a store that nobody uses": {
-			"controllers:\n", "  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - memory\ncontrollers:\n",
-			`48: store "TitleStore": no controller lists it below ports`,
+			"controllers:\n", "  TitleStore:\n    storage: titles\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - memory\ncontrollers:\n",
+			`49: store "TitleStore": no controller lists it below ports`,
 		},
-		"an unknown input":             {"        input: Title\n", "        input: Heading\n", `63: method "find": input Heading is not a type`},
-		"an unknown answer":            {"        input: Title\n        answer: Memo\n", "        input: Title\n        answer: Note\n", `63: method "find": answer Note is not a type`},
-		"an unknown key of a method":   {"        changes: true\n", "        change: true\n", `77: unknown key "change"`},
-		"an unknown kind of a port":    {"  Show:\n    ports:\n", "  Show:\n    ports:\n      - kind: sendLetter\n        name: Letters\n", `58: port "Letters" is of kind "sendLetter"`},
-		"an unknown setting of a port": {"          directory: memoDir\n      - MemoStore\n", "          directory: noDir\n      - MemoStore\n", `57: port 0: `},
-		"a port that nobody declares":  {"      - MemoStore\n    methods:\n      find:\n", "      - OtherStore\n    methods:\n      find:\n", `57: controller "Show": port OtherStore is not declared`},
-		"a controller without methods": {"    methods:\n      find:\n        input: Title\n        answer: Memo\n", "", `56: controller "Show": it has no methods`},
-		"a kind of an error":           {"    httpStatus: 400\n", "    kind: invalid\n", `80: unknown key "kind", the keys are httpStatus, message`},
-		"an error without a status":    {"    httpStatus: 400\n", "", `79: error "memoHasNoText": it has no httpStatus`},
-		"a status that is no error":    {"    httpStatus: 400\n", "    httpStatus: 200\n", `80: httpStatus is 200, and the status of an error is a number from 400 to 599`},
-		"an error without a message":   {"    message: 'no memo has the title \"{title}\"'\n", "", `82: error "memoIsUnknown": it has no message`},
-		"a login that nobody needs":    {"errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n", `78: login: no method carries subject: true`},
+		"an unknown input":             {"        input: Title\n", "        input: Heading\n", `64: method "find": input Heading is not a type`},
+		"an unknown answer":            {"        input: Title\n        answer: Memo\n", "        input: Title\n        answer: Note\n", `64: method "find": answer Note is not a type`},
+		"an unknown key of a method":   {"        changes: true\n", "        change: true\n", `78: unknown key "change"`},
+		"an unknown kind of a port":    {"  Show:\n    ports:\n", "  Show:\n    ports:\n      - kind: sendLetter\n        name: Letters\n", `59: port "Letters" is of kind "sendLetter"`},
+		"an unknown setting of a port": {"          directory: memoDir\n      - MemoStore\n", "          directory: noDir\n      - MemoStore\n", `58: port 0: `},
+		"a port that nobody declares":  {"      - MemoStore\n    methods:\n      find:\n", "      - OtherStore\n    methods:\n      find:\n", `58: controller "Show": port OtherStore is not declared`},
+		"a controller without methods": {"    methods:\n      find:\n        input: Title\n        answer: Memo\n", "", `57: controller "Show": it has no methods`},
+		"a kind of an error":           {"    httpStatus: 400\n", "    kind: invalid\n", `81: unknown key "kind", the keys are httpStatus, message`},
+		"an error without a status":    {"    httpStatus: 400\n", "", `80: error "memoHasNoText": it has no httpStatus`},
+		"a status that is no error":    {"    httpStatus: 400\n", "    httpStatus: 200\n", `81: httpStatus is 200, and the status of an error is a number from 400 to 599`},
+		"an error without a message":   {"    message: 'no memo has the title \"{title}\"'\n", "", `83: error "memoIsUnknown": it has no message`},
+		"a login that nobody needs":    {"errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n", `79: login: no method carries subject: true`},
 		"a setting that nobody uses": {
 			"settings:\n", "settings:\n  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: Cache\n",
 			`16: setting "cacheDir": no port and no default of another setting uses it`,
 		},
 		"a method that no command and no server calls": {
 			"    methods:\n      find:\n", "    methods:\n      search:\n        input: Title\n        answer: Memo\n      find:\n",
-			`63: no driver calls Show.search, remove the method`,
+			`64: no driver calls Show.search, remove the method`,
 		},
 		"an empty block": {
 			"errors:\n  memoHasNoText:\n    httpStatus: 400\n    message: 'the memo \"{title}\" has no text'\n  memoIsUnknown:\n    httpStatus: 404\n    message: 'no memo has the title \"{title}\"'\n",
-			"errors: {}\n", `78: errors is empty, leave the key out`,
+			"errors: {}\n", `79: errors is empty, leave the key out`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

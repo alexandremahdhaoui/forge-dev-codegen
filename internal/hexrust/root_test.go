@@ -220,6 +220,7 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 	}
 
 	if want := map[string]string{
+		"friends_storage_sqlite_path":   "friends_storage is sqlite",
 		"identity_client_endpoint":      "identity_client is identity_client",
 		"ticket_verifier_secret_id":     "ticket_verifier is ticket_verifier_secret",
 		"ticket_verifier_secret_secret": "ticket_verifier is ticket_verifier_secret",
@@ -228,9 +229,11 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 	}
 
 	for name, want := range map[string]configProperty{
-		"chat_store":       {Default: "chat_sqlite", Env: "SOCIAL_CHAT_STORE", Flag: "chat-store"},
-		"chat_sqlite_path": {Default: ":memory:", Env: "SOCIAL_CHAT_SQLITE_PATH", Flag: "chat-sqlite-path"},
-		"clock":            {Default: "clock_system", Env: "SOCIAL_CLOCK", Flag: "clock"},
+		"friends_storage":                 {Default: "sqlite", Env: "SOCIAL_FRIENDS_STORAGE", Flag: "friends-storage"},
+		"friends_storage_sqlite_path":     {Env: "SOCIAL_FRIENDS_STORAGE_SQLITE_PATH", Flag: "friends-storage-sqlite-path"},
+		"friends_storage_memory_capacity": {Default: float64(100), Env: "SOCIAL_FRIENDS_STORAGE_MEMORY_CAPACITY", Flag: "friends-storage-memory-capacity"},
+
+		"clock": {Default: "clock_system", Env: "SOCIAL_CLOCK", Flag: "clock"},
 
 		"identity_client_time_limit": {Default: "5s", Env: "SOCIAL_IDENTITY_CLIENT_TIME_LIMIT", Flag: "identity-client-time-limit"},
 

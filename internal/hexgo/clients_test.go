@@ -100,7 +100,7 @@ func storesWithAClient(t *testing.T) string {
 	root := copyOfTheStores(t)
 	goprogramtest.Change(t, root, "controllers.yaml", bookMethod, bookMethod+"      find:\n        answer: Stay\n")
 	goprogramtest.Change(t, root, "controllers.yaml", "      - StaySubscribe\n", "      - StaySubscribe\n      - HotelRoomsClient\n")
-	goprogramtest.Change(t, root, "wiring.yaml", "ports:\n", "ports:\n  HotelRoomsClient:\n    timeLimit: 5s\n")
+	goprogramtest.Change(t, root, "wiring.yaml", "storage:\n", "ports:\n  HotelRoomsClient:\n    timeLimit: 5s\nstorage:\n")
 	goprogramtest.Change(t, root, "internal/driver/clidriver/cli.yaml", bookCommand, bookCommand+findCommand)
 	goprogramtest.Change(t, root, "forge-dev.yaml", "    - driver/clidriver\n", "    - driver/clidriver\n    - adapter/hotelroomsclientadapter\n")
 	goprogramtest.Write(t, root, cellOfRooms+"/forge-dev.yaml", "name: stores\nkind: rest\nopenapi:\n  specPath: ../../../api/rooms.v1.yaml\n")
@@ -125,7 +125,7 @@ func TestACommandThatOnlyReadsCallsAnotherProgramAndNeverChangesIt(t *testing.T)
 	}))
 	defer server.Close()
 
-	stdout, stderr, code := play(t, bin, home, "", "find", "--stay-sqlite-path="+home+"/hotel.db", "--hotel-rooms-client-base-url="+server.URL, "--hotel-rooms-client-time-limit=1m")
+	stdout, stderr, code := play(t, bin, home, "", "find", "--hotel-storage-sqlite-path="+home+"/hotel.db", "--hotel-rooms-client-base-url="+server.URL, "--hotel-rooms-client-time-limit=1m")
 	if want := "GET /rooms/1%200%2F1 stays in 101\n"; code != 0 || stdout != want {
 		t.Errorf("the program ends with %d and prints %q, want %q\n%s", code, stdout, want, stderr)
 	}
@@ -143,7 +143,7 @@ func TestAClientThatNoProgramCanUseIsRefusedByName(t *testing.T) {
 			`controller "FrontDesk": port HotelRoomsClient is not declared, give the entry a kind, or add the cell of a client such as adapter/placesclientadapter`,
 		},
 		"a client without a time limit": {
-			"wiring.yaml", "  HotelRoomsClient:\n    timeLimit: 5s\n", "",
+			"wiring.yaml", "ports:\n  HotelRoomsClient:\n    timeLimit: 5s\n", "",
 			`port "HotelRoomsClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.HotelRoomsClient`,
 		},
 		"a client that needs a token": {
@@ -151,8 +151,8 @@ func TestAClientThatNoProgramCanUseIsRefusedByName(t *testing.T) {
 			`consumes port "TokenSource" and no cell provides an adapter for it`,
 		},
 		"a login through a stream": {
-			"controllers.yaml", "controllers:\n  FrontDesk:\n",
-			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: HotelRoomsClient\n      rpc: watchRooms\n      request: {}\n      reply:\n        id: guestURL\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  FrontDesk:\n",
+			"controllers.yaml", "controllers:\n",
+			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: HotelRoomsClient\n      rpc: watchRooms\n      request: {}\n      reply:\n        id: guestURL\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n",
 			`login: declaring the client adapter of TicketVerifier: rpc "watchRooms" of port "HotelRoomsClient" answers a stream, and a login needs exactly one answer`,
 		},
 	} {

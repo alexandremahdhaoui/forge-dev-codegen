@@ -30,9 +30,9 @@ func Provides(input mcptypes.ConfigValidateInput, spec *Spec) ([]forge.ProvidedN
 	names := make([]forge.ProvidedName, 0, len(databases))
 	for i, database := range databases {
 		names = append(names, forge.ProvidedName{
-			Name:  pathEnv(spec, database.Store.Name, database.Store.Upper),
+			Name:  pathEnv(spec, database),
 			Kind:  forge.ProvidedFile,
-			Field: fmt.Sprintf("stores[%d]", i),
+			Field: fmt.Sprintf("storage[%d]", i),
 		})
 	}
 

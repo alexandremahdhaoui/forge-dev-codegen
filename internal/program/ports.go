@@ -25,16 +25,29 @@ import (
 
 type Port struct {
 	cellmanifest.Port
+	Key        string
+	Unknown    string
 	Names      string
-	Adapters   []cellmanifest.Adapter
+	Adapters   []Adapter
 	IsInjected bool
 
 	ReadsSetting bool
 }
 
+type Adapter struct {
+	cellmanifest.Adapter
+	Word     string
+	Prefix   string
+	Database string
+
+	owner string
+}
+
+func (a Adapter) KeyOf(field string) string { return ConfigKey(a.Prefix, field) }
+
 func (p *planner) addPorts() error {
 	ports, keys, err := p.portsOf(p.Controllers)
-	if err != nil {
+	if err := errors.Join(p.Spec.CheckTransactions(p.Merged.OnlyReads), p.checkStorage(), err); err != nil {
 		return err
 	}
 
@@ -82,7 +95,12 @@ func (p *planner) portsOf(consumers []Controller) ([]Port, []Key, error) {
 		}
 
 		planned[trait] = port
-		keys = append(keys, itsKeys...)
+
+		for _, key := range itsKeys {
+			if !slices.ContainsFunc(keys, func(k Key) bool { return k.Key == key.Key && k.Owner == key.Owner }) {
+				keys = append(keys, key)
+			}
+		}
 
 		for _, adapter := range port.Adapters {
 			for _, needed := range adapter.Ports {
@@ -116,7 +134,7 @@ func (p *planner) portsOf(consumers []Controller) ([]Port, []Key, error) {
 }
 
 func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.AdapterEntry) (Port, []Key, error) {
-	names, chosen, err := p.adaptersOf(trait, consumer)
+	chosen, err := p.choiceOf(trait, consumer, byName)
 	if err != nil {
 		return Port{}, nil, err
 	}
@@ -126,31 +144,27 @@ func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.
 		return Port{}, nil, fmt.Errorf("wiring port %q: no cell manifest declares that port trait", trait)
 	}
 
-	port := Port{Port: entry.Port, Names: list(names), IsInjected: slices.Contains(p.Injected, trait)}
+	port := Port{Port: entry.Port, Key: chosen.Key, Unknown: chosen.Unknown, Adapters: chosen.Adapters, IsInjected: slices.Contains(p.Injected, trait)}
 	port.Trait = trait
+	words := []string{}
 	keys := []Key{}
 
-	for _, name := range names {
-		adapter := byName[name].Adapter
-		port.Adapters = append(port.Adapters, adapter)
+	for _, adapter := range port.Adapters {
+		words = append(words, adapter.Word)
 		port.ReadsSetting = len(adapter.Settings) > 0
-		keys = append(keys, keysOfAnAdapter(adapter, p.Wiring.Ports[trait].TimeLimit)...)
+		keys = append(keys, keysOfAnAdapter(adapter, chosen.Key, p.Wiring.Ports[trait].TimeLimit)...)
 	}
+
+	port.Names = list(words)
 
 	if port.ReadsSetting {
 		return port, keys, nil
 	}
 
-	return port, append(keys, Key{
-		Key:         ConfigKey(trait),
-		Owner:       fmt.Sprintf("port %q", trait),
-		Type:        "string",
-		Default:     chosen,
-		Description: "Which " + trait + " adapter to build, one of " + port.Names,
-	}), nil
+	return port, append(keys, Key{Key: chosen.Key, Owner: chosen.Owner, Type: "string", Default: chosen.Default, Description: chosen.Description}), nil
 }
 
-func keysOfAnAdapter(adapter cellmanifest.Adapter, timeLimit *string) []Key {
+func keysOfAnAdapter(adapter Adapter, choice string, timeLimit *string) []Key {
 	keys := []Key{}
 
 	for _, field := range sortedKeys(adapter.Config) {
@@ -159,8 +173,7 @@ func keysOfAnAdapter(adapter cellmanifest.Adapter, timeLimit *string) []Key {
 			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *timeLimit
 		}
 
-		key := DeclaredKey(ConfigKey(adapter.Name, field), fmt.Sprintf("adapter %q", adapter.Name), declared)
-		keys = append(keys, key.PickedBy(ConfigKey(adapter.Implements), adapter.Name))
+		keys = append(keys, DeclaredKey(adapter.KeyOf(field), adapter.owner, declared).PickedBy(choice, adapter.Word))
 	}
 
 	return keys

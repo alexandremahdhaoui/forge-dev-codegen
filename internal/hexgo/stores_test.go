@@ -15,15 +15,19 @@
 package hexgo_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/testenvsqlite"
 )
 
 const (
@@ -42,6 +46,26 @@ const (
     enum:
       - calm
       - very-loud
+`
+
+	twoDomainsInOneNewFile = `package storeadapter
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestTwoDomainsInOneNewFile(t *testing.T) {
+	path, databases := filepath.Join(t.TempDir(), "shared.db"), NewSqliteDatabases()
+
+	if _, err := NewGuestStoreSqlite(t.Context(), GuestStoreSqliteConfig{Path: path}, databases); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := NewOrderStoreSqlite(t.Context(), OrderStoreSqliteConfig{Path: path}, databases); err != nil {
+		t.Fatal(err)
+	}
+}
 `
 )
 
@@ -165,7 +189,47 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "stores")
 	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/stores")
 
-	if stdout, stderr, code := play(t, bin, t.TempDir(), "", "rest"); code != 0 || stdout+stderr != "" {
-		t.Errorf("the program that opens every store gives %d\n%s%s", code, stdout, stderr)
+	home := t.TempDir()
+	hotel, records, old := filepath.Join(home, "hotel.db"), filepath.Join(home, "records.db"), filepath.Join(home, "old.db")
+
+	expect := func(want string, exit int, words ...string) {
+		t.Helper()
+
+		if stdout, stderr, code := play(t, bin, home, "", words...); code != exit || stdout+stderr != want {
+			t.Errorf("%v gives %d\ngot  %s%s\nwant %s", words, code, stdout, stderr, want)
+		}
 	}
+
+	expect("stores: loading the configuration: resolving hotel_storage_sqlite_path when hotel_storage is sqlite: set it with --hotel-storage-sqlite-path, STORES_HOTEL_STORAGE_SQLITE_PATH or the config file: required config key has no value\n", 1, "rest")
+	expect("stores: unknown value of --hotel-storage, expected memory, sqlite. The value is not shown because it may contain a secret\n", 1, "rest", "--hotel-storage=postgres")
+	expect("", 0, "rest", "--hotel-storage-sqlite-path="+hotel)
+	expect("", 0, "file", "--records-storage-sqlite-path="+records)
+	expect("", 0, "rest", "--hotel-storage=memory")
+
+	files, err := filepath.Glob(filepath.Join(home, "*.db"))
+	if err != nil || !slices.Equal(files, []string{hotel, records}) {
+		t.Errorf("two domains created the files %v and the error is %v", files, err)
+	}
+
+	writer, err := testenvsqlite.DetectWriter()
+	if err != nil {
+		t.Skip(err)
+	}
+
+	if err := writer.Write(t.Context(), old, `CREATE TABLE "Badge" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);`); err != nil {
+		t.Fatal(err)
+	}
+
+	goprogramtest.Write(t, root, "internal/adapter/storeadapter/domains_test.go", twoDomainsInOneNewFile)
+
+	command := exec.Command("go", "test", "-count=1", "-run", "TestTwoDomainsInOneNewFile", "./internal/adapter/storeadapter")
+	command.Dir, command.Env = root, append(os.Environ(), "GOWORK=off")
+
+	if out, err := command.CombinedOutput(); err != nil || strings.Contains(string(out), "created the table") {
+		t.Errorf("two domains in one new file end with %v and print\n%s", err, out)
+	}
+
+	missing := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
+	expect(fmt.Sprintf(missing+missing, "order", "sample"), 0, "file", "--records-storage-sqlite-path="+old)
+	expect("", 0, "file", "--records-storage-sqlite-path="+old)
 }

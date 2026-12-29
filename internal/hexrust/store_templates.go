@@ -282,7 +282,7 @@ use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
 
-use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases};
+use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases, {{ $s.SchemaOfDomain }}};
 use crate::port::transaction::{Cause, Transaction, TransactionError, Transactional};
 use crate::port::{{ $s.PortSnake }}::{{ "{" }}{{ $s.Port }}, {{ $s.Port }}Error{{ if $s.Lookups }}, {{ $s.Name }}Column{{ end }}{{ if $s.Cursor }}, {{ $s.Cursor }}{{ end }}{{ "}" }};
 use crate::types::{{ $s.HeldSnake }}::{{ template "row_types" $s }};
@@ -384,9 +384,9 @@ pub struct {{ $s.Struct }} {
 impl {{ $s.Struct }} {
     pub fn new(config: {{ $s.ConfigStruct }}, databases: &SqliteDatabases{{ if $s.Publishes }}, {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>{{ end }}) -> Result<Self, {{ $s.Name }}SqliteError> {
         let path = config.path;
-        let database = databases.open(&path)?;
+        let database = databases.open(&path, {{ $s.SchemaOfDomain }})?;
         database
-            .create(SCHEMA)
+            .create("{{ $s.Snake }}", SCHEMA)
             .map_err(|source| {{ $s.Name }}SqliteError::Schema { path, source })?;
 
         Ok(Self {

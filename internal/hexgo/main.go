@@ -71,6 +71,7 @@ type mainPort struct {
 	Var      string
 	Type     string
 	Key      string
+	Unknown  string
 	Adapters []mainAdapter
 	Names    string
 	Injected string
@@ -292,32 +293,29 @@ func (w *writer) inputOf(planned program.Command, input string) []assignment {
 func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainPort {
 	name := planned.Trait
 	port := mainPort{
-		Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name)),
-		ReadsSetting: planned.ReadsSetting,
+		Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), ReadsSetting: planned.ReadsSetting,
+		Key: goname.Exported(planned.Key), Unknown: planned.Unknown, Names: planned.Names,
 	}
 	imports[w.packageOf(w.placeOfPort(name))] = true
-	names := []string{}
 
 	if slices.Contains(w.namesOfInjectedPorts(), name) {
 		port.Injected = w.packageOfPort(name) + ".New" + name + "Injected"
 	}
 
-	for _, declared := range w.adapters {
-		if declared.Implements != name {
-			continue
-		}
-
+	for _, declared := range planned.Adapters {
 		built := w.built[declared.Name]
-		adapter := mainAdapter{Name: declared.Name, Package: built.Package, New: built.New}
+		adapter := mainAdapter{Name: declared.Word, Package: built.Package, New: built.New}
 
 		for _, field := range slices.Sorted(maps.Keys(built.Config)) {
-			value := valueOfAPath(program.ConfigKey(declared.Name, field), built.Config[field].Format)
+			key := declared.KeyOf(field)
+
+			value := valueOfAPath(key, built.Config[field].Format)
 			if built.Config[field].Type == cellmanifest.FieldTypeInteger {
 				value = "int64(" + value + ")"
 			}
 
 			if built.Config[field].Wiring == cellmanifest.TimeLimitKey {
-				adapter.TimeLimit = &assignment{Name: program.ConfigKey(declared.Name, field), Value: value}
+				adapter.TimeLimit = &assignment{Name: key, Value: value}
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
@@ -325,8 +323,8 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 
 		adapter.Fields = append(adapter.Fields, built.Constants...)
 
-		if built.Database != "" {
-			adapter.Needs = append(adapter.Needs, built.Database)
+		if declared.Database != "" {
+			adapter.Needs = append(adapter.Needs, databases[declared.Database].Var)
 		}
 
 		for _, needed := range built.Needs {
@@ -334,10 +332,7 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 		}
 
 		port.Adapters = append(port.Adapters, adapter)
-		names = append(names, declared.Name)
 	}
-
-	port.Names = strings.Join(names, ", ")
 
 	return port
 }

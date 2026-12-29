@@ -73,12 +73,11 @@ type concreteAdapter struct {
 }
 
 type builtAdapter struct {
-	Package  string
-	New      string
-	Config   map[string]cellmanifest.ConfigField
-	Fields   map[string]string
-	Needs    []string
-	Database string
+	Package string
+	New     string
+	Config  map[string]cellmanifest.ConfigField
+	Fields  map[string]string
+	Needs   []string
 
 	Constants []assignment
 }

@@ -160,7 +160,7 @@ func (l Language) parse(doc []byte) (Spec, error) {
 }
 
 func (s *Spec) check() error {
-	for _, check := range []func() error{s.checkRows, s.checkFormats, s.checkConsumers} {
+	for _, check := range []func() error{s.checkRows, s.checkFormats, s.checkConsumers, s.checkDomains} {
 		if err := check(); err != nil {
 			return err
 		}
