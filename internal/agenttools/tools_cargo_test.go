@@ -698,12 +698,19 @@ func checkAListOfQuestions(t *testing.T, desks []program) {
 func checkALineThatIsTooLong(t *testing.T, desks []program) {
 	t.Helper()
 
-	reasons := map[string]string{
-		"Go":   "inbound JSON-RPC frame exceeded the configured maximum line length",
-		"Rust": "a line of the agent has more than 16777216 bytes",
-	}
+	const reason = "a line of the agent has more than 16777216 bytes"
 
 	for _, p := range desks {
+		shortLine := p.talk(t, t.TempDir())
+		shortLine.say(t, "no JSON")
+		_ = shortLine.input.Close()
+		_, _ = io.ReadAll(shortLine.answers)
+		_ = shortLine.command.Wait()
+
+		if text := shortLine.errors.String(); strings.Contains(text, reason) {
+			t.Errorf("the %s program calls a short line too long: %q", p.language, text)
+		}
+
 		c := p.talk(t, t.TempDir())
 		_, _ = io.WriteString(c.input, `{"jsonrpc":"2.0","id":1,"method":"`+strings.Repeat("a", 17<<20))
 		_ = c.input.Close()
@@ -711,7 +718,7 @@ func checkALineThatIsTooLong(t *testing.T, desks []program) {
 		rest, _ := io.ReadAll(c.answers)
 		_ = c.command.Wait()
 
-		if code, text := c.command.ProcessState.ExitCode(), c.errors.String(); code != 1 || len(rest) > 0 || !strings.HasPrefix(text, "desk: serving the tools: "+reasons[p.language]) {
+		if code, text := c.command.ProcessState.ExitCode(), c.errors.String(); code != 1 || len(rest) > 0 || !strings.HasPrefix(text, "desk: serving the tools: "+reason) {
 			t.Errorf("the %s program ends with %d after a long line and prints %q and %q", p.language, code, rest, text)
 		}
 	}
