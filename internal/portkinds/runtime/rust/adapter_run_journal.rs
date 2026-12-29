@@ -180,12 +180,12 @@ impl Plan {
     }
 
     fn refuse_a_change_of_an_unchanged_owner(&self) -> Result<(), Cause> {
-        for change in &self.files {
-            let owner = self.recorded.get(&change.place).map(|recorded| &recorded.owner);
-            if let Some(owner) = owner.filter(|owner| self.unchanged_owners.contains(*owner)) {
+        let changed: BTreeSet<PathBuf> = self.places().map(Place::path).collect();
+        for (place, Recorded { owner, .. }) in &self.recorded {
+            let is_changed = changed.contains(&place.path()) || !self.written.contains_key(place);
+            if is_changed && self.unchanged_owners.contains(owner) {
                 return Err(Cause::new(format!(
-                    "cannot change {}, because it belongs to {owner}. Start the command again and include {owner}",
-                    change.place
+                    "cannot change {place}, because it belongs to {owner}. Start the command again and include {owner}"
                 )));
             }
         }
