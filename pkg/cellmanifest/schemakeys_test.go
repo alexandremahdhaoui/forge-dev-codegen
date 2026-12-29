@@ -33,6 +33,8 @@ func TestTheDerivedKeySetHoldsEveryObjectAndArrayKeyOfTheSchema(t *testing.T) {
 		"provides":                                 kindMap,
 		"provides.drivers":                         kindList,
 		"provides.drivers[]":                       kindMap,
+		"provides.drivers[].metrics":               kindList,
+		"provides.drivers[].operations":            kindList,
 		"provides.drivers[].calls":                 kindList,
 		"provides.drivers[].parameters":            kindList,
 		"provides.drivers[].config":                kindMap,

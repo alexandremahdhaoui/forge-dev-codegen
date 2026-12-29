@@ -21,6 +21,7 @@ import (
 
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/requestids" .Module) }}
 )
 {{ $port := .Port }}
 const mostRedirects = 10
@@ -293,6 +294,10 @@ func (c *rest) requestOf(ctx context.Context, asked call) (func(context.Context)
 		header.Set("Authorization", "Bearer "+token)
 	}
 {{ end }}
+	if ids, isInARequest := requestids.Of(ctx); isInARequest {
+		header.Set(requestids.TraceHeader, ids.TraceParent())
+	}
+
 	return func(ctx context.Context) (*http.Request, error) {
 		request, err := http.NewRequestWithContext(ctx, asked.method, c.config.BaseUrl+address, strings.NewReader(text))
 		if err != nil {

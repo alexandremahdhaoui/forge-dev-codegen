@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,7 +70,8 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, authentication, Arc::new(notes));
+    let recorder = Arc::new(common::NothingRecorded);
+    let mut driver = HttpDriver::new(config, common::random_number, common::now, authentication, Arc::new(notes), recorder);
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -255,10 +258,12 @@ async fn a_busy_database_has_the_status_503_and_keeps_its_details_in_the_program
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_query_parameter_is_refused_by_name() {
+async fn a_wrong_parameter_is_refused_by_name() {
     let url = serve().await;
 
     for (method, path, status, message) in [
+        ("GET", "/notes/%FF", 400, r#"validating "noteId": the value is not valid UTF-8"#),
+        ("GET", "/authors/%C3/notes", 400, r#"validating "author": the value is not valid UTF-8"#),
         ("GET", "/authors/bob/notes?limit=many", 400, r#"validating "limit": the value is not an integer"#),
         ("POST", "/refusals", 400, r#"validating "reason": the query parameter is required"#),
     ] {
@@ -269,7 +274,10 @@ async fn a_query_parameter_is_refused_by_name() {
             .unwrap();
 
         assert_eq!(response.status().as_u16(), status);
-        assert_eq!(response.json::<serde_json::Value>().await.unwrap()["message"], message);
+        assert_eq!(
+            response.json::<serde_json::Value>().await.unwrap(),
+            serde_json::json!({ "type": "requestNotValid", "status": status, "message": message })
+        );
     }
 }
 

@@ -590,6 +590,15 @@ func TestASettingWithTheNameOfAVariableOfTheTemplateKeepsItsValue(t *testing.T) 
 	}
 }
 
+func TestAnOwnSettingWithTheNameObservabilityKeepsItsDefault(t *testing.T) {
+	document := strings.Replace(handWrittenSpec, "        region:\n", "        observability:\n          type: boolean\n          default: true\n        region:\n", 1)
+
+	deployment, _ := rendered(t, document, neededValues)
+	if got := envOf(deployment)["ARENA_OBSERVABILITY"]; got != "true" {
+		t.Errorf("the variable holds %q, want true", got)
+	}
+}
+
 func TestAKeyWithADashReachesTheTemplate(t *testing.T) {
 	document := strings.Replace(handWrittenSpec, "        gameAddr:\n", "        game-addr:\n", 1)
 
@@ -605,17 +614,21 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 		t.Fatal(err)
 	}
 
-	deployment, service := rendered(t, string(document), "rest_addr: 0.0.0.0:8080\nmemos_storage_sqlite_path: /data/memo.db\n")
+	deployment, service := rendered(t, string(document), "rest_addr: 0.0.0.0:8080\nmemos_storage_sqlite_path: /data/memo.db\nobservability_collector_url: http://collector:4318\n")
 
 	want := map[string]string{
-		"MEMO_DRIVER_REST":                   "true",
-		"MEMO_HEALTH_ADDR":                   "0.0.0.0:8081",
-		"MEMO_INJECT_ERRORS":                 "false",
-		"MEMO_MEMOS_STORAGE":                 "sqlite",
-		"MEMO_MEMOS_STORAGE_MEMORY_CAPACITY": "100",
-		"MEMO_MEMOS_STORAGE_SQLITE_PATH":     "/data/memo.db",
-		"MEMO_REST_ADDR":                     "0.0.0.0:8080",
-		"MEMO_REST_OPEN_REQUESTS":            "256",
+		"MEMO_DRIVER_REST":                        "true",
+		"MEMO_HEALTH_ADDR":                        "0.0.0.0:8081",
+		"MEMO_INJECT_ERRORS":                      "false",
+		"MEMO_MEMOS_STORAGE":                      "sqlite",
+		"MEMO_MEMOS_STORAGE_MEMORY_CAPACITY":      "100",
+		"MEMO_MEMOS_STORAGE_SQLITE_PATH":          "/data/memo.db",
+		"MEMO_OBSERVABILITY":                      "observability_collector",
+		"MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT": "5s",
+		"MEMO_OBSERVABILITY_COLLECTOR_URL":        "http://collector:4318",
+		"MEMO_OBSERVABILITY_DIRECTORY_PATH":       "observability",
+		"MEMO_REST_ADDR":                          "0.0.0.0:8080",
+		"MEMO_REST_OPEN_REQUESTS":                 "256",
 	}
 	if got := envOf(deployment); !maps.Equal(got, want) {
 		t.Errorf("got the variables\n%s\nwant\n%s", yamlOf(got), yamlOf(want))

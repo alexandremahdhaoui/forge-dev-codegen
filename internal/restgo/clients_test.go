@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -41,6 +42,8 @@ const (
 	limitOfASilentServer = 1500 * time.Millisecond
 	limitOfALongStream   = 4 * time.Second
 )
+
+var formOfATraceParent = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-01$`)
 
 type clientCall struct {
 	token string
@@ -140,6 +143,10 @@ func (s *fakeServer) take(connection net.Conn) int {
 	for name, texts := range request.Header {
 		if name == "Referer" {
 			texts = []string{strings.TrimPrefix(texts[0], s.url)}
+		}
+
+		if name == "Traceparent" && len(texts) == 1 && formOfATraceParent.MatchString(texts[0]) {
+			texts = []string{"a trace"}
 		}
 
 		if name != "Content-Length" {

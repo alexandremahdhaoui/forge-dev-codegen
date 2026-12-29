@@ -151,7 +151,7 @@ func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.
 
 	for _, adapter := range port.Adapters {
 		words = append(words, adapter.Word)
-		port.ReadsSetting = len(adapter.Settings) > 0
+		port.ReadsSetting = len(port.Adapters) == 1 && len(adapter.Settings) > 0
 		keys = append(keys, keysOfAnAdapter(adapter, chosen.Key, p.Wiring.Ports[trait].TimeLimit)...)
 	}
 

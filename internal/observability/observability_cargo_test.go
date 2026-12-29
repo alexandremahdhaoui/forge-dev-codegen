@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"go/format"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,6 +78,10 @@ pub mod controller {
     pub use observability_controller_impl::{
         ObservabilityControllerImpl, ObservabilityControllerPorts,
     };
+
+    #[derive(Debug, thiserror::Error)]
+    #[error(transparent)]
+    pub struct ControllerError(#[from] crate::port::observability::ObservabilityError);
 }
 `
 )
@@ -96,6 +101,10 @@ var requestsOfTheProgram = []struct {
 	{"GET /stays/{id}", map[string]any{
 		"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
 		"http.response.status_code": 500.0, "url.scheme": "http", "error.type": "500",
+	}},
+	{"GET /stays/{id}", map[string]any{
+		"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
+		"url.scheme": "http", "error.type": "_OTHER",
 	}},
 }
 
@@ -381,27 +390,115 @@ func eachRequestBecomesAMeasurementAndASpan(t *testing.T, binary string) {
 	}
 }
 
+func theActiveRequestsAreCounted(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "active requests", directory)
+
+	want := []map[string]any{}
+
+	for _, counted := range []struct {
+		method string
+		value  float64
+	}{{"GET", 1}, {"_OTHER", 1}, {"GET", -1}} {
+		want = append(want, map[string]any{
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
+			"name": "http.server.active_requests", "instrument": "upDownCounter", "unit": "{request}", "value": counted.value,
+			"attributes": map[string]any{"operation": "find", "http.request.method": counted.method, "url.scheme": "http"},
+		})
+	}
+
+	if got := lines(t, directory, "metrics.jsonl"); !reflect.DeepEqual(got, want) {
+		t.Errorf("metrics.jsonl holds\n%v\nand not\n%v", got, want)
+	}
+}
+
 func aRequestThatCannotBeRecordedIsAnError(t *testing.T, binary string) {
-	for full, want := range map[string]struct {
-		other string
-		lines int
-	}{
-		"metrics.jsonl": {"traces.jsonl", 0},
-		"traces.jsonl":  {"metrics.jsonl", 1},
-	} {
+	for full, other := range map[string]string{"metrics.jsonl": "traces.jsonl", "traces.jsonl": "metrics.jsonl"} {
 		directory := t.TempDir()
 		if err := os.Symlink("/dev/full", filepath.Join(directory, full)); err != nil {
 			t.Fatal(err)
 		}
 
-		fails(t, binary, "requests", directory, "adding a line to "+full)
+		fails(t, binary, "one request", directory, "adding a line to "+full)
 
-		if written := len(lines(t, directory, want.other)); written != want.lines {
-			t.Errorf("%s is full and %s has %d lines, want %d", full, want.other, written, want.lines)
+		if written := len(lines(t, directory, other)); written != 1 {
+			t.Errorf("%s is full and %s has %d lines, want 1", full, other, written)
 		}
 	}
 
 	fails(t, binary, "early request", t.TempDir(), "the time lies before 1970")
+
+	bothAreFull := t.TempDir()
+	for _, file := range []string{"metrics.jsonl", "traces.jsonl"} {
+		if err := os.Symlink("/dev/full", filepath.Join(bothAreFull, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fails(t, binary, "one request", bothAreFull, "adding a line to metrics.jsonl")
+	fails(t, binary, "one request", bothAreFull, "adding a line to traces.jsonl")
+}
+
+func eachCallBecomesAMeasurementAndASpan(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "calls", directory)
+
+	metrics, traces := lines(t, directory, "metrics.jsonl"), lines(t, directory, "traces.jsonl")
+
+	const method = "sample.v1.Stays/Find"
+
+	for i, want := range []struct {
+		span       string
+		attributes map[string]any
+	}{
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "OK"}},
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "NOT_FOUND"}},
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "INTERNAL", "error.type": "INTERNAL"}},
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "error.type": "_OTHER"}},
+		{"grpc", map[string]any{"operation": "unknown", "rpc.system.name": "grpc", "rpc.method": "_OTHER", "rpc.status_code": "UNIMPLEMENTED", "error.type": "UNIMPLEMENTED"}},
+	} {
+		if i >= len(metrics) || i >= len(traces) {
+			t.Fatalf("the program left %d measurements and %d spans", len(metrics), len(traces))
+		}
+
+		if got := metrics[i]; got["name"] != "rpc.server.call.duration" || got["unit"] != "s" || !reflect.DeepEqual(got["attributes"], want.attributes) {
+			t.Errorf("call %d has the measurement %v, want the attributes %v", i, got, want.attributes)
+		}
+
+		if got := traces[i]; got["name"] != want.span || !reflect.DeepEqual(got["attributes"], want.attributes) {
+			t.Errorf("call %d has the span %v, want the name %s and the attributes %v", i, got, want.span, want.attributes)
+		}
+	}
+}
+
+func onlyTheMessageThatOpensASessionBecomesASpan(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "messages", directory)
+
+	common := map[string]any{"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0"}
+	with := func(more map[string]any) map[string]any {
+		maps.Copy(more, common)
+
+		return more
+	}
+
+	wantedMetrics := []map[string]any{
+		with(map[string]any{"name": "udp.server.message.duration", "instrument": "histogram", "unit": "s", "value": 0.048, "attributes": map[string]any{"operation": "Hello"}}),
+		with(map[string]any{"name": "udp.server.message.duration", "instrument": "histogram", "unit": "s", "value": 0.048, "attributes": map[string]any{"operation": "unknown", "error.type": "_OTHER"}}),
+		with(map[string]any{"name": "udp.server.sessions", "instrument": "upDownCounter", "unit": "{session}", "value": -1.0, "attributes": map[string]any{}}),
+	}
+	wantedTraces := []map[string]any{with(map[string]any{
+		"name": "Hello", "durationMs": 48.0, "attributes": map[string]any{"operation": "Hello"},
+		"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
+	})}
+
+	if got := lines(t, directory, "metrics.jsonl"); !reflect.DeepEqual(got, wantedMetrics) {
+		t.Errorf("metrics.jsonl holds\n%v\nand not\n%v", got, wantedMetrics)
+	}
+
+	if got := lines(t, directory, "traces.jsonl"); !reflect.DeepEqual(got, wantedTraces) {
+		t.Errorf("traces.jsonl holds\n%v\nand not\n%v", got, wantedTraces)
+	}
 }
 
 func onlyTheOwnerReadsTheFiles(t *testing.T, binary string) {
@@ -484,10 +581,16 @@ func TestTheAdaptersOfEachLanguage(t *testing.T) {
 				"a time before 1970 is refused":          aTimeBefore1970IsRefused,
 				"an empty parent is left out":            anEmptyParentIsLeftOut,
 				"a request gives a metric and a span":    eachRequestBecomesAMeasurementAndASpan,
+				"the active requests are counted":        theActiveRequestsAreCounted,
 				"a failed record is an error":            aRequestThatCannotBeRecordedIsAnError,
 				"a directory that cannot exist is named": aDirectoryThatCannotExistIsNamed,
 			} {
 				t.Run(name, func(t *testing.T) { check(t, binary) })
+			}
+
+			if language == "rust" {
+				t.Run("a call gives a metric and a span", func(t *testing.T) { eachCallBecomesAMeasurementAndASpan(t, binary) })
+				t.Run("a message gives a metric, and a new session gives a span", func(t *testing.T) { onlyTheMessageThatOpensASessionBecomesASpan(t, binary) })
 			}
 		})
 	}

@@ -85,7 +85,7 @@ type spansToCollector struct {
 type onlySuccess struct{ http.RoundTripper }
 
 func NewCollector(ctx context.Context, config CollectorConfig) (Observability, error) {
-	base, err := url.Parse(config.URL)
+	base, err := url.Parse(config.Url)
 	if err != nil || base.Host == "" || base.Scheme != "http" && base.Scheme != "https" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return nil, errors.New("the url of the collector is not valid, write a url such as http://collector:4318 without a user, a password and a query")
 	}

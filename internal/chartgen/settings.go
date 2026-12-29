@@ -24,6 +24,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -52,9 +53,15 @@ func settingsOfTheContainer(binary configgen.Binary) []setting {
 
 	for _, key := range binary.Config {
 		ofAnotherCommand := (key.General || len(binary.Commands) > 0) && !slices.Contains(key.Commands, program.ServeCommand)
-		if !key.ConfigFile && !ofAnotherCommand {
-			settings = append(settings, setting{key})
+		if key.ConfigFile || ofAnotherCommand {
+			continue
 		}
+
+		if key.Name == program.ConfigKey(observability.Port) && key.Default == observability.Directory {
+			key.Default = observability.Collector
+		}
+
+		settings = append(settings, setting{key})
 	}
 
 	return settings

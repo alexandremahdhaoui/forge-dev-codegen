@@ -45,7 +45,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 
 	programtest.CheckLayers(t, root)
 
-	project := t.TempDir()
+	project, observability := t.TempDir(), t.TempDir()
 	entry := filepath.Join(project, "entry.yaml")
 	programtest.Write(t, project, "entry.yaml", "name: a\n")
 
@@ -54,7 +54,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 
 	program := func(token string, arguments ...string) *exec.Cmd {
 		command := exec.Command(builtBinary(root, "vault"), arguments...)
-		command.Env = []string{"HOME=" + project, "VAULT_VAULT_REMOTE_TOKEN=" + token, "VAULT_REST_ADDR=127.0.0.1:0", "VAULT_HEALTH_ADDR=127.0.0.1:0"}
+		command.Env = []string{"HOME=" + project, "VAULT_VAULT_REMOTE_TOKEN=" + token, "VAULT_REST_ADDR=127.0.0.1:0", "VAULT_HEALTH_ADDR=127.0.0.1:0", "VAULT_OBSERVABILITY_DIRECTORY_PATH=" + observability}
 
 		return command
 	}

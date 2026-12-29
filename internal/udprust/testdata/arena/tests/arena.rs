@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,7 +11,7 @@ use arena::adapter::entry_verifier_secret::{EntryVerifierSecret, EntryVerifierSe
 use arena::controller::{
     ControllerError, GameController, SessionController, SessionControllerPorts, SessionControllerWithPorts,
 };
-use arena::driver::udp::{UdpDriver, UdpDriverConfig, UdpDriverError};
+use arena::driver::udp::{UdpDriverConfig, UdpDriverError};
 use arena::port::arena_client::{ArenaClient, ArenaClientError};
 use arena::types::arena_messages::{Hello, Measures as MeasuresMessage, Move as MoveMessage, Nothing, Place as PlaceMessage};
 use arena::types::count::Count;
@@ -162,6 +164,7 @@ fn sessions() -> Arc<dyn SessionController> {
 struct Server {
     address: String,
     game: Arc<Game>,
+    recorded: Arc<common::Recorded>,
 }
 
 impl Server {
@@ -176,14 +179,15 @@ impl Server {
             max_sessions,
             ..UdpDriverConfig::default()
         };
-        let mut driver = UdpDriver::new(config, game.clone(), sessions);
+        let recorded = Arc::new(common::Recorded::default());
+        let mut driver = common::driver(config, game.clone(), sessions, recorded.clone());
         driver.bind().await.unwrap();
 
         let address = format!("127.0.0.1:{}", driver.local_port().unwrap());
 
         tokio::spawn(async move { driver.serve().await.unwrap() });
 
-        Self { address, game }
+        Self { address, game, recorded }
     }
 
     async fn peer(&self) -> Peer {
@@ -394,6 +398,15 @@ async fn a_session_opens_only_after_the_controller_accepts_the_hello() {
     peer.enter(ADA).await;
 
     assert_eq!(peer.answers_to(&measure_with(1)).await, [measure_with(1)]);
+
+    let messages = server.recorded.messages.lock().unwrap();
+    let recorded: Vec<_> = messages
+        .iter()
+        .map(|message| (message.operation, message.is_failed, message.opened_trace.is_some()))
+        .collect();
+
+    assert_eq!(recorded, [(Some("Hello"), true, true), (Some("Hello"), false, true), (Some("Measure"), false, false)]);
+    assert_eq!(*server.recorded.sessions.lock().unwrap(), [1]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -561,7 +574,7 @@ async fn a_driver_without_a_place_for_a_session_does_not_start() {
         max_sessions: 0,
         ..UdpDriverConfig::default()
     };
-    let mut driver = UdpDriver::new(config, game, sessions);
+    let mut driver = common::driver(config, game, sessions, Arc::default());
 
     assert!(matches!(driver.local_port(), Err(UdpDriverError::NotBound { .. })));
     assert!(matches!(driver.bind().await, Err(UdpDriverError::MaxSessions { max_sessions: 0 })));
@@ -573,7 +586,7 @@ async fn an_address_that_cannot_be_read_is_never_shown() {
         addr: "typed-secret".to_string(),
         ..UdpDriverConfig::default()
     };
-    let mut driver = UdpDriver::new(config, Arc::new(Game::default()), sessions());
+    let mut driver = common::driver(config, Arc::new(Game::default()), sessions(), Arc::default());
 
     assert_eq!(
         driver.bind().await.unwrap_err().to_string(),

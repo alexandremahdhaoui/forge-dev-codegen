@@ -1090,6 +1090,9 @@ storage:
 ports:
   IdentityClient:
     timeLimit: 5s
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -1154,6 +1157,130 @@ A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the
 setting. A setting with `x-env` keeps the name in `x-env`.
 
+## Metrics and traces
+
+A program with a server of `rest-rust`, `rest-go`, `grpc-rust-tonic` or `udp-rust`
+records metrics and traces of its requests. A trace is the path of one request through
+several programs. A span is the part of a trace in one program. No key switches the
+recording off.
+
+The generator adds the port `Observability` to such a program, and `wiring.yaml`
+picks its adapter:
+
+```yaml
+ports:
+  Observability:
+    default: observability_directory
+    timeLimit: 5s
+```
+
+| Adapter | Writes to | Setting |
+|---|---|---|
+| `observability_directory` | the files `metrics.jsonl` and `traces.jsonl` | `observability_directory_path`, the directory of the files. The default is `observability` |
+| `observability_collector` | the OpenTelemetry collector over OTLP and HTTP | `observability_collector_url`, such as `http://collector:4318`. The setting is required and has no default |
+
+With `default: observability_directory` a server starts without any setting for
+metrics. The server creates the directory `observability` below the directory where
+the server starts. The start fails with an error when the server cannot create this
+directory, for example when a service starts in `/`. On Unix only the user of the
+server can read a directory and files that the server created.
+
+Both files grow with each request, and no part of the program deletes or shortens
+them:
+
+| File | One request to a REST server adds |
+|---|---|
+| `observability/metrics.jsonl` | three lines with about 820 bytes in total |
+| `observability/traces.jsonl` | one line with about 330 bytes |
+
+One million requests therefore need about 1.2 GB. Stop the server before you delete
+the files, because a running server keeps writing into a deleted file and the space
+stays in use. A server with many requests needs a collector. These variables send
+everything to the collector and write no file:
+
+```sh
+HELLO_OBSERVABILITY=observability_collector
+HELLO_OBSERVABILITY_COLLECTOR_URL=http://collector:4318
+```
+
+The generated `values.yaml` of `chart-gen` names `observability_collector`, because
+the files of a container are lost with the container. Helm refuses a release without
+`observability_collector_url`.
+
+| Metric | Type | Attributes |
+|---|---|---|
+| `http.server.request.duration` | histogram in seconds | `operation`, `http.request.method`, `url.scheme`, `http.route`, `http.response.status_code`, `error.type` |
+| `http.server.active_requests` | counter that goes up and down | `operation`, `http.request.method`, `url.scheme` |
+| `rpc.server.call.duration` | histogram in seconds | `operation`, `rpc.system.name`, `rpc.method`, `rpc.status_code`, `error.type` |
+| `udp.server.message.duration` | histogram in seconds | `operation`, `error.type` |
+| `udp.server.sessions` | counter that goes up and down | none |
+
+`operation` is the `operationId` of the OpenAPI document or the name of the rpc in the
+proto document. A request without an operation has the operation `unknown` and no
+`http.route`. The span of a request has the attributes of its histogram. No attribute
+contains a path, a query, a header or a body of a request.
+
+The generator also writes `zz_generated.measurements.yaml`, the list of all metrics
+that the program sends. The list has the format of
+[weaver](https://github.com/open-telemetry/weaver), a tool of OpenTelemetry. weaver
+compares the data of a running program with the list, and names each metric and each
+attribute that the list does not contain. A part of the list for a UDP server:
+
+```yaml
+groups:
+  - id: metric.udp.server.message.duration
+    type: metric
+    metric_name: udp.server.message.duration
+    instrument: histogram
+    unit: s
+    stability: development
+    brief: The time that the server needs for one UDP message
+    attributes:
+      - ref: operation
+        requirement_level: required
+      - ref: error.type
+        requirement_level:
+          conditionally_required: the server cannot read the message, or its method fails
+```
+
+`error.type` exists for these requests:
+
+| Server | Requests with `error.type` |
+|---|---|
+| REST | a status from 500, and a request that ended without an answer |
+| gRPC | the codes `UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and `DATA_LOSS`, and a call that ended without an answer |
+| UDP | a message that the driver cannot read, and a message whose method fails |
+
+A UDP server records a span only for the message that opens a session, because players
+can send thousands of messages in a second. A client that runs inside of another message
+still sends `traceparent`, so the trace of the next server names a parent span that
+nobody recorded.
+
+The duration of a request ends when its answer begins. An event stream stays in
+`http.server.active_requests` until the stream ends.
+
+A collector that does not answer never delays a request and never makes a request
+fail. The program prints a log line for all metrics and spans that it loses. A
+program that stops waits at most `timeLimit` for the collector, and at most 5 seconds
+of this time for its last metrics.
+
+A Rust program needs these crates in `Cargo.toml`, and the generator refuses a
+missing crate by name:
+
+```toml
+[features]
+layer-adapter = [
+  "dep:opentelemetry",
+  "dep:opentelemetry-proto",
+  "dep:opentelemetry_sdk",
+  "dep:prost",
+  "dep:reqwest",
+]
+```
+
+The crate `reqwest` needs the feature `blocking`. The guide of hexagonal-go lists the
+libraries of a Go program.
+
 ## Fixed numbers
 
 `timeLimit` and `openRequests` are the numbers that you choose. The programs also
@@ -1196,6 +1323,7 @@ stderr.
 | 60 seconds and 5 seconds | metrics and spans | the program sends metrics and spans to the collector after these times | nothing is dropped, no log line |
 | 5 seconds | metrics at the end of a program | a program that stops waits at most this time for its last metrics, and then drops them. A shorter `timeLimit` of the collector ends the wait earlier | one line |
 | 2048 spans | spans | the program drops more spans that wait for the collector | one line |
+| 2000 combinations | metrics | the program counts a request without its attributes when its metric already has this number of different combinations of attributes | one line each time the program sends its metrics |
 | 25 seconds and 2 seconds | tools of another program | a call fails after 25 seconds. A program that does not end after 2 more seconds is killed | the caller gets the error `TooSlow` |
 | 10,000,000 bytes | tools of another program and `readProgramOutput` | a larger answer or output is refused | the caller gets an error with this number |
 | 10 seconds | `readProgramOutput` | the program is stopped after this time | the caller gets an error with this time |

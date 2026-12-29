@@ -31,6 +31,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
@@ -42,7 +43,7 @@ const (
 
 var (
 	listening = regexp.MustCompile(`^LISTENING (\d+)\n$`)
-	trace     = regexp.MustCompile(`^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$`)
+	requestID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
 type program struct {
@@ -55,10 +56,19 @@ type program struct {
 	stderr   string
 	env      []string
 	process  *os.Process
+
+	observability string
+	measurements  string
 }
 
-func settings(more ...string) []string {
-	return append([]string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}, more...)
+func (p *program) command(t *testing.T, more ...string) *exec.Cmd {
+	t.Helper()
+
+	settings := []string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}
+	command := exec.Command(p.bin, append(settings, more...)...)
+	command.Dir = t.TempDir()
+
+	return command
 }
 
 func (p *program) start(t *testing.T, more ...string) {
@@ -66,7 +76,8 @@ func (p *program) start(t *testing.T, more ...string) {
 
 	p.health = programtest.FreeAddress(t)
 
-	command := exec.Command(p.bin, settings(more...)...)
+	command := p.command(t, more...)
+	p.observability = filepath.Join(command.Dir, "observability")
 	command.Env = append([]string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}, p.env...)
 
 	p.stderr = filepath.Join(t.TempDir(), "stderr")
@@ -122,6 +133,9 @@ func buildGo(t *testing.T) *program {
 		t.Errorf("the layers of the program: %v and the error %v", findings, err)
 	}
 
+	programtest.Write(t, root, "internal/util/requestids/request_ids_test.go", requestIDsTest)
+	goprogramtest.Go(t, root, "test", "./internal/util/requestids")
+
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
 
@@ -130,7 +144,9 @@ func buildGo(t *testing.T) *program {
 	built := t.TempDir()
 	goprogramtest.Go(t, root, "build", "-race", "-o", built, "./cmd/players", "./cmd/probe")
 
-	return &program{language: "Go", bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe")}
+	measurements := programtest.Read(t, root, observability.CatalogFile)
+
+	return &program{language: "Go", bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe"), measurements: measurements}
 }
 
 func buildRust(t *testing.T) *program {
@@ -149,7 +165,9 @@ func buildRust(t *testing.T) *program {
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
 
-	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe")}
+	measurements := programtest.Read(t, root, observability.CatalogFile)
+
+	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe"), measurements: measurements}
 }
 
 func send(t *testing.T, address, raw string) string {
@@ -182,24 +200,11 @@ func send(t *testing.T, address, raw string) string {
 
 	shown := fmt.Sprintf("%d %q", response.StatusCode, body)
 
-	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control"} {
+	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control", "Traceparent"} {
 		shown += fmt.Sprintf(" %s=%q", name, response.Header.Get(name))
 	}
 
-	return shown + " " + formOfATrace(response.Header.Get("Traceparent"))
-}
-
-func formOfATrace(sent string) string {
-	parts := trace.FindStringSubmatch(sent)
-
-	switch {
-	case parts == nil:
-		return fmt.Sprintf("the trace %q has a wrong form", sent)
-	case parts[1] == sentTrace:
-		return "the trace " + parts[1] + " with " + parts[2]
-	default:
-		return "a new trace with " + parts[2]
-	}
+	return fmt.Sprintf("%s requestId=%t", shown, requestID.MatchString(response.Header.Get("X-Request-Id")))
 }
 
 func shorten(text string) string {
@@ -317,6 +322,11 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		}
 	})
 
+	t.Run("the trace of a client", func(t *testing.T) { checkTheTraceOfAClient(t, inGo, inRust) })
+	t.Run("the data for the collector", func(t *testing.T) { checkTheSentData(t, inGo, inRust) })
+	t.Run("the list of measurements", func(t *testing.T) { checkTheMeasurements(t, inGo, inRust) })
+	t.Run("a collector that never answers", func(t *testing.T) { checkAServerWithASilentCollector(t, inGo, inRust) })
+	t.Run("the files of a server without an address", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
 	t.Run("the form of every error", func(t *testing.T) { checkTheFormOfEveryError(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })

@@ -53,3 +53,9 @@ type Request struct {
 	SpanID       string
 	ParentSpanID string
 }
+
+type ActiveRequest struct {
+	Time      time.Time
+	Operation string
+	Method    string
+}

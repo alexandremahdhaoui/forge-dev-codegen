@@ -25,6 +25,8 @@ pub mod zz_generated_memo_memory;
 pub mod zz_generated_memo_sqlite;
 pub mod zz_generated_memo_store_injected;
 pub mod zz_generated_memory;
+pub mod zz_generated_observability_collector;
+pub mod zz_generated_observability_directory;
 pub mod zz_generated_read_file;
 pub mod zz_generated_run_files;
 pub mod zz_generated_run_journal;
@@ -45,6 +47,10 @@ pub use zz_generated_memo_sqlite as memo_sqlite;
 pub use zz_generated_memo_store_injected as memo_store_injected;
 
 pub use zz_generated_memory as memory;
+
+pub use zz_generated_observability_collector as observability_collector;
+
+pub use zz_generated_observability_directory as observability_directory;
 
 pub use zz_generated_read_file as read_file;
 

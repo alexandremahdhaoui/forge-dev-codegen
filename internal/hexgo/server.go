@@ -21,10 +21,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -40,6 +39,7 @@ type mainServer struct {
 	Controllers   []mainController
 	Drivers       []mainDriver
 	HealthSources string
+	Traces        bool
 	Injection     *mainInjection
 }
 
@@ -114,6 +114,17 @@ func (w *writer) addHealthChecks() error {
 	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")})
 }
 
+func (w *writer) addRequestIDs() error {
+	hasClient := slices.ContainsFunc(w.ports, func(p cellmanifest.Port) bool { return len(p.Rpcs) > 0 })
+	if !w.traces() && !hasClient {
+		return nil
+	}
+
+	names := map[string]string{"Header": header, "TraceHeader": wire.TraceHeader, "RequestIDHeader": wire.RequestIDHeader}
+
+	return w.render(path.Join("internal/util/requestids", filePrefix+"request_ids.go"), "request_ids.go.tmpl", names)
+}
+
 func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[string]bool) (*mainServer, error) {
 	server := p.Server()
 	keys := server.Loader.Fields()
@@ -122,7 +133,7 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 		return nil, err
 	}
 
-	s := &mainServer{Name: program.ServeCommand, About: server.About, Flags: server.Flags, HealthSources: p.HealthSources(), Secrets: secretsOf(keys)}
+	s := &mainServer{Name: program.ServeCommand, About: server.About, Flags: server.Flags, HealthSources: p.HealthSources(), Secrets: secretsOf(keys), Traces: w.traces()}
 
 	s.Loader = "Load" + goname.Exported(w.binary) + "Config"
 	if tool.Name != "" {
@@ -134,8 +145,6 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 	for _, port := range p.Ports {
 		s.Ports = append(s.Ports, w.mainPortOf(port, imports))
 	}
-
-	called := []string{}
 
 	for i, driver := range p.Drivers {
 		place := strings.TrimPrefix(driver.Module, "driver::")
@@ -157,20 +166,14 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 		}
 
 		for _, trait := range driver.Controllers {
-			name := strings.TrimSuffix(trait, "Controller")
-			s.Drivers[i].Controllers = append(s.Drivers[i].Controllers, controllerVar(name))
-			called = append(called, name)
+			s.Drivers[i].Controllers = append(s.Drivers[i].Controllers, controllerVar(strings.TrimSuffix(trait, "Controller")))
 		}
 	}
 
-	login := controllers.Controller{Name: controllers.Authentication, Ports: []string{crateports.TicketVerifierPort}}
-
-	for _, declared := range append([]controllers.Controller{login}, w.spec.Controllers...) {
-		if slices.Contains(called, declared.Name) {
-			c := w.mainControllerOf(declared, tool, imports)
-			w.importRunsOf(c, imports)
-			s.Controllers = append(s.Controllers, c)
-		}
+	for _, planned := range p.Controllers {
+		c := w.mainControllerOf(planned.Controller, tool, imports)
+		w.importRunsOf(c, imports)
+		s.Controllers = append(s.Controllers, c)
 	}
 
 	imports[w.packageOf(healthPlace)], imports[w.packageOf("internal/util/texts")] = true, true
