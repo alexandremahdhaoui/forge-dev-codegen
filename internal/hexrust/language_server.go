@@ -109,7 +109,15 @@ var _ = template.Must(templates.Parse(`
         )),
     ));
 
-    let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }}{{ if .Input }}, {{ .Input }}{{ end }});
+    let driver = {{ .Crate }}::{{ .Server }}::new({{ .Crate }}::{{ .Server }}Parts {
+        language_controller,
+{{- range .Controllers }}
+        {{ .Var }},
+{{- end }}
+{{- if .Input }}
+        parameters: {{ .Input }},
+{{- end }}
+    });
 {{ if .Lints }}
     let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
     if !project.is_dir() {

@@ -9,7 +9,7 @@ use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
 use players::controller::{
     PlayerControllerPorts, PlayerControllerWithPorts, SlipControllerPorts, SlipControllerWithPorts,
 };
-use players::driver::players::{HttpDriver, HttpDriverConfig};
+use players::driver::players::{HttpDriver, HttpDriverConfig, HttpDriverParts};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 async fn driver() -> (HttpDriver, String) {
@@ -24,7 +24,14 @@ async fn driver() -> (HttpDriver, String) {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let mut driver = HttpDriver::new(config, common::random_number, common::now, players, slips, Arc::new(common::NothingRecorded));
+    let mut driver = HttpDriver::new(HttpDriverParts {
+        config,
+        random_number: common::random_number,
+        now: common::now,
+        player_controller: players,
+        slip_controller: slips,
+        observability_controller: Arc::new(common::NothingRecorded),
+    });
     driver.bind().await.unwrap();
 
     let address = format!("127.0.0.1:{}", driver.local_port().unwrap());

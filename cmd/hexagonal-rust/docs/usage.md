@@ -1515,6 +1515,12 @@ answer is sent, so a client that reads a large answer slowly also gives a line. 
 line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
+Main builds each driver with one struct, also a driver written by hand. For the driver
+`LineDriver` main calls `LineDriver::new(LineDriverParts { .. })`. The struct
+`LineDriverParts` holds the configuration in `config` and one field for each
+controller, such as `note_controller`. A driver with the key `metrics` in its cell
+manifest also gets the fields `random_number` and `now`.
+
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
 names a driver, and when a command builds a store, a client or a port with a name.
 The generator refuses a `Cargo.toml` that misses a crate of main.

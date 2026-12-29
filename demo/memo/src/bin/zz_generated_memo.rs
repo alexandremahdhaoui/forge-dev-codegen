@@ -640,16 +640,16 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_rest {
-        let mut rest_driver = memo::driver::rest::HttpDriver::new(
-            memo::driver::rest::HttpDriverConfig {
+        let mut rest_driver = memo::driver::rest::HttpDriver::new(memo::driver::rest::HttpDriverParts {
+            config: memo::driver::rest::HttpDriverConfig {
                 addr: config.rest_addr.clone(),
                 open_requests: u32::try_from(config.rest_open_requests).ok().filter(|limit| *limit > 0).context("reading the parameter rest_open_requests: the number is not from 1 to 4294967295")?,
             },
             random_number,
             now,
-            memo_controller.clone(),
-            observability_controller.clone(),
-        );
+            memo_controller: memo_controller.clone(),
+            observability_controller: observability_controller.clone(),
+        });
 
         rest_driver
             .bind()

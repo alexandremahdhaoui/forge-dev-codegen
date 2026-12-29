@@ -166,24 +166,26 @@ pub struct LspDriver {
     calls: Arc<Calls>,
 }
 
-impl LspDriver {
-    pub fn new(
-        language_controller: Arc<dyn LanguageController>,
+pub struct LspDriverParts {
+    pub language_controller: Arc<dyn LanguageController>,
 {{- range .Controllers }}
-        {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+    pub {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
 {{- if .Parameters }}
-        parameters: Parameters,
+    pub parameters: Parameters,
 {{- end }}
-    ) -> Self {
+}
+
+impl LspDriver {
+    pub fn new(parts: LspDriverParts) -> Self {
         Self {
-            language_controller,
+            language_controller: parts.language_controller,
             calls: Arc::new(Calls {
 {{- range .Controllers }}
-                {{ .Ident }},
+                {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
 {{- if .Parameters }}
-                parameters,
+                parameters: parts.parameters,
 {{- end }}
             }),
         }

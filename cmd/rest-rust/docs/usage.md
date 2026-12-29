@@ -56,17 +56,27 @@ four files into the cell.
 
 | File | Holds |
 |---|---|
-| `mod.rs` | `HttpDriver`, `HttpDriverConfig`, the router and one handler for each operation |
+| `mod.rs` | `HttpDriver`, `HttpDriverParts`, `HttpDriverConfig`, the router and one handler for each operation |
 | `zz_generated_connection.rs` | the connection that stays open until the method has ended |
 | `zz_generated_wire.rs` | one struct for each schema and the conversions to the types of the program |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
-`new` takes `HttpDriverConfig`, a function that returns a random number, a function
-that reads the clock, the controllers and the `ObservabilityController`. The list
-`metrics` in the cell manifest tells main that `new` takes the two functions and
-this controller. The random number creates the ids of a request, and the clock
-measures its duration. The guide of hexagonal-rust describes the metrics and traces
-under `Metrics and traces`. `bind` opens the listener on
+`new` takes the struct `HttpDriverParts` with these fields:
+
+| Field | Content |
+|---|---|
+| `config` | `HttpDriverConfig` |
+| `random_number` | a function that returns a random number |
+| `now` | a function that reads the clock |
+| one field for each controller, such as `note_controller` | the controller |
+| `observability_controller` | the controller that records the metrics and traces |
+
+The list `metrics` in the cell manifest tells main that the struct has the two
+functions and the `ObservabilityController`. The random number creates the ids of a
+request, and the clock measures its duration. The guide of hexagonal-rust describes
+the metrics and traces under `Metrics and traces`.
+
+`bind` opens the listener on
 `config.addr`. `local_port` returns the port of the listener. `announce` prints
 `LISTENING <port>`. `serve` runs until the server stops. hexagonal-rust writes
 the main that calls these functions.

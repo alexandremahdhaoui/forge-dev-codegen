@@ -316,8 +316,8 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledKey }} {
-        let mut {{ .Var }} = {{ .Type }}::new(
-            {{ .ConfigType }} {
+        let mut {{ .Var }} = {{ .Type }}::new({{ .Type }}Parts {
+            config: {{ .ConfigType }} {
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
 {{- end }}
@@ -327,9 +327,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
             now,
 {{- end }}
 {{- range .Controllers }}
-            {{ . }}.clone(),
+            {{ . }}: {{ . }}.clone(),
 {{- end }}
-        );
+        });
 
         {{ .Var }}
             .bind()

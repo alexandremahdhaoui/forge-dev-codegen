@@ -173,8 +173,9 @@ action does nothing.
 
 ## Driver
 
-`TuiDriver::new` takes the configuration and one controller for each trait,
-sorted by the name of the trait. The configuration key `tick_ms` changes the
+`TuiDriver::new` takes the struct `TuiDriverParts`. The struct holds the
+configuration in `config` and one field for each controller, such as
+`board_controller`. The configuration key `tick_ms` changes the
 time of the tick.
 
 The terminal needs `width` columns and `height` plus 3 lines, because the

@@ -59,7 +59,7 @@ func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *
 	for _, want := range []string{
 		`"lsp" => run_lsp(arguments),`,
 		"menu::config::MenuLspConfig::load(arguments)",
-		"menu::driver::lsp::LspDriver::new(language_controller, menu_controller)",
+		"menu::driver::lsp::LspDriver::new(menu::driver::lsp::LspDriverParts {\n        language_controller,\n        menu_controller,\n    })",
 		`"lint" => run_lint(arguments),`,
 		"menu::config::MenuLintConfig::load(arguments)",
 		`value: "PROJECT_DIR",`,
