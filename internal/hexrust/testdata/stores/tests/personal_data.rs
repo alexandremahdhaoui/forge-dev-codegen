@@ -122,29 +122,26 @@ fn the_printed_form_of_a_cursor_hides_the_order_value() {
 }
 
 #[test]
-fn the_audit_table_holds_a_row_without_its_personal_data() {
-    let (store, other) = sqlite_store("personal_audit");
+fn an_event_in_the_outbox_names_the_fields_with_personal_data_and_holds_no_value() {
+    let (store, other) = sqlite_store("personal_outbox");
 
-    store.put(visitor("visitor-1")).unwrap();
     store.put(visitor("visitor-1")).unwrap();
     store.delete("visitor-1").unwrap();
 
-    let mut statement = other.prepare("SELECT op, before, after FROM audit ORDER BY rowid").unwrap();
-    let audited: Vec<(String, Option<String>, Option<String>)> = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    let mut statement = other
+        .prepare("SELECT json_remove(event, '$.time') FROM outbox ORDER BY rowid")
+        .unwrap();
+    let waiting: Vec<String> = statement
+        .query_map([], |row| row.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
 
-    let kept = Some(r#"{"address":{"city":"Lyon"},"id":"visitor-1","nights":3}"#.to_string());
-
     assert_eq!(
-        audited,
-        [
-            ("put".to_string(), None, kept.clone()),
-            ("put".to_string(), kept.clone(), kept.clone()),
-            ("delete".to_string(), kept, None),
-        ]
+        waiting,
+        ["created", "deleted"].map(|change| format!(
+            r#"{{"object":"Visitor","objectId":"visitor-1","change":"{change}","changedFields":["address","arrivedAt","diet","earlierAddresses","email","id","nights"]}}"#
+        ))
     );
 }
 

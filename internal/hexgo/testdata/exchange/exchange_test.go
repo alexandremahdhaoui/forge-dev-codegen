@@ -265,7 +265,7 @@ func TestEveryTableAsText(t *testing.T) {
 		"SELECT quote(id) || quote(body) FROM pass ORDER BY id",
 		"SELECT quote(id) || quote(body) FROM chat_line ORDER BY id",
 		`SELECT quote("accountId") || quote(body) FROM profile ORDER BY "accountId"`,
-		`SELECT table_name || ' ' || quote("key") || ' ' || op || ' ' || quote(before) || ' ' || quote(after) || ' ' || (at GLOB '????-??-?? ??:??:??') FROM audit ORDER BY rowid`,
+		"SELECT json_remove(event, '$.time') FROM outbox ORDER BY rowid",
 	} {
 		rows := must[*sql.Rows](t)(database.Query(query))
 

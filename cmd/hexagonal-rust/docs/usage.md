@@ -280,7 +280,7 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `audit` in a new file. When
+The program creates the tables, the indexes and the table `outbox` in a new file. When
 an existing file lacks a table of the domain, the program creates the table and writes
 one line to stderr:
 
@@ -294,6 +294,31 @@ names the store and the index. The generated program changes no row on its own. 
 test starts with rows through testenv-sqlite.
 
 Several domains and several programs can write to the same sqlite file.
+
+Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
+table `outbox` in the same transaction. The event says which fields changed and
+never holds a value of a field, except the key of the row:
+
+```json
+{"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}
+```
+
+`action` is the method of the controller that made the change. `userId` is the `id`
+of the `Subject`, and only a method with `subject: true` has one. An event has no
+`action` when code outside of a controller method calls the store.
+
+`objectId` is the key of the row in plain text. Use a UUID as the key when a row
+belongs to a person, and never a name or an email address. The generator refuses a
+key with `personalData: true`. A key without this mark is not checked.
+
+`change` is `created`, `updated` or `deleted`. A write that changes no field adds
+no event. No program sends or deletes the events yet, so the table grows. A file of
+an older version keeps its table `audit` with the complete old rows. An operator
+deletes that table by hand:
+
+```sh
+sqlite3 hotel.db "PRAGMA secure_delete = ON; DROP TABLE audit; VACUUM;"
+```
 
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
@@ -310,7 +335,7 @@ domain. When each store has its own file, start the new program once with the pa
 a new file, stop the program, and copy the rows of each old file:
 
 ```sh
-sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay; INSERT INTO main.audit SELECT * FROM old.audit;"
+sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay;"
 ```
 
 A changed or deleted row gets overwritten with zeros in the file, because the
@@ -319,7 +344,7 @@ Copies of deleted text can still stay in five cases:
 
 | Place | Reason | What removes the text |
 |---|---|---|
-| the table `audit` | each change writes the old row and the new row into the table, with every field that has no `personalData: true` | mark the field with `personalData: true`, so that new rows of `audit` miss the field. An operator must delete the older rows of `audit` and run `VACUUM` afterwards |
+| the table `audit` of an older version | an older version of the program wrote the old row and the new row of each change into this table | an operator deletes the table and runs `VACUUM` afterwards |
 | a database file from before this setting | a program without this setting deleted the text and did not overwrite it, for example an older version of your program or another program. The adapter never overwrites this old text later | run `VACUUM` once, for example `sqlite3 hotel.db VACUUM` while the program does not run |
 | every database file | SQLite moves rows between pages when a table grows or shrinks, and leaves old copies in the unused part of a page. A measurement found 1 of 840 changed or deleted texts in tables with 60 rows, and 30 of 8400 in tables with 600 rows | `VACUUM`, which writes the whole file again |
 | the file with the ending `-wal` | another program switched the file to the journal mode WAL. At the start, the adapter switches the file back and writes one line to stderr. When another program has the file open, the file stays in WAL, and the line says so | the next start of the program while no other program has the file open |
@@ -523,7 +548,7 @@ in its `Debug` text, and an error of the store never shows the text.
 
 A row whose secret is not a digest is never found, so an old database opens and
 every old ticket is unknown. The old rows and their plain texts stay in the file
-and in the table `audit` until an operator deletes them. An old row still holds
+and in the old table `audit` until an operator deletes them. An old row still holds
 its other values in a unique index, so a `put` with the same values and another
 key answers `Duplicate`. An operator stops the program and then deletes the old
 rows, or deletes the file and the files with the endings `-wal` and `-shm`.
@@ -536,7 +561,7 @@ a field that no lookup reads.
 Personal data is information about a person, such as a name, an email address or a
 street. `personalData: true` marks a field with personal data. The generated code
 then leaves the value of the field out of the errors of a store, which a server
-writes into its log, and out of the table `audit`.
+writes into its log.
 
 ```yaml
 types:
@@ -555,12 +580,11 @@ types:
 | the `Debug` text of a message of a client | the value, because the API document has no mark for personal data. Never print such a message |
 | an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
 | an error for a saved row that does not fit its type | no part of the row |
-| the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
+| the table `outbox` | the name of the changed field and never its value |
 | the answer of a command | the value, because the person at the terminal asked for the answer |
 
 The store itself still keeps the value, and a controller, a client and a subscriber
-of an event still read the value. The table `audit` keeps the old rows that a
-program wrote before the field had the mark, so delete these rows yourself.
+of an event still read the value.
 
 A field of an event needs `personalData: true` when the field of the row has the mark.
 

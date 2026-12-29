@@ -15,7 +15,6 @@
 package contractadapter_test
 
 import (
-	"database/sql"
 	"errors"
 	"testing"
 
@@ -71,42 +70,35 @@ func TestBothStoresRefuseToDeleteAKeyThatHoldsNoRow(t *testing.T) {
 	})
 }
 
-func TestTheSqliteStoreWritesOneAuditRowForEachChange(t *testing.T) {
+func TestEachChangeWaitsInTheOutboxWithTheNamesOfTheChangedFields(t *testing.T) {
 	path := freePath(t)
 	store := profilesAt(t, path)
 
 	done(t, store.Put(t.Context(), kayOne))
+	done(t, store.Put(t.Context(), kayOne))
 	done(t, store.Put(t.Context(), storestypes.Profile{AccountId: "account-1", Alias: "kay", Tag: "0002"}))
 	done(t, store.Delete(t.Context(), "account-1"))
 
-	rows, err := otherProgram(t, path).Query("SELECT table_name, key, op, before, after FROM audit ORDER BY rowid")
+	rows, err := otherProgram(t, path).Query("SELECT json_remove(event, '$.time') FROM outbox ORDER BY rowid")
 	done(t, err)
 
 	defer func() { _ = rows.Close() }()
 
-	type entry struct {
-		table, key, op string
-		before, after  sql.NullString
-	}
-
-	got := []entry{}
+	got := []string{}
 
 	for rows.Next() {
-		var one entry
+		var event string
 
-		done(t, rows.Scan(&one.table, &one.key, &one.op, &one.before, &one.after))
-		got = append(got, one)
+		done(t, rows.Scan(&event))
+		got = append(got, event)
 	}
 
 	done(t, rows.Err())
 
-	text := func(value string) sql.NullString { return sql.NullString{String: value, Valid: true} }
-	first, second := text(`{"accountId":"account-1","alias":"kay","tag":"0001"}`), text(`{"accountId":"account-1","alias":"kay","tag":"0002"}`)
-
-	same(t, got, []entry{
-		{"profile", "account-1", "put", sql.NullString{}, first},
-		{"profile", "account-1", "put", first, second},
-		{"profile", "account-1", "delete", second, sql.NullString{}},
+	same(t, got, []string{
+		`{"object":"Profile","objectId":"account-1","change":"created","changedFields":["accountId","alias","tag"]}`,
+		`{"object":"Profile","objectId":"account-1","change":"updated","changedFields":["tag"]}`,
+		`{"object":"Profile","objectId":"account-1","change":"deleted","changedFields":["accountId","alias","tag"]}`,
 	})
 }
 

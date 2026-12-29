@@ -58,6 +58,8 @@ pub struct Transaction {
     events: Mutex<Vec<Event>>,
     only_reads: bool,
     is_preview: bool,
+    action: Option<&'static str>,
+    user_id: Option<String>,
 }
 
 impl Transaction {
@@ -66,6 +68,22 @@ impl Transaction {
             is_preview: true,
             ..Self::default()
         }
+    }
+
+    pub fn by(self, action: &'static str, user_id: Option<&str>) -> Self {
+        Self {
+            action: Some(action),
+            user_id: user_id.map(str::to_string),
+            ..self
+        }
+    }
+
+    pub fn action(&self) -> Option<&'static str> {
+        self.action
+    }
+
+    pub fn user_id(&self) -> Option<&str> {
+        self.user_id.as_deref()
     }
 
     pub fn read_only() -> Self {

@@ -165,7 +165,7 @@ func noEvent(t *testing.T, events <-chan storestypes.Stay) {
 }
 
 func inTransaction(work func(transaction *storeadapter.Transaction) error) error {
-	_, err := storeadapter.InTransaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
+	_, err := storeadapter.InTransaction(storeadapter.Origin{}, func(transaction *storeadapter.Transaction) (struct{}, error) {
 		return struct{}{}, work(transaction)
 	})
 
@@ -365,11 +365,11 @@ func TestAWriteThatFailsHalfwayLeavesNoRowWhenTheMethodIgnoresTheError(t *testin
 	path, databases := freePath(t), storeadapter.NewSqliteDatabases()
 	guests := guestsAt(t, path, databases)
 	database := must[*storeadapter.SqliteDatabase](t)(databases.Open(t.Context(), path, ""))
-	done(t, database.Create(t.Context(), "guest", "DROP TABLE audit"))
+	done(t, database.Create(t.Context(), "guest", "DROP TABLE outbox"))
 
 	done(t, inTransaction(func(transaction *storeadapter.Transaction) error {
 		err := guests.InTransaction(transaction).Put(t.Context(), storestypes.Guest{Id: "ada", Name: "Ada"})
-		fails(t, err, "no such table: audit")
+		fails(t, err, "no such table: outbox")
 
 		return nil
 	}))
@@ -622,4 +622,43 @@ func TestTwoRequestsOfOneProgramNeverBothGetTheLastRoom(t *testing.T) {
 func TestTwoProgramsWithOneSqliteFileNeverBothGiveAwayTheLastRoom(t *testing.T) {
 	path := freePath(t)
 	twoPeopleWantTheLastRoom(t, hotelInSqlite(t, path), hotelInSqlite(t, path))
+}
+
+func waitingEvents(t *testing.T, path string) []string {
+	t.Helper()
+
+	database := must[*sql.DB](t)(sql.Open("sqlite", path))
+
+	defer func() { _ = database.Close() }()
+
+	var events string
+
+	done(t, database.QueryRowContext(t.Context(), "SELECT group_concat(json_remove(event, '$.time', '$.changedFields'), char(10) ORDER BY rowid) FROM outbox").Scan(&events))
+
+	return strings.Split(events, "\n")
+}
+
+func TestAnEventInTheOutboxNamesTheMethodAndTheUserOfTheChange(t *testing.T) {
+	path := freePath(t)
+	hotel := hotelInSqlite(t, path)
+
+	_, err := hotel.frontDesk.Book(t.Context(), booking("ada", "101"))
+	done(t, err)
+
+	_, err = storeadapter.InTransaction(storeadapter.Origin{Action: "FrontDesk.move", UserID: "user-7"}, func(transaction *storeadapter.Transaction) (struct{}, error) {
+		stays := hotel.stays.InTransaction(transaction)
+		done(t, stays.Put(t.Context(), storestypes.Stay{Id: "bob in 102", GuestId: "bob", Room: "102"}))
+
+		return struct{}{}, stays.Delete(t.Context(), "ada in 101")
+	})
+	done(t, err)
+	done(t, hotel.stays.Put(t.Context(), storestypes.Stay{Id: "eve in 103", GuestId: "eve", Room: "103"}))
+
+	same(t, waitingEvents(t, path), []string{
+		`{"object":"Guest","objectId":"ada","change":"created","action":"FrontDesk.book"}`,
+		`{"object":"Stay","objectId":"ada in 101","change":"created","action":"FrontDesk.book"}`,
+		`{"object":"Stay","objectId":"bob in 102","change":"created","action":"FrontDesk.move","userId":"user-7"}`,
+		`{"object":"Stay","objectId":"ada in 101","change":"deleted","action":"FrontDesk.move","userId":"user-7"}`,
+		`{"object":"Stay","objectId":"eve in 103","change":"created"}`,
+	})
 }

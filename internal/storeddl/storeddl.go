@@ -20,7 +20,37 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const auditTable = "CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+const (
+	outboxTable = "CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
+
+	randomUUID = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
+	timeInUTC  = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+)
+
+func AuditPut(object string) string {
+	return audit(object, "iif(?4 IS NULL, 'created', 'updated')", "?5")
+}
+
+func AuditDelete(object string) string { return audit(object, "'deleted'", "NULL") }
+
+func audit(object, change, after string) string {
+	const (
+		before = "?4"
+		origin = "json_object('action', nullif(?2, ''), 'userId', nullif(?3, ''))"
+	)
+
+	fields := func(row string) string {
+		return "SELECT key, value FROM json_each(" + row + ") WHERE value IS NOT NULL"
+	}
+	onlyIn := func(row, other string) string {
+		return "SELECT key FROM (" + fields(row) + " EXCEPT " + fields(other) + ")"
+	}
+
+	return "INSERT INTO outbox (id, event) SELECT " + randomUUID +
+		", json_patch(json_object('time', " + timeInUTC + ", 'object', " + Literal(object) + ", 'objectId', ?1, 'change', " + change + ", 'changedFields', json(names)), " + origin + ")" +
+		" FROM (SELECT json_group_array(key) AS names FROM (" + onlyIn(before, after) + " UNION " + onlyIn(after, before) + " ORDER BY key))" +
+		" WHERE names <> '[]'"
+}
 
 func Joint(properties []string) string {
 	snakes := make([]string, 0, len(properties))
@@ -85,7 +115,7 @@ func Table(shape Shape) string {
 		b.WriteString("CREATE INDEX IF NOT EXISTS " + Identifier(PageIndex(shape.Snake, properties)) + " ON " + Identifier(shape.Snake) + " (" + extracts(properties) + ", " + OrderBy(shape.Order, shape.Key) + ");\n")
 	}
 
-	b.WriteString(auditTable)
+	b.WriteString(outboxTable)
 
 	return b.String()
 }

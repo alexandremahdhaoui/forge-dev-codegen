@@ -292,14 +292,14 @@ fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_writ
     open.put(profile("bob")).unwrap_err();
     transaction.end::<_, TransactionError>(Ok(())).unwrap();
 
-    let audited: i64 = rusqlite::Connection::open(&path)
+    let waiting: i64 = rusqlite::Connection::open(&path)
         .unwrap()
-        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM outbox", [], |row| row.get(0))
         .unwrap();
 
     assert_eq!(profiles.get("ada").unwrap(), Some(profile("ada")));
     assert_eq!(profiles.get("bob").unwrap(), None);
-    assert_eq!(audited, 1);
+    assert_eq!(waiting, 1);
 }
 
 fn guests_in_a_full_file(name: &str) -> GuestSqliteStore {
@@ -465,4 +465,36 @@ fn two_programs_with_one_sqlite_file_never_both_give_away_the_last_room() {
     let path = free_path("two_programs");
 
     two_people_want_the_last_room(&hotel_in_sqlite(&path), &hotel_in_sqlite(&path));
+}
+
+#[test]
+fn an_event_in_the_outbox_names_the_method_and_the_user_of_the_change() {
+    let path = free_path("origin");
+    let hotel = hotel_in_sqlite(&path);
+    hotel.front_desk.book(booking("ada", "101")).unwrap();
+
+    let transaction = Arc::new(Transaction::default().by("FrontDesk.move", Some("user-7")));
+    let stays = hotel.stays_in_transaction.in_transaction(&transaction);
+    stays.put(stay("bob", "102")).unwrap();
+    stays.delete("ada in 101").unwrap();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap();
+
+    hotel.stays.put(stay("eve", "103")).unwrap();
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut events = connection
+        .prepare("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY rowid")
+        .unwrap();
+    let events: Vec<String> = events.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+
+    assert_eq!(
+        events,
+        [
+            r#"{"object":"Guest","objectId":"ada","change":"created","action":"FrontDesk.book"}"#,
+            r#"{"object":"Stay","objectId":"ada in 101","change":"created","action":"FrontDesk.book"}"#,
+            r#"{"object":"Stay","objectId":"bob in 102","change":"created","action":"FrontDesk.move","userId":"user-7"}"#,
+            r#"{"object":"Stay","objectId":"ada in 101","change":"deleted","action":"FrontDesk.move","userId":"user-7"}"#,
+            r#"{"object":"Stay","objectId":"eve in 103","change":"created"}"#,
+        ]
+    );
 }

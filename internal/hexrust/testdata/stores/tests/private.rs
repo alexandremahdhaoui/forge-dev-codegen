@@ -71,7 +71,7 @@ fn an_old_sqlite_file_and_its_journal_files_become_private_and_keep_every_row() 
             .query_row(&format!("PRAGMA journal_mode = {mode}"), [], |_| Ok(()))
             .unwrap();
         other_program
-            .execute("INSERT INTO audit VALUES ('now', 'other', 'other', 'put', NULL, NULL)", [])
+            .execute("INSERT INTO outbox VALUES ('other', '{}')", [])
             .unwrap();
 
         for suffix in suffixes {

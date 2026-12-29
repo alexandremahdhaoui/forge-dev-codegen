@@ -97,7 +97,7 @@ func (s *{{ .Var }}Sqlite) withBody(ctx context.Context, key string, work func(c
 	})
 }
 
-func {{ .Var }}Write(ctx context.Context, changes *sqliteChanges, before *string, row {{ .Held }}) error {
+func {{ .Var }}Write(ctx context.Context, origin Origin, changes *sqliteChanges, before *string, row {{ .Held }}) error {
 	key := row.{{ .KeyField }}
 {{- if .Stamped }}
 
@@ -120,7 +120,7 @@ func {{ .Var }}Write(ctx context.Context, changes *sqliteChanges, before *string
 		return {{ .Var }}FailedStatement(key, err)
 	}
 
-	if _, err := changes.ExecContext(ctx, {{ quote .AuditPutSQL }}, key, before, after); err != nil {
+	if _, err := changes.ExecContext(ctx, {{ quote .AuditPutSQL }}, key, origin.Action, origin.UserID, before, after); err != nil {
 		return {{ .Var }}FailedStatement(key, err)
 	}
 
@@ -128,9 +128,9 @@ func {{ .Var }}Write(ctx context.Context, changes *sqliteChanges, before *string
 }
 
 func (s *{{ .Var }}Sqlite) Put(ctx context.Context, row {{ .Held }}) error {
-	err := s.withBody(ctx, row.{{ .KeyField }}, func(ctx context.Context, {{ if .Publishes }}transaction{{ else }}_{{ end }} *Transaction, changes *sqliteChanges, before *string) error {
+	err := s.withBody(ctx, row.{{ .KeyField }}, func(ctx context.Context, transaction *Transaction, changes *sqliteChanges, before *string) error {
 {{- if .Publishes }}
-		if err := {{ .Var }}Write(ctx, changes, before, {{ if .HasSecret }}{{ .Var }}Digested(row){{ else }}row{{ end }}); err != nil {
+		if err := {{ .Var }}Write(ctx, transaction.origin, changes, before, {{ if .HasSecret }}{{ .Var }}Digested(row){{ else }}row{{ end }}); err != nil {
 			return err
 		}
 
@@ -138,7 +138,7 @@ func (s *{{ .Var }}Sqlite) Put(ctx context.Context, row {{ .Held }}) error {
 
 		return nil
 {{- else }}
-		return {{ .Var }}Write(ctx, changes, before, {{ if .HasSecret }}{{ .Var }}Digested(row){{ else }}row{{ end }})
+		return {{ .Var }}Write(ctx, transaction.origin, changes, before, {{ if .HasSecret }}{{ .Var }}Digested(row){{ else }}row{{ end }})
 {{- end }}
 	})
 
@@ -149,7 +149,7 @@ func (s *{{ .Var }}Sqlite) Put(ctx context.Context, row {{ .Held }}) error {
 func (s *{{ .Var }}Sqlite) Update(ctx context.Context, row {{ .Row }}) error {
 	key := row.{{ .KeyField }}
 
-	err := s.withBody(ctx, key, func(ctx context.Context, {{ if .Publishes }}transaction{{ else }}_{{ end }} *Transaction, changes *sqliteChanges, before *string) error {
+	err := s.withBody(ctx, key, func(ctx context.Context, transaction *Transaction, changes *sqliteChanges, before *string) error {
 		if before == nil {
 			return {{ .Var }}IsMissing(key)
 		}
@@ -161,7 +161,7 @@ func (s *{{ .Var }}Sqlite) Update(ctx context.Context, row {{ .Row }}) error {
 
 		next := {{ .Var }}Rejoined(row, held)
 {{ if .Publishes }}
-		if err := {{ .Var }}Write(ctx, changes, before, next); err != nil {
+		if err := {{ .Var }}Write(ctx, transaction.origin, changes, before, next); err != nil {
 			return err
 		}
 
@@ -169,7 +169,7 @@ func (s *{{ .Var }}Sqlite) Update(ctx context.Context, row {{ .Row }}) error {
 
 		return nil
 {{- else }}
-		return {{ .Var }}Write(ctx, changes, before, next)
+		return {{ .Var }}Write(ctx, transaction.origin, changes, before, next)
 {{- end }}
 	})
 
@@ -202,14 +202,14 @@ func (s *{{ .Var }}Sqlite) Get(ctx context.Context, {{ .KeyArgument }} string) (
 }
 
 func (s *{{ .Var }}Sqlite) Delete(ctx context.Context, {{ .KeyArgument }} string) error {
-	err := s.withBody(ctx, {{ .KeyArgument }}, func(ctx context.Context, _ *Transaction, changes *sqliteChanges, before *string) error {
+	err := s.withBody(ctx, {{ .KeyArgument }}, func(ctx context.Context, transaction *Transaction, changes *sqliteChanges, before *string) error {
 		if before == nil {
 			return {{ .Var }}IsMissing({{ .KeyArgument }})
 		}
 
 		_, err := changes.ExecContext(ctx, {{ quote .DeleteSQL }}, {{ .KeyArgument }})
 		if err == nil {
-			_, err = changes.ExecContext(ctx, {{ quote .AuditDeleteSQL }}, {{ .KeyArgument }}, *before)
+			_, err = changes.ExecContext(ctx, {{ quote .AuditDeleteSQL }}, {{ .KeyArgument }}, transaction.origin.Action, transaction.origin.UserID, *before)
 		}
 
 		if err != nil {

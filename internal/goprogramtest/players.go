@@ -121,18 +121,24 @@ func DeclarePlayers(t *testing.T, root string) {
 		"types:\n":                           typesOfTokens,
 		"errors:\n":                          errorOfTokens,
 		loginWithASecret:                     loginThatAsksThePlaces,
+		"    adapters:\n      - memory\n":    "    adapters:\n      - memory\n      - sqlite\n",
 	} {
 		declared = exchanged(t, declared, old, replacement)
 	}
 
-	const timeLimit = "  PlacesClient:\n    timeLimit: 5s\n"
+	const (
+		prefix    = "envPrefix: GAME\n"
+		timeLimit = "  PlacesClient:\n    timeLimit: 5s\n"
+	)
+
+	wiring := exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 60s\n"+verifierWithASecret)
 
 	files := map[string]string{
 		"controllers.yaml":    declared,
 		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
 		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
-		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), timeLimit, timeLimit+"  GoogleVerifier:\n    timeLimit: 60s\n"+verifierWithASecret),
+		"wiring.yaml":         exchanged(t, wiring, prefix, prefix+"storage:\n  notes:\n    default: memory\n"),
 	}
 
 	for file, content := range files {

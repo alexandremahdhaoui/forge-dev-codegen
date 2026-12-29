@@ -25,7 +25,7 @@ const START_READING: &str = "BEGIN; SELECT 1 FROM sqlite_schema;";
 const START_WRITING: &str = "BEGIN IMMEDIATE";
 
 pub const SCHEMA_OF_MEMOS: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#;
+CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"#;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SqliteDatabaseError {

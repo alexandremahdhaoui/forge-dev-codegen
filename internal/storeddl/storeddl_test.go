@@ -21,9 +21,9 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 )
 
-func TestATableWithNoUniqueLookupIsTheKeyedTableAndTheAuditTable(t *testing.T) {
+func TestATableWithNoUniqueLookupIsTheKeyedTableAndTheOutbox(t *testing.T) {
 	want := "CREATE TABLE IF NOT EXISTS \"greeting\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
-		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+		"CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
 
 	if got := storeddl.Table(storeddl.Shape{Snake: "greeting", Key: "id"}); got != want {
 		t.Errorf("table:\n got %q\nwant %q", got, want)
@@ -47,7 +47,7 @@ func TestEveryPageLookupOfAStoreWithAnOrderBecomesOneIndexOverItsByPropertiesIts
 	want := "CREATE TABLE IF NOT EXISTS \"chat_line\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
 		"CREATE INDEX IF NOT EXISTS \"chat_line_page_by_chat_id\" ON \"chat_line\" (json_extract(body, '$.chatId'), json_extract(body, '$.postedAt'), \"id\");\n" +
 		"CREATE INDEX IF NOT EXISTS \"chat_line_page_by_account_id_and_chat_id\" ON \"chat_line\" (json_extract(body, '$.accountId'), json_extract(body, '$.chatId'), json_extract(body, '$.postedAt'), \"id\");\n" +
-		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+		"CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
 
 	got := storeddl.Table(storeddl.Shape{
 		Snake: "chat_line",
@@ -74,7 +74,7 @@ func TestAPageLookupOfAStoreWithNoOrderBecomesOneIndexOverItsByPropertiesAndTheK
 func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
 	want := "CREATE TABLE IF NOT EXISTS \"fight\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
 		"CREATE INDEX IF NOT EXISTS \"fight_page_by_place\" ON \"fight\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
-		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+		"CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
 
 	got := storeddl.Table(storeddl.Shape{
 		Snake: "fight",
