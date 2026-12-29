@@ -431,11 +431,15 @@ func (b build) refuseUnknownPlaces(place string) error {
 	}
 
 	return filepath.WalkDir(place, func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
 		if err != nil || entry.IsDir() || !slices.Contains([]string{".rlib", ".rmeta"}, filepath.Ext(path)) {
 			return err
 		}
 
-		if hash := hashOfAUnit.FindStringSubmatch(entry.Name()); hash != nil && known[hash[1]] {
+		if hash := hashOfAUnit.FindStringSubmatch(entry.Name()); hash == nil || known[hash[1]] {
 			return nil
 		}
 

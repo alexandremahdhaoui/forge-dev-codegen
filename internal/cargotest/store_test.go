@@ -752,6 +752,7 @@ func TestALibraryWhoseFingerprintStandsInAnUnknownPlaceIsAnErrorAndNoEmptyStore(
 
 	place, root := t.TempDir(), lockedCrate(t, "near", "far")
 	compileInto(t, place, "debug", compiledUnit{name: "near", number: 1}.lentBy(shared))
+	writeBelow(t, place, map[string]string{"debug/build/near-0000000000000001/out/librust_out.rmeta": "written by a build script"})
 
 	if err := shared.take(root, place, needsOf("manifests", "check")); err != nil {
 		t.Fatalf("a command that compiled nothing fails: %v", err)
