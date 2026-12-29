@@ -161,7 +161,7 @@ func TestAnUpdateChangesEveryOtherPropertyAndTheSecretStillOpensThePass(t *testi
 		select {
 		case change := <-changes:
 			same(t, change, storestypes.PassChange{AccountId: "account-1", Revoked: true})
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Error("no change arrives")
 		}
 

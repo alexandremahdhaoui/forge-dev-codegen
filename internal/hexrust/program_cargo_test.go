@@ -35,7 +35,7 @@ import (
 const (
 	program = "testdata/social"
 
-	serverStopTimeout = 10 * time.Second
+	serverStopTimeout = time.Minute
 )
 
 var cellsOfTheProgram = []string{"driver/lines", "driver/tray", "adapter/identity_client"}

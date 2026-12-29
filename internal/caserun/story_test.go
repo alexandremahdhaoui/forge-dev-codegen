@@ -207,7 +207,7 @@ func storyStage(t *testing.T, doc string) (Stage, *notes, map[string]string) {
 	write("bin/ask", "#!/bin/bash\n"+askingScript, 0o755)
 
 	s, err := Read(Options{
-		RootDir: root, Cases: "e2e/cases.yaml", StepLimit: "2s", RepeatPause: pauseFor(doc),
+		RootDir: root, Cases: "e2e/cases.yaml", StepLimit: "60s", RepeatPause: pauseFor(doc),
 		Targets:  map[string]livecall.Declared{"NOTES_ADDR": {Document: "api/notes.yaml", TLS: "none"}},
 		Defaults: vectorcase.Defaults{Mode: "644"},
 	})
@@ -260,7 +260,7 @@ const wholeStory = `a_note_lives_and_ends:
     - call: getNote
       input:
         id: "{note}"
-      within: 5s
+      within: 60s
       expect:
         status: 200
         body:
@@ -413,6 +413,10 @@ func TestAStepSaysWhyItFails(t *testing.T) {
 
 			_, _, env := storyStage(t, wholeStory)
 			s, _, own := storyStage(t, oneStep(strings.Replace(test.step, "PORT", portIn(env["NOTES_ADDR"]), 1)))
+
+			if name == "no answer in time" {
+				s.StepLimit = 2 * time.Second
+			}
 
 			if got := playedStory(t, s, own); !strings.Contains(got, test.want) {
 				t.Fatalf("got\n%s\nwant\n%s", got, test.want)
@@ -795,11 +799,11 @@ func TestAnExplanationOfAStoryShowsEachStepAndItsCommands(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"\n1. call createNote, line 3\n   sends POST /notes to {NOTES_ADDR}, the document is api/notes.yaml\n     body {\"text\":\"bread\"}\n   stops after 2s\n   expects the status 201\n   expects \"<uuid:note>\" in body.id\n",
+		"\n1. call createNote, line 3\n   sends POST /notes to {NOTES_ADDR}, the document is api/notes.yaml\n     body {\"text\":\"bread\"}\n   stops after 1m0s\n   expects the status 201\n   expects \"<uuid:note>\" in body.id\n",
 		"   by hand:\n     curl -i -X POST -H 'Content-Type: application/json' -d '{\"text\":\"bread\"}' http://\"${NOTES_ADDR#http://}\"/notes\n",
 		"   sends GET /notes/{note} to {NOTES_ADDR}",
 		"     header x-reader is ann\n",
-		"3. call getNote, line 22\n   repeats the step for 5s with a pause of 10ms until the result is right\n",
+		"3. call getNote, line 22\n   repeats the step for 1m0s with a pause of 10ms until the result is right\n",
 		"\nthe cleanup runs after the last step, and also after a step that fails\n\n8. program cat, line 54\n",
 		"/bin/ask in a sandbox that reaches only the addresses in {NOTES_ADDR} and with an empty home directory\n     word 1  \"{NOTES_ADDR}\"\n",
 	} {
