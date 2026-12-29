@@ -58,6 +58,49 @@
       then:
         - run: "git -C repository rev-parse refs/remotes/origin/main | diff - expected"
           prints: ""
+- name: a branch that moves after the verification still answers the verified commit
+  calls:
+    - given:
+        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
+        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote repository
+        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
+        - git -C remote rev-parse HEAD > verified
+        - git -C repository config user.email sample@example.org
+        - git -C repository commit-tree -m unsigned "HEAD^{tree}" > unsigned
+        - |
+          printf '#!/bin/sh\ngit "$@" || exit\ncase " $* " in *" verify-commit "*) git -C "%s/repository" update-ref refs/remotes/origin/main %s ;; esac\n' "$PWD" "$(cat unsigned)" > program
+        - chmod +x program
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
+      answers: HASH
+      then:
+        - run: "git -C repository rev-parse refs/remotes/origin/main | diff - unsigned"
+          prints: ""
+        - run: 'test "$(cat answer)" = "$(cat verified)" && echo verified || echo unverified'
+          prints: verified
+- name: a branch that moves before the verification never hides a commit without an allowed signature
+  calls:
+    - given:
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote repository
+        - git -C remote commit --quiet --allow-empty --message two
+        - |
+          printf '#!/bin/sh\ngit "$@" || exit\ncase " $* " in *" rev-parse "*"refs/remotes/origin/main"*) git -C "%s/repository" update-ref refs/remotes/origin/main HEAD ;; esac\n' "$PWD" > program
+        - chmod +x program
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
+      refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
+      then:
+        - run: "git -C repository rev-parse refs/remotes/origin/main HEAD | uniq | wc -l | tr -d ' '"
+          prints: "1"
 - name: a remote that reads like an option is refused
   calls:
     - given: *remote

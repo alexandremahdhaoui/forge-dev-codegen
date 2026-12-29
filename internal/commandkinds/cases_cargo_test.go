@@ -266,7 +266,9 @@ func readCall(module string, kind portkinds.Kind, call portkinds.FunctionCall) s
 
 	out += "    let answer = result.unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"
 
-	return out + "    let shown = " + shownAnswers[kind.Answers] + ";\n    assert_eq!(sandbox.hidden(&shown), " + strconv.Quote(*call.Answers) + ");\n"
+	out += "    let shown = " + shownAnswers[kind.Answers] + ";\n    std::fs::write(sandbox.path(\"answer\"), &shown).expect(\"saving the answer\");\n"
+
+	return out + "    assert_eq!(sandbox.hidden(&shown), " + strconv.Quote(*call.Answers) + ");\n"
 }
 
 func refusal(expression, want string) string {
