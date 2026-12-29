@@ -2,11 +2,24 @@ package cases_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"example.org/cases/everything/internal/adapter/runadapter"
 	"example.org/cases/everything/internal/types/runtypes"
 )
+
+func TestASignalWithoutANameIsShownWithItsNumberOnly(t *testing.T) {
+	s := newSandbox(t)
+	s.run(`printf '#!/bin/sh\nkill -34 $$\n' > program && chmod +x program`)
+
+	reads := runadapter.NewSampleReads(runtypes.SampleSettings{Program: s.path("program")})
+
+	answer, err := reads.ReadOutputOfProgram(context.Background(), runtypes.ReadProgramOutput{})
+	if err == nil || !strings.HasSuffix(err.Error(), "/program ended with signal: 34") {
+		t.Errorf("a program that ends with signal 34 gives %+v with the error %v", answer, err)
+	}
+}
 
 func TestTheProgramThatStartsIsTheProgramThatTheCheckFoundInThePathOfTheCaller(t *testing.T) {
 	for _, program := range []string{"uname", "only-for-the-caller"} {

@@ -369,6 +369,7 @@ func TestAProgramThatEndsBeforeItsAnswerGivesItsLastWords(t *testing.T) {
 		"echo 'line 3 is wrong' >&2; exit 3":  "ended with exit status: 3 before the answer: line 3 is wrong",
 		"exit 0":                              "ended with exit status: 0 before the answer",
 		"kill -9 $$":                          "ended with signal: 9 (SIGKILL) before the answer",
+		"kill -34 $$":                         "ended with signal: 34 before the answer",
 		closes:                                "closed its output before the answer",
 		`answer '{"content":[]}' >&2; exit 0`: `ended with exit status: 0 before the answer: {"jsonrpc":"2.0","id":2,"result":{"content":[]}}`,
 	} {

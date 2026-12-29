@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
@@ -84,7 +82,7 @@ func readProgramOutput(ctx context.Context, program string, request runtypes.Rea
 	}
 
 	if status, isStatus := command.ProcessState.Sys().(syscall.WaitStatus); isStatus && status.Signaled() {
-		return nil, fmt.Errorf("%s ended with signal: %d (%s)", texts.Quoted(program), status.Signal(), unix.SignalName(status.Signal()))
+		return nil, fmt.Errorf("%s ended with %s", texts.Quoted(program), textOf(status))
 	}
 
 	return &runtypes.ProgramOutput{ExitCode: command.ProcessState.ExitCode(), Stdout: stdout.content.Bytes(), Stderr: stderr.content.Bytes()}, nil

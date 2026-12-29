@@ -6,6 +6,25 @@ mod sandbox;
 use sample_crate::{read_program_output, run_program};
 
 #[test]
+fn a_signal_without_a_name_is_shown_with_its_number_only() {
+    use read_program_output::port::sample_reads::SampleReads;
+    let sandbox = sandbox::Sandbox::new();
+    sandbox.run(r"printf '#!/bin/sh\nkill -34 $$\n' > program && chmod +x program");
+    let settings = read_program_output::types::sample_ports::SampleSettings {
+        program: sandbox.path("program"),
+    };
+    let reads = read_program_output::adapter::sample_reads_system::SampleReadsSystem::new(settings);
+    let error = reads
+        .read_output_of_program(read_program_output::types::run::ReadProgramOutput {
+            arguments: vec![],
+            environment: vec![],
+        })
+        .expect_err("the program ended well");
+    let text = sandbox.chain(&error);
+    assert!(text.ends_with("/program ended with signal: 34"), "{text}");
+}
+
+#[test]
 fn the_program_that_starts_is_the_program_that_the_check_found_in_the_path_of_the_caller() {
     for program in ["uname", "only-for-the-caller"] {
         let sandbox = sandbox::Sandbox::new();

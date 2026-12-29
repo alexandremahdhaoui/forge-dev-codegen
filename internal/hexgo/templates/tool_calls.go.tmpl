@@ -327,11 +327,21 @@ func (c *conversation) ended() error {
 }
 
 func endOf(state *os.ProcessState) string {
-	if status, isStatus := state.Sys().(syscall.WaitStatus); isStatus && status.Signaled() {
-		return fmt.Sprintf("signal: %d (%s)", status.Signal(), unix.SignalName(status.Signal()))
+	status, _ := state.Sys().(syscall.WaitStatus)
+	if !status.Signaled() {
+		return fmt.Sprintf("exit status: %d", status.ExitStatus())
 	}
 
-	return fmt.Sprintf("exit status: %d", state.ExitCode())
+	end := fmt.Sprintf("signal: %d", status.Signal())
+	if name := unix.SignalName(status.Signal()); name != "" {
+		end += " (" + name + ")"
+	}
+
+	if status.CoreDump() {
+		end += " (core dumped)"
+	}
+
+	return end
 }
 
 func (c *conversation) stop() *os.ProcessState {
