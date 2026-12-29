@@ -18,6 +18,7 @@ package runadapter
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -41,6 +43,7 @@ const (
 	stagePart = "run.stage"
 	swapPart  = "run.swap"
 	donePart  = "run.done"
+	stateFile = "run.state"
 
 	privateMode = 0o600
 	readByUser  = 0o400
@@ -52,9 +55,36 @@ type fileChange struct {
 	old, new *runtypes.FileContent
 }
 
+type keptDirectory struct {
+	place place
+	add   func(ctx context.Context, lock *os.File, hidden place) error
+}
+
+type tracked interface {
+	name() string
+	read(ctx context.Context, lock *os.File) ([]byte, error)
+	write(ctx context.Context, lock *os.File, stateDir string, from, to []byte) error
+}
+
+type state struct {
+}
+
+func (s state) tracked() tracked {
+	return nil
+}
+
+type loggedState struct {
+	State state  `json:"state"`
+	Old   []byte `json:"old"`
+	New   []byte `json:"new"`
+}
+
 type plan struct {
 	stateDir string
+	lock     *os.File
+	keeps    []keptDirectory
 	files    []fileChange
+	states   []loggedState
 	shown    []runtypes.ShownChange
 	named    map[string]bool
 
@@ -66,7 +96,10 @@ type journalLog struct {
 	Version     int          `json:"version"`
 	Run         string       `json:"run"`
 	Directories []place      `json:"directories"`
+	Keeps       []place      `json:"keeps,omitempty"`
 	Files       []loggedFile `json:"files"`
+
+	States []loggedState `json:"states,omitempty"`
 }
 
 type loggedFile struct {
@@ -75,7 +108,10 @@ type loggedFile struct {
 	New   string `json:"new"`
 }
 
-type journal struct{ stateDir string }
+type journal struct {
+	stateDir string
+	lock     *os.File
+}
 
 func fingerprintOf(file *runtypes.FileContent) string {
 	if file == nil {
@@ -123,8 +159,36 @@ func currentFile(p place) (*runtypes.FileContent, error) {
 	}
 }
 
+func (p *plan) keep(change keptDirectory, shown runtypes.ShownChange) error {
+	if err := p.refuseASecondChange(change.place.String()); err != nil {
+		return err
+	}
+
+	isThere, err := exists(change.place)
+	if isThere || err != nil {
+		return err
+	}
+
+	p.keeps, p.shown = append(p.keeps, change), append(p.shown, shown)
+
+	return nil
+}
+
+func (p *plan) places() []place {
+	places := []place{}
+	for _, change := range p.keeps {
+		places = append(places, change.place)
+	}
+
+	for _, change := range p.files {
+		places = append(places, change.place)
+	}
+
+	return places
+}
+
 func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.FileContent) error {
-	if err := p.refuseASecondChange(target); err != nil {
+	if err := p.refuseASecondChange(target.String()); err != nil {
 		return err
 	}
 
@@ -138,7 +202,7 @@ func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.
 	}
 
 	if !areEqual(current, known) {
-		return fmt.Errorf("%s was edited in the meantime, start the command again", target)
+		return editedSinceTheRead(target.String())
 	}
 
 	p.changeFile("", target, current, &wanted)
@@ -146,14 +210,64 @@ func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.
 	return nil
 }
 
-func (p *plan) refuseASecondChange(target place) error {
-	if p.named[target.path()] {
-		return fmt.Errorf("two changes name %s", target)
+func (p *plan) refuseASecondChange(name string) error {
+	if p.named[name] {
+		return fmt.Errorf("two changes name %s", name)
 	}
 
-	p.named[target.path()] = true
+	p.named[name] = true
 
 	return nil
+}
+
+func editedSinceTheRead(name string) error {
+	return fmt.Errorf("%s was edited in the meantime, start the command again", name)
+}
+
+func refuseAStateThatTheLogChanges(changed state) error {
+	written, err := json.Marshal(changed)
+	if err != nil {
+		return fmt.Errorf("writing the log: %w", err)
+	}
+
+	var asRead state
+	if err := json.Unmarshal(written, &asRead); err != nil {
+		return fmt.Errorf("reading the log: %w", err)
+	}
+
+	if !reflect.DeepEqual(asRead, changed) {
+		return fmt.Errorf("a text for the change of %s is not written in UTF-8", changed.tracked().name())
+	}
+
+	return nil
+}
+
+func (p *plan) changeState(ctx context.Context, changed state, known, wanted []byte) (bool, error) {
+	tracked := changed.tracked()
+	if err := p.refuseASecondChange(tracked.name()); err != nil {
+		return false, err
+	}
+
+	if err := refuseAStateThatTheLogChanges(changed); err != nil {
+		return false, err
+	}
+
+	current, err := tracked.read(ctx, p.lock)
+	if err != nil {
+		return false, err
+	}
+
+	if !bytes.Equal(current, known) {
+		return false, editedSinceTheRead(tracked.name())
+	}
+
+	if bytes.Equal(known, wanted) {
+		return false, nil
+	}
+
+	p.states = append(p.states, loggedState{State: changed, Old: known, New: wanted})
+
+	return true, nil
 }
 
 func refuseAModeThatNoFileNeeds(target place, mode uint32) error {
@@ -189,18 +303,18 @@ func (p *plan) changeFile(kind string, target place, current, wanted *runtypes.F
 func (p *plan) finish() error {
 	missing := map[string]bool{}
 
-	for _, change := range p.files {
-		if err := refuseANameWithoutRoomForItsHiddenCopy(change.place); err != nil {
+	for _, target := range p.places() {
+		if err := refuseANameWithoutRoomForItsHiddenCopy(target); err != nil {
 			return err
 		}
 
-		root, err := openDirectory(place{Root: change.place.Root})
+		root, err := openDirectory(place{Root: target.Root})
 		if err != nil {
 			return err
 		}
 
 		if root == nil {
-			missing[texts.Quoted(change.place.Root)] = true
+			missing[texts.Quoted(target.Root)] = true
 			continue
 		}
 
@@ -244,11 +358,11 @@ func directoriesAbove(p place) []place {
 }
 
 func (p *plan) log() (journalLog, error) {
-	log := journalLog{Version: journalVersion, Run: newRun()}
+	log := journalLog{Version: journalVersion, Run: newRun(), States: p.states}
 	missing := map[string]place{}
 
-	for _, change := range p.files {
-		for _, directory := range directoriesAbove(change.place) {
+	for _, target := range p.places() {
+		for _, directory := range directoriesAbove(target) {
 			isThere, err := exists(directory)
 			if err != nil {
 				return log, err
@@ -260,7 +374,13 @@ func (p *plan) log() (journalLog, error) {
 
 			missing[directory.path()] = directory
 		}
+	}
 
+	for _, change := range p.keeps {
+		log.Keeps = append(log.Keeps, change.place)
+	}
+
+	for _, change := range p.files {
 		log.Files = append(log.Files, loggedFile{Place: change.place, Old: fingerprintOf(change.old), New: fingerprintOf(change.new)})
 	}
 
@@ -281,7 +401,7 @@ func (l journalLog) syncDirectories() error {
 		directories[file.Place.directory().path()] = file.Place.directory()
 	}
 
-	for _, directory := range l.Directories {
+	for _, directory := range slices.Concat(l.Directories, l.Keeps) {
 		directories[directory.directory().path()] = directory.directory()
 	}
 
@@ -306,8 +426,9 @@ func (l journalLog) removeDirectories() error {
 
 func (j journal) place(name string) place { return place{Root: j.stateDir, Name: name} }
 
-func (j journal) recover() (runtypes.RunReport, error) {
+func (j journal) recover(ctx context.Context) (runtypes.RunReport, error) {
 	report := runtypes.RunReport{}
+	goBack := func(log journalLog) ([]string, error) { return j.goBack(ctx, log) }
 
 	if err := removeIfPresent(j.place(newLog)); err != nil {
 		return report, err
@@ -317,7 +438,7 @@ func (j journal) recover() (runtypes.RunReport, error) {
 		name   string
 		count  *int
 		finish func(journalLog) ([]string, error)
-	}{{donePart, &report.Finished, j.clean}, {swapPart, &report.TakenBack, j.goBack}, {stagePart, new(int), j.discard}} {
+	}{{donePart, &report.Finished, j.clean}, {swapPart, &report.TakenBack, goBack}, {stagePart, new(int), j.discard}} {
 		log, err := j.readLog(part.name)
 		if err != nil {
 			return report, err
@@ -337,7 +458,7 @@ func (j journal) recover() (runtypes.RunReport, error) {
 }
 
 func (j journal) numberOfChanges(log journalLog) int {
-	count, record := 0, j.place(recordName).path()
+	count, record := len(log.States), j.place(recordName).path()
 
 	for _, file := range log.Files {
 		if file.Place.path() != record {
@@ -369,8 +490,8 @@ func (j journal) holdsAStoppedRun() (bool, error) {
 	return false, nil
 }
 
-func (j journal) perform(p *plan) (runtypes.RunReport, error) {
-	if len(p.files) == 0 {
+func (j journal) perform(ctx context.Context, p *plan) (runtypes.RunReport, error) {
+	if len(p.places())+len(p.states) == 0 {
 		return runtypes.RunReport{}, nil
 	}
 
@@ -379,8 +500,8 @@ func (j journal) perform(p *plan) (runtypes.RunReport, error) {
 		return runtypes.RunReport{}, refused(err)
 	}
 
-	if err := j.write(log, p); err != nil {
-		report, second := j.recover()
+	if err := j.write(ctx, log, p); err != nil {
+		report, second := j.recover(context.WithoutCancel(ctx))
 		if second != nil {
 			return runtypes.RunReport{}, stopped(fmt.Errorf("%w. Undoing the changes: %w", err, second))
 		}
@@ -405,7 +526,7 @@ func (j journal) perform(p *plan) (runtypes.RunReport, error) {
 	return runtypes.RunReport{Kept: kept}, nil
 }
 
-func (j journal) write(log journalLog, p *plan) error {
+func (j journal) write(ctx context.Context, log journalLog, p *plan) error {
 	text, err := json.Marshal(log)
 	if err != nil {
 		return fmt.Errorf("writing the log: %w", err)
@@ -414,9 +535,9 @@ func (j journal) write(log journalLog, p *plan) error {
 	for _, step := range []func() error{
 		func() error { return writeNewFile(j.place(newLog), privateMode, text) },
 		func() error { return j.enter(newLog, stagePart) },
-		func() error { return j.stage(log, p) },
+		func() error { return j.stage(ctx, log, p) },
 		func() error { return j.enter(stagePart, swapPart) },
-		func() error { return j.swap(log) },
+		func() error { return j.swap(ctx, log) },
 		func() error { return renameWithoutReplacing(j.place(swapPart), j.place(donePart)) },
 	} {
 		if err := step(); err != nil {
@@ -462,11 +583,13 @@ func (j journal) readLog(name string) (*journalLog, error) {
 	}
 
 	asWritten, err := json.Marshal(log)
-	if err != nil || len(log.Files) == 0 || !bytes.Equal(asWritten, seen.content.Content) {
+	hasAnUnknownState := slices.ContainsFunc(log.States, func(logged loggedState) bool { return logged.State.tracked() == nil })
+
+	if err != nil || len(log.Files)+len(log.Keeps)+len(log.States) == 0 || hasAnUnknownState || !bytes.Equal(asWritten, seen.content.Content) {
 		return nil, damaged("log", p, errors.New("a run never writes this text"))
 	}
 
-	places := slices.Clone(log.Directories)
+	places := slices.Concat(log.Directories, log.Keeps)
 	for _, file := range log.Files {
 		places = append(places, file.Place)
 	}
@@ -488,9 +611,20 @@ func damaged(record string, file place, reason error) error {
 	return fmt.Errorf("%s is damaged. Compare each file that the %s names with your copy, then delete the %s: %w", file, record, record, reason)
 }
 
-func (j journal) stage(log journalLog, p *plan) error {
+func (j journal) stage(ctx context.Context, log journalLog, p *plan) error {
 	for _, directory := range log.Directories {
 		if err := createDirectory(directory); err != nil {
+			return err
+		}
+	}
+
+	for _, change := range p.keeps {
+		hidden := log.hidden(change.place)
+		if err := change.add(ctx, j.lock, hidden); err != nil {
+			return err
+		}
+
+		if err := renameWithoutReplacing(hidden, change.place); err != nil {
 			return err
 		}
 	}
@@ -536,7 +670,39 @@ func expect(p place, wanted, message string) error {
 	return nil
 }
 
-func (j journal) swap(log journalLog) error {
+func (l loggedState) enter(ctx context.Context, lock *os.File, stateDir string) error {
+	tracked := l.State.tracked()
+
+	current, err := tracked.read(ctx, lock)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(current, l.Old) {
+		return fmt.Errorf("%s was edited during the run", tracked.name())
+	}
+
+	return tracked.write(ctx, lock, stateDir, l.Old, l.New)
+}
+
+func (l loggedState) putBack(ctx context.Context, lock *os.File, stateDir string, kept *[]string) error {
+	tracked := l.State.tracked()
+
+	current, err := tracked.read(ctx, lock)
+	if err != nil || bytes.Equal(current, l.Old) {
+		return err
+	}
+
+	if !bytes.Equal(current, l.New) {
+		*kept = append(*kept, tracked.name()+" was edited after the stopped run and stays")
+
+		return nil
+	}
+
+	return tracked.write(ctx, lock, stateDir, l.New, l.Old)
+}
+
+func (j journal) swap(ctx context.Context, log journalLog) error {
 	for _, file := range log.Files {
 		var err error
 
@@ -550,6 +716,12 @@ func (j journal) swap(log journalLog) error {
 		}
 
 		if err != nil {
+			return err
+		}
+	}
+
+	for _, changed := range log.States {
+		if err := changed.enter(ctx, j.lock, j.stateDir); err != nil {
 			return err
 		}
 	}
@@ -609,6 +781,12 @@ func (j journal) discard(log journalLog) ([]string, error) {
 		}
 	}
 
+	for _, kept := range log.Keeps {
+		if err := removeUnfinishedDirectory(log.hidden(kept)); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := log.removeDirectories(); err != nil {
 		return nil, err
 	}
@@ -616,8 +794,14 @@ func (j journal) discard(log journalLog) ([]string, error) {
 	return nil, j.forget(log, stagePart)
 }
 
-func (j journal) goBack(log journalLog) ([]string, error) {
+func (j journal) goBack(ctx context.Context, log journalLog) ([]string, error) {
 	kept := []string{}
+
+	for _, changed := range slices.Backward(log.States) {
+		if err := changed.putBack(ctx, j.lock, j.stateDir, &kept); err != nil {
+			return kept, err
+		}
+	}
 
 	for _, file := range slices.Backward(log.Files) {
 		stayed, err := putFileBack(file, log.hidden(file.Place))
@@ -636,6 +820,12 @@ func (j journal) goBack(log journalLog) ([]string, error) {
 }
 
 func (j journal) forget(log journalLog, part string) error {
+	if len(log.States) > 0 {
+		if err := removeIfPresent(j.place(stateFile)); err != nil {
+			return err
+		}
+	}
+
 	if err := log.syncDirectories(); err != nil {
 		return err
 	}

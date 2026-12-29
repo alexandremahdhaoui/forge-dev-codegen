@@ -1,0 +1,42 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+const noCronTable = "no crontab for "
+
+func answerOfCron(ctx context.Context, lock *os.File, action, program string, arguments ...string) ([]byte, error) {
+	if err := refuseAMissingProgram(program, ""); err != nil {
+		return nil, err
+	}
+
+	command := inItsOwnGroup(commandWithTimeToStop(ctx, program, arguments...))
+	if lock != nil {
+		command.Stdin = lock
+	}
+
+	answer, err := answerOf(program, command)
+	if err != nil {
+		return nil, fmt.Errorf("%s the cron table: %w", action, err)
+	}
+
+	return answer, nil
+}
+
+func readTheCronTable(ctx context.Context, lock *os.File, program string) ([]byte, error) {
+	table, err := answerOfCron(ctx, lock, "reading", program, "-l")
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && strings.HasPrefix(ended.stderr, noCronTable) {
+		return nil, nil
+	}
+
+	return table, err
+}

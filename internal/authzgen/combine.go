@@ -23,10 +23,9 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -58,7 +57,7 @@ func ModulesFromSpec(doc []byte) ([]string, error) {
 
 	var read combineDocument
 
-	if err := yaml.UnmarshalStrict(doc, &read); err != nil {
+	if err := yaml12.DecodeStrict(doc, &read); err != nil {
 		return nil, fmt.Errorf("reading %s: %w", combineFile, err)
 	}
 
@@ -81,7 +80,7 @@ func ModulesFromSpec(doc []byte) ([]string, error) {
 func checkCombineShape(doc []byte) error {
 	var document any
 
-	if err := yaml.Unmarshal(doc, &document); err != nil {
+	if err := yaml12.Decode(doc, &document); err != nil {
 		return fmt.Errorf("reading %s: %w", combineFile, err)
 	}
 
@@ -228,7 +227,7 @@ func loadModule(srcDir, path string) (loadedModule, error) {
 func readTestDocument(doc []byte) (testDocument, error) {
 	var document testDocument
 
-	if err := yaml.Unmarshal(doc, &document); err != nil {
+	if err := yaml12.Decode(doc, &document); err != nil {
 		return testDocument{}, err
 	}
 

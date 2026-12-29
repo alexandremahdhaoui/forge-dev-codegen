@@ -140,7 +140,7 @@ func (p *plan) saveTheRecord() error {
 	}
 
 	list := place{Root: p.stateDir, Name: recordName}
-	if err := p.refuseASecondChange(list); err != nil {
+	if err := p.refuseASecondChange(list.String()); err != nil {
 		return err
 	}
 
@@ -165,7 +165,7 @@ func (p *plan) saveTheRecord() error {
 }
 
 func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner string) error {
-	if err := p.refuseASecondChange(target); err != nil {
+	if err := p.refuseASecondChange(target.String()); err != nil {
 		return err
 	}
 
@@ -201,7 +201,7 @@ func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner str
 }
 
 func (p *plan) removeManaged(kind string, target place) error {
-	if err := p.refuseASecondChange(target); err != nil {
+	if err := p.refuseASecondChange(target.String()); err != nil {
 		return err
 	}
 

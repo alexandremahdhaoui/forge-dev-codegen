@@ -22,10 +22,9 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 type spec struct {
@@ -81,7 +80,7 @@ func parseSpec(doc, described []byte) (spec, error) {
 }
 
 func decode(doc []byte) (spec, error) {
-	raw, err := yaml.YAMLToJSONStrict(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return spec{}, fmt.Errorf("parsing the document: %w", err)
 	}
@@ -227,7 +226,7 @@ func (s spec) check(described []byte) error {
 }
 
 func schemasOf(described []byte) ([]string, error) {
-	raw, err := yaml.YAMLToJSON(described)
+	raw, err := yaml12.ToJSON(described)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
 	}

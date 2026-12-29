@@ -122,7 +122,7 @@ func startProgram(ctx context.Context, program, tool string) (*conversation, err
 	}
 
 	if err != nil {
-		return nil, c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %w", c.program, err))
+		return nil, c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %w", c.program, reasonOfTheSystem(err)))
 	}
 
 	c.stdout, c.stderr = stdout, stderr
@@ -131,6 +131,17 @@ func startProgram(ctx context.Context, program, tool string) (*conversation, err
 	go sendQuestions(stdin, c.questions)
 
 	return c, nil
+}
+
+func reasonOfTheSystem(err error) error {
+	var number unix.Errno
+	if !errors.As(err, &number) {
+		return err
+	}
+
+	text := number.Error()
+
+	return fmt.Errorf("%s%s (os error %d)", strings.ToUpper(text[:1]), text[1:], int(number))
 }
 
 func refuseAMissingProgram(program string) error {
@@ -316,11 +327,21 @@ func (c *conversation) ended() error {
 }
 
 func endOf(state *os.ProcessState) string {
-	if status, isStatus := state.Sys().(syscall.WaitStatus); isStatus && status.Signaled() {
-		return fmt.Sprintf("signal: %d (%s)", status.Signal(), unix.SignalName(status.Signal()))
+	status, _ := state.Sys().(syscall.WaitStatus)
+	if !status.Signaled() {
+		return fmt.Sprintf("exit status: %d", status.ExitStatus())
 	}
 
-	return fmt.Sprintf("exit status: %d", state.ExitCode())
+	end := fmt.Sprintf("signal: %d", status.Signal())
+	if name := unix.SignalName(status.Signal()); name != "" {
+		end += " (" + name + ")"
+	}
+
+	if status.CoreDump() {
+		end += " (core dumped)"
+	}
+
+	return end
 }
 
 func (c *conversation) stop() *os.ProcessState {

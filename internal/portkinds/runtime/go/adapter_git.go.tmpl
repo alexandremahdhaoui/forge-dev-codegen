@@ -3,7 +3,6 @@
 package runadapter
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,16 +10,10 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 	"unicode/utf8"
-
-	"golang.org/x/sys/unix"
 
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
-
-const timeToStopGit = 10 * time.Second
 
 var variablesOfAnotherRepository = []string{
 	"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_WORK_TREE",
@@ -28,17 +21,14 @@ var variablesOfAnotherRepository = []string{
 
 var codesOfAnUnknownName = []int{1, 2}
 
-type git struct{ program, repository string }
+type git struct {
+	program, repository string
 
-type endOfGitError struct {
-	code int
-	text string
+	lock *os.File
 }
 
-func (e endOfGitError) Error() string { return e.text }
-
 func whenTheNameIsUnknown(cause, refusal error) error {
-	var ended endOfGitError
+	var ended endOfProgram
 	if errors.As(cause, &ended) && slices.Contains(codesOfAnUnknownName, ended.code) {
 		return refusal
 	}
@@ -60,6 +50,13 @@ func newGit(program, repository string) (git, error) {
 	return git{program: program, repository: repository}, nil
 }
 
+func newGitThatHolds(lock *os.File, program, repository string) (git, error) {
+	g, err := newGit(program, repository)
+	g.lock = lock
+
+	return g, err
+}
+
 func refuseAnOption(name string) error {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return fmt.Errorf(`"%s" names nothing in git`, texts.Escape(name))
@@ -69,8 +66,16 @@ func refuseAnOption(name string) error {
 }
 
 func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
-	command := exec.CommandContext(ctx, g.program, append([]string{"-c", "core.fsync=all", "--literal-pathspecs", "-C", g.repository}, arguments...)...)
-	command.Cancel, command.WaitDelay = func() error { return command.Process.Signal(syscall.SIGTERM) }, timeToStopGit
+	command := gitCommand(ctx, g.program, append([]string{"--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	if g.lock != nil {
+		command.Stdin = g.lock
+	}
+
+	return command
+}
+
+func gitCommand(ctx context.Context, program string, arguments ...string) *exec.Cmd {
+	command := commandWithTimeToStop(ctx, program, append([]string{"-c", "core.fsync=all"}, arguments...)...)
 	command.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 
@@ -81,28 +86,12 @@ func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
 }
 
 func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
-	var stdout, stderr bytes.Buffer
-
-	command.Stdout, command.Stderr = &stdout, &stderr
-
-	err := command.Run()
-	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
-		return stdout.Bytes(), nil
+	answer, err := answerOf(g.program, command)
+	if err != nil {
+		return nil, g.failed(arguments, err)
 	}
 
-	if errors.Is(err, exec.ErrNotFound) {
-		err = unix.ENOENT
-	}
-
-	var ended *exec.ExitError
-	if errors.As(err, &ended) {
-		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
-		err = endOfGitError{ended.ExitCode(), fmt.Sprintf("%s ended with %s: %s", g.program, endOf(ended.ProcessState), message)}
-	} else {
-		err = fmt.Errorf("starting %s: %w", g.program, reasonOf(err))
-	}
-
-	return nil, g.failed(arguments, err)
+	return answer, nil
 }
 
 func (g git) failed(arguments []string, cause error) error {
@@ -116,10 +105,7 @@ func (g git) inTheTerminal(ctx context.Context, arguments ...string) error {
 }
 
 func (g git) bytes(ctx context.Context, arguments ...string) ([]byte, error) {
-	command := g.command(ctx, arguments)
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	return g.answer(command, arguments)
+	return g.answer(inItsOwnGroup(g.command(ctx, arguments)), arguments)
 }
 
 func (g git) text(ctx context.Context, arguments ...string) (string, error) {
@@ -128,6 +114,10 @@ func (g git) text(ctx context.Context, arguments ...string) (string, error) {
 		return "", err
 	}
 
+	return g.textOf(arguments, answer)
+}
+
+func (g git) textOf(arguments []string, answer []byte) (string, error) {
 	if !utf8.Valid(answer) {
 		return "", g.failed(arguments, errors.New("reading the answer: the text is not written in UTF-8"))
 	}

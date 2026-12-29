@@ -100,7 +100,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 				Prefix: "GAME",
 				Hold:   hold,
 				Command: func() *exec.Cmd {
-					return exec.Command(built.bin, append(settings(t.TempDir()), "--driver-players=false")...)
+					return built.command(t, "--driver-players=false")
 				},
 			}.Check(t)
 		})
@@ -128,7 +128,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 
 			var stderr strings.Builder
 
-			command := exec.Command(built.bin, append(settings(t.TempDir(), "--health-addr="+programtest.FreeAddress(t)), test.words...)...)
+			command := built.command(t, append([]string{"--health-addr=" + programtest.FreeAddress(t)}, test.words...)...)
 			command.Stderr = &stderr
 
 			if err := command.Run(); err == nil || stderr.String() != test.want {

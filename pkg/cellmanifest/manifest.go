@@ -26,6 +26,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -226,7 +228,7 @@ func Parse(data []byte) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("parsing cell manifest: %w", err)
 	}
 
-	if err := yaml.UnmarshalStrict(data, &m); err != nil {
+	if err := yaml12.DecodeStrict(data, &m); err != nil {
 		return Manifest{}, fmt.Errorf("parsing cell manifest: %w", err)
 	}
 
@@ -239,7 +241,7 @@ func Parse(data []byte) (Manifest, error) {
 
 func refuseNullKeys(data []byte) error {
 	var document map[string]any
-	if err := yaml.Unmarshal(data, &document); err != nil {
+	if err := yaml12.Decode(data, &document); err != nil {
 		return nil
 	}
 

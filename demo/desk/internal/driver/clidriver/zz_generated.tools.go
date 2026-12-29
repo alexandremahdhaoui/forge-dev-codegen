@@ -30,6 +30,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"example.org/desk/internal/types/desktypes"
+	"example.org/desk/internal/util/jsonvalues"
 )
 
 type Tool struct {
@@ -107,14 +108,17 @@ func Serve(ctx context.Context, program Program, tools []Tool) error {
 		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema), Annotations: &tool.hints}, tool.answer)
 	}
 
-	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}
+	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: mcp.DefaultMaxLineLength}
 	os.Stdout = os.Stderr
 
-	if err := server.Run(ctx, transport); err != nil && ctx.Err() == nil {
+	switch err := server.Run(ctx, transport); {
+	case err == nil || ctx.Err() != nil:
+		return nil
+	case strings.Contains(err.Error(), "maximum line length"):
+		return fmt.Errorf("serving the tools: a line of the agent has more than %d bytes: %w", transport.MaxLineLength, err)
+	default:
 		return fmt.Errorf("serving the tools: %w", err)
 	}
-
-	return nil
 }
 
 func (d *DriverOfChanges[Input]) Answer(ctx context.Context, input Input) (any, error) {
@@ -229,6 +233,10 @@ func (t Tool) argumentsOf(input json.RawMessage) ([]string, error) {
 	given := map[string]any{}
 
 	if len(input) > 0 {
+		if !jsonvalues.IsText(input) {
+			return nil, errors.New("the input is no JSON text in UTF-8")
+		}
+
 		decoder := json.NewDecoder(bytes.NewReader(input))
 		decoder.UseNumber()
 

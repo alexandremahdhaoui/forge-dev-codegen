@@ -131,6 +131,12 @@ func (w *writer) addMain(p program.Plan, version string, tool cellmanifest.Tool)
 		view.Commands = append(view.Commands, command)
 	}
 
+	if view.HasTools {
+		if err := w.addJSONValues(); err != nil {
+			return err
+		}
+	}
+
 	if view.HasChanges {
 		imports[w.packageOf(changesPlace)], imports[w.packageOf(runPlace)] = true, true
 	}

@@ -25,6 +25,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -100,9 +101,8 @@ func Check(file string, document []byte) ([]Reconciler, []Finding) {
 }
 
 func Refuse(document []byte, findings []Finding) error {
-	var root yaml.Node
-
-	isYAML := yaml.Unmarshal(document, &root) == nil && len(root.Content) > 0
+	root, err := yaml12.Read(document)
+	isYAML := err == nil && len(root.Content) > 0
 	lines := make([]error, 0, len(findings))
 
 	for _, finding := range findings {
@@ -155,8 +155,7 @@ func (c *checker) read(document []byte) []Reconciler {
 	start := &yaml.Node{}
 
 	if err := configgen.RefuseASecondDocument(document); err != nil && len(strings.TrimSpace(string(document))) > 0 {
-		root := yaml.Node{}
-		if syntax := yaml.Unmarshal(document, &root); syntax != nil {
+		if _, syntax := yaml12.Read(document); syntax != nil {
 			c.report(start, "the document is no YAML, "+syntax.Error(), "correct the text at this line")
 		} else {
 			c.report(start, err.Error(), "keep one document")
@@ -165,8 +164,8 @@ func (c *checker) read(document []byte) []Reconciler {
 		return nil
 	}
 
-	root := yaml.Node{}
-	if err := yaml.Unmarshal(document, &root); err != nil || len(root.Content) == 0 {
+	root, err := yaml12.Read(document)
+	if err != nil || len(root.Content) == 0 {
 		c.report(start, "reconcilers is missing", "write the key reconcilers with one entry for each reconciler")
 		return nil
 	}

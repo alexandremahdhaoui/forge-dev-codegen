@@ -1,0 +1,5 @@
+name: shelf
+description: Print the books and films of a shelf
+kind: cli
+wiring:
+  specPath: ./cli.yaml

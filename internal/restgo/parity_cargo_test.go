@@ -61,16 +61,23 @@ type program struct {
 	measurements  string
 }
 
-func settings(observability string, more ...string) []string {
-	return append([]string{"--observability-directory-path=" + observability, "--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}, more...)
+func (p *program) command(t *testing.T, more ...string) *exec.Cmd {
+	t.Helper()
+
+	settings := []string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}
+	command := exec.Command(p.bin, append(settings, more...)...)
+	command.Dir = t.TempDir()
+
+	return command
 }
 
 func (p *program) start(t *testing.T, more ...string) {
 	t.Helper()
 
-	p.health, p.observability = programtest.FreeAddress(t), t.TempDir()
+	p.health = programtest.FreeAddress(t)
 
-	command := exec.Command(p.bin, settings(p.observability, more...)...)
+	command := p.command(t, more...)
+	p.observability = filepath.Join(command.Dir, "observability")
 	command.Env = append([]string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}, p.env...)
 
 	p.stderr = filepath.Join(t.TempDir(), "stderr")
@@ -302,6 +309,13 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		compared.check(t, "the stream", firstEvents(t, inGo), firstEvents(t, inRust))
 
 		for _, p := range []*program{inGo, inRust} {
+			const position = `"position":{"x":3,"y":5}`
+
+			answer := send(t, p.players, request("PUT", player, `{"alias":"Linus","homes":[],`+position+`}`))
+			if !strings.Contains(strings.ReplaceAll(answer, `\"`, `"`), position) {
+				t.Errorf("the controller in %s does not get %s: %s", p.language, position, answer)
+			}
+
 			if missing := missingNotesOfClientsThatLeft(t, p); missing != "" {
 				t.Errorf("%s does not save the notes of clients that left: %s", p.language, missing)
 			}
@@ -312,7 +326,8 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the data for the collector", func(t *testing.T) { checkTheSentData(t, inGo, inRust) })
 	t.Run("the list of measurements", func(t *testing.T) { checkTheMeasurements(t, inGo, inRust) })
 	t.Run("a collector that never answers", func(t *testing.T) { checkAServerWithASilentCollector(t, inGo, inRust) })
-	t.Run("recorded requests", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
+	t.Run("the files of a server without an address", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
+	t.Run("the form of every error", func(t *testing.T) { checkTheFormOfEveryError(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })

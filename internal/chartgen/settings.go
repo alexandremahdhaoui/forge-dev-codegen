@@ -15,7 +15,6 @@
 package chartgen
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -59,7 +58,7 @@ func settingsOfTheContainer(binary configgen.Binary) []setting {
 		}
 
 		if key.Name == program.ConfigKey(observability.Port) {
-			key.Default = cmp.Or(observability.AdapterOfAChart, key.Default)
+			key.Default = observability.AdapterOfAChart
 		}
 
 		settings = append(settings, setting{key})

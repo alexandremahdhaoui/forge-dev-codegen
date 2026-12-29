@@ -83,17 +83,19 @@ func CheckLibraries(root, user string, needed ...string) error {
 		return err
 	}
 
+	missing := []error{}
+
 	for _, library := range needed {
 		isRequired := func(words []string) bool {
 			return len(words) > 1 && words[0] == library || len(words) > 2 && words[0] == "require" && words[1] == library
 		}
 
 		if !slices.ContainsFunc(lines, isRequired) {
-			return fmt.Errorf("%s needs the library %s, and %s does not require it, run go get %s", user, library, File, library)
+			missing = append(missing, fmt.Errorf("%s needs the library %s, and %s does not require it, run go get %s", user, library, File, library))
 		}
 	}
 
-	return nil
+	return errors.Join(missing...)
 }
 
 func linesOf(root string) ([][]string, error) {

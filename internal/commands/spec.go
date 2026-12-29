@@ -22,11 +22,10 @@ import (
 	"regexp"
 	"slices"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -96,7 +95,7 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		return spec{Tool: tool, listsAreRight: true}, nil
 	}
 
-	raw, err := yaml.YAMLToJSONStrict(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return spec{}, fmt.Errorf("parsing the document: %w", err)
 	}

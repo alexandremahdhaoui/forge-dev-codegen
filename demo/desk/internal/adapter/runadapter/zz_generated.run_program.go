@@ -30,9 +30,11 @@ import (
 
 type sendRunProgram struct{ runtypes.RunProgramChange }
 
-func (s sendRunProgram) check() error {
+func (s sendRunProgram) check(context.Context, *os.File) error {
 	return refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment))
 }
+
+func (sendRunProgram) isIndependent() bool { return false }
 
 func (s sendRunProgram) show() runtypes.ShownChange {
 	words := []string{texts.Quoted(s.Program)}
@@ -60,9 +62,8 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 		return fmt.Errorf("starting %s: %w", s.Program, err)
 	}
 
-	command := exec.CommandContext(context.WithoutCancel(ctx), s.Program, s.Request.Arguments...)
+	command := commandWith(ctx, s.Program, s.Request.Arguments, s.Request.Environment)
 	command.Stdin, command.Stdout, command.Stderr = lock, os.Stdout, os.Stderr
-	command.Env = environmentWith(s.Request.Environment)
 
 	err := runWithoutStoppingIt(command)
 
@@ -72,7 +73,7 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 	}
 
 	if err != nil {
-		return fmt.Errorf("starting %s: %w", s.Program, err)
+		return failedStart(s.Program, err)
 	}
 
 	return nil

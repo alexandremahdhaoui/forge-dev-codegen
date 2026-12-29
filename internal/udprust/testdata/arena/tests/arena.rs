@@ -551,6 +551,22 @@ async fn a_datagram_that_breaks_the_frame_gets_no_answer() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_is_not_valid_utf_8_gets_no_answer() {
+    const TYPE_OF_MEASURES: u8 = 15 << 3 | 2;
+
+    let server = Server::start(64).await;
+    let peer = server.peer().await;
+    peer.enter(ADA).await;
+
+    for (letter, answers) in [(b'a', 1), (0xff, 0)] {
+        let mut datagram = datagram_of(ADA, 1, "Measure", &Text::default());
+        datagram.extend([TYPE_OF_MEASURES, 1, letter]);
+
+        assert_eq!(peer.answers_to(&datagram).await.len(), answers, "{datagram:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_driver_without_a_place_for_a_session_does_not_start() {
     let game: Arc<dyn GameController> = Arc::new(Game::default());
     let sessions = sessions();

@@ -108,9 +108,15 @@ type selection struct {
 }
 
 type answerView struct {
-	Name   string
-	Type   string
-	Fields []answerField
+	Name    string
+	Type    string
+	Fields  []answerField
+	Choices []answerChoice
+}
+
+type answerChoice struct {
+	Name  string
+	Value string
 }
 
 type answerField struct {

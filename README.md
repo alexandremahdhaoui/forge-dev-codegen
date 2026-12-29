@@ -110,6 +110,12 @@ reader. Text in Arabic and in Hebrew stays valid. The message names the place,
 for example
 `openapiSpec.components.schemas.Spec.properties.addr.description holds U+202E`.
 
+Every generator reads a spec with the rules of YAML 1.2, through the package
+`internal/yaml12`. A key is always a text, so a property can have the name `y`.
+The words `y`, `n`, `yes`, `no`, `on` and `off` without quotes are texts, and
+`012` is the number 12. YAML 1.1 reads the words as booleans and `012` as the
+number 10.
+
 ## Port kinds
 
 A port is a trait through which a controller reaches the outside. A port
@@ -213,7 +219,7 @@ refuses two ports of one command whose lines start with the same words.
 |---|---|---|
 | `readFile` | none | reads one file below a directory |
 | `readFiles` | none | reads every file below a directory with its path and mode |
-| `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns Rust structs |
+| `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns structs |
 | `readProgramOutput` | none | starts a program and answers its exit code and both outputs |
 | `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `restore` | writes one file below a directory |

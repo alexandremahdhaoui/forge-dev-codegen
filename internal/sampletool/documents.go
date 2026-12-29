@@ -117,6 +117,8 @@ components:
                 type: string
             port:
               type: integer
+            position:
+              $ref: "#/components/schemas/Position"
             weight:
               type: number
             isPublic:
@@ -126,4 +128,13 @@ components:
               nullable: true
               allOf:
                 - $ref: "#/components/schemas/Metadata"
+    Position:
+      type: object
+      required:
+        - x
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
 `

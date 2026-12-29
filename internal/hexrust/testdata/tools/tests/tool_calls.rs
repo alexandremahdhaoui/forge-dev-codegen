@@ -234,6 +234,7 @@ fn a_program_that_ends_before_its_answer_gives_its_last_words() {
         ("crash", "echo 'line 3 is wrong' >&2; exit 3", "ended with exit status: 3 before the answer: line 3 is wrong"),
         ("quiet", "exit 0", "ended with exit status: 0 before the answer"),
         ("signal", "kill -9 $$", "ended with signal: 9 (SIGKILL) before the answer"),
+        ("signal-without-a-name", "kill -34 $$", "ended with signal: 34 before the answer"),
         ("closed", "exec >&-; sleep 100 & echo $! > child; wait", "closed its output before the answer"),
         (
             "wrong-output",

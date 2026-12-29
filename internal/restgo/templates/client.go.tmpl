@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
@@ -409,15 +410,18 @@ func refusalOf(operation string, response *http.Response) *{{ $port }}Error {
 		return failed(operation, status+": reading the rejection body", err)
 	}
 
-	text := readableText(string(raw))
-	value, _ := valueOf([]byte(text))
+	if !utf8.Valid(raw) {
+		return failed(operation, status+": the text is not valid UTF-8", nil)
+	}
+
+	value, _ := valueOf(raw)
 	fields, _ := value.(map[string]any)
 	errorType, hasType := fields["type"].(string)
 	message, hasMessage := fields["message"].(string)
 
 	switch {
 	case !hasType || !hasMessage:
-		return failed(operation, status+": "+text, nil)
+		return failed(operation, status+": "+string(raw), nil)
 	case errorType == {{ quote internalError }}:
 		return failed(operation, message, nil)
 	default:

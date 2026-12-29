@@ -27,6 +27,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const Generator = "chart-gen (forge-dev-codegen)"
@@ -161,7 +162,7 @@ func Generate(opts Options) ([]File, error) {
 }
 
 func readInfo(doc []byte) (info, error) {
-	raw, err := yaml.YAMLToJSON(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return info{}, fmt.Errorf("reading the config spec: %w", err)
 	}

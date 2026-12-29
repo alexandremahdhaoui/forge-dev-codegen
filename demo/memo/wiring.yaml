@@ -19,7 +19,7 @@ ports:
   MemoStore:
     default: memo_sqlite
   Observability:
-    default: observability_collector
+    default: observability_directory
     timeLimit: 5s
 drivers:
   rest:

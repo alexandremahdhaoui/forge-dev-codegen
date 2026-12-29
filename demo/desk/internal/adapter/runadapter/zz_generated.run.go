@@ -69,8 +69,9 @@ type checkedRun struct {
 }
 
 type impossible interface {
-	check() error
+	check(ctx context.Context, lock *os.File) error
 	show() runtypes.ShownChange
+	isIndependent() bool
 	send(ctx context.Context, lock *os.File) error
 }
 
@@ -156,12 +157,12 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 		return runtypes.RunReport{}, err
 	}
 
-	held := journal{stateDir: r.stateDir}
+	held := journal{stateDir: r.stateDir, lock: r.lock}
 	if err := held.refuseALogThatCannotBeRead(); err != nil {
 		return runtypes.RunReport{}, refused(err)
 	}
 
-	report, err := held.recover()
+	report, err := held.recover(ctx)
 	if err != nil {
 		return report, stopped(err)
 	}
@@ -169,7 +170,7 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 	return report, nil
 }
 
-func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, error) {
+func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun, error) {
 	if err := refuseARelativePath(r.stateDir); err != nil {
 		return nil, refused(err)
 	}
@@ -178,6 +179,8 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 	if err != nil {
 		return nil, refused(err)
 	}
+
+	empty.lock = r.lock
 
 	checked := &checkedRun{run: r, plan: empty}
 
@@ -188,11 +191,11 @@ func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, e
 		case runtypes.Announcement:
 			checked.announcements = append(checked.announcements, held.Shown())
 		case runtypes.WriteFileChange:
-			err = planWriteFile(checked.plan, held)
+			err = planWriteFile(ctx, checked.plan, held)
 		case runtypes.RunProgramChange:
 			send := sendRunProgram{held}
 			checked.sends = append(checked.sends, send)
-			err = send.check()
+			err = send.check(ctx, r.lock)
 		}
 
 		if err != nil {
@@ -254,7 +257,7 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 
 	report := runtypes.RunReport{}
 
-	held := journal{stateDir: c.run.stateDir}
+	held := journal{stateDir: c.run.stateDir, lock: c.run.lock}
 
 	isStopped, err := held.holdsAStoppedRun()
 	if err != nil {
@@ -265,24 +268,16 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 		return report, refused(errors.New("a stopped run waits for its recovery"))
 	}
 
-	if report, err = held.perform(c.plan); err != nil {
+	if report, err = held.perform(ctx, c.plan); err != nil {
 		return report, err
 	}
 
-	for i, send := range c.sends {
-		if err := send.send(ctx, c.run.lock); err != nil {
-			failed, cause := wordsOf(send), err
-
-			if later := c.sends[i+1:]; len(later) > 0 {
-				failed, cause = "1 change", withTheSendsThatDidNotStart(failed, err, later)
-			}
-
-			return report, &RunError{
-				Reason:       "the files are written and " + failed + " failed, start the command again",
-				IsUnfinished: true,
-				Report:       report,
-				Cause:        cause,
-			}
+	if failed, err := sendAll(ctx, c.run.lock, c.sends); err != nil {
+		return report, &RunError{
+			Reason:       "the files are written and " + failed + " failed, start the command again",
+			IsUnfinished: true,
+			Report:       report,
+			Cause:        err,
 		}
 	}
 
@@ -295,11 +290,31 @@ func wordsOf(send impossible) string {
 	return shown.Action + " " + shown.Target
 }
 
-func withTheSendsThatDidNotStart(failed string, cause error, later []impossible) error {
-	lines := ""
-	for _, send := range later {
-		lines += "\n  not started: " + wordsOf(send)
+func sendAll(ctx context.Context, lock *os.File, sends []impossible) (failed string, cause error) {
+	causes, format, notStarted, isStopped := []any{}, "", "", false
+
+	for _, send := range sends {
+		isStopped = isStopped || len(causes) > 0 && !send.isIndependent()
+		if isStopped {
+			notStarted += "\n  not started: " + wordsOf(send)
+			continue
+		}
+
+		if err := send.send(ctx, lock); err != nil {
+			failed, cause, isStopped = wordsOf(send), err, !send.isIndependent()
+			causes, format = append(causes, failed, err), format+"\n  %s: %w"
+		}
 	}
 
-	return fmt.Errorf("\n  %s: %w%s", failed, cause, lines)
+	count := len(causes) / 2
+	if count == 0 || count == 1 && notStarted == "" {
+		return failed, cause
+	}
+
+	failed = fmt.Sprintf("%d changes", count)
+	if count == 1 {
+		failed = "1 change"
+	}
+
+	return failed, fmt.Errorf(format+"%s", append(causes, notStarted)...)
 }

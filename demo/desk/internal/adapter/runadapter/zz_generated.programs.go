@@ -18,8 +18,10 @@ package runadapter
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,13 +45,33 @@ func refuseAMissingProgram(program, directories string) error {
 		return fmt.Errorf("cannot run %s: file not found or not executable", texts.Quoted(program))
 	}
 
+	if _, err := pathOfTheProgram(program, directories); err != nil {
+		return fmt.Errorf("cannot run %s: program not found in PATH", texts.Quoted(program))
+	}
+
+	return nil
+}
+
+func pathOfTheProgram(program, directories string) (string, error) {
 	for _, directory := range filepath.SplitList(cmp.Or(directories, os.Getenv("PATH"), defaultDirectories)) {
-		if isAProgram(filepath.Join(directory, program)) {
-			return nil
+		if path := cmp.Or(directory, ".") + "/" + program; isAProgram(path) {
+			return path, nil
 		}
 	}
 
-	return fmt.Errorf("cannot run %s: program not found in PATH", texts.Quoted(program))
+	return "", exec.ErrNotFound
+}
+
+func commandWith(ctx context.Context, program string, arguments []string, environment []runtypes.Variable) *exec.Cmd {
+	path, err := program, error(nil)
+	if !strings.Contains(program, "/") {
+		path, err = pathOfTheProgram(program, directoriesOf(environment))
+	}
+
+	command := exec.CommandContext(context.WithoutCancel(ctx), path, arguments...)
+	command.Args[0], command.Err, command.Env = program, err, environmentWith(environment)
+
+	return command
 }
 
 func directoriesOf(environment []runtypes.Variable) string {

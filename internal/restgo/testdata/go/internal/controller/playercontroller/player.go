@@ -34,5 +34,6 @@ func (c *controller) Put(_ context.Context, input playerstypes.PutPlayer) (playe
 		Depth:        input.Depth,
 		Friends:      input.Friends,
 		Badges:       input.Badges,
+		Position:     input.Position,
 	}, nil
 }

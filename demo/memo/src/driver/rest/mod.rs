@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Json,State};
+use axum::extract::{Json, State};
 use axum::http::StatusCode;
 use axum::routing;
 use axum::Router;

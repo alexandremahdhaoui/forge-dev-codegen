@@ -60,7 +60,7 @@ func (s *Screen) show(change runtypes.ShownChange) error {
 		lines = append(lines, "  the file has too many repeated lines for an exact comparison")
 	}
 
-	if s.readsASecret && change.Before != nil {
+	if s.readsASecret && (change.Before != nil || change.FromHistory) {
 		lines = append(lines, hiddenLines("-", len(before)-len(same))...)
 		lines = append(lines, hiddenLines("+", len(after)-len(same))...)
 	} else {

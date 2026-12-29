@@ -22,7 +22,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"sigs.k8s.io/yaml"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const engineName = "goldenpath-lint"
@@ -45,7 +45,7 @@ func StageOf(rootDir string) (Options, bool, error) {
 			} `json:"spec"`
 		} `json:"test"`
 	}
-	if err := yaml.Unmarshal(content, &forge); err != nil {
+	if err := yaml12.Decode(content, &forge); err != nil {
 		return Options{}, false, fmt.Errorf("parsing forge.yaml of %q: %w", rootDir, err)
 	}
 

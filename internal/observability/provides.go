@@ -22,14 +22,12 @@ const (
 	Port       = "Observability"
 	Controller = "ObservabilityController"
 
+	AdapterOfAChart = collector
+
 	collector = "observability_collector"
 	directory = "observability_directory"
-)
 
-const (
-	urlWithoutASetting       = ""
-	directoryWithoutASetting = ""
-	AdapterOfAChart          = ""
+	placeWithoutASetting = "observability"
 )
 
 func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
@@ -40,10 +38,10 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 			Name: collector, Type: "ObservabilityCollector", Module: "adapter::observability_collector",
 			Implements: Port, Fallible: true, Settings: program,
 			Config: map[string]cellmanifest.ConfigField{
-				"url": requiredUnless(urlWithoutASetting, cellmanifest.ConfigField{
-					Type:        cellmanifest.FieldTypeString,
+				"url": {
+					Type: cellmanifest.FieldTypeString, Required: true,
 					Description: "The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318",
-				}),
+				},
 				cellmanifest.TimeLimitField: cellmanifest.TimeLimit(collector),
 			},
 		},
@@ -51,21 +49,11 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 			Name: directory, Type: "ObservabilityDirectory", Module: "adapter::observability_directory",
 			Implements: Port, Fallible: true, Settings: program,
 			Config: map[string]cellmanifest.ConfigField{
-				"path": requiredUnless(directoryWithoutASetting, cellmanifest.ConfigField{
-					Type: cellmanifest.FieldTypeString, Format: cellmanifest.FormatDirectory,
-					Description: "The directory that receives the files metrics.jsonl and traces.jsonl",
-				}),
+				"path": {
+					Type: cellmanifest.FieldTypeString, Format: cellmanifest.FormatDirectory, Default: placeWithoutASetting,
+					Description: "The directory that receives the files metrics.jsonl and traces.jsonl, which grow with each request",
+				},
 			},
 		},
 	}
-}
-
-func requiredUnless(withoutASetting string, field cellmanifest.ConfigField) cellmanifest.ConfigField {
-	if withoutASetting == "" {
-		field.Required = true
-	} else {
-		field.Default = withoutASetting
-	}
-
-	return field
 }

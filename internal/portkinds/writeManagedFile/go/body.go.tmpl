@@ -3,9 +3,13 @@
 
 package runadapter
 
-import {{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+import (
+	"context"
 
-func planWriteManagedFile(p *plan, change runtypes.WriteManagedFileChange) error {
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+func planWriteManagedFile(_ context.Context, p *plan, change runtypes.WriteManagedFileChange) error {
 	target, err := newPlace(change.Directory, change.Request.Path)
 	if err != nil {
 		return err

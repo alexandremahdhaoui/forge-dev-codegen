@@ -484,8 +484,8 @@ async fn rejection(operation: &str, response: reqwest::Response) -> Failure<{{ $
 async fn reason_of(operation: &str, status: reqwest::StatusCode, response: reqwest::Response) -> {{ $.Error }} {
     let operation = operation.to_string();
 
-    let text = match response.text().await {
-        Ok(text) => text,
+    let body = match response.bytes().await {
+        Ok(body) => body,
         Err(source) => {
             return {{ $.Error }}::Runtime {
                 operation,
@@ -495,7 +495,15 @@ async fn reason_of(operation: &str, status: reqwest::StatusCode, response: reqwe
         }
     };
 
-    let Ok(wire) = serde_json::from_str::<RejectionWire>(&text) else {
+    let Ok(text) = std::str::from_utf8(&body) else {
+        return {{ $.Error }}::Runtime {
+            operation,
+            message: format!("{status}: the text is not valid UTF-8"),
+            source: None,
+        };
+    };
+
+    let Ok(wire) = serde_json::from_str::<RejectionWire>(text) else {
         return {{ $.Error }}::Runtime {
             operation,
             message: format!("{status}: {text}"),
@@ -584,12 +592,14 @@ fn frame_end(buffer: &[u8]) -> Option<usize> {
 }
 
 fn parse_frame<W: DeserializeOwned>(frame: &[u8], shape: &Shape) -> Vec<W> {
-    String::from_utf8_lossy(frame)
-        .lines()
-        .filter_map(|line| line.strip_prefix("data:"))
+    frame
+        .split(|letter| *letter == b'\n')
+        .filter_map(|line| line.strip_prefix(b"data:"))
         .filter_map(|data| {
-            let event = serde_json::from_str(data.trim_start())
-                .map_err(|_| "the text is no JSON".to_string())
+            let event = std::str::from_utf8(data)
+                .ok()
+                .and_then(|text| serde_json::from_str(text.trim_start()).ok())
+                .ok_or_else(|| "the text is no JSON".to_string())
                 .and_then(|value| read_value(value, shape));
 
             event.inspect_err(|fault| eprintln!("dropping an event of the stream: {fault}")).ok()

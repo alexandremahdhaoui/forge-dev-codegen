@@ -617,6 +617,7 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 		"MEMO_OBSERVABILITY":                      "observability_collector",
 		"MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT": "5s",
 		"MEMO_OBSERVABILITY_COLLECTOR_URL":        "http://collector:4318",
+		"MEMO_OBSERVABILITY_DIRECTORY_PATH":       "observability",
 		"MEMO_REST_ADDR":                          "0.0.0.0:8080",
 		"MEMO_REST_OPEN_REQUESTS":                 "256",
 	}

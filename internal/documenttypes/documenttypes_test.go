@@ -131,6 +131,24 @@ func TestASchemaGivesOneRustTypeForEachObjectThatItReaches(t *testing.T) {
 	}
 }
 
+func TestAPropertyWithAWordOfYAML11KeepsItsName(t *testing.T) {
+	names := []string{}
+
+	text := "components:\n  schemas:\n    Position:\n      type: object\n      required:\n        - y\n        - off\n      properties:\n"
+	for _, name := range []string{"N", "Yes", "off", "on", "x", "y"} {
+		text += "        " + name + ":\n          type: integer\n"
+	}
+
+	for _, field := range read(t, text, "Position")[0].Fields {
+		names = append(names, field.Name+" "+field.Rust())
+	}
+
+	want := []string{"N Option<i64>", "Yes Option<i64>", "off i64", "on Option<i64>", "x Option<i64>", "y i64"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("the properties are %v, want %v", names, want)
+	}
+}
+
 func TestAMappingGivesTheWordsAndTheVariantsOfTheChoices(t *testing.T) {
 	text := strings.Replace(document, "        propertyName: kind\n", "        propertyName: kind\n        mapping:\n          the-profile: \"#/components/schemas/Profile\"\n", 1)
 

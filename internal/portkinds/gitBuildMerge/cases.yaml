@@ -69,6 +69,20 @@
         message: both
         sign: false
       refuses: the merge has a conflict in mine
+- name: two histories without a common commit are refused with the answer of git
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - git -C repository commit --quiet --allow-empty --message one
+        - git -C repository switch --quiet --orphan theirs
+        - git -C repository commit --quiet --allow-empty --message two
+      takes:
+        ours: main
+        theirs: theirs
+        message: both
+        sign: false
+      refuses: "running git merge-tree in SANDBOX/repository: SANDBOX/program ended with exit status: 128: fatal: refusing to merge unrelated histories"
 - name: a commit with a path inside the directory of git is refused
   calls:
     - given:

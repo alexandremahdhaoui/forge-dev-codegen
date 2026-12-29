@@ -29,8 +29,7 @@ import (
 	"sync"
 	"text/template"
 
-	"sigs.k8s.io/yaml"
-
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -277,7 +276,7 @@ func decode(files fs.FS, file string, into interface{}) error {
 		return fmt.Errorf("reading %s: %w", name, err)
 	}
 
-	document, err := yaml.YAMLToJSONStrict(source)
+	document, err := yaml12.ToJSON(source)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", name, err)
 	}

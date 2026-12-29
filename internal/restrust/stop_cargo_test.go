@@ -49,8 +49,13 @@ const (
 	openRequests  = 256
 	clientsAtOnce = 100
 	mostMemory    = 100_000
+	listening     = "0A"
 
-	aboveTheThreadsOfTokio = 700
+	refusedClients           = 20
+	slowRefusals             = 2
+	longestRefusal           = 250 * time.Millisecond
+	questionsAfterTheClients = 20
+	aboveTheThreadsOfTokio   = 700
 
 	yes = programtest.HealthyAnswer
 	no  = programtest.NotReadyAnswer
@@ -270,6 +275,136 @@ func (r *running) askAndLeave(path string) {
 	_ = client.Close()
 }
 
+func (r *running) unacceptedClients(t *testing.T) int64 {
+	t.Helper()
+
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(r.urls[1], "http://"))
+
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	connections, err := os.ReadFile("/proc/net/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for line := range strings.Lines(string(connections)) {
+		fields := strings.Fields(line)
+		if fields[3] != listening || !strings.HasSuffix(fields[1], fmt.Sprintf(":%04X", number)) {
+			continue
+		}
+
+		_, queue, _ := strings.Cut(fields[4], ":")
+
+		clients, err := strconv.ParseInt(queue, 16, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return clients
+	}
+
+	t.Fatalf("no server listens on the port %s", port)
+
+	return 0
+}
+
+func (r *running) answerEveryClientThatLeft(t *testing.T) {
+	t.Helper()
+
+	for end := time.Now().Add(time.Minute); r.unacceptedClients(t) > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d clients that left still wait for the server after one minute", r.unacceptedClients(t))
+		}
+	}
+
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Minute}
+
+	for range questionsAfterTheClients {
+		answer, err := client.Get(r.urls[1] + "/nothing")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = answer.Body.Close()
+	}
+}
+
+func (r *running) takeEveryPlaceAndLeave(t *testing.T, before usage) {
+	t.Helper()
+
+	for range openRequests + refusedClients {
+		r.askAndLeave("/notes/long")
+	}
+
+	r.answerEveryClientThatLeft(t)
+	r.awaitOnlyTheMethods(t, before)
+
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if full := r.used(t); full.files < before.files+openRequests {
+			t.Fatalf("the program uses %+v with a method in every place, and %+v before", full, before)
+		}
+	}
+}
+
+func (r *running) awaitOnlyTheMethods(t *testing.T, before usage) {
+	t.Helper()
+
+	for end := time.Now().Add(time.Minute); r.used(t).files > before.files+openRequests; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the program uses %+v one minute after it refused a client, and %+v before", r.used(t), before)
+		}
+	}
+}
+
+func (r *running) timeOfARefusedClient(t *testing.T, before usage) time.Duration {
+	t.Helper()
+
+	asked := time.Now()
+
+	connection, err := net.DialTimeout("tcp", strings.TrimPrefix(r.urls[1], "http://"), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = connection.Close() }()
+
+	_ = connection.SetDeadline(asked.Add(time.Minute))
+	_, _ = fmt.Fprint(connection, "GET /notes/long HTTP/1.1\r\nhost: a\r\n\r\n")
+	_ = connection.(*net.TCPConn).CloseWrite()
+
+	answer, err := io.ReadAll(connection)
+	if err != nil || !strings.HasPrefix(string(answer), "HTTP/1.1 503") {
+		t.Fatalf("a client without a place gets %q and %v, want the status 503", answer, err)
+	}
+
+	r.awaitOnlyTheMethods(t, before)
+
+	return time.Since(asked)
+}
+
+func checkClientsWithoutAPlace(t *testing.T, target string) {
+	t.Helper()
+
+	r := start(t, target)
+	before := r.used(t)
+	r.takeEveryPlaceAndLeave(t, before)
+
+	var times []time.Duration
+	for range refusedClients {
+		times = append(times, r.timeOfARefusedClient(t, before))
+	}
+
+	slices.Sort(times)
+	t.Logf("%d refused clients need %s", refusedClients, times)
+
+	if longest := times[refusedClients-1-slowRefusals]; longest > longestRefusal {
+		t.Errorf("the server keeps more than %d of %d refused clients for %s or longer, want at most %s", slowRefusals, refusedClients, longest, longestRefusal)
+	}
+}
+
 func checkManyOpenRequests(t *testing.T, target string) {
 	t.Helper()
 
@@ -354,6 +489,8 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 	t.Run("a server works on as many requests as the setting says and stays healthy", func(t *testing.T) { checkManyOpenRequests(t, target) })
 
+	t.Run("clients that left keep every place, and the server keeps no client that it refused", func(t *testing.T) { checkClientsWithoutAPlace(t, target) })
+
 	t.Run("clients that left use at most the places of the open requests, and the server answers after them", func(t *testing.T) {
 		r := start(t, target)
 		before := r.used(t)
@@ -378,10 +515,16 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 		slices.SortFunc(samples, func(a, b usage) int { return a.files - b.files })
 		busy := samples[len(samples)/2]
-		t.Logf("before %+v, with clients that left %+v", before, busy)
+		r.answerEveryClientThatLeft(t)
+		answered := r.used(t)
+		t.Logf("before %+v, with clients that left %+v, after an answer to each of them %+v", before, busy, answered)
 
-		if busy.files < before.files+openRequests/2 || busy.files > before.files+openRequests+clientsAtOnce || busy.kilobytes > before.kilobytes+mostMemory {
+		if busy.files < before.files+openRequests/2 || busy.kilobytes > before.kilobytes+mostMemory {
 			t.Errorf("the program uses %+v with clients that left, and %+v before", busy, before)
+		}
+
+		if answered.files > before.files+openRequests+clientsAtOnce || answered.kilobytes > before.kilobytes+mostMemory {
+			t.Errorf("the program uses %+v after an answer to each client that left, and %+v before", answered, before)
 		}
 
 		for end := time.Now().Add(time.Minute); r.used(t).files > before.files+10 && time.Now().Before(end); {

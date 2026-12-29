@@ -437,6 +437,14 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		})
 	}
 
+	for name, letters := range map[string]string{"a key set that is not valid UTF-8": "X\xffY", "a key set with half a letter": `X\ud800Y`} {
+		t.Run(name, func(t *testing.T) {
+			set := &keySet{status: http.StatusOK, body: strings.Replace(listed, `"XY"`, `"`+letters+`"`, 1)}
+			startWithKeys(t, set, inGo, inRust)
+			set.play(t, inGo, inRust, []step{{"a token", good, failed}})
+		})
+	}
+
 	for _, maxAge := range []string{"max-age=0", "max-age=1", "max-age=18446744073709551615", "max-age=18446744073709551616"} {
 		t.Run(maxAge, func(t *testing.T) {
 			set := &keySet{status: http.StatusOK, body: listed, maxAge: maxAge}

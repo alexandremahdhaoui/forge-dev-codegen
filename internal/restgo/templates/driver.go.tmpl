@@ -35,7 +35,8 @@ const (
 	longestStop           = 5 * time.Second
 	pauseOfAStream        = 15 * time.Second
 
-	jsonContent = "application/json"
+	jsonContent  = "application/json"
+	wrongLetters = "the value is not valid UTF-8"
 
 	lettersOfAName  = "!#$%&'*.^_`|~0-9A-Za-z" + `\-`
 	letterOfAName   = `[+` + lettersOfAName + `]`
@@ -365,7 +366,7 @@ func (d *Driver) answer(o operation, w *recordedAnswer, r *http.Request, asked [
 
 		inPath[name] = percentDecoded(asked[i])
 		if !utf8.ValidString(inPath[name]) {
-			reject(w, d.rejectionOf(refuse(name, "the value is not valid UTF-8")))
+			reject(w, d.rejectionOf(refuse(name, wrongLetters)))
 
 			return
 		}
@@ -461,6 +462,10 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 
 		if !isPresent {
 			continue
+		}
+
+		if !utf8.ValidString(text) {
+			return nil, refuse(p.name, wrongLetters)
 		}
 
 		given.parameters[p.name] = text
@@ -580,7 +585,7 @@ func queryOf(raw string) map[string]string {
 		}
 
 		name, value, _ := strings.Cut(strings.ReplaceAll(part, "+", " "), "=")
-		query[readableText(percentDecoded(name))] = readableText(percentDecoded(value))
+		query[percentDecoded(name)] = percentDecoded(value)
 	}
 
 	return query

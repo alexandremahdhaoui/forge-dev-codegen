@@ -23,10 +23,9 @@ import (
 	"slices"
 	"time"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -96,7 +95,7 @@ func (l WiringLimits) validate(driver string) error {
 }
 
 func ParseWiring(doc []byte) (Wiring, error) {
-	raw, err := yaml.YAMLToJSONStrict(doc)
+	raw, err := yaml12.ToJSON(doc)
 	if err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
@@ -119,7 +118,7 @@ func ParseWiring(doc []byte) (Wiring, error) {
 
 func unknownKeys(doc []byte) error {
 	held := map[string]any{}
-	if err := yaml.Unmarshal(doc, &held); err != nil {
+	if err := yaml12.Decode(doc, &held); err != nil {
 		return nil
 	}
 

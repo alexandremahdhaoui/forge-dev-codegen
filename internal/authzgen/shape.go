@@ -21,9 +21,8 @@ import (
 	"strconv"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const specFile = "authz.yaml"
@@ -146,7 +145,7 @@ func caseShape() shape {
 func checkDocumentShape(doc []byte) error {
 	var document any
 
-	if err := yaml.Unmarshal(doc, &document); err != nil {
+	if err := yaml12.Decode(doc, &document); err != nil {
 		return fmt.Errorf("reading %s: %w", specFile, err)
 	}
 

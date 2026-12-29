@@ -23,6 +23,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -34,11 +35,14 @@ const (
 	placeOfGoAdapters = "internal/adapter/runadapter"
 	filePrefixOfGo    = "zz_generated."
 	typesInAdapters   = "runtypes."
+	builtCommitInGo   = "*BuiltCommit"
 )
 
 var goTypes = map[string]string{
 	"boolean":        "bool",
+	"builtCommit":    builtCommitInGo,
 	"bytes":          "[]byte",
+	"commitContent":  "CommitContent",
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
 	"optionalFiles":  "[]NamedFile",
@@ -48,6 +52,7 @@ var goTypes = map[string]string{
 	"string":         "string",
 	"stringList":     "[]string",
 	"variables":      "[]Variable",
+	typedDocuments:   "[]TypedDocument[" + placeOfTheSchema + "]",
 }
 
 var goRuntime = parseRuntime(Go)
@@ -55,19 +60,31 @@ var goRuntime = parseRuntime(Go)
 type GoProgram struct {
 	Header string
 	Module string
+	Types  string
 }
+
+func (p GoProgram) TypesPackage() string { return path.Base(p.Types) }
 
 type goData struct {
 	GoProgram
 
 	Tool           string
+	OpenAPI        string
+	Documents      []goDocument
 	HidesVariables bool
 	Kinds          []goKind
 	Changes        bool
 	Journal        bool
-	Restores       []string
+	Planned        []string
 	Impossibles    []string
+	States         []goState
 	Command        goCommand
+}
+
+type goState struct{ Name, Type string }
+
+func (d goData) BuildsCommits() bool {
+	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
 }
 
 type goKind struct {
@@ -86,11 +103,18 @@ type goCommand struct {
 }
 
 type goFunction struct {
-	Function string
-	Kind     string
-	Body     string
-	Answers  string
-	Settings []runtimeSetting
+	Takes     bool
+	Function  string
+	Kind      string
+	Body      string
+	Answers   string
+	Schema    string
+	Settings  []runtimeSetting
+	Arguments []string
+}
+
+func (c goCommand) ReadsDocuments() bool {
+	return slices.ContainsFunc(c.Reads, func(f goFunction) bool { return f.Schema != "" })
 }
 
 func checkGoTypes(k Kind) error {
@@ -127,7 +151,11 @@ func (c CommandPorts) GoFiles(program GoProgram) ([]File, error) {
 		return nil, nil
 	}
 
-	data := c.goData(program)
+	data, err := c.goData(program)
+	if err != nil {
+		return nil, err
+	}
+
 	files := []File{}
 
 	add := func(source *template.Template, name, place, file string) error {
@@ -143,6 +171,12 @@ func (c CommandPorts) GoFiles(program GoProgram) ([]File, error) {
 
 	if err := add(goRuntime, "types_run.go.tmpl", placeOfGoTypes, "run"); err != nil {
 		return nil, err
+	}
+
+	if len(data.Documents) > 0 {
+		if err := add(goRuntime, "types_documents.go.tmpl", strings.TrimPrefix(program.Types, program.Module+"/"), "documents"); err != nil {
+			return nil, err
+		}
 	}
 
 	for _, name := range c.goRuntimeFiles(data) {
@@ -162,7 +196,7 @@ func (c CommandPorts) GoFiles(program GoProgram) ([]File, error) {
 			continue
 		}
 
-		data.Command = command.goCommand()
+		data.Command = command.goCommand(program.TypesPackage())
 		name := rustname.Snake(command.name)
 
 		if err := add(goRuntime, "types_ports.go.tmpl", placeOfGoTypes, name+"_ports"); err != nil {
@@ -224,8 +258,13 @@ func (c CommandPorts) goRuntimeFiles(data goData) []string {
 	return sortedKeys(names)
 }
 
-func (c CommandPorts) goData(program GoProgram) goData {
-	data := goData{GoProgram: program, Tool: c.tool}
+func (c CommandPorts) goData(program GoProgram) (goData, error) {
+	documents, err := c.goDocuments()
+	if err != nil {
+		return goData{}, err
+	}
+
+	data := goData{GoProgram: program, Tool: c.tool, OpenAPI: c.openAPI, Documents: documents}
 
 	for _, kind := range c.kinds {
 		held := goKind{Name: rustname.Pascal(kind.Kind), Undo: kind.Undo, Answers: goTypes[kind.Answers]}
@@ -241,18 +280,22 @@ func (c CommandPorts) goData(program GoProgram) goData {
 
 		data.Kinds = append(data.Kinds, held)
 
+		for _, state := range kind.languages[Go].States {
+			data.States = append(data.States, goState{Name: rustname.Pascal(state), Type: state})
+		}
+
 		switch kind.Undo {
-		case UndoRestore:
-			data.Restores = append(data.Restores, held.Name)
+		case UndoKeep, UndoRestore:
+			data.Planned = append(data.Planned, held.Name)
 		case UndoImpossible:
 			data.Impossibles = append(data.Impossibles, held.Name)
 		}
 	}
 
-	data.Journal = len(data.Restores) > 0
+	data.Journal = len(data.Planned) > 0
 	data.Changes = data.Journal || len(data.Impossibles) > 0
 
-	return data
+	return data, nil
 }
 
 type GoReadingFunction struct {
@@ -260,7 +303,7 @@ type GoReadingFunction struct {
 	Signature string
 }
 
-func (c CommandPorts) GoReads(name string) []GoReadingFunction {
+func (c CommandPorts) GoReads(name, typesPackage string) []GoReadingFunction {
 	functions := []GoReadingFunction{}
 
 	for _, command := range c.commands {
@@ -268,7 +311,7 @@ func (c CommandPorts) GoReads(name string) []GoReadingFunction {
 			continue
 		}
 
-		for _, function := range command.goCommand().Reads {
+		for _, function := range command.goCommand(typesPackage).Reads {
 			functions = append(functions, GoReadingFunction{Kind: function.Body, Signature: function.Signature()})
 		}
 	}
@@ -277,10 +320,15 @@ func (c CommandPorts) GoReads(name string) []GoReadingFunction {
 }
 
 func (f goFunction) Signature() string {
-	return f.Function + "(ctx context.Context, request " + typesInAdapters + f.Kind + ") (" + f.Answers + ", error)"
+	request := ""
+	if f.Takes {
+		request = ", request " + typesInAdapters + f.Kind
+	}
+
+	return f.Function + "(ctx context.Context" + request + ") (" + f.Answers + ", error)"
 }
 
-func (c commandPorts) goCommand() goCommand {
+func (c commandPorts) goCommand(typesPackage string) goCommand {
 	held := goCommand{Name: rustname.Pascal(c.name)}
 	for _, setting := range c.settings() {
 		held.Settings = append(held.Settings, rustname.Pascal(setting))
@@ -288,18 +336,28 @@ func (c commandPorts) goCommand() goCommand {
 
 	for _, function := range c.functions {
 		entry := goFunction{
+			Takes:    len(function.kind.Takes) > 0,
 			Function: rustname.Pascal(function.name),
 			Kind:     rustname.Pascal(function.kind.Kind),
 			Body:     function.kind.Kind,
-			Answers:  goTypes[function.kind.Answers],
+			Schema:   function.schema(),
 		}
+
+		entry.Answers = strings.ReplaceAll(goTypes[function.kind.Answers], placeOfTheSchema, typesPackage+"."+entry.Schema)
 
 		if name := strings.TrimLeft(entry.Answers, "*[]"); token.IsExported(name) {
 			entry.Answers = strings.TrimSuffix(entry.Answers, name) + typesInAdapters + name
 		}
 
 		for _, setting := range sortedKeys(function.kind.Settings) {
-			entry.Settings = append(entry.Settings, runtimeSetting{Name: rustname.Pascal(setting), Parameter: rustname.Pascal(function.parameters[setting])})
+			if function.kind.Settings[setting].Type == settingOfASchema {
+				entry.Arguments = append(entry.Arguments, configgen.Quote(entry.Schema), readerOf(entry.Schema))
+				continue
+			}
+
+			parameter := rustname.Pascal(function.parameters[setting])
+			entry.Settings = append(entry.Settings, runtimeSetting{Name: rustname.Pascal(setting), Parameter: parameter})
+			entry.Arguments = append(entry.Arguments, "r.settings."+parameter)
 		}
 
 		if function.kind.Undo != "" {

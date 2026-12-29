@@ -147,9 +147,6 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n", "controllers:\n  Mail:\n    ports:\n      - PostOffice\n",
 			`controller "Mail": port PostOffice is not declared, give the entry a kind`,
 		},
-		"a kind without a body in Go": {
-			"controllers.yaml", "kind: readFile", "kind: gitPush", "the kind gitPush has no go body, the languages are rust",
-		},
 		"a type and a value of an enum with one name": {
 			"controllers.yaml", "  Mood:\n", "  MoodCalm:\n    text: string\n  Mood:\n",
 			`types: the type MoodCalm gets the Go name MoodCalm, and the value "calm" of Mood has the same name, rename one of them`,
@@ -169,7 +166,7 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			`adapter "fixed": config: a field gets the Go name Format, and the generated method Format hides the secrets and the personal data, choose another name`,
 		},
 		"a missing library": {
-			"go.mod", "\tgolang.org/x/sys v0.47.0\n", "", "the port kind readFile needs the library golang.org/x/sys, and go.mod does not require it, run go get golang.org/x/sys",
+			"go.mod", "\tgolang.org/x/sys v0.51.0\n", "", "the port kind readFile needs the library golang.org/x/sys, and go.mod does not require it, run go get golang.org/x/sys",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -134,6 +134,8 @@ async fn a_text_inside_an_object_or_a_list_is_checked_and_named_by_its_place() {
         ("homes", json!([{ "street": "Rue" }, { "street": "rue" }]), Some("homes[].street")),
         ("homes", json!([{ "street": "Rue", "kind": "car" }]), Some("homes[].kind")),
         ("castle", json!({ "street": "R" }), Some("castle.street")),
+        ("position", json!({ "x": 3, "y": 5 }), None),
+        ("position", json!({ "x": 3, "y": "a" }), Some("position.y")),
     ] {
         let body = player(property, value);
         let (status, answer) = put(&url, &[("cursor", "ab")], &body).await;

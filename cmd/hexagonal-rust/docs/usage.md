@@ -800,6 +800,11 @@ of a person. A concrete function is the Rust code that does the work of one
 declared method.
 
 ```yaml
+types:
+  Typed:
+    text: string
+  Held:
+    isHeld: boolean
 controllers:
   Paste:
     ports:
@@ -1030,7 +1035,7 @@ ports:
   IdentityClient:
     timeLimit: 5s
   Observability:
-    default: observability_collector
+    default: observability_directory
     timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
