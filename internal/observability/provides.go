@@ -22,10 +22,8 @@ const (
 	Port       = "Observability"
 	Controller = "ObservabilityController"
 
-	AdapterOfAChart = collector
-
-	collector = "observability_collector"
-	directory = "observability_directory"
+	Collector = "observability_collector"
+	Directory = "observability_directory"
 
 	placeWithoutASetting = "observability"
 )
@@ -35,18 +33,18 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 
 	return cellmanifest.Port{Trait: Port, Module: "port::observability"}, []cellmanifest.Adapter{
 		{
-			Name: collector, Type: "ObservabilityCollector", Module: "adapter::observability_collector",
+			Name: Collector, Type: "ObservabilityCollector", Module: "adapter::observability_collector",
 			Implements: Port, Fallible: true, Settings: program,
 			Config: map[string]cellmanifest.ConfigField{
 				"url": {
 					Type: cellmanifest.FieldTypeString, Required: true,
 					Description: "The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318",
 				},
-				cellmanifest.TimeLimitField: cellmanifest.TimeLimit(collector),
+				cellmanifest.TimeLimitField: cellmanifest.TimeLimit(Collector),
 			},
 		},
 		{
-			Name: directory, Type: "ObservabilityDirectory", Module: "adapter::observability_directory",
+			Name: Directory, Type: "ObservabilityDirectory", Module: "adapter::observability_directory",
 			Implements: Port, Fallible: true, Settings: program,
 			Config: map[string]cellmanifest.ConfigField{
 				"path": {

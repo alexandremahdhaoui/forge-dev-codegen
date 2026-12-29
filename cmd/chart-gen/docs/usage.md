@@ -95,8 +95,8 @@ value of a container comes from an environment variable. For the same reason
 `chart-gen` refuses a setting that is a list of objects. The chart of a tool with
 commands holds only the settings that the command `serve` reads.
 
-The entry `observability` in `values.yaml` is always `observability_collector`, also
-when `wiring.yaml` has another default. The files of a container are lost with the
+The generated `values.yaml` names the adapter `observability_collector`, also when
+`wiring.yaml` has the default `observability_directory`. The files of a container are lost with the
 container, so a server in Kubernetes sends its metrics and traces to a collector.
 Helm refuses a missing `observability_collector_url` by name.
 

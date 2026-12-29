@@ -590,6 +590,15 @@ func TestASettingWithTheNameOfAVariableOfTheTemplateKeepsItsValue(t *testing.T) 
 	}
 }
 
+func TestAnOwnSettingWithTheNameObservabilityKeepsItsDefault(t *testing.T) {
+	document := strings.Replace(handWrittenSpec, "        region:\n", "        observability:\n          type: boolean\n          default: true\n        region:\n", 1)
+
+	deployment, _ := rendered(t, document, neededValues)
+	if got := envOf(deployment)["ARENA_OBSERVABILITY"]; got != "true" {
+		t.Errorf("the variable holds %q, want true", got)
+	}
+}
+
 func TestAKeyWithADashReachesTheTemplate(t *testing.T) {
 	document := strings.Replace(handWrittenSpec, "        gameAddr:\n", "        game-addr:\n", 1)
 

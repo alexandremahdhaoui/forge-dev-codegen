@@ -1181,7 +1181,9 @@ ports:
 
 With `default: observability_directory` a server starts without any setting for
 metrics. The server creates the directory `observability` below the directory where
-the server starts. Only the user of the server can read the directory and its files.
+the server starts. The start fails with an error when the server cannot create this
+directory, for example when a service starts in `/`. On Unix only the user of the
+server can read a directory and files that the server created.
 
 Both files grow with each request, and no part of the program deletes or shortens
 them:
@@ -1201,7 +1203,7 @@ HELLO_OBSERVABILITY=observability_collector
 HELLO_OBSERVABILITY_COLLECTOR_URL=http://collector:4318
 ```
 
-The Helm chart of `chart-gen` always starts with `observability_collector`, because
+The generated `values.yaml` of `chart-gen` names `observability_collector`, because
 the files of a container are lost with the container. Helm refuses a release without
 `observability_collector_url`.
 

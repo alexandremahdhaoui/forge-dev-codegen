@@ -57,8 +57,8 @@ func settingsOfTheContainer(binary configgen.Binary) []setting {
 			continue
 		}
 
-		if key.Name == program.ConfigKey(observability.Port) {
-			key.Default = observability.AdapterOfAChart
+		if key.Name == program.ConfigKey(observability.Port) && key.Default == observability.Directory {
+			key.Default = observability.Collector
 		}
 
 		settings = append(settings, setting{key})
