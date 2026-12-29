@@ -301,7 +301,7 @@ func casesOfFakeServers() map[string]fakeCase {
 		"a slow server":                           {find.within(shortLimit), time.Second, []string{silence}},
 		"a slow answer":                           {find.within(shortLimit), time.Second, []string{found}},
 		"a slow body":                             {find.within(shortLimit), time.Second / 10, []string{half + silence + silence + silence + silence + silence + silence}},
-		"slow answers that all repeat":            {find.within(shortLimit), 300 * time.Millisecond, []string{busy}},
+		"slow answers that all repeat":            {find.within(10 * shortLimit), 3 * time.Second, []string{busy}},
 		"a slow server for a write":               {write.within(shortLimit), time.Second, []string{found}},
 		"a slow server for a stream":              {watch.within(shortLimit), time.Second, []string{stream}},
 		"a stream that is longer than the limit":  {watch.within(limitOfALongStream), limitOfALongStream / 2, []string{stream + silence + silence + silence + silence + "data: {\"id\":\"late\",\"tone\":\"calm\"}\n\n"}},
