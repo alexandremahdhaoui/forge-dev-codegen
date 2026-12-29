@@ -35,11 +35,14 @@ const (
 	placeOfGoAdapters = "internal/adapter/runadapter"
 	filePrefixOfGo    = "zz_generated."
 	typesInAdapters   = "runtypes."
+	builtCommitInGo   = "*BuiltCommit"
 )
 
 var goTypes = map[string]string{
 	"boolean":        "bool",
+	"builtCommit":    builtCommitInGo,
 	"bytes":          "[]byte",
+	"commitContent":  "CommitContent",
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
 	"optionalFiles":  "[]NamedFile",
@@ -72,9 +75,13 @@ type goData struct {
 	Kinds          []goKind
 	Changes        bool
 	Journal        bool
-	Restores       []string
+	Planned        []string
 	Impossibles    []string
 	Command        goCommand
+}
+
+func (d goData) BuildsCommits() bool {
+	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
 }
 
 type goKind struct {
@@ -270,14 +277,14 @@ func (c CommandPorts) goData(program GoProgram) (goData, error) {
 		data.Kinds = append(data.Kinds, held)
 
 		switch kind.Undo {
-		case UndoRestore:
-			data.Restores = append(data.Restores, held.Name)
+		case UndoKeep, UndoRestore:
+			data.Planned = append(data.Planned, held.Name)
 		case UndoImpossible:
 			data.Impossibles = append(data.Impossibles, held.Name)
 		}
 	}
 
-	data.Journal = len(data.Restores) > 0
+	data.Journal = len(data.Planned) > 0
 	data.Changes = data.Journal || len(data.Impossibles) > 0
 
 	return data, nil

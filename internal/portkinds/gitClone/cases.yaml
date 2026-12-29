@@ -78,6 +78,28 @@
         address: "https://somebody:hidden@example.org/repository"
         path: copy
       refuses: the address for SANDBOX/directory/copy holds a user name or a password, use a credential helper of git
+- name: an address for ssh may hold a user name and no password
+  calls:
+    - given: *remote
+      takes:
+        address: "ssh://git@name:hidden@example.org/repository"
+        path: copy
+      refuses: the address for SANDBOX/directory/copy holds a user name or a password, use a credential helper of git
+    - given:
+        - "rm program"
+        - "printf '#!/bin/sh\\necho no network >&2\\nexit 7\\n' > program"
+        - "chmod 0755 program"
+      takes:
+        address: "ssh://git@example.invalid/repository"
+        path: copy
+      refuses: "all changes were undone: cloning ssh://git@example.invalid/repository: SANDBOX/program ended with exit status: 7: no network"
+- name: a path that leaves the directory is refused
+  calls:
+    - given: *remote
+      takes:
+        address: SANDBOX/remote
+        path: ../copy
+      refuses: "\"../copy\" does not name a file below SANDBOX/directory"
 - name: an address that reads like an option is refused
   calls:
     - given: *remote

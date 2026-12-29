@@ -1,0 +1,190 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func gitBuildCommit(ctx context.Context, program, repository string, request runtypes.GitBuildCommit) (*runtypes.BuiltCommit, error) {
+	if request.Content.WorkingDirectory == (request.Content.OldCommit != nil) {
+		return nil, errors.New("the content of a commit is the working directory or an old commit, and the request names both or none")
+	}
+
+	g, err := newGit(program, repository)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := g.refuseAnOpenMerge(ctx); err != nil {
+		return nil, err
+	}
+
+	parent, err := g.commit(ctx, request.Parent)
+	if err != nil {
+		return nil, err
+	}
+
+	tree, err := treeOfTheContent(ctx, g, parent, request.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	before, err := g.tree(ctx, parent)
+	if err != nil {
+		return nil, err
+	}
+
+	if tree == before {
+		return g.built(ctx, parent)
+	}
+
+	commit, err := g.commitTree(ctx, tree, []string{parent}, request.Message, request.Sign)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.built(ctx, commit)
+}
+
+func treeOfTheContent(ctx context.Context, g git, parent string, content runtypes.CommitContent) (string, error) {
+	if content.OldCommit != nil {
+		return treeWithOldContent(ctx, g, parent, *content.OldCommit)
+	}
+
+	tree, err := treeOfTheWorkingDirectory(ctx, g, parent)
+	if err != nil {
+		return "", err
+	}
+
+	return tree, refuseTheMarksOfAConflict(ctx, g, parent, tree)
+}
+
+func treeOfTheWorkingDirectory(ctx context.Context, g git, parent string) (string, error) {
+	left, err := g.filesLeftByRuns(ctx, parent)
+	if err != nil {
+		return "", err
+	}
+
+	return g.withTemporaryIndex(ctx, parent, func(index temporaryIndex) error {
+		if _, err := index.run(ctx, "add", "--all"); err != nil {
+			return err
+		}
+
+		for _, name := range left {
+			if _, err := index.run(ctx, "update-index", "--force-remove", "--", name); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+func refuseTheMarksOfAConflict(ctx context.Context, g git, parent, tree string) error {
+	differences, err := g.differences(ctx, parent, tree)
+	if err != nil {
+		return err
+	}
+
+	names, blobs := []string{}, []string{}
+
+	for _, changed := range differences {
+		if changed.after != nil {
+			names, blobs = append(names, changed.name), append(blobs, changed.after.blob)
+		}
+	}
+
+	contents, err := g.contents(ctx, blobs)
+	if err != nil {
+		return err
+	}
+
+	for i, content := range contents {
+		if hasTheMarksOfAConflict(content) {
+			return fmt.Errorf("cannot commit %s in %s, the file still has the marks <<<<<<<, ======= and >>>>>>> of a conflict", texts.Quoted(names[i]), texts.Quoted(g.repository))
+		}
+	}
+
+	return nil
+}
+
+func hasTheMarksOfAConflict(content []byte) bool {
+	marks := []string{"<<<<<<< ", "=======", ">>>>>>> "}
+
+	for line := range bytes.SplitSeq(content, []byte("\n")) {
+		if len(marks) > 0 && bytes.HasPrefix(line, []byte(marks[0])) {
+			marks = marks[1:]
+		}
+	}
+
+	return len(marks) == 0
+}
+
+func treeWithOldContent(ctx context.Context, g git, parent string, wanted runtypes.OldCommit) (string, error) {
+	old, err := g.commit(ctx, wanted.Commit)
+	if err != nil {
+		return "", err
+	}
+
+	shown := texts.Quoted(wanted.Commit)
+
+	isPart, err := g.holds(ctx, old, parent)
+	if err != nil {
+		return "", err
+	}
+
+	if !isPart {
+		return "", fmt.Errorf("%s was never part of %s", shown, parent)
+	}
+
+	for _, path := range wanted.Paths {
+		if err := refuseAnUnknownPath(ctx, g, path, shown, parent, old); err != nil {
+			return "", err
+		}
+	}
+
+	differences, err := g.differences(ctx, parent, old, wanted.Paths...)
+	if err != nil {
+		return "", err
+	}
+
+	if len(differences) == 0 {
+		return "", fmt.Errorf("nothing differs from %s", shown)
+	}
+
+	return g.withTemporaryIndex(ctx, parent, func(index temporaryIndex) error {
+		for _, changed := range differences {
+			arguments := []string{"update-index", "--force-remove", "--", changed.name}
+			if changed.after != nil {
+				arguments = []string{"update-index", "--add", "--replace", "--cacheinfo", changed.after.mode + "," + changed.after.blob + "," + changed.name}
+			}
+
+			if _, err := index.run(ctx, arguments...); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+func refuseAnUnknownPath(ctx context.Context, g git, path, shown string, commits ...string) error {
+	for _, commit := range commits {
+		known, err := g.text(ctx, "ls-tree", "--full-tree", commit, "--", strings.TrimRight(path, "/"))
+		if known != "" || err != nil {
+			return err
+		}
+	}
+
+	return fmt.Errorf("%s exists neither now nor in %s", texts.Quoted(path), shown)
+}
+{{ end -}}

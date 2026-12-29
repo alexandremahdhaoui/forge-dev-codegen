@@ -63,6 +63,23 @@ func shownFiles(files []runtypes.NamedFile) string {
 }
 `
 
+const builtInGo = `
+func shownCommit(built *runtypes.BuiltCommit) string {
+	shown := built.Commit + "\n"
+
+	for _, name := range slices.Sorted(maps.Keys(built.Files)) {
+		file, mode := built.Files[name], ""
+		if file.Executable {
+			mode = " with mode 0755"
+		}
+
+		shown += fmt.Sprintf("%s%s: %s\n", name, mode, file.Content)
+	}
+
+	return shown
+}
+`
+
 const outputInGo = `fmt.Sprintf("exit code %d\nstdout: %s\nstderr: %s", answer.ExitCode, answer.Stdout, answer.Stderr)`
 
 const changedInGo = `
@@ -120,7 +137,14 @@ func valueInGo(kind string, value any) string {
 	switch kind {
 	case "bytes":
 		return "[]byte(" + textInGo(value) + ")"
-	case "seconds":
+	case "commitContent":
+		held, isOld := value.(map[string]any)
+		if !isOld {
+			return "runtypes.CommitContent{WorkingDirectory: true}"
+		}
+
+		return "runtypes.CommitContent{OldCommit: &runtypes.OldCommit{Commit: " + textInGo(held["commit"]) + ", Paths: " + valueInGo("stringList", held["paths"]) + "}}"
+	case "boolean", "seconds":
 		return fmt.Sprint(value)
 	case "mode":
 		return "0o" + fmt.Sprint(value)
@@ -177,16 +201,20 @@ func goCases(kind portkinds.Kind) string {
 
 	function := rustname.Pascal(functionName(kind))
 	place := moduleOfGo + "/" + strings.ToLower(kind.Kind) + "/internal/"
-	out := goHeader + "\n\npackage cases_test\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"testing\"\n\n\t" +
+	imports := "\n\t\"context\"\n\t\"fmt\"\n"
+
+	if kind.Answers == "builtCommit" {
+		imports += "\t\"maps\"\n\t\"slices\"\n"
+	}
+
+	out := goHeader + "\n\npackage cases_test\n\nimport (" + imports + "\t\"testing\"\n\n\t" +
 		strconv.Quote(place+"adapter/runadapter") + "\n\t" + strconv.Quote(place+"types/runtypes") + "\n)\n" + shownInGo
 
 	if kind.Undo != "" {
 		out += changedInGo
 	}
 
-	if kind.Answers == "optionalFiles" {
-		out += listedInGo
-	}
+	out += map[string]string{"builtCommit": builtInGo, "optionalFiles": listedInGo}[kind.Answers]
 
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
@@ -212,7 +240,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
+			shown := map[string]string{"builtCommit": "shownCommit(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":
@@ -297,6 +325,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 	}
 
 	goprogramtest.Write(t, root, "runprogram/internal/adapter/runadapter/endings_test.go", goprogramtest.Read(t, "testdata", "endings_test.go"))
+	goprogramtest.Write(t, root, "gitbuildcommit/commits_test.go", goprogramtest.Read(t, "testdata", "commits_test.go"))
 	goprogramtest.Write(t, root, "readtypeddocuments/documents_test.go", goprogramtest.Read(t, "testdata", "documents_test.go"))
 	goprogramtest.Write(t, root, "readtypeddocuments/internal/adapter/runadapter/disappeared_test.go", goprogramtest.Read(t, "testdata", "disappeared_test.go"))
 	goprogramtest.Go(t, root, "vet", "./...")

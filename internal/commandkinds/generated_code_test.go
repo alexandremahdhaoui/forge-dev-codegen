@@ -96,7 +96,7 @@ func TestTheGoCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) 
 
 	for _, file := range files {
 		for _, forbidden := range []string{"//", "/*", "@step", "beforeStep", "TODO", "unsafe"} {
-			if strings.Contains(strings.ReplaceAll(file.Content, "//go:build ", ""), forbidden) {
+			if strings.Contains(strings.NewReplacer("//go:build ", "", `"://"`, "").Replace(file.Content), forbidden) {
 				t.Errorf("%s holds %q", file.Origin, forbidden)
 			}
 		}
