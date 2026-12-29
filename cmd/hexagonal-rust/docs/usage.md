@@ -304,14 +304,18 @@ for each new table:
 created the table "stay" in the sqlite file "hotel.db", because the file existed without this table
 ```
 
+A file with a view in place of a table of the domain is always refused, because SQLite
+does not create a table when a view has the same name. The message names each such
+table.
+
 A file that already holds two rows with the values of one `one` lookup is refused at
 the start, and the message names the store and the index. The generated program changes
 no row on its own. A test starts with rows through testenv-sqlite.
 
-Several domains and several programs can write to the same sqlite file. One start that
-creates a new file creates the tables of every domain with this path. A second program
-finds the tables of the first program in the file, so its first start needs the setting
-`create-missing-tables` of its domain.
+Give each domain its own file. Several domains and several programs can write to the
+same sqlite file, but a start creates only the tables of the domains that its command
+uses. A command of another domain and a second program find a file with other tables, so
+their first start needs the setting `create-missing-tables` of their domain.
 
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
