@@ -22,6 +22,12 @@
     - given:
         - "echo '0 5 * * * backup' > table"
       answers: "0 5 * * * backup\n"
+- name: a crontab that is missing or that nobody may start is refused
+  calls:
+    - refuses: "cannot run SANDBOX/program: file not found or not executable"
+    - given:
+        - "printf text > program"
+      refuses: "cannot run SANDBOX/program: file not found or not executable"
 - name: another failure is no empty table
   calls:
     - given:
