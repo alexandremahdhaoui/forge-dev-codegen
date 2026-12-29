@@ -113,6 +113,7 @@ func TestAPortWithToolsThatDoesNotFitIsRefusedByName(t *testing.T) {
 		"a program without a format":         {"                format: program\n", "", `config "forge": it needs format: program`},
 		"a tool in another form":             {"name: test-run", "name: Test run", `method 1: its name is "Test run", the name of a tool starts with a lowercase letter and holds letters, digits, - and _`},
 		"two tools with one name in Rust":    {"name: test-run", "name: test-run\n            - name: testRun", `"test-run" and "testRun" both have the name test_run in Rust`},
+		"two tools with one name of a type":  {"name: test-run", "name: lint2\n            - name: lint_2", `"lint2" and "lint_2" both give the name Lint2 to a type in Rust and to a method in Go`},
 		"a tool with a word of Rust":         {"name: test-run", "name: match", `the method "match" is reserved, Rust has a meaning for this name`},
 		"an argument that holds bytes":       {"type: string\n              answers", "type: Picture\n              answers", `lint: argument "path": it holds bytes, and JSON has no form for them`},
 		"an answer that holds bytes":         {"answers: LintAnswer", "answers: Picture", "lint: answers: it holds bytes, and JSON has no form for them"},

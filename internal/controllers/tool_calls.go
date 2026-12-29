@@ -16,6 +16,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -24,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
@@ -90,7 +92,7 @@ func (s *Spec) toolPort(declared layoutports.Spec) (ToolPort, error) {
 		names = append(names, tool.Name)
 	}
 
-	if err := refuseEqualNames(names); err != nil {
+	if err := errors.Join(refuseEqualNames(names), refuseEqualTypeNames(names)); err != nil {
 		return ToolPort{}, err
 	}
 
@@ -103,6 +105,23 @@ func (s *Spec) toolPort(declared layoutports.Spec) (ToolPort, error) {
 	}
 
 	return port, nil
+}
+
+func refuseEqualTypeNames(tools []string) error {
+	first := map[string]string{}
+
+	for _, tool := range tools {
+		snake := rustname.Snake(tool)
+		name := rustname.Pascal(snake)
+
+		if earlier, taken := first[name]; taken && rustname.Snake(earlier) != snake {
+			return fmt.Errorf("%q and %q both give the name %s to a type in Rust and to a method in Go", earlier, tool, name)
+		}
+
+		first[name] = tool
+	}
+
+	return nil
 }
 
 func (s *Spec) checkTool(tool ConcreteMethod) error {

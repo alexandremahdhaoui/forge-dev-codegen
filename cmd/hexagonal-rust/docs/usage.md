@@ -1039,8 +1039,9 @@ controllers:
   absent value of an `optional` input is not sent. The function takes one struct with a
   field for each value, for example
   `ports.forge_program.lint(LintInput { path, text: None })`. The struct has the name of
-  the tool with the ending `Input` and stands in `crate::port::forge_program`. A tool
-  without `takes` has no struct.
+  the tool with the ending `Input` and stands in `crate::port::forge_program`. The fields
+  own their values, so their types stand in the column `Answered as`. A tool without
+  `takes` has no struct.
 - `answers` is a type with fields or `string`. A type with fields comes from the
   structured content of the answer, or from its text when the text is a JSON
   object. `string` is the text of the answer. A tool without `answers` only
@@ -1266,6 +1267,7 @@ An `adapterPolicy` has two keys:
 | client for UDP with a method that waits for an answer | required | optional |
 | `jwks` of a port of the kind `verifyToken` | required | refused |
 | `system` of a port of the kind `callTool` | required | refused |
+| `observability_collector` of a program with a server | required | refused |
 | `threads` of a port of the kind `callInParallel` | refused | required |
 | every other adapter | refused | refused |
 
