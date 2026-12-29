@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	outboxTable = "CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
+	outboxTableName = "outbox"
+	outboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
 
 	randomUUID = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
 	timeInUTC  = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -46,7 +47,7 @@ func audit(object, change, after string) string {
 		return "SELECT key FROM (" + fields(row) + " EXCEPT " + fields(other) + ")"
 	}
 
-	return "INSERT INTO outbox (id, event) SELECT " + randomUUID +
+	return "INSERT INTO " + outboxTableName + " (id, event) SELECT " + randomUUID +
 		", json_patch(json_object('time', " + timeInUTC + ", 'object', " + Literal(object) + ", 'objectId', ?1, 'change', " + change + ", 'changedFields', json(names)), " + origin + ")" +
 		" FROM (SELECT json_group_array(key) AS names FROM (" + onlyIn(before, after) + " UNION " + onlyIn(after, before) + " ORDER BY key))" +
 		" WHERE names <> '[]'"

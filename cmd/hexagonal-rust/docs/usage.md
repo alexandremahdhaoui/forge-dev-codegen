@@ -264,12 +264,13 @@ storage:
     default: sqlite
 ```
 
-The program has three settings for the domain `hotel`:
+The program has four settings for the domain `hotel`:
 
 | Setting | Default | Effect |
 |---|---|---|
 | `--hotel-storage` | the default in `wiring.yaml` | `sqlite` or `memory` for every store of the domain |
 | `--hotel-storage-sqlite-path` | none | the file with all tables of the domain |
+| `--hotel-storage-sqlite-create-missing-tables` | false | allows this start to create the tables that a file with other tables lacks |
 | `--hotel-storage-memory-capacity` | 100 | the most rows of each table in memory. A new row above this number answers `Full` |
 
 ```sh
@@ -280,20 +281,37 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `outbox` in a new file. When
-an existing file lacks a table of the domain, the program creates the table and writes
-one line to stderr:
+The program creates the tables, the indexes and the table `outbox` in a new file and in
+a file without any table. The program refuses to start with a file that holds other
+tables and lacks a table of the domain:
+
+```text
+the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "outbox". Check the path of the file. If the tables are new in this version of the program, start it once with --hotel-storage-sqlite-create-missing-tables, and the program creates them without rows
+```
+
+The missing rows can be in another file, and a hotel without its stays would show a
+guest a bill of 0. The refused start changes no table and no row of the file. When a
+new version of your program has a new table, start the program once with the setting:
+
+```sh
+hotel serve --hotel-storage-sqlite-path hotel.db --hotel-storage-sqlite-create-missing-tables
+```
+
+The program then creates the missing tables without rows and writes one line to stderr
+for each new table:
 
 ```text
 created the table "stay" in the sqlite file "hotel.db", because the file existed without this table
 ```
 
-The rows of this table can then be in another file. A file that already holds two
-rows with the values of one `one` lookup is refused at the start, and the message
-names the store and the index. The generated program changes no row on its own. A
-test starts with rows through testenv-sqlite.
+A file that already holds two rows with the values of one `one` lookup is refused at
+the start, and the message names the store and the index. The generated program changes
+no row on its own. A test starts with rows through testenv-sqlite.
 
-Several domains and several programs can write to the same sqlite file.
+Several domains and several programs can write to the same sqlite file. One start that
+creates a new file creates the tables of every domain with this path. A second program
+finds the tables of the first program in the file, so its first start needs the setting
+`create-missing-tables` of its domain.
 
 Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
 table `outbox` in the same transaction. The event says which fields changed and
@@ -313,8 +331,9 @@ key with `personalData: true`. A key without this mark is not checked.
 
 `change` is `created`, `updated` or `deleted`. A write that changes no field adds
 no event. No program sends or deletes the events yet, so the table grows. A file of
-an older version keeps its table `audit` with the complete old rows. An operator
-deletes that table by hand:
+an older version has no table `outbox`, so the first start needs the setting
+`create-missing-tables`. The file keeps its table `audit` with the complete old rows.
+An operator deletes that table by hand:
 
 ```sh
 sqlite3 hotel.db "PRAGMA secure_delete = ON; DROP TABLE audit; VACUUM;"

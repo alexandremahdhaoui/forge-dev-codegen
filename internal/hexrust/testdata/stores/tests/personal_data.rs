@@ -34,6 +34,7 @@ fn sqlite_store(name: &str) -> (VisitorSqliteStore, rusqlite::Connection) {
 
     let config = VisitorSqliteStoreConfig {
         path: path.display().to_string(),
+        create_missing_tables: false,
     };
     let store = VisitorSqliteStore::new(config, &Default::default()).unwrap();
 

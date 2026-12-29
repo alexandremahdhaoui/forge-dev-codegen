@@ -41,6 +41,7 @@ fn the_sqlite_store_publishes_a_put_line_under_its_chat_id_and_never_under_its_l
     let store = LineSqliteStore::new(
         LineSqliteStoreConfig {
             path: path.display().to_string(),
+            create_missing_tables: false,
         },
         &Default::default(),
         feed.clone(),

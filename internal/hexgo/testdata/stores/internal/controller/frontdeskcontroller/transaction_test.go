@@ -364,8 +364,8 @@ func TestAnEventStillLeavesWhenTheClientIsGone(t *testing.T) {
 func TestAWriteThatFailsHalfwayLeavesNoRowWhenTheMethodIgnoresTheError(t *testing.T) {
 	path, databases := freePath(t), storeadapter.NewSqliteDatabases()
 	guests := guestsAt(t, path, databases)
-	database := must[*storeadapter.SqliteDatabase](t)(databases.Open(t.Context(), path, ""))
-	done(t, database.Create(t.Context(), "guest", "DROP TABLE outbox"))
+	database := must[*storeadapter.SqliteDatabase](t)(databases.Open(t.Context(), path, storeadapter.DomainOfHotel, false))
+	done(t, database.Create(t.Context(), "DROP TABLE outbox"))
 
 	done(t, inTransaction(func(transaction *storeadapter.Transaction) error {
 		err := guests.InTransaction(transaction).Put(t.Context(), storestypes.Guest{Id: "ada", Name: "Ada"})
@@ -413,8 +413,8 @@ func guestsInAFullFile(t *testing.T) storeadapter.TransactionalGuestStore {
 
 	path, databases := freePath(t), storeadapter.NewSqliteDatabases()
 	guests := guestsAt(t, path, databases)
-	database := must[*storeadapter.SqliteDatabase](t)(databases.Open(t.Context(), path, ""))
-	done(t, database.Create(t.Context(), "guest", "PRAGMA max_page_count = 1"))
+	database := must[*storeadapter.SqliteDatabase](t)(databases.Open(t.Context(), path, storeadapter.DomainOfHotel, false))
+	done(t, database.Create(t.Context(), "PRAGMA max_page_count = 1"))
 
 	return guests
 }

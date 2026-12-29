@@ -327,6 +327,8 @@ struct MemoFile {
     memos_storage: Option<String>,
     #[serde(rename = "memosStorageMemoryCapacity", deserialize_with = "present")]
     memos_storage_memory_capacity: Option<String>,
+    #[serde(rename = "memosStorageSqliteCreateMissingTables", deserialize_with = "present")]
+    memos_storage_sqlite_create_missing_tables: Option<String>,
     #[serde(rename = "memosStorageSqlitePath", deserialize_with = "present")]
     memos_storage_sqlite_path: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
@@ -431,7 +433,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqliteCreateMissingTables", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -477,6 +479,11 @@ impl MemoFile {
             raw.trim()
                 .parse::<i64>()
                 .map_err(|_| refuse(format!("entry \"memosStorageMemoryCapacity\": {}", hidden("memos_storage_memory_capacity", "int"))))?;
+        }
+
+        if let Some(raw) = &file.memos_storage_sqlite_create_missing_tables {
+            parse_bool(raw).map_err(|_| hidden("memos_storage_sqlite_create_missing_tables", "bool"))
+                .map_err(|error| refuse(format!("entry \"memosStorageSqliteCreateMissingTables\": {error}")))?;
         }
 
         if let Some(raw) = &file.mood {
@@ -712,6 +719,8 @@ pub struct MemoShowConfig {
     pub memos_storage: String,
     /// How many rows each table of the domain memos holds in memory before it refuses a new one
     pub memos_storage_memory_capacity: i64,
+    /// Whether this start creates the tables of the domain memos that a sqlite file with other tables lacks. A start without this setting refuses such a file
+    pub memos_storage_sqlite_create_missing_tables: bool,
     /// The sqlite file of the domain memos
     pub memos_storage_sqlite_path: String,
     /// Directory that holds the lock, the log and the list of written files
@@ -727,6 +736,7 @@ impl std::fmt::Debug for MemoShowConfig {
             .field("memo_dir", &self.memo_dir)
             .field("memos_storage", &self.memos_storage)
             .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
+            .field("memos_storage_sqlite_create_missing_tables", &self.memos_storage_sqlite_create_missing_tables)
             .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
             .field("state_dir", &self.state_dir)
             .field("title", &self.title)
@@ -744,6 +754,7 @@ impl MemoShowConfig {
         known.insert("memo-dir", false);
         known.insert("memos-storage", false);
         known.insert("memos-storage-memory-capacity", false);
+        known.insert("memos-storage-sqlite-create-missing-tables", true);
         known.insert("memos-storage-sqlite-path", false);
         known.insert("state-dir", false);
         known.insert("title", false);
@@ -822,6 +833,18 @@ impl MemoShowConfig {
             Some(v) => v,
             None => "100".to_string(),
         };
+        let from_memos_storage_sqlite_create_missing_tables = Source {
+            key: "memos_storage_sqlite_create_missing_tables",
+            flag: "memos-storage-sqlite-create-missing-tables",
+            variable: "MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES",
+            argument: false,
+        };
+        let raw_memos_storage_sqlite_create_missing_tables: Option<String> = from_memos_storage_sqlite_create_missing_tables.read(&flags)?
+            .or_else(|| file.memos_storage_sqlite_create_missing_tables.clone());
+        let raw_memos_storage_sqlite_create_missing_tables = match raw_memos_storage_sqlite_create_missing_tables {
+            Some(v) => v,
+            None => "false".to_string(),
+        };
         let from_state_dir = Source {
             key: "stateDir",
             flag: "state-dir",
@@ -869,6 +892,7 @@ impl MemoShowConfig {
                 .trim()
                 .parse::<i64>()
                 .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
+            memos_storage_sqlite_create_missing_tables: parse_bool(&raw_memos_storage_sqlite_create_missing_tables).map_err(|_| from_memos_storage_sqlite_create_missing_tables.refuse(&flags, hidden("memos_storage_sqlite_create_missing_tables", "bool")))?,
             memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
             state_dir: raw_state_dir,
             title: raw_title,
@@ -877,11 +901,12 @@ impl MemoShowConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 7] = [
+        let mut pairs: [String; 8] = [
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
             format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
             format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
+            format!("{}:{}", "\"memos_storage_sqlite_create_missing_tables\"", self.memos_storage_sqlite_create_missing_tables),
             format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
             format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
             format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
@@ -1105,6 +1130,8 @@ pub struct MemoServeConfig {
     pub memos_storage: String,
     /// How many rows each table of the domain memos holds in memory before it refuses a new one
     pub memos_storage_memory_capacity: i64,
+    /// Whether this start creates the tables of the domain memos that a sqlite file with other tables lacks. A start without this setting refuses such a file
+    pub memos_storage_sqlite_create_missing_tables: bool,
     /// The sqlite file of the domain memos
     pub memos_storage_sqlite_path: String,
     /// Which Observability adapter to build, one of observability_collector, observability_directory
@@ -1129,6 +1156,7 @@ impl std::fmt::Debug for MemoServeConfig {
             .field("inject_errors", &self.inject_errors)
             .field("memos_storage", &self.memos_storage)
             .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
+            .field("memos_storage_sqlite_create_missing_tables", &self.memos_storage_sqlite_create_missing_tables)
             .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
             .field("observability", &self.observability)
             .field("observability_collector_time_limit", &self.observability_collector_time_limit)
@@ -1152,6 +1180,7 @@ impl MemoServeConfig {
         known.insert("memo-dir", false);
         known.insert("memos-storage", false);
         known.insert("memos-storage-memory-capacity", false);
+        known.insert("memos-storage-sqlite-create-missing-tables", true);
         known.insert("memos-storage-sqlite-path", false);
         known.insert("observability", false);
         known.insert("observability-collector-time-limit", false);
@@ -1252,6 +1281,18 @@ impl MemoServeConfig {
         let raw_memos_storage_memory_capacity = match raw_memos_storage_memory_capacity {
             Some(v) => v,
             None => "100".to_string(),
+        };
+        let from_memos_storage_sqlite_create_missing_tables = Source {
+            key: "memos_storage_sqlite_create_missing_tables",
+            flag: "memos-storage-sqlite-create-missing-tables",
+            variable: "MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES",
+            argument: false,
+        };
+        let raw_memos_storage_sqlite_create_missing_tables: Option<String> = from_memos_storage_sqlite_create_missing_tables.read(&flags)?
+            .or_else(|| file.memos_storage_sqlite_create_missing_tables.clone());
+        let raw_memos_storage_sqlite_create_missing_tables = match raw_memos_storage_sqlite_create_missing_tables {
+            Some(v) => v,
+            None => "false".to_string(),
         };
         let from_observability = Source {
             key: "observability",
@@ -1356,6 +1397,7 @@ impl MemoServeConfig {
                 .trim()
                 .parse::<i64>()
                 .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
+            memos_storage_sqlite_create_missing_tables: parse_bool(&raw_memos_storage_sqlite_create_missing_tables).map_err(|_| from_memos_storage_sqlite_create_missing_tables.refuse(&flags, hidden("memos_storage_sqlite_create_missing_tables", "bool")))?,
             memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
             observability: raw_observability,
             observability_collector_time_limit: parse_duration_ms(&raw_observability_collector_time_limit).map_err(|_| from_observability_collector_time_limit.refuse(&flags, hidden("observability_collector_time_limit", "duration")))?,
@@ -1371,12 +1413,13 @@ impl MemoServeConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 12] = [
+        let mut pairs: [String; 13] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
             format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
+            format!("{}:{}", "\"memos_storage_sqlite_create_missing_tables\"", self.memos_storage_sqlite_create_missing_tables),
             format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
             format!("{}:\"{}\"", "\"observability\"", json_escape(&self.observability)),
             format!("{}:{}", "\"observability_collector_time_limit\"", self.observability_collector_time_limit),

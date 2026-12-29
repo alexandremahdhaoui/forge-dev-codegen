@@ -35,6 +35,7 @@ fn visitor(id: &str, email: &str, street: &str) -> Visitor {
 fn store_at(path: &Path) -> VisitorSqliteStore {
     let config = VisitorSqliteStoreConfig {
         path: path.display().to_string(),
+        create_missing_tables: false,
     };
 
     VisitorSqliteStore::new(config, &Default::default()).unwrap()

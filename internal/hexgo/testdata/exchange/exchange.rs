@@ -53,9 +53,9 @@ fn open(path: &str) -> Opened {
     let databases = SqliteDatabases::default();
 
     Opened {
-        passes: PassSqliteStore::new(PassSqliteStoreConfig { path: path.to_string() }, &databases, feed).unwrap(),
-        lines: ChatLineSqliteStore::new(ChatLineSqliteStoreConfig { path: path.to_string() }, &databases).unwrap(),
-        profiles: ProfileSqliteStore::new(ProfileSqliteStoreConfig { path: path.to_string() }, &databases).unwrap(),
+        passes: PassSqliteStore::new(PassSqliteStoreConfig { path: path.to_string(), create_missing_tables: false }, &databases, feed).unwrap(),
+        lines: ChatLineSqliteStore::new(ChatLineSqliteStoreConfig { path: path.to_string(), create_missing_tables: false }, &databases).unwrap(),
+        profiles: ProfileSqliteStore::new(ProfileSqliteStoreConfig { path: path.to_string(), create_missing_tables: false }, &databases).unwrap(),
     }
 }
 

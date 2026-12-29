@@ -8,8 +8,11 @@ const OF_THE_CHILD: &str = "PATH_OF_THE_SHARED_FILE";
 
 fn open_both_domains(path: &str) {
     let databases = SqliteDatabases::default();
-    GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.to_string() }, &databases).unwrap();
-    OrderSqliteStore::new(OrderSqliteStoreConfig { path: path.to_string() }, &databases).unwrap();
+    let guests = GuestSqliteStoreConfig { path: path.to_string(), create_missing_tables: false };
+    let orders = OrderSqliteStoreConfig { path: path.to_string(), create_missing_tables: false };
+
+    GuestSqliteStore::new(guests, &databases).unwrap();
+    OrderSqliteStore::new(orders, &databases).unwrap();
 }
 
 #[test]

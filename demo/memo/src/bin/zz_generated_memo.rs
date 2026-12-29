@@ -157,6 +157,13 @@ static PROGRAM: Program = Program {
             help: "How many rows each table of the domain memos holds in memory before it refuses a new one [env: MEMO_MEMOS_STORAGE_MEMORY_CAPACITY] [default: 100]",
         },
         Flag {
+            name: "memos-storage-sqlite-create-missing-tables",
+            value: "true|false",
+            switch: true,
+            secret: false,
+            help: "Whether this start creates the tables of the domain memos that a sqlite file with other tables lacks. A start without this setting refuses such a file [env: MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES] [default: false]",
+        },
+        Flag {
             name: "memos-storage-sqlite-path",
             value: "TEXT",
             switch: false,
@@ -250,6 +257,13 @@ static PROGRAM: Program = Program {
             switch: false,
             secret: false,
             help: "How many rows each table of the domain memos holds in memory before it refuses a new one [env: MEMO_MEMOS_STORAGE_MEMORY_CAPACITY] [default: 100]",
+        },
+        Flag {
+            name: "memos-storage-sqlite-create-missing-tables",
+            value: "true|false",
+            switch: true,
+            secret: false,
+            help: "Whether this start creates the tables of the domain memos that a sqlite file with other tables lacks. A start without this setting refuses such a file [env: MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES] [default: false]",
         },
         Flag {
             name: "memos-storage-sqlite-path",
@@ -483,6 +497,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
         ),
         "sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
+                create_missing_tables: config.memos_storage_sqlite_create_missing_tables,
                 path: config.memos_storage_sqlite_path.clone(),
             }, &sqlite_database)
             .context("building the memo_sqlite adapter of memo")?,
@@ -580,6 +595,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         ),
         "sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
+                create_missing_tables: config.memos_storage_sqlite_create_missing_tables,
                 path: config.memos_storage_sqlite_path.clone(),
             }, &sqlite_database)
             .context("building the memo_sqlite adapter of memo")?,

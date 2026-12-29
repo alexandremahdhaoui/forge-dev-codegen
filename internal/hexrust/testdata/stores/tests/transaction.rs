@@ -8,7 +8,7 @@ use std::time::Duration;
 use stores::adapter::guest_memory::{GuestMemoryStore, GuestMemoryStoreConfig};
 use stores::adapter::guest_sqlite::{GuestSqliteStore, GuestSqliteStoreConfig};
 use stores::adapter::memory::MemoryDatabase;
-use stores::adapter::sqlite::SqliteDatabases;
+use stores::adapter::sqlite::{SqliteDatabases, DOMAIN_HOTEL};
 use stores::adapter::stay_memory::{StayMemoryStore, StayMemoryStoreConfig};
 use stores::adapter::stay_memory_feed::{StayMemoryFeed, StayMemoryFeedConfig};
 use stores::adapter::stay_sqlite::{StaySqliteStore, StaySqliteStoreConfig};
@@ -92,8 +92,10 @@ fn hotel_in_sqlite(path: &Path) -> Hotel {
     let path = path.display().to_string();
     let databases = SqliteDatabases::default();
     let feed = new_feed();
-    let guests = GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.clone() }, &databases).unwrap();
-    let stays = StaySqliteStore::new(StaySqliteStoreConfig { path }, &databases, feed.clone()).unwrap();
+    let config = GuestSqliteStoreConfig { path: path.clone(), create_missing_tables: false };
+    let guests = GuestSqliteStore::new(config, &databases).unwrap();
+    let config = StaySqliteStoreConfig { path, create_missing_tables: false };
+    let stays = StaySqliteStore::new(config, &databases, feed.clone()).unwrap();
 
     hotel(Arc::new(guests), Arc::new(stays), feed)
 }
@@ -276,6 +278,7 @@ fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_writ
     let profiles = ProfileSqliteStore::new(
         ProfileSqliteStoreConfig {
             path: path.display().to_string(),
+            create_missing_tables: false,
         },
         &SqliteDatabases::default(),
     )
@@ -305,8 +308,9 @@ fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_writ
 fn guests_in_a_full_file(name: &str) -> GuestSqliteStore {
     let path = free_path(name).display().to_string();
     let databases = SqliteDatabases::default();
-    let guests = GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.clone() }, &databases).unwrap();
-    databases.open(&path, "").unwrap().create("guest", "PRAGMA max_page_count = 1").unwrap();
+    let config = GuestSqliteStoreConfig { path: path.clone(), create_missing_tables: false };
+    let guests = GuestSqliteStore::new(config, &databases).unwrap();
+    databases.open(&path, &DOMAIN_HOTEL, false).unwrap().create("PRAGMA max_page_count = 1").unwrap();
 
     guests
 }

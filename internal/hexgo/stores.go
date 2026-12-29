@@ -55,14 +55,22 @@ type sharedStoreView struct {
 	SqliteLibrary string
 	HasSecret     bool
 	JSON          *jsonTypes
-	Schemas       []assignment
+	Databases     []domainView
 }
+
+type domainView struct {
+	storeddl.Database
+}
+
+func (d domainView) Var() string { return domainVar(d.Domain) }
+
+func domainVar(domain string) string { return "DomainOf" + goname.Exported(domain) }
 
 type storeView struct {
 	storeddl.Statements
 
-	SchemaError    string
-	SchemaOfDomain string
+	SchemaError string
+	Domain      string
 
 	Header      string
 	Port        string
@@ -335,10 +343,8 @@ func (w *writer) addStores() error {
 	}
 	files := map[string]string{"transaction": "transaction", "values": "store_values"}
 
-	for _, domain := range w.spec.Domains() {
-		if slices.Contains(domain.Kinds, controllers.AdapterSqlite) {
-			shared.Schemas = append(shared.Schemas, assignment{Name: schemaConstant(domain.Name), Value: storeddl.SchemaOf(w.spec, domain)})
-		}
+	for _, database := range storeddl.DatabasesOf(w.spec) {
+		shared.Databases = append(shared.Databases, domainView{database})
 	}
 
 	for _, store := range w.spec.Stores {
@@ -363,8 +369,6 @@ func (w *writer) addStores() error {
 	return nil
 }
 
-func schemaConstant(domain string) string { return "schemaOf" + goname.Exported(domain) }
-
 func named(name string) controllers.Shape {
 	return controllers.Shape{Kind: controllers.Named, Type: name}
 }
@@ -384,7 +388,7 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 		HidesRow: len(w.spec.PathsOfPersonalData(row)) > 0,
 		Key:      store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key),
 	}
-	v.SchemaError, v.SchemaOfDomain = v.CreatingTheSchema("%s"), schemaConstant(store.Domain)
+	v.SchemaError, v.Domain = v.CreatingTheSchema("%s"), domainVar(store.Domain)
 	v.MissingText = "the " + v.Snake + " store holds no row under " + store.Key + " "
 	v.WriteHeld, v.ReadHeld, v.ReadRow = json.write("row", named(row.Name)), json.read(named(row.Name)), json.read(named(answered))
 

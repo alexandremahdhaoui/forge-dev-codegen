@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -387,7 +388,18 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	}
 
 	inTheOldFile := "--friends-storage-sqlite-path=" + old
-	expect("a file without one table", fmt.Sprintf("created the table \"pass\" in the sqlite file %q, because the file existed without this table\n", old), inTheOldFile)
+	refused := exec.Command(binary, "--identity-client-endpoint=here", inTheOldFile)
+	refused.Env = environmentOf(home)
+
+	refusal := fmt.Sprintf("social: building the chat_sqlite adapter of social: the sqlite file %q is not empty and lacks these tables of the program: \"pass\", \"outbox\". "+
+		"Check the path of the file. If the tables are new in this version of the program, "+
+		"start it once with --friends-storage-sqlite-create-missing-tables, and the program creates them without rows\n", old)
+	if out, err := refused.CombinedOutput(); err == nil || string(out) != refusal {
+		t.Errorf("a file without two tables ends with %v and prints %q, want %q", err, out, refusal)
+	}
+
+	created := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
+	expect("a file that may get two tables", fmt.Sprintf(created+created, "pass", "outbox"), inTheOldFile, "--friends-storage-sqlite-create-missing-tables")
 	expect("the same file again", "", inTheOldFile)
 	expect("a domain in memory", "", "--friends-storage=memory", "--friends-storage-sqlite-path=")
 }
