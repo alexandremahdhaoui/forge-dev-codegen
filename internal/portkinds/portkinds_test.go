@@ -73,7 +73,7 @@ func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValue
 		{"an unknown key of a method", "countUp", "kind.yaml", "answers: uint64", "answers: uint64\n    slow: true", `methods: entry 0: it carries the key "slow", the keys are answers, name, takes`},
 		{"a key that differs only in its capital letter", "countUp", "kind.yaml", "methods:", "Methods:", `it carries the key "Methods"`},
 		{"a key with no value", "readClock", "kind.yaml", "system: {}", "system:", "adapters: system: it carries no value"},
-		{"a key written twice", "countUp", "kind.yaml", "methods:", "kind: countUp\nmethods:", `key "kind" already set`},
+		{"a key written twice", "countUp", "kind.yaml", "methods:", "kind: countUp\nmethods:", `mapping key "kind" already defined at line`},
 		{"a kind that differs from its directory", "countUp", "kind.yaml", "kind: countUp", "kind: counter", `names the kind "counter", a kind carries the name of its directory "countUp"`},
 		{"a type no language spells", "countUp", "kind.yaml", "answers: uint64", "answers: float", `its type is "float", a type is one of string, uint64`},
 		{"a property of an unknown type", "readClock", "kind.yaml", "span:\n    oneProperty: integer", "span:\n    oneProperty: boolean", `setting "span": it holds "boolean", a property is one of integer, string`},
