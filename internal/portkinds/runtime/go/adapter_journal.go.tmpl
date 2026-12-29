@@ -75,7 +75,7 @@ type loggedState struct {
 type plan struct {
 	stateDir string
 	lock     *os.File
-	keeps   []keptDirectory
+	keeps    []keptDirectory
 	files    []fileChange
 	states   []loggedState
 	shown    []runtypes.ShownChange
