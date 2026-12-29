@@ -320,6 +320,8 @@ type DeskBorrowConfig struct {
 	OtherDesk string `json:"other_desk"`
 	// OtherDeskSystemDesk Program of the other desk
 	OtherDeskSystemDesk string `json:"other_desk_system_desk"`
+	// OtherDeskSystemTimeLimit Longest time of one call of a tool of OtherDesk
+	OtherDeskSystemTimeLimit time.Duration `json:"other_desk_system_time_limit"`
 	// StateDir Directory that holds the lock, the log and the list of written files
 	StateDir string `json:"stateDir"`
 	// Title Title of the note
@@ -350,15 +352,16 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 	var file deskFile
 
 	flags, err := parseFlags(args, map[string]bool{
-		"config-file":            false,
-		"editor-program":         false,
-		"engine-dir":             false,
-		"home-dir":               false,
-		"note-dir":               false,
-		"other-desk":             false,
-		"other-desk-system-desk": false,
-		"state-dir":              false,
-		"title":                  false,
+		"config-file":                  false,
+		"editor-program":               false,
+		"engine-dir":                   false,
+		"home-dir":                     false,
+		"note-dir":                     false,
+		"other-desk":                   false,
+		"other-desk-system-desk":       false,
+		"other-desk-system-time-limit": false,
+		"state-dir":                    false,
+		"title":                        false,
 	})
 	if err != nil {
 		return c, fmt.Errorf("parsing flags: %w", err)
@@ -493,6 +496,30 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 		c.OtherDeskSystemDesk = raw
 	}
 
+	// other_desk_system_time_limit
+	{
+		raw, ok := "", false
+		if v, found := flags["other-desk-system-time-limit"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_OTHER_DESK_SYSTEM_TIME_LIMIT"); found {
+				raw, ok = v, true
+			}
+		}
+		if !ok {
+			raw, ok = file.texts["otherDeskSystemTimeLimit"]
+		}
+		if !ok {
+			raw = "10s"
+		}
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return c, fmt.Errorf("parsing other_desk_system_time_limit hidden as duration")
+		}
+		c.OtherDeskSystemTimeLimit = d
+	}
+
 	// stateDir
 	{
 		raw, ok := "", false
@@ -548,10 +575,11 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 // Durations become integer milliseconds. Every language agrees on an integer.
 func (c DeskBorrowConfig) JSON() (string, error) {
 	m := map[string]any{
-		"other_desk":             c.OtherDesk,
-		"other_desk_system_desk": c.OtherDeskSystemDesk,
-		"stateDir":               c.StateDir,
-		"title":                  c.Title,
+		"other_desk":                   c.OtherDesk,
+		"other_desk_system_desk":       c.OtherDeskSystemDesk,
+		"other_desk_system_time_limit": c.OtherDeskSystemTimeLimit.Milliseconds(),
+		"stateDir":                     c.StateDir,
+		"title":                        c.Title,
 	}
 
 	b, err := json.Marshal(m)
@@ -2411,6 +2439,8 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 			file.texts[name], err = readString(nodes[2*i+1], at)
 		case "otherDeskSystemDesk":
 			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "otherDeskSystemTimeLimit":
+			file.texts[name], err = readText(nodes[2*i+1], at)
 		case "pin":
 			file.texts[name], err = readString(nodes[2*i+1], at)
 		case "remindAfter":
@@ -2424,7 +2454,7 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 		case "title":
 			file.texts[name], err = readString(nodes[2*i+1], at)
 		default:
-			return file, refuse(fmt.Sprintf("line %d column %d: unknown entry, expected %s. The entry is not shown because the file may contain %s", nodes[2*i].Line, nodes[2*i].Column, "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, otherDesk, otherDeskSystemDesk, pin, remindAfter, stateDir, tags, text, title", "pin"))
+			return file, refuse(fmt.Sprintf("line %d column %d: unknown entry, expected %s. The entry is not shown because the file may contain %s", nodes[2*i].Line, nodes[2*i].Column, "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, otherDesk, otherDeskSystemDesk, otherDeskSystemTimeLimit, pin, remindAfter, stateDir, tags, text, title", "pin"))
 		}
 
 		if err != nil {
@@ -2462,6 +2492,12 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 
 	if raw, ok := file.texts["otherDeskSystemDesk"]; ok && raw == "" {
 		return file, refuse("entry \"otherDeskSystemDesk\": the value is empty")
+	}
+
+	if raw, ok := file.texts["otherDeskSystemTimeLimit"]; ok {
+		if _, err := time.ParseDuration(raw); err != nil {
+			return file, refuse("entry \"otherDeskSystemTimeLimit\": parsing other_desk_system_time_limit hidden as duration")
+		}
 	}
 
 	if raw, ok := file.texts["pin"]; ok && raw == "" {
@@ -2682,7 +2718,7 @@ func parseFlags(args []string, known map[string]bool) (map[string][]string, erro
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
-			return nil, fmt.Errorf("%w, expected --clock, --clock-fixed-time, --config-file, --editor-program, --engine, --engine-dir, --home-dir, --importance, --labels, --mood, --note-dir, --other-desk, --other-desk-system-desk, --pin, --remind-after, --state-dir, --tags, --text, --title. The flag is not shown because it may contain a secret", ErrUnknownFlag)
+			return nil, fmt.Errorf("%w, expected --clock, --clock-fixed-time, --config-file, --editor-program, --engine, --engine-dir, --home-dir, --importance, --labels, --mood, --note-dir, --other-desk, --other-desk-system-desk, --other-desk-system-time-limit, --pin, --remind-after, --state-dir, --tags, --text, --title. The flag is not shown because it may contain a secret", ErrUnknownFlag)
 		}
 
 		switch {
