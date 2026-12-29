@@ -49,10 +49,6 @@ func answerOf(program string, command *exec.Cmd) ([]byte, error) {
 		return stdout.Bytes(), nil
 	}
 
-	if errors.Is(err, exec.ErrNotFound) {
-		err = unix.ENOENT
-	}
-
 	var ended *exec.ExitError
 	if errors.As(err, &ended) {
 		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
@@ -65,7 +61,15 @@ func answerOf(program string, command *exec.Cmd) ([]byte, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("starting %s: %w", program, reasonOf(err))
+	return nil, notStarted(program, err)
+}
+
+func notStarted(program string, err error) error {
+	if errors.Is(err, exec.ErrNotFound) {
+		err = unix.ENOENT
+	}
+
+	return fmt.Errorf("starting %s: %w", program, reasonOf(err))
 }
 
 func runWithoutStoppingIt(command *exec.Cmd) error {
