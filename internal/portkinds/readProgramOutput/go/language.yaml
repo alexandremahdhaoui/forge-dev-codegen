@@ -16,7 +16,9 @@ crates:
   system:
     - golang.org/x/sys
 helpers:
+  - endings
   - programs
+  - reasons
 owns:
   - os.StartProcess
   - os/exec.Command

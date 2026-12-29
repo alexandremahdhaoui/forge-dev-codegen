@@ -330,6 +330,8 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 	}
 
 	goprogramtest.Write(t, root, "runprogram/internal/adapter/runadapter/endings_test.go", goprogramtest.Read(t, "testdata", "endings_test.go"))
+	goprogramtest.Write(t, root, "everything/sandbox_test.go", goprogramtest.Read(t, "testdata", "sandbox_test.go"))
+	goprogramtest.Write(t, root, "everything/programs_test.go", goprogramtest.Read(t, "testdata", "programs_test.go"))
 	goprogramtest.Write(t, root, "gitbuildcommit/commits_test.go", goprogramtest.Read(t, "testdata", "commits_test.go"))
 	goprogramtest.Write(t, root, "readtypeddocuments/documents_test.go", goprogramtest.Read(t, "testdata", "documents_test.go"))
 	goprogramtest.Write(t, root, "readtypeddocuments/internal/adapter/runadapter/disappeared_test.go", goprogramtest.Read(t, "testdata", "disappeared_test.go"))
