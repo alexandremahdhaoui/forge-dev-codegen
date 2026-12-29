@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
@@ -238,14 +239,23 @@ func TestTwoCopiesOfOneCrateThatShareATargetDirectoryCompileTheirLibrariesOnce(t
 	}
 
 	for _, run := range []string{"layer-util", "layer-types", "layer-controller", "layer-adapter", "layer-driver"} {
-		places := filepath.Join(target, "layer-check", run, "debug", ".fingerprint")
-
-		if found, err := filepath.Glob(filepath.Join(places, "shelf-*")); err != nil || len(found) != 1 {
-			t.Errorf("the run %s compiled the library %d times, want once: %v", run, len(found), err)
+		names, err := cargotest.NamesOfUnits(filepath.Join(target, "layer-check", run, "debug"))
+		if err != nil {
+			t.Fatal(err)
 		}
 
-		if found, err := filepath.Glob(filepath.Join(places, "hello-*")); err != nil || len(found) != 4 {
-			t.Errorf("the run %s keeps %d places for two copies in two forms, want 4: %v", run, len(found), err)
+		compiled := map[string]int{}
+		for _, name := range names {
+			library, _, _ := strings.Cut(name, "-")
+			compiled[library]++
+		}
+
+		if compiled["shelf"] != 1 {
+			t.Errorf("the run %s compiled the library %d times, want once: %v", run, compiled["shelf"], names)
+		}
+
+		if compiled["hello"] != 4 {
+			t.Errorf("the run %s keeps %d places for two copies in two forms, want 4: %v", run, compiled["hello"], names)
 		}
 	}
 }
