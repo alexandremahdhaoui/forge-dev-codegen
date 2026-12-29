@@ -92,8 +92,8 @@ func (d *SqliteDatabases) Open(ctx context.Context, path string, domain SqliteDo
 
 	if !contents.isNew && len(contents.missingTables) > 0 && !createsMissingTables {
 		return nil, fmt.Errorf("the sqlite file %s is not empty and lacks these tables of the program: %s. "+
-			"Check the path of the file. If the tables are new in this version of the program, "+
-			"start it once with %s, and the program creates them without rows", quoted(path), allQuoted(contents.missingTables), domain.flagThatCreatesTheTables)
+			"Check the path of the file. If the file is the right one, "+
+			"start the program once with %s, and the program creates the tables without rows", quoted(path), allQuoted(contents.missingTables), domain.flagThatCreatesTheTables)
 	}
 
 	if database == nil {

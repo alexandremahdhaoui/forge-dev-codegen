@@ -362,8 +362,8 @@ pub enum SqliteDatabaseError {
     },
     #[error(
         "the sqlite file {path:?} is not empty and lacks these tables of the program: {tables}. \
-         Check the path of the file. If the tables are new in this version of the program, \
-         start it once with {flag}, and the program creates them without rows"
+         Check the path of the file. If the file is the right one, \
+         start the program once with {flag}, and the program creates the tables without rows"
     )]
     MissingTables {
         path: String,

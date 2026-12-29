@@ -286,12 +286,19 @@ a file without any table. The program refuses to start with a file that holds ot
 tables and lacks a table of the domain:
 
 ```text
-the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "audit". Check the path of the file. If the tables are new in this version of the program, start it once with --hotel-storage-sqlite-create-missing-tables, and the program creates them without rows
+the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "audit". Check the path of the file. If the file is the right one, start the program once with --hotel-storage-sqlite-create-missing-tables, and the program creates the tables without rows
 ```
 
 The missing rows can be in another file, and a hotel without its stays would show a
-guest a bill of 0. The refused start changes no table and no row of the file. When a
-new version of your program has a new table, start the program once with the setting:
+guest a bill of 0. The refused start changes no table and no row of the file. The right
+file lacks a table for one of three usual reasons:
+
+- A new version of your program has a new table.
+- Two domains of your program share the file. A start creates only the tables of the
+  domains that its command uses.
+- A second program shares the file.
+
+In each of these cases, start the program once with the setting:
 
 ```sh
 hotel serve --hotel-storage-sqlite-path hotel.db --hotel-storage-sqlite-create-missing-tables
@@ -313,9 +320,7 @@ the start, and the message names the store and the index. The generated program 
 no row on its own. A test starts with rows through testenv-sqlite.
 
 Give each domain its own file. Several domains and several programs can write to the
-same sqlite file, but a start creates only the tables of the domains that its command
-uses. A command of another domain and a second program find a file with other tables, so
-their first start needs the setting `create-missing-tables` of their domain.
+same sqlite file, but then the first start of the second one needs the setting.
 
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
