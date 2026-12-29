@@ -365,6 +365,7 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 	}
 
 	for file, place := range map[string]string{
+		"commits.rs":   "tests/commits.rs",
 		"documents.rs": "tests/documents.rs",
 		"sandbox.rs":   "tests/support/sandbox.rs",
 		"steps.rs":     "src/steps.rs",
@@ -404,7 +405,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedRustCode(t *testi
 
 	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "TMPDIR")...)
 
-	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--test", "documents", "--", "--test-threads=1")...)
+	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--test", "commits", "--test", "documents", "--", "--test-threads=1")...)
 	if want := fmt.Sprintf("test result: ok. %d passed", count); !strings.Contains(out, want) {
 		t.Fatalf("cargo never reported %q, so some cases did not run\n%s", want, out)
 	}
