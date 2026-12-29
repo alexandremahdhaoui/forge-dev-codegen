@@ -13,7 +13,10 @@ import (
 	{{ quote .Types }}
 )
 
-var errCrashed = errors.New("the method {{ .Calls }} crashed")
+var (
+	errCrashed  = errors.New("the method {{ .Calls }} crashed")
+	errNoAnswer = errors.New("the method {{ .Calls }} ended without an answer")
+)
 
 type {{ .Adapter }}Config struct{ MaxConcurrentCalls int64 }
 
@@ -37,6 +40,7 @@ func (port *portOf{{ .Adapter }}) CallInParallel(ctx context.Context, inputs []{
 		running.Go(func() {
 			defer func() { <-port.open }()
 
+			results[at].Err = errNoAnswer
 			results[at] = port.resultOf(ctx, input)
 		})
 	}

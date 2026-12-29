@@ -12,6 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+settings:
+  doorName:
+    type: string
+    default: door
+    description: Name of the door in which the guests meet
+  innDir:
+    type: string
+    format: directory
+    default: "{homeDir}/inn"
+    description: Directory with one file for each closed room
 types:
   Booking:
     guest: string
@@ -67,6 +77,18 @@ controllers:
                 - name: party
                   type: integer
             - name: pause
+          system:
+            config:
+              code:
+                type: string
+                x-secret: true
+                description: Code that opens the door
+      - kind: readConfig
+        name: DoorName
+        adapters:
+          - setting
+        spec:
+          setting: doorName
     methods:
       meet:
         input: Visit
@@ -77,6 +99,9 @@ controllers:
   Keeper:
     ports:
       - RoomStore
+      - kind: readFile
+        spec:
+          directory: innDir
     methods:
       open:
         input: Room

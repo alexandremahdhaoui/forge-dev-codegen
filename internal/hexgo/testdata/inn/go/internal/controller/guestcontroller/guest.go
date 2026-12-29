@@ -21,7 +21,7 @@ import (
 )
 
 func (c *controller) Meet(ctx context.Context, ports Ports, input inntypes.Visit) (inntypes.Booking, error) {
-	return inntypes.Booking{Guest: input.Guest, Room: "door"}, ports.Door.Meet(ctx, input.Party)
+	return inntypes.Booking{Guest: input.Guest, Room: ports.DoorName.Get(ctx)}, ports.Door.Meet(ctx, input.Party)
 }
 
 func (c *controller) Visit(ctx context.Context, ports Ports, input inntypes.Visit) (inntypes.Booking, error) {

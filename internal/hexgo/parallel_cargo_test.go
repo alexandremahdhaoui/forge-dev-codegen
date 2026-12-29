@@ -32,6 +32,7 @@ import (
 
 const (
 	inn      = "testdata/inn"
+	doorCode = "INN_DOOR_SYSTEM_CODE=code-of-the-door"
 	fiftyOne = 51
 )
 
@@ -110,6 +111,8 @@ func buildTheInn(t *testing.T) bothPrograms {
 	both := buildBoth(t, "inn", goRoot, rustRoot)
 	programtest.CheckLayers(t, rustRoot)
 
+	both.environment = []string{doorCode}
+
 	return both
 }
 
@@ -129,6 +132,13 @@ func TestGoAndRustCallAMethodForEachEntryAtTheSameTime(t *testing.T) {
 			if got := both.check(t, strings.Fields(words)...); got.code != 0 || got.err != "" {
 				t.Errorf("%s gives %+v", words, got)
 			}
+		}
+
+		unreadable := filepath.Join(t.TempDir(), "code-of-the-door")
+		goprogramtest.Write(t, unreadable, "1/file", "")
+
+		if got := both.check(t, "simulate", "a", "--rooms=1", "--inn-dir="+unreadable); got.code != 1 || !strings.Contains(got.err, "hidden/1") || strings.Contains(got.err, "code-of-the-door") {
+			t.Errorf("the error of a called method gives %+v", got)
 		}
 
 		for _, number := range []string{"0", "-1", "4294967296"} {
@@ -211,9 +221,26 @@ func checkTheInn(t *testing.T, both bothPrograms, program string) {
 		}
 	})
 
+	t.Run("a called controller reads its own settings and files", func(t *testing.T) {
+		if got, want := outcomesIn(t, run(t, "gather", "ada", "--door-name=gate").out), (outcome{Guest: "ada", Room: "gate"}); !slices.Equal(got, []outcome{want}) {
+			t.Errorf("the guest meets at %+v, want %+v", got, want)
+		}
+
+		closed := t.TempDir()
+		goprogramtest.Write(t, closed, "2", "")
+
+		names := []string{"ada", "bob", "eve"}
+		outcomes := outcomesIn(t, run(t, "simulate", "ada", "bob", "eve", "--rooms=3", "--inn-dir="+closed).out)
+		checkThatEachRoomHasOneGuest(t, outcomes, names, 2)
+
+		if slices.ContainsFunc(outcomes, func(o outcome) bool { return o.Room == "2" }) {
+			t.Errorf("a guest gets the closed room, %+v", outcomes)
+		}
+	})
+
 	t.Run("each call gets the error that a test wishes for", func(t *testing.T) {
 		wishing := both
-		wishing.environment = []string{"INN_INJECT_ERRORS=true", `FORGE_INJECTION={"id":"inn.1","rules":[{"port":"Door.pause","error":"failure","when":"beforeCall","calls":"every"}]}`}
+		wishing.environment = []string{doorCode, "INN_INJECT_ERRORS=true", `FORGE_INJECTION={"id":"inn.1","rules":[{"port":"Door.pause","error":"failure","when":"beforeCall","calls":"every"}]}`}
 
 		got := wishing.run(t, program, []string{"simulate", "ada", "bob", "--rooms=2"})
 		if want := []outcome{{Guest: "ada", Failure: "internalError"}, {Guest: "bob", Failure: "internalError"}}; got.code != 0 || !slices.Equal(outcomesIn(t, got.out), want) {
@@ -228,7 +255,7 @@ func checkTheServer(t *testing.T, program string) {
 	t.Helper()
 
 	server := exec.Command(program, "serve", "--rest-addr=127.0.0.1:0", "--health-addr="+programtest.FreeAddress(t))
-	server.Env = []string{"HOME=" + t.TempDir()}
+	server.Env = []string{"HOME=" + t.TempDir(), doorCode}
 
 	stdout, err := server.StdoutPipe()
 	if err != nil {

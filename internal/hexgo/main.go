@@ -89,7 +89,7 @@ type mainAdapter struct {
 
 	TimeLimit *assignment
 
-	MaxConcurrentCalls *limitOfOpen
+	MaxConcurrentCalls *numberLimit
 }
 
 type mainController struct {

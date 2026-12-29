@@ -53,17 +53,17 @@ type mainDriver struct {
 	Controllers []string
 	IsWrapped   bool
 
-	OpenRequests *limitOfOpen
+	OpenRequests *numberLimit
 }
 
-type limitOfOpen struct {
+type numberLimit struct {
 	Field   string
 	Key     string
 	Largest int64
 }
 
-func limitNamed(key string) *limitOfOpen {
-	return &limitOfOpen{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
+func limitNamed(key string) *numberLimit {
+	return &numberLimit{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
 }
 
 type building struct {

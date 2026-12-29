@@ -10,7 +10,7 @@ impl GuestMethods for GuestControllerImpl {
 
         Ok(Booking {
             guest: input.guest,
-            room: "door".to_string(),
+            room: ports.door_name.get(),
         })
     }
 

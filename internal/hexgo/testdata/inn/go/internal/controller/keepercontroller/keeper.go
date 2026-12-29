@@ -18,8 +18,18 @@ import (
 	"context"
 
 	"example.org/inn/internal/types/inntypes"
+	"example.org/inn/internal/types/runtypes"
 )
 
 func (c *controller) Open(ctx context.Context, ports Ports, input inntypes.Room) error {
+	closed, err := ports.Reads.ReadFileInInnDir(ctx, runtypes.ReadFile{Path: input.Id})
+	if err != nil {
+		return err
+	}
+
+	if closed != nil {
+		input.State = inntypes.RoomStateTaken
+	}
+
 	return ports.RoomStore.Put(ctx, input)
 }

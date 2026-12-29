@@ -1086,8 +1086,9 @@ fn call_in_parallel(&self, inputs: Vec<Visit>) -> Vec<Result<Booking, GuestsErro
 - All other calls go on after one call fails. `GuestsError` keeps the error of the
   method, so `?` and `ControllerError::from` give back the same `error_type()`.
 - A call that crashes undoes its rows and gives the type `internalError`. All other
-  calls go on, and the place of the crash stands on stderr. This rule needs the
-  setting `panic = "unwind"` of Cargo, which is the default.
+  calls go on, and the place of the crash stands on stderr. A program with
+  `panic = "abort"` in `Cargo.toml` ends at the first crash, so keep the default
+  `panic = "unwind"`.
 - Two calls that change the same store run one after the other from their first use of
   the store. Two guests never get the same last room.
 
@@ -1154,10 +1155,11 @@ unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
 
-`maxConcurrentCalls` is required for each port of the kind `callInParallel`. It is the
-largest number of calls that run at the same time. There is no default, and every
-other port refuses the key. Such a port has no `timeLimit`, because nothing can stop a
-call that already runs. The clients of the called method have their own `timeLimit`.
+`maxConcurrentCalls` is required for each port of the kind `callInParallel` and has no
+default. `maxConcurrentCalls` is the largest number of calls that run at the same time.
+Every other port refuses the key `maxConcurrentCalls`. A port of the kind
+`callInParallel` has no `timeLimit`, because nothing can stop a call that already runs.
+The clients of the called method have their own `timeLimit`.
 
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the

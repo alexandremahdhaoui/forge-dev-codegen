@@ -97,7 +97,7 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 		"a circle of two":          {declared, "controllers/Guest/ports/0", "kind: callInParallel\nname: Receptions\nadapters:\n  - threads\nspec:\n  calls: Reception.gather", `controller "Guest": the ports of the kind callInParallel call each other in a circle: Guest, Reception, Guest`},
 		"a circle of one":          {declared, guests + "/spec/calls", "Reception.gather", `controller "Reception": the ports of the kind callInParallel call each other in a circle: Reception, Reception`},
 		"a store of the caller":    {declared, "controllers/Reception/ports/3", "RoomStore", `controller "Reception": it lists the store RoomStore and a port of the kind callInParallel`},
-		"a store in the middle":    {declared, "controllers/Guest/ports/2", opening, `controller "Guest": it lists the store RoomStore and a port of the kind callInParallel`},
+		"a store in the middle":    {declared, "controllers/Guest/ports/3", opening, `controller "Guest": it lists the store RoomStore and a port of the kind callInParallel`},
 		"no limit":                 {wiring, "ports/Guests", "", `port "Guests" calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below ports.Guests`},
 		"a limit of zero":          {wiring, "ports/Guests/maxConcurrentCalls", "0", `port "Guests" has maxConcurrentCalls: 0 below ports.Guests, write a number from 1 to 4294967295 such as 50`},
 		"a limit below zero":       {wiring, "ports/Guests/maxConcurrentCalls", "-1", `port "Guests" has maxConcurrentCalls: -1 below ports.Guests, write a number from 1 to 4294967295`},
@@ -125,30 +125,33 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 	}
 }
 
-func TestACallerThatShowsAListOfChangesIsRefused(t *testing.T) {
-	documents := map[string]string{}
-	for _, file := range []string{"api/inn.v1.yaml", "cli.yaml", "controllers.yaml", "wiring.yaml"} {
-		documents[file] = goprogramtest.Read(t, inn, file)
-	}
+func TestAListOfChangesIsRefusedInTheCallerAndInTheCalledMethod(t *testing.T) {
+	const writes = "kind: writeFile\nspec:\n  directory: innDir"
 
-	for _, change := range []struct{ at, to string }{
-		{"settings/listDir", "type: string\nformat: directory\ndefault: \"{homeDir}\"\ndescription: Directory of the lists"},
-		{"controllers/Reception/ports/3", "kind: writeFile\nspec:\n  directory: listDir"},
-		{"controllers/Reception/methods/print", "changes: true"},
+	for want, changes := range map[string][]struct{ at, to string }{
+		`controller "Reception": its method print carries changes: true and it lists a port of the kind callInParallel`: {
+			{"controllers/Reception/ports/3", writes},
+			{"controllers/Reception/methods/print", "changes: true"},
+		},
+		`callInParallel port "Openings": calls: Keeper.open carries changes: true, and only a command can show the changes and ask`: {
+			{"controllers/Keeper/ports/2", writes},
+			{"controllers/Keeper/methods/open/changes", "true"},
+		},
 	} {
-		if strings.HasPrefix(change.at, "settings/") {
-			documents["controllers.yaml"] += "settings: {}\n"
+		documents := map[string]string{}
+		for _, file := range []string{"api/inn.v1.yaml", "cli.yaml", "controllers.yaml", "wiring.yaml"} {
+			documents[file] = goprogramtest.Read(t, inn, file)
 		}
 
-		documents["controllers.yaml"] = yamltest.Change(t, documents["controllers.yaml"], change.at, change.to)
-	}
+		for _, change := range changes {
+			documents["controllers.yaml"] = yamltest.Change(t, documents["controllers.yaml"], change.at, change.to)
+		}
 
-	inGo, inRust := generateTheInn(t, documents)
-
-	const want = `controller "Reception": its method print carries changes: true and it lists a port of the kind callInParallel`
-	for language, err := range map[string]error{"Go": inGo, "Rust": inRust} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s refuses with\n%v\nwant\n%s", language, err, want)
+		inGo, inRust := generateTheInn(t, documents)
+		for language, err := range map[string]error{"Go": inGo, "Rust": inRust} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s refuses with\n%v\nwant\n%s", language, err, want)
+			}
 		}
 	}
 }
