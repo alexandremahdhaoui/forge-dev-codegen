@@ -317,6 +317,7 @@ A port kind is an adapter that the generator writes completely.
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
 | `readFiles` | `directory` | reads every file below the path with its path, its mode and its content |
+| `readTypedDocuments` | `directory`, `schema` | reads every YAML file below the path, checks each file against a schema and returns structs |
 | `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
@@ -462,10 +463,92 @@ request to end lives up to 10 seconds longer.
 start. An exit code above 0 is an answer and no error. The port stops the program
 after 10 seconds or after 10000000 bytes of one output, and answers an error.
 
-The kinds for files and programs need the library `golang.org/x/sys`, and
+The kinds for files and programs need the library `golang.org/x/sys`,
+`readTypedDocuments` also needs `github.com/alexandremahdhaoui/forge`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
-needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
+needs `gopkg.in/yaml.v3` for its config file. The generator names every missing
 library of a port kind.
+
+### Typed documents
+
+The kind `readTypedDocuments` gives a controller the content of YAML files as Go
+structs. The kind reads every file below a directory whose name ends with `.yaml`
+or `.yml`. The kind refuses all wrong files together, before the controller gets a
+value. A schema is the description of one kind of file in an OpenAPI document.
+`openapi.specPath` in the `forge-dev.yaml` of the root names the document.
+
+```yaml
+openapi:
+  specPath: ./media.yaml
+```
+
+```yaml
+settings:
+  shelfDir:
+    type: string
+    format: directory
+    description: Directory of the books and films
+types:
+  Place:
+    path: string
+controllers:
+  Library:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: shelfDir
+          schema: Medium
+    methods:
+      listMedia:
+        input: Place
+        answer:
+          list: Medium
+```
+
+The controller calls
+`ports.Reads.ReadTypedDocumentsInShelfDir(ctx, runtypes.ReadTypedDocuments{Path: input.Path})`.
+`Path` is a directory below `shelfDir`, and an empty `Path` reads all files. The
+answer is a list in the order of the paths. Each entry has the fields `Path`, `Text`
+and `Document`. A file with several YAML documents gives one entry for each document.
+A missing `shelfDir` gives an empty list, because a new program has no files yet.
+
+The generator writes one struct for each object of the schema into the package of
+the types.
+
+| Schema | Go |
+|---|---|
+| `type: string`, also with `enum` and `pattern` | `string` |
+| `type: integer`, `type: number`, `type: boolean` | `int64`, `float64`, `bool` |
+| `type: array` with `items` | a slice |
+| `type: object` with a schema in `additionalProperties` | a map with `string` keys |
+| an object with `properties`, also joined with `allOf` | a struct |
+| `oneOf` with `discriminator` | a struct with one pointer for each choice |
+| a property that `required` does not name, or a value with `nullable: true` | a pointer |
+
+Exactly one pointer of a `oneOf` is set, for example `Book` or `Film` in a `Medium`.
+A method can answer the schema that a port of its controller reads. A command with a
+`oneOf` as its answer needs `formatting`.
+
+The library `documentcontroller` of forge checks the files. Go and Rust name the same
+mistakes with the same words, except in a text that is not YAML. The message for such
+a text comes from the YAML library of the language, and the line in Go can be too small.
+
+```text
+invalid medium files:
+/home/ada/shelf/june.yaml:2:1: unknown key "titel", did you mean "title"?
+/home/ada/shelf/june.yaml:4:8: expected a string but found 8080, add quotes: "8080"
+```
+
+The YAML libraries of Go and Rust read a few rare texts differently. Go refuses the
+line `%YAML 1.2` and an emoji that is written as two `\u` codes, and Rust accepts both.
+Rust refuses an alias to an anchor of an earlier document in the same file and a byte
+order mark as a value, and Go accepts both. A message about a wrong value with a tab
+shows the tab in Go and `\t` in Rust.
+
+The kind also refuses a file that the user cannot read, a file that is not written
+in UTF-8, and a symlink that has the name of a YAML file or leads to a directory. A
+file has no limit for its size. A file is refused when more than 128 lists and
+objects stand inside of each other, or when its aliases give more than 100000 values.
 
 ## Tools of another program
 

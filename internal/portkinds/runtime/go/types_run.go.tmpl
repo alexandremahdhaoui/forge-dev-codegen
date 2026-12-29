@@ -36,6 +36,12 @@ type NamedFile struct {
 	Mode    uint32
 	Content []byte
 }
+{{ end }}{{ if eq .Answers "[]TypedDocument[{schema}]" }}
+type TypedDocument[T any] struct {
+	Path     string
+	Text     string
+	Document T
+}
 {{ end }}{{ if .Undo }}
 type {{ .Name }}Change struct {
 {{- range .Settings }}

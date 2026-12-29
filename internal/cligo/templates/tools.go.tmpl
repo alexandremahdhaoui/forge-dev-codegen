@@ -267,18 +267,25 @@ func valuesOf(kind string, value any) ([]string, bool) {
 	}
 }
 {{ range .Answers }}
+{{ if .Choices -}}
+type {{ .Name }} any
+{{ else -}}
 type {{ .Name }} struct {
 {{- range .Fields }}
 	{{ .Name }} {{ .Type }} `json:"{{ .JSON }}"`
 {{- end }}
 }
-
+{{ end }}
 func new{{ .Name }}(value {{ .Type }}) {{ .Name }} {
+{{- if .Choices }}
+{{- template "choices" .Choices }}
+{{- else }}
 	return {{ .Name }}{
 {{- range .Fields }}
 		{{ .Name }}: {{ .Value }},
 {{- end }}
 	}
+{{- end }}
 }
 {{ end }}
 {{- if .UsesLists }}

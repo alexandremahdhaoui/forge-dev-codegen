@@ -61,8 +61,8 @@ func portOf(kind portkinds.Kind) portkinds.CommandPort {
 	return portkinds.CommandPort{Kind: kind.Kind, Settings: settings}
 }
 
-func resolve(table portkinds.Table, kinds ...portkinds.Kind) (portkinds.CommandPorts, error) {
-	ports, err := table.ResolveCommands(portkinds.Rust, cellOf(kinds...))
+func resolve(table portkinds.Table, language string, kinds ...portkinds.Kind) (portkinds.CommandPorts, error) {
+	ports, err := table.ResolveCommands(language, cellOf(kinds...))
 	if err != nil {
 		return portkinds.CommandPorts{}, err
 	}
@@ -328,7 +328,7 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 	count := 0
 
 	for _, module := range slices.Sorted(maps.Keys(groups)) {
-		ports, err := resolve(table, groups[module]...)
+		ports, err := resolve(table, portkinds.Rust, groups[module]...)
 		if err != nil {
 			t.Fatalf("resolving %s: %v", module, err)
 		}

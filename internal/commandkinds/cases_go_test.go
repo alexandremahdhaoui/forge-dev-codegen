@@ -167,6 +167,11 @@ func goCases(kind portkinds.Kind) string {
 
 	for _, setting := range slices.Sorted(maps.Keys(kind.Settings)) {
 		settings[setting] = setting
+
+		if kind.Settings[setting].Type == typeOfASchema {
+			continue
+		}
+
 		fields = append(fields, rustname.Pascal(setting)+": s.path("+strconv.Quote(setting)+")")
 	}
 
@@ -207,7 +212,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo}[kind.Answers]
+			shown := map[string]string{"optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":
@@ -231,12 +236,14 @@ func goCases(kind portkinds.Kind) string {
 	return out
 }
 
+func goProgram(header, module string) portkinds.GoProgram {
+	return portkinds.GoProgram{Header: header, Module: module, Types: module + "/internal/types/sampletypes"}
+}
+
 func writeGoPorts(t *testing.T, root, name string, ports portkinds.CommandPorts) {
 	t.Helper()
 
-	module := moduleOfGo + "/" + name
-
-	files, err := ports.GoFiles(portkinds.GoProgram{Header: goHeader, Module: module})
+	files, err := ports.GoFiles(goProgram(goHeader, moduleOfGo+"/"+name))
 	if err != nil {
 		t.Fatalf("rendering %s: %v", name, err)
 	}
@@ -258,7 +265,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 
 	table := embeddedTable(t).Functions().WrittenIn(portkinds.Go)
 	root := t.TempDir()
-	goprogramtest.WriteModule(t, root, "../../demo/desk", moduleOfGo)
+	goprogramtest.WriteModule(t, root, "../..", moduleOfGo)
 
 	groups := map[string][]portkinds.Kind{"everything": kindsOf(table)}
 	for _, kind := range kindsOf(table) {
@@ -268,7 +275,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 	count := 0
 
 	for name, kinds := range groups {
-		ports, err := table.ResolveCommands(portkinds.Go, cellOf(kinds...))
+		ports, err := resolve(table, portkinds.Go, kinds...)
 		if err != nil {
 			t.Fatalf("resolving %s: %v", name, err)
 		}
@@ -290,6 +297,8 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 	}
 
 	goprogramtest.Write(t, root, "runprogram/internal/adapter/runadapter/endings_test.go", goprogramtest.Read(t, "testdata", "endings_test.go"))
+	goprogramtest.Write(t, root, "readtypeddocuments/documents_test.go", goprogramtest.Read(t, "testdata", "documents_test.go"))
+	goprogramtest.Write(t, root, "readtypeddocuments/internal/adapter/runadapter/disappeared_test.go", goprogramtest.Read(t, "testdata", "disappeared_test.go"))
 	goprogramtest.Go(t, root, "vet", "./...")
 
 	out := goprogramtest.Go(t, root, "test", "-v", "./...")
