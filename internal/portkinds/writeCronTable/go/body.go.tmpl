@@ -46,7 +46,8 @@ func (c *cronTable) read(ctx context.Context, lock *os.File) ([]byte, error) {
 	return readTheCronTable(ctx, lock, c.Program)
 }
 
-func (c *cronTable) write(ctx context.Context, lock *os.File, aside place, _, to []byte) error {
+func (c *cronTable) write(ctx context.Context, lock *os.File, stateDir string, _, to []byte) error {
+	aside := place{Root: stateDir, Name: stateFile}
 	if err := removeIfPresent(aside); err != nil {
 		return err
 	}
