@@ -1,0 +1,9 @@
+name: shelf
+kind: hexagonal
+openapi:
+  specPath: ./media.yaml
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/cli

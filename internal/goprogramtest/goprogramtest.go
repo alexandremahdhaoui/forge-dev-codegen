@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -31,6 +32,8 @@ import (
 )
 
 const configOfACell = "forge-dev.yaml"
+
+var lineOfTheModule = regexp.MustCompile(`(?m)^module .*$`)
 
 type cell struct {
 	Name            string `json:"name"`
@@ -160,8 +163,14 @@ func GenerateRoot(t *testing.T, root string) (map[string]string, error) {
 		return nil, err
 	}
 
+	document := ""
+	if c.OpenAPI.SpecPath != "" {
+		document = Read(t, root, c.OpenAPI.SpecPath)
+	}
+
 	emitted, err := hexgo.Generate(hexgo.Options{
-		Service: c.Name, SrcDir: root, Cells: cells, Wiring: []byte(Read(t, root, c.Wiring.SpecPath)), Version: c.Version, Description: c.Description,
+		Service: c.Name, SrcDir: root, Cells: cells, Wiring: []byte(Read(t, root, c.Wiring.SpecPath)), OpenAPI: []byte(document),
+		Version: c.Version, Description: c.Description,
 	})
 	files := map[string]string{}
 
@@ -222,7 +231,7 @@ func WriteModule(t *testing.T, root, program, name string) {
 	t.Helper()
 
 	Write(t, root, "go.sum", Read(t, program, "go.sum"))
-	Write(t, root, "go.mod", strings.Replace(Read(t, program, "go.mod"), "\nmodule example.org/"+filepath.Base(program)+"\n", "\nmodule "+name+"\n", 1))
+	Write(t, root, "go.mod", lineOfTheModule.ReplaceAllString(Read(t, program, "go.mod"), "module "+name))
 }
 
 func Go(t *testing.T, root string, arguments ...string) string {

@@ -1,0 +1,375 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const executableInGit = "100755"
+
+var nameOfARun = regexp.MustCompile(`(?s)^\..+\.{{ .Tool }}-[0-9]{19}$`)
+
+var numberOfIndexes atomic.Int64
+
+var filesOfOpenCommands = [][2]string{
+	{"rebase-apply/applying", "am"}, {"rebase-apply", "rebase"}, {"rebase-merge", "rebase"},
+}
+
+var commitsOfOpenCommands = [][2]string{
+	{"MERGE_HEAD", "merge"}, {"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"},
+}
+
+type fileInGit struct{ mode, blob string }
+
+type difference struct {
+	name          string
+	before, after *fileInGit
+}
+
+type temporaryIndex struct {
+	git  git
+	path string
+}
+
+func regularFile(name, mode, blob string) (*fileInGit, error) {
+	switch mode {
+	case "000000":
+		return nil, nil
+	case "100644", executableInGit:
+		return &fileInGit{mode: mode, blob: blob}, nil
+	default:
+		return nil, fmt.Errorf("%s is not a regular file, and {{ .Tool }} commits only regular files", texts.Quoted(name))
+	}
+}
+
+func wordsBetweenZeros(text string) []string {
+	return strings.FieldsFunc(text, func(letter rune) bool { return letter == 0 })
+}
+
+func hasTheNameOfARun(path string) bool {
+	for part := range strings.SplitSeq(path, "/") {
+		if nameOfARun.MatchString(part) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (g git) tree(ctx context.Context, commit string) (string, error) {
+	return g.text(ctx, "rev-parse", "--verify", commit+"^{tree}")
+}
+
+func (g git) holds(ctx context.Context, ancestor, commit string) (bool, error) {
+	_, err := g.bytes(ctx, "merge-base", "--is-ancestor", ancestor, commit)
+
+	var ended endOfGitError
+	if errors.As(err, &ended) && ended.code == 1 {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+func (g git) commitTree(ctx context.Context, tree string, parents []string, message string, sign bool) (string, error) {
+	arguments := []string{"commit-tree", tree, "-m", message}
+	for _, parent := range parents {
+		arguments = append(arguments, "-p", parent)
+	}
+
+	if sign {
+		arguments = append(arguments, "-S")
+	}
+
+	answer, err := g.answer(g.command(ctx, arguments), arguments)
+	if err != nil {
+		return "", err
+	}
+
+	return g.textOf(arguments, answer)
+}
+
+func (g git) differences(ctx context.Context, from, to string, paths ...string) ([]difference, error) {
+	text, err := g.text(ctx, append([]string{"diff-tree", "-r", "--no-renames", "-z", from, to, "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+
+	words, found := wordsBetweenZeros(text), []difference{}
+
+	for ; len(words) > 1; words = words[2:] {
+		facts, name := strings.Split(strings.TrimLeft(words[0], ":"), " "), words[1]
+		if len(facts) != 5 {
+			return nil, fmt.Errorf("git described %s in an unknown form", name)
+		}
+
+		before, err := regularFile(name, facts[0], facts[2])
+		if err != nil {
+			return nil, err
+		}
+
+		after, err := regularFile(name, facts[1], facts[3])
+		if err != nil {
+			return nil, err
+		}
+
+		found = append(found, difference{name: name, before: before, after: after})
+	}
+
+	return found, nil
+}
+
+func (g git) contents(ctx context.Context, blobs []string) ([][]byte, error) {
+	arguments := []string{"cat-file", "--batch"}
+	command := g.command(ctx, arguments)
+	command.Stdin = strings.NewReader(strings.Join(append(blobs, ""), "\n"))
+
+	rest, err := g.answer(inItsOwnGroup(command), arguments)
+	if err != nil {
+		return nil, err
+	}
+
+	contents := make([][]byte, 0, len(blobs))
+
+	for _, blob := range blobs {
+		header, body, _ := bytes.Cut(rest, []byte("\n"))
+
+		size, err := strconv.Atoi(string(header[bytes.LastIndexByte(header, ' ')+1:]))
+		if err != nil || size < 0 || size >= len(body) {
+			return nil, g.failed(arguments, fmt.Errorf("git holds no content for %s", blob))
+		}
+
+		contents, rest = append(contents, body[:size:size]), body[size+1:]
+	}
+
+	return contents, nil
+}
+
+func (g git) refuseAPartOfARepository(ctx context.Context) error {
+	prefix, err := g.text(ctx, "rev-parse", "--show-prefix")
+	if err != nil || prefix == "" {
+		return err
+	}
+
+	return fmt.Errorf("%s is only a part of a repository", texts.Quoted(g.repository))
+}
+
+func (g git) refuseAnOpenMerge(ctx context.Context) error {
+	open, err := g.openCommand(ctx)
+	if err != nil {
+		return err
+	}
+
+	repository := texts.Quoted(g.repository)
+	if open != "" {
+		return fmt.Errorf("cannot commit in %s during git %s, run git %s --continue or git %s --abort first", repository, open, open, open)
+	}
+
+	unmerged, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=U", "-z")
+	if err != nil || unmerged == "" {
+		return err
+	}
+
+	names := []string{}
+	for _, name := range wordsBetweenZeros(unmerged) {
+		names = append(names, texts.Quoted(name))
+	}
+
+	return fmt.Errorf("cannot commit in %s, solve the conflict in %s with git first", repository, strings.Join(names, ", "))
+}
+
+func (g git) openCommand(ctx context.Context) (string, error) {
+	directory, err := g.directoryOfGit(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	for _, open := range filesOfOpenCommands {
+		if _, err := os.Stat(filepath.Join(directory, open[0])); err == nil {
+			return open[1], nil
+		}
+	}
+
+	for _, open := range commitsOfOpenCommands {
+		_, err := g.bytes(ctx, "rev-parse", "--verify", "--quiet", open[0])
+		if err == nil {
+			return open[1], nil
+		}
+
+		var ended endOfGitError
+		if !errors.As(err, &ended) {
+			return "", err
+		}
+	}
+
+	waiting := filepath.Join(directory, "sequencer/todo")
+
+	commits, err := os.ReadFile(waiting)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("reading %s: %w", texts.Quoted(waiting), reasonOf(err))
+	case bytes.HasPrefix(commits, []byte("revert")):
+		return "revert", nil
+	default:
+		return "cherry-pick", nil
+	}
+}
+
+func (g git) directoryOfGit(ctx context.Context) (string, error) {
+	return g.text(ctx, "rev-parse", "--absolute-git-dir")
+}
+
+func (g git) newTemporaryIndex(ctx context.Context) (temporaryIndex, error) {
+	directory, err := g.directoryOfGit(ctx)
+	index := temporaryIndex{git: g, path: filepath.Join(directory, fmt.Sprintf("{{ .Tool }}-%d-%d-index", os.Getpid(), numberOfIndexes.Add(1)))}
+
+	if err == nil {
+		index.remove()
+	}
+
+	return index, err
+}
+
+func (i temporaryIndex) remove() {
+	_ = os.Remove(i.path + ".lock")
+	_ = os.Remove(i.path)
+}
+
+func (i temporaryIndex) run(ctx context.Context, arguments ...string) ([]byte, error) {
+	command := i.git.command(ctx, arguments)
+	command.Env = append(command.Env, "GIT_INDEX_FILE="+i.path)
+
+	return i.git.answer(inItsOwnGroup(command), arguments)
+}
+
+func (i temporaryIndex) writeTree(ctx context.Context) (string, error) {
+	answer, err := i.run(ctx, "write-tree")
+	if err != nil {
+		return "", err
+	}
+
+	return i.git.textOf([]string{"write-tree"}, answer)
+}
+
+func (g git) withTemporaryIndex(ctx context.Context, commit string, change func(index temporaryIndex) error) (string, error) {
+	if err := g.refuseAPartOfARepository(ctx); err != nil {
+		return "", err
+	}
+
+	index, err := g.newTemporaryIndex(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	defer index.remove()
+
+	if _, err := index.run(ctx, "read-tree", commit); err != nil {
+		return "", err
+	}
+
+	if err := change(index); err != nil {
+		return "", err
+	}
+
+	return index.writeTree(ctx)
+}
+
+func (g git) filesLeftByRuns(ctx context.Context, commit string) ([]string, error) {
+	left := []string{}
+
+	_, err := g.withTemporaryIndex(ctx, commit, func(index temporaryIndex) error {
+		arguments := []string{"ls-files", "--others", "--exclude-standard", "-z"}
+
+		answer, err := index.run(ctx, arguments...)
+		if err != nil {
+			return err
+		}
+
+		names, err := g.textOf(arguments, answer)
+
+		for _, name := range wordsBetweenZeros(names) {
+			if hasTheNameOfARun(name) {
+				left = append(left, strings.TrimRight(name, "/"))
+			}
+		}
+
+		return err
+	})
+
+	return left, err
+}
+
+func (g git) refuseACommitThatGitRefuses(ctx context.Context, commit string) error {
+	accepted, err := g.withTemporaryIndex(ctx, commit, func(temporaryIndex) error { return nil })
+	if err != nil {
+		return fmt.Errorf("git refuses the content of %s: %w", commit, err)
+	}
+
+	tree, err := g.tree(ctx, commit)
+	if err == nil && accepted != tree {
+		return fmt.Errorf("git refuses the content of %s: two entries lead to one path", commit)
+	}
+
+	return err
+}
+
+func (g git) built(ctx context.Context, commit string) (*runtypes.BuiltCommit, error) {
+	if err := g.refuseACommitThatGitRefuses(ctx, commit); err != nil {
+		return nil, err
+	}
+
+	list, err := g.text(ctx, "ls-tree", "-r", "-z", "--full-tree", commit)
+	if err != nil {
+		return nil, err
+	}
+
+	names, files, blobs := []string{}, []fileInGit{}, []string{}
+
+	for _, line := range wordsBetweenZeros(list) {
+		facts, name, _ := strings.Cut(line, "\t")
+
+		words := strings.Split(facts, " ")
+		if len(words) != 3 {
+			return nil, fmt.Errorf("git described %s in an unknown form", line)
+		}
+
+		file, err := regularFile(name, words[0], words[2])
+		if err != nil {
+			return nil, err
+		}
+
+		if file == nil {
+			return nil, fmt.Errorf("git described %s in an unknown form", line)
+		}
+
+		names, files, blobs = append(names, name), append(files, *file), append(blobs, file.blob)
+	}
+
+	contents, err := g.contents(ctx, blobs)
+	if err != nil {
+		return nil, err
+	}
+
+	built := &runtypes.BuiltCommit{Commit: commit, Files: map[string]runtypes.CommittedFile{}}
+	for i, name := range names {
+		built.Files[name] = runtypes.CommittedFile{Executable: files[i].mode == executableInGit, Content: contents[i]}
+	}
+
+	return built, nil
+}

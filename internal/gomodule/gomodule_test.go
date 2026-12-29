@@ -38,8 +38,9 @@ func TestTheNameAndTheMissingLibrariesOfAModuleComeFromItsFile(t *testing.T) {
 		t.Errorf("a required library is refused: %v", err)
 	}
 
-	want := "the port kind readFile needs the library three.test/c, and go.mod does not require it, run go get three.test/c"
-	if err := gomodule.CheckLibraries(root, "the port kind readFile", "three.test/c"); err == nil || err.Error() != want {
+	want := "the port kind readFile needs the library three.test/c, and go.mod does not require it, run go get three.test/c\n" +
+		"the port kind readFile needs the library four.test/d, and go.mod does not require it, run go get four.test/d"
+	if err := gomodule.CheckLibraries(root, "the port kind readFile", "three.test/c", "one.test/a", "four.test/d"); err == nil || err.Error() != want {
 		t.Errorf("got  %v\nwant %s", err, want)
 	}
 }

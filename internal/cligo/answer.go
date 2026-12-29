@@ -36,6 +36,11 @@ func (w *answerWriter) add(name string) {
 	t, _ := w.program.Type(name)
 	answer := answerView{Name: name + "Answer", Type: w.types + "." + name}
 
+	for _, choice := range t.Choices {
+		w.add(choice.Type)
+		answer.Choices = append(answer.Choices, answerChoice{Name: choice.Variant, Value: "new" + choice.Type + "Answer(*value." + choice.Variant + ")"})
+	}
+
 	for _, f := range t.Fields {
 		field := answerField{Name: goname.Exported(f.Name), Type: w.typeOf(f.Shape), JSON: f.Name}
 		field.Value = w.convert("value."+field.Name, f.Shape)

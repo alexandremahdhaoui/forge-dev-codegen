@@ -61,7 +61,7 @@ func forward[T any](ctx context.Context, stream io.Reader, events chan<- T, read
 		}
 
 		if data, isData := strings.CutPrefix(line, "data:"); isData {
-			frame = append(frame, strings.TrimLeftFunc(readableText(data), unicode.IsSpace))
+			frame = append(frame, strings.TrimLeftFunc(data, unicode.IsSpace))
 		}
 
 		if line != "\n" {

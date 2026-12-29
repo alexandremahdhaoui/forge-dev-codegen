@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use {{ .CratePath }}adapter::run_names::{has_the_name_of_a_run, quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
@@ -16,6 +17,8 @@ const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
     "GIT_PREFIX",
     "GIT_WORK_TREE",
 ];
+
+static NUMBER_OF_INDEXES: AtomicUsize = AtomicUsize::new(0);
 
 const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
     ("rebase-apply/applying", "am"),
@@ -315,7 +318,11 @@ struct TemporaryIndex {
 impl TemporaryIndex {
     fn in_directory(directory: &Path) -> Self {
         let index = Self {
-            path: directory.join(format!("{{ .Tool }}-{}-index", std::process::id())),
+            path: directory.join(format!(
+                "{{ .Tool }}-{}-{}-index",
+                std::process::id(),
+                NUMBER_OF_INDEXES.fetch_add(1, Ordering::Relaxed)
+            )),
         };
         index.remove();
         index

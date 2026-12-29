@@ -168,6 +168,9 @@ A controller lists the port of the client. The name of the port in small letters
 and the word `adapter` give the name of the directory:
 
 ```yaml
+types:
+  Place:
+    name: string
 controllers:
   Slip:
     ports:
@@ -238,10 +241,18 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
   sends anything to another server.
 - A Go client sends only the token when an operation has a token and `base_url`
   contains a password. A Rust client sends two headers `Authorization`.
-- The HTTP libraries of Go and Rust handle unusual requests differently:
+- The HTTP libraries of Go and Rust refuse some unusual requests before the
+  generated code runs. These errors have no `type`. The Go library answers with
+  plain text, or without a text for a wrong `Expect`. The Rust library always
+  answers without a text. The two libraries also handle some requests differently:
 
 | Request | Go | Rust |
 |---|---|---|
+| The request is not valid HTTP, for example a header without a colon | 400 | 400 |
+| More than 1 MB of headers | 431 | 431 |
+| The header `Transfer-Encoding` has an unknown value | 501 | 400 |
+| The first line has the version `HTTP/3.0` | 505 | 400 |
+| A query contains the sign `"` or a byte that is not valid UTF-8, without a percent sign | the server checks the value as usual | 400 |
 | The header `Host` is missing, invalid or sent twice | 400 | the server answers as usual |
 | More than 100 headers | the server answers as usual | 431 |
 | 600 KB of headers | the server answers as usual | 431 |

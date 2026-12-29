@@ -24,7 +24,17 @@ type {{ .Name }} struct {
 	{{ .Name }} {{ .Type }}
 {{- end }}
 }
-{{ end }}{{ if eq .Answers "*ProgramOutput" }}
+{{ range .Takes }}{{ if eq .Type "CommitContent" }}
+type CommitContent struct {
+	WorkingDirectory bool
+	OldCommit        *OldCommit
+}
+
+type OldCommit struct {
+	Commit string
+	Paths  []string
+}
+{{ end }}{{ end }}{{ end }}{{ if eq .Answers "*ProgramOutput" }}
 type ProgramOutput struct {
 	ExitCode int
 	Stdout   []byte
@@ -36,6 +46,12 @@ type NamedFile struct {
 	Mode    uint32
 	Content []byte
 }
+{{ end }}{{ if eq .Answers "[]TypedDocument[{schema}]" }}
+type TypedDocument[T any] struct {
+	Path     string
+	Text     string
+	Document T
+}
 {{ end }}{{ if .Undo }}
 type {{ .Name }}Change struct {
 {{- range .Settings }}
@@ -46,6 +62,17 @@ type {{ .Name }}Change struct {
 
 func ({{ .Name }}Change) isAChange() {}
 {{ end }}{{ end }}
+{{- if .BuildsCommits }}
+type BuiltCommit struct {
+	Commit string
+	Files  map[string]CommittedFile
+}
+
+type CommittedFile struct {
+	Executable bool
+	Content    []byte
+}
+{{ end }}
 {{- if .Changes }}
 type Change interface{ isAChange() }
 
