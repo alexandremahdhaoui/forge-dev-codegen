@@ -1,0 +1,154 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexgo_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
+)
+
+type generation func(t *testing.T, root string) (map[string]string, error)
+
+func generateInOrder(t *testing.T, root string, steps ...generation) error {
+	t.Helper()
+
+	for _, step := range steps {
+		files, err := step(t, root)
+		if err != nil {
+			return err
+		}
+
+		for file, content := range files {
+			goprogramtest.Write(t, root, file, content)
+		}
+	}
+
+	return nil
+}
+
+func generateTheInn(t *testing.T, documents map[string]string) (inGo, inRust error) {
+	t.Helper()
+
+	goRoot, rustRoot := goprogramtest.Copy(t, inn+"/go"), programtest.Copy(t, inn+"/rust")
+	goprogramtest.WriteModule(t, goRoot, stores, "example.org/inn")
+
+	for _, root := range []string{goRoot, rustRoot} {
+		for file, content := range documents {
+			goprogramtest.Write(t, root, file, content)
+		}
+	}
+
+	goprogramtest.Write(t, goRoot, "internal/driver/clidriver/cli.yaml", documents["cli.yaml"])
+	goprogramtest.Write(t, rustRoot, "src/driver/cli/cli.yaml", documents["cli.yaml"])
+
+	inGo = generateInOrder(t, goRoot, goprogramtest.GenerateCommands, func(t *testing.T, root string) (map[string]string, error) {
+		t.Helper()
+
+		return goprogramtest.GenerateServer(t, root, "internal/driver/restdriver")
+	}, goprogramtest.GenerateRoot)
+
+	cell := func(name string) generation {
+		return func(t *testing.T, root string) (map[string]string, error) {
+			t.Helper()
+
+			return programtest.GenerateCell(t, root, name)
+		}
+	}
+	inRust = generateInOrder(t, rustRoot, cell("driver/cli"), cell("driver/rest"), programtest.GenerateRoot)
+
+	return inGo, inRust
+}
+
+func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t *testing.T) {
+	const (
+		declared = "controllers.yaml"
+		wiring   = "wiring.yaml"
+		guests   = "controllers/Reception/ports/0"
+		opening  = "kind: callInParallel\nname: MoreOpenings\nadapters:\n  - threads\nspec:\n  calls: Keeper.open"
+	)
+
+	for name, test := range map[string]struct{ file, at, to, want string }{
+		"another adapter":          {declared, guests + "/adapters/0", "processes", `callInParallel port "Guests": adapters is a list with the one name threads`},
+		"no adapter":               {declared, guests + "/adapters", "", `callInParallel port "Guests": adapters is a list with the one name threads`},
+		"no spec":                  {declared, guests + "/spec", "", `callInParallel port "Guests": spec: it holds null, it takes a map with the keys calls`},
+		"another key":              {declared, guests + "/spec/limit", "5", `callInParallel port "Guests": spec: unknown key "limit", the keys are calls`},
+		"a call without a method":  {declared, guests + "/spec/calls", "Guest", `callInParallel port "Guests": calls: "Guest" names no method, write Controller.method`},
+		"an unknown controller":    {declared, guests + "/spec/calls", "Visitor.visit", `calls: controllers.yaml has no controller Visitor, the controllers are Guest, Keeper, Reception`},
+		"an unknown method":        {declared, guests + "/spec/calls", "Guest.leave", `calls: controller Guest has no method leave, the methods are meet, visit`},
+		"a method without input":   {declared, "controllers/Keeper/methods/open", "{}", `callInParallel port "Openings": calls: Keeper.open has no input, and each entry of the list is the input of one call`},
+		"a method with a ticket":   {declared, "controllers/Keeper/methods/open", "input: Room\nsubject: true", `callInParallel port "Openings": calls: Keeper.open carries subject: true, and only a driver checks a ticket`},
+		"a method with a stream":   {declared, "controllers/Keeper/methods/open", "input: Room\nstream: Room", `callInParallel port "Openings": calls: Keeper.open gives a stream, and each call gives one answer`},
+		"a circle of two":          {declared, "controllers/Guest/ports/0", "kind: callInParallel\nname: Receptions\nadapters:\n  - threads\nspec:\n  calls: Reception.gather", `controller "Guest": the ports of the kind callInParallel call each other in a circle: Guest, Reception, Guest`},
+		"a circle of one":          {declared, guests + "/spec/calls", "Reception.gather", `controller "Reception": the ports of the kind callInParallel call each other in a circle: Reception, Reception`},
+		"a store of the caller":    {declared, "controllers/Reception/ports/3", "RoomStore", `controller "Reception": it lists the store RoomStore and a port of the kind callInParallel`},
+		"a store in the middle":    {declared, "controllers/Guest/ports/2", opening, `controller "Guest": it lists the store RoomStore and a port of the kind callInParallel`},
+		"no limit":                 {wiring, "ports/Guests", "", `port "Guests" calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below ports.Guests`},
+		"a limit of zero":          {wiring, "ports/Guests/maxConcurrentCalls", "0", `port "Guests" has maxConcurrentCalls: 0 below ports.Guests, write a number from 1 to 4294967295 such as 50`},
+		"a limit below zero":       {wiring, "ports/Guests/maxConcurrentCalls", "-1", `port "Guests" has maxConcurrentCalls: -1 below ports.Guests, write a number from 1 to 4294967295`},
+		"a limit above all limits": {wiring, "ports/Guests/maxConcurrentCalls", "4294967296", `port "Guests" has maxConcurrentCalls: 4294967296 below ports.Guests`},
+		"a limit as a text":        {wiring, "ports/Guests/maxConcurrentCalls", `"50"`, `key "ports.Guests.maxConcurrentCalls" holds a text, it takes a whole number`},
+		"a limit of a store":       {wiring, "ports/RoomStore/maxConcurrentCalls", "5", `port "RoomStore" calls nothing in parallel, so maxConcurrentCalls limits nothing, remove maxConcurrentCalls`},
+		"a time limit":             {wiring, "ports/Guests/timeLimit", "5s", `port "Guests" calls in parallel, and nothing can stop a call that already runs, so remove timeLimit. The clients of the called method have their own timeLimit`},
+		"a needless default":       {wiring, "ports/Guests/default", "guests_threads", `wiring port "Guests": guests_threads is its only adapter, so default chooses nothing, remove default`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			documents := map[string]string{}
+			for _, file := range []string{"api/inn.v1.yaml", "cli.yaml", declared, wiring} {
+				documents[file] = goprogramtest.Read(t, inn, file)
+			}
+
+			documents[test.file] = yamltest.Change(t, documents[test.file], test.at, test.to)
+
+			inGo, inRust := generateTheInn(t, documents)
+			for language, err := range map[string]error{"Go": inGo, "Rust": inRust} {
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Errorf("%s refuses with\n%v\nwant\n%s", language, err, test.want)
+				}
+			}
+		})
+	}
+}
+
+func TestACallerThatShowsAListOfChangesIsRefused(t *testing.T) {
+	documents := map[string]string{}
+	for _, file := range []string{"api/inn.v1.yaml", "cli.yaml", "controllers.yaml", "wiring.yaml"} {
+		documents[file] = goprogramtest.Read(t, inn, file)
+	}
+
+	for _, change := range []struct{ at, to string }{
+		{"settings/listDir", "type: string\nformat: directory\ndefault: \"{homeDir}\"\ndescription: Directory of the lists"},
+		{"controllers/Reception/ports/3", "kind: writeFile\nspec:\n  directory: listDir"},
+		{"controllers/Reception/methods/print", "changes: true"},
+	} {
+		if strings.HasPrefix(change.at, "settings/") {
+			documents["controllers.yaml"] += "settings: {}\n"
+		}
+
+		documents["controllers.yaml"] = yamltest.Change(t, documents["controllers.yaml"], change.at, change.to)
+	}
+
+	inGo, inRust := generateTheInn(t, documents)
+
+	const want = `controller "Reception": its method print carries changes: true and it lists a port of the kind callInParallel`
+	for language, err := range map[string]error{"Go": inGo, "Rust": inRust} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s refuses with\n%v\nwant\n%s", language, err, want)
+		}
+	}
+}

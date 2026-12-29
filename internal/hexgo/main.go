@@ -76,6 +76,8 @@ type mainPort struct {
 	Injected string
 
 	ReadsSetting bool
+
+	BuiltBefore []mainController
 }
 
 type mainAdapter struct {
@@ -86,6 +88,8 @@ type mainAdapter struct {
 	Needs   []string
 
 	TimeLimit *assignment
+
+	MaxConcurrentCalls *limitOfOpen
 }
 
 type mainController struct {
@@ -164,7 +168,8 @@ func (w *writer) addMain(p program.Plan, version string, tool cellmanifest.Tool)
 func (a assignment) isAPath() bool { return strings.HasPrefix(a.Value, "paths.") }
 
 func (p mainPort) readsAPath() bool {
-	return slices.ContainsFunc(p.Adapters, func(a mainAdapter) bool { return slices.ContainsFunc(a.Fields, assignment.isAPath) })
+	return slices.ContainsFunc(p.Adapters, func(a mainAdapter) bool { return slices.ContainsFunc(a.Fields, assignment.isAPath) }) ||
+		slices.ContainsFunc(p.BuiltBefore, mainController.readsAPath)
 }
 
 func (c mainController) readsAPath() bool { return slices.ContainsFunc(c.Settings, assignment.isAPath) }
@@ -298,6 +303,12 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 	imports[w.packageOf(w.placeOfPort(name))] = true
 	names := []string{}
 
+	for _, called := range planned.BuiltBefore {
+		c := w.mainControllerOf(called.Controller, w.tool, imports)
+		w.importRunsOf(c, imports)
+		port.BuiltBefore = append(port.BuiltBefore, c)
+	}
+
 	if slices.Contains(w.namesOfInjectedPorts(), name) {
 		port.Injected = w.packageOfPort(name) + ".New" + name + "Injected"
 	}
@@ -320,6 +331,10 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 				adapter.TimeLimit = &assignment{Name: program.ConfigKey(declared.Name, field), Value: value}
 			}
 
+			if built.Config[field].Wiring == cellmanifest.MaxConcurrentCallsKey {
+				adapter.MaxConcurrentCalls = limitNamed(program.ConfigKey(declared.Name, field))
+			}
+
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
 		}
 
@@ -331,6 +346,11 @@ func (w *writer) mainPortOf(planned program.Port, imports map[string]bool) mainP
 
 		for _, needed := range built.Needs {
 			adapter.Needs = append(adapter.Needs, goname.Unexported(needed)+"Port."+cmp.Or(goname.Exported(declared.Rpc), "Publish"))
+		}
+
+		if declared.Calls != "" {
+			controller, method, _ := w.spec.Call(declared.Calls)
+			adapter.Needs = append(adapter.Needs, controllerVar(controller.Name)+"."+goname.Exported(method.Name))
 		}
 
 		port.Adapters = append(port.Adapters, adapter)

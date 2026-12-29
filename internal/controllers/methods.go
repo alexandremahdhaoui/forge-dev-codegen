@@ -166,12 +166,13 @@ func (s *Spec) readControllers(d document) error {
 }
 
 func (s *Spec) addDeclaredPort(declared layoutports.Spec, kinds portkinds.Table, schemas map[string]portkinds.Schema) error {
-	if add, isOwn := map[string]func(layoutports.Spec) error{ConcreteKind: s.addConcretePort, ToolKind: s.addToolPort}[declared.Kind]; isOwn {
+	ownKinds := map[string]func(layoutports.Spec) error{ConcreteKind: s.addConcretePort, ParallelKind: s.addParallelPort, ToolKind: s.addToolPort}
+	if add, isOwn := ownKinds[declared.Kind]; isOwn {
 		return add(declared)
 	}
 
 	if _, known := kinds.Kind(declared.Kind); !known && declared.Kind != "" {
-		names := append(kinds.WrittenIn(string(s.language)).Names(), ConcreteKind, ToolKind)
+		names := slices.AppendSeq(kinds.WrittenIn(string(s.language)).Names(), maps.Keys(ownKinds))
 		slices.Sort(names)
 
 		return fmt.Errorf("port %q is of kind %q, the kinds are %s", declared.Name, declared.Kind, list(names))
@@ -509,6 +510,7 @@ func (s *Spec) declaresPort(name string) bool {
 	return slices.ContainsFunc(s.Stores, ofAStore) ||
 		slices.ContainsFunc(s.ConcretePorts, func(port ConcretePort) bool { return port.Name == name }) ||
 		slices.ContainsFunc(s.ToolPorts, func(port ToolPort) bool { return port.Name == name }) ||
+		slices.ContainsFunc(s.ParallelPorts, func(port ParallelPort) bool { return port.Name == name }) ||
 		slices.ContainsFunc(s.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
 }
 

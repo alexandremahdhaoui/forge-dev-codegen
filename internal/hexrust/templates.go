@@ -21,7 +21,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
-var functions = template.FuncMap{"stopSource": func() string { return healthchecks.RustStop }}
+var functions = template.FuncMap{
+	"stopSource":        func() string { return healthchecks.RustStop },
+	"controllersBefore": controllersBefore,
+}
 
 var templates = template.Must(template.New("hexrust").Funcs(rustlayers.TemplateFunctions).Funcs(functions).Parse(`
 {{- define "lib" -}}
@@ -208,6 +211,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end }}{{ range .Databases }}
     let {{ .Kind }}_database = {{ $.Crate }}::adapter::{{ .Kind }}::{{ .Type }}::default();
 {{ end }}{{ range .Ports }}
+{{- if .BuiltBefore }}{{ template "controllers" (controllersBefore . $.Crate $.Secrets) }}{{ end }}
 {{- if .ReadsSetting }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
 {{- range .Candidates }} Arc::new({{ .New }}({{ .ConfigType }} {
@@ -229,7 +233,10 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
 {{- end }}
-            }{{ with .Database }}, &{{ . }}_database{{ end }}{{ range .PortVars }}, {{ . }}.clone(){{ end }})
+            }{{ with .Database }}, &{{ . }}_database{{ end }}{{ range .PortVars }}, {{ . }}.clone(){{ end }}{{ with .Calls }}, {
+                let called = {{ .Controller }}.clone();
+                move |input| called.{{ .Method }}(input).map_err(Into::into)
+            }{{ end }})
 {{- if .Fallible }}
             .context("building the {{ .Name }} adapter of {{ $.Binary }}")?,
 {{- else }},
@@ -261,7 +268,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
 {{- define "port_type" }}{{ if .IsStore }}Transactional<dyn {{ .Trait }}>{{ else }}{{ .Trait }}{{ end }}{{ end -}}
 
-{{- define "controllers" }}{{ range .Controllers }}
+{{- define "controllers" }}{{ range .Controllers }}{{ if not .IsBuiltByAPort }}
 {{- with .Settings }}
     let {{ .Var }} = {{ .Name }}Settings {
 {{- range .Fields }}
@@ -282,7 +289,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
         Arc::new({{ $.Crate }}::controller::{{ .Trait }}WithHiddenSecrets::new({{ .Var }}, secrets.clone()));
 {{- end }}
-{{ end }}{{ end -}}
+{{ end }}{{ end }}{{ end -}}
 
 {{- define "serve" }}
 {{- if .AnswersRequests }}

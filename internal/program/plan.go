@@ -63,6 +63,8 @@ type Plan struct {
 type Controller struct {
 	controllers.Controller
 	Changes bool
+
+	IsBuiltByAPort bool
 }
 
 func (c Controller) Trait() string { return c.Name + "Controller" }
@@ -310,6 +312,10 @@ func (p *planner) refuseMethodsWithoutACall() error {
 		for _, c := range p.Merged.Tool.Tool.Commands {
 			called[c.Calls] = true
 		}
+	}
+
+	for _, port := range p.Spec.ParallelPorts {
+		called[port.Calls] = true
 	}
 
 	mistakes := []error{}

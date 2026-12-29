@@ -85,6 +85,7 @@ type Adapter struct {
 	Rpc        string                 `json:"rpc,omitempty" yaml:"rpc,omitempty"`
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 	Settings   map[string]string      `json:"-" yaml:"-"`
+	Calls      string                 `json:"-" yaml:"-"`
 }
 
 type Port struct {
@@ -161,7 +162,17 @@ const (
 	TimeLimitKey      = "timeLimit"
 	OpenRequestsField = "open_requests"
 	OpenRequestsKey   = "openRequests"
+
+	MaxConcurrentCallsField = "max_concurrent_calls"
+	MaxConcurrentCallsKey   = "maxConcurrentCalls"
 )
+
+func MaxConcurrentCalls(method string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeInteger, Wiring: MaxConcurrentCallsKey,
+		Description: "Largest number of calls of " + method + " that run at the same time",
+	}
+}
 
 func OpenRequests(server string) ConfigField {
 	return ConfigField{

@@ -392,8 +392,9 @@ lists every fixed number in one table.
 
 A program needs up to one thread for each open request, one for each CPU and a few
 more. An open event stream needs no thread. The sum of `openRequests` of all servers
-gives the largest number of threads for requests. A limit of threads or processes, for
-example `pids.max` in a cluster, must be higher than this sum. Below it, the
+gives the largest number of threads for requests. Each port of the kind `callInParallel`
+adds up to `maxConcurrentCalls` threads. A limit of threads or processes, for example
+`pids.max` in a cluster, must be higher than the sum of all these numbers. Below it, the
 open requests can take every thread. The program then answers no request any more, but
 `/healthz` still answers 200.
 

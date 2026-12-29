@@ -21,6 +21,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -58,12 +59,24 @@ type WiringSwitch struct {
 type WiringPort struct {
 	Default   string  `json:"default"`
 	TimeLimit *string `json:"timeLimit,omitempty"`
+
+	MaxConcurrentCalls *int64 `json:"maxConcurrentCalls,omitempty"`
+}
+
+func isALimit(number int64) bool { return number >= 1 && number <= math.MaxUint32 }
+
+func refuseMaxConcurrentCalls(trait, reason string) error {
+	return refusal.At(fmt.Errorf("port %q %s", trait, strings.ReplaceAll(reason, "{place}", "ports."+trait)), "ports", trait, cellmanifest.MaxConcurrentCallsKey)
 }
 
 func (p WiringPort) validate(trait string) error {
+	if p.MaxConcurrentCalls != nil && !isALimit(*p.MaxConcurrentCalls) {
+		return refuseMaxConcurrentCalls(trait, fmt.Sprintf("has maxConcurrentCalls: %d below {place}, write a number from 1 to %d such as 50", *p.MaxConcurrentCalls, uint32(math.MaxUint32)))
+	}
+
 	if p.TimeLimit == nil {
-		if p.Default == "" {
-			return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, or timeLimit such as 5s for a client of another server", trait), "ports", trait)
+		if p.Default == "" && p.MaxConcurrentCalls == nil {
+			return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, timeLimit such as 5s for a client of another server, or maxConcurrentCalls such as 50 for a port that calls in parallel", trait), "ports", trait)
 		}
 
 		return nil
@@ -87,7 +100,7 @@ type WiringLimits struct {
 }
 
 func (l WiringLimits) validate(driver string) error {
-	if l.OpenRequests == nil || *l.OpenRequests >= 1 && *l.OpenRequests <= math.MaxUint32 {
+	if l.OpenRequests == nil || isALimit(*l.OpenRequests) {
 		return nil
 	}
 
@@ -135,7 +148,7 @@ func unknownKeys(doc []byte) error {
 	for _, section := range []struct {
 		name string
 		keys []string
-	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}} {
+	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.MaxConcurrentCallsKey, cellmanifest.TimeLimitKey}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
@@ -169,7 +182,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default, maxConcurrentCalls and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
 		}
 	}
 

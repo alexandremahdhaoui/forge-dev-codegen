@@ -71,6 +71,8 @@ type portPlan struct {
 	ReadsSetting bool
 	Injected     bool
 	IsStore      bool
+
+	BuiltBefore []controllerPlan
 }
 
 type candidatePlan struct {
@@ -83,6 +85,31 @@ type candidatePlan struct {
 	Fields     []fieldPlan
 	Ports      []string
 	PortVars   []string
+	Calls      *callPlan
+}
+
+type callPlan struct {
+	Controller string
+	Method     string
+}
+
+type controllersPlan struct {
+	Crate       string
+	Secrets     []string
+	Controllers []controllerPlan
+}
+
+func controllersBefore(port portPlan, crate string, secrets []string) controllersPlan {
+	return controllersPlan{Crate: crate, Secrets: secrets, Controllers: port.BuiltBefore}
+}
+
+func everyController(ports []portPlan, own []controllerPlan) []controllerPlan {
+	every := slices.Clone(own)
+	for _, port := range ports {
+		every = append(every, port.BuiltBefore...)
+	}
+
+	return every
 }
 
 type fieldPlan struct {
@@ -99,6 +126,8 @@ type controllerPlan struct {
 	PortVars  []string
 	Settings  *settingsPlan
 	IsPreview bool
+
+	IsBuiltByAPort bool
 }
 
 type settingsPlan struct {
@@ -150,7 +179,7 @@ func rustType(fieldType string) string {
 
 func readExpr(key string, declared cellmanifest.ConfigField) string {
 	switch {
-	case declared.Wiring == cellmanifest.OpenRequestsKey:
+	case declared.Wiring == cellmanifest.OpenRequestsKey || declared.Wiring == cellmanifest.MaxConcurrentCallsKey:
 		return "u32::try_from(config." + key + ").ok().filter(|limit| *limit > 0).context(" +
 			configgen.Quote("reading the parameter "+key+": the number is not from 1 to "+strconv.Itoa(math.MaxUint32)) + ")?"
 	case declared.Wiring == cellmanifest.TimeLimitKey:
@@ -266,7 +295,7 @@ func (v view) controllers(planned []program.Controller) []controllerPlan {
 
 func (v view) controller(planned program.Controller) controllerPlan {
 	trait := planned.Trait()
-	c := controllerPlan{Trait: trait, Impl: trait + "WithPorts", PortsType: trait + "Ports", Var: rustname.Snake(trait), Ports: planned.Ports}
+	c := controllerPlan{Trait: trait, Impl: trait + "WithPorts", PortsType: trait + "Ports", Var: rustname.Snake(trait), Ports: planned.Ports, IsBuiltByAPort: planned.IsBuiltByAPort}
 
 	for _, port := range planned.Ports {
 		c.PortVars = append(c.PortVars, rustname.Snake(port))
@@ -321,7 +350,7 @@ func (c controllerPlan) ReadsDirectory() bool {
 }
 
 func (p plan) ReadsDirectory() bool {
-	return slices.ContainsFunc(p.Controllers, controllerPlan.ReadsDirectory)
+	return slices.ContainsFunc(everyController(p.Ports, p.Controllers), controllerPlan.ReadsDirectory)
 }
 
 func (v view) ports(planned []program.Port) []portPlan {
@@ -337,6 +366,7 @@ func (v view) port(planned program.Port) portPlan {
 	port := portPlan{
 		Trait: planned.Trait, Var: rustname.Snake(planned.Trait), ConfigVar: program.ConfigKey(planned.Trait), Names: planned.Names,
 		ReadsSetting: planned.ReadsSetting, Injected: planned.IsInjected, IsStore: v.isStore(planned.Trait),
+		BuiltBefore: v.controllers(planned.BuiltBefore),
 	}
 
 	v.imports[v.crate+"::"+planned.Module+"::"+planned.Trait] = true
@@ -365,6 +395,11 @@ func (v view) candidate(adapter cellmanifest.Adapter) candidatePlan {
 
 	for _, port := range adapter.Ports {
 		c.PortVars = append(c.PortVars, rustname.Snake(port))
+	}
+
+	if adapter.Calls != "" {
+		controller, method, _ := v.spec.Call(adapter.Calls)
+		c.Calls = &callPlan{Controller: controller.Snake + "_controller", Method: method.Ident}
 	}
 
 	module := v.crate + "::" + adapter.Module

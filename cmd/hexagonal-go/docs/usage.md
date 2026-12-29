@@ -128,7 +128,7 @@ ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field 
 | store | `Get`, `GetBy...` and `Page...` |
 | feed of a store | `Subscribe` |
 | `ports.Reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
-| `runConcreteFunctions` and `callTool` | none |
+| `runConcreteFunctions`, `callTool` and `callInParallel` | none |
 | each other port with a kind, such as `readClock` | each function |
 
 A function of another program or of an adapter that a person writes can change
@@ -684,6 +684,24 @@ no type declares. Rust refuses both answers. A program that sends more than 1000
 questions and never reads the replies can end with `TooSlow` in Go. Use
 `callEngineTool` only when the controller learns the program and the tool while
 it runs.
+
+## Calls at the same time
+
+The kind `callInParallel` calls one method of another controller for each entry of a
+list. The calls run at the same time, and each call has its own transaction. The guide
+of `hexagonal-rust` shows the declaration, the key `maxConcurrentCalls` of
+`wiring.yaml` and the rules.
+
+The port `Guests` for the method `Guest.visit` gets one function:
+
+```go
+CallInParallel(ctx context.Context, inputs []inntypes.Visit) []GuestsResult
+```
+
+A `GuestsResult` holds the `Answer` and the `Err` of one call. `Err` is the error of
+the method itself, so `TypeOf` gives the declared type. A call that panics gives the
+type `internalError`, and the place of the panic stands on stderr. A program that ends
+through `os.Exit` or `log.Fatal` ends all calls.
 
 ## Stores
 

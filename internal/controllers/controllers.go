@@ -48,6 +48,7 @@ type Spec struct {
 	KindPorts     []portkinds.Port
 	ConcretePorts []ConcretePort
 	ToolPorts     []ToolPort
+	ParallelPorts []ParallelPort
 	Reconcilers   []reconcilers.Reconciler
 	Errors        []DeclaredError
 	Login         *Login
@@ -160,7 +161,7 @@ func (l Language) parse(doc []byte) (Spec, error) {
 }
 
 func (s *Spec) check() error {
-	for _, check := range []func() error{s.checkRows, s.checkFormats, s.checkConsumers} {
+	for _, check := range []func() error{s.checkRows, s.checkFormats, s.checkConsumers, s.checkParallelPorts} {
 		if err := check(); err != nil {
 			return err
 		}

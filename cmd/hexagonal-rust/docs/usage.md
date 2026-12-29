@@ -399,7 +399,7 @@ error[E0599]: no method named `put` found for struct `StayStoreReadOnly<'a>`
 | REST client | each `GET` |
 | gRPC client | each rpc with `idempotency_level = NO_SIDE_EFFECTS` |
 | `ports.reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
-| `runConcreteFunctions` and `callTool` | none |
+| `runConcreteFunctions`, `callTool` and `callInParallel` | none |
 
 A function of another program or of an adapter that a person writes can change
 something, and the generator cannot look into this code. A call of such a function
@@ -1006,6 +1006,100 @@ The crates `rustix` with the feature `process`, `serde` with the feature
 `derive`, `serde_json` and `thiserror` stand in `Cargo.toml`. A controller tests
 its decisions with the generated mock, such as `MockForgeProgram`.
 
+### Calls at the same time
+
+The kind `callInParallel` calls one method of another controller for each entry of a
+list. The calls run at the same time, and each call has its own thread and its own
+transaction. A controller starts no thread by itself.
+
+```yaml
+types:
+  Booking:
+    guest: string
+    room: string
+  Party:
+    names:
+      list: string
+  Room:
+    guest: string
+    id: string
+    state: RoomState
+  RoomState:
+    enum:
+      - free
+      - taken
+  Visit:
+    guest: string
+stores:
+  RoomStore:
+    row: Room
+    key: id
+    lookups:
+      - by:
+          - state
+        answers: page
+    adapters:
+      - memory
+      - sqlite
+controllers:
+  Guest:
+    ports:
+      - RoomStore
+    methods:
+      visit:
+        input: Visit
+        answer: Booking
+  Reception:
+    ports:
+      - kind: callInParallel
+        name: Guests
+        adapters:
+          - threads
+        spec:
+          calls: Guest.visit
+    methods:
+      simulate:
+        input: Party
+        answer:
+          list: Booking
+```
+
+`maxConcurrentCalls` in `wiring.yaml` is required and has no default:
+
+```yaml
+ports:
+  Guests:
+    maxConcurrentCalls: 50
+```
+
+The port gets one function:
+
+```rust
+fn call_in_parallel(&self, inputs: Vec<Visit>) -> Vec<Result<Booking, GuestsError>>;
+```
+
+- The function answers when all calls have ended. The list of results has the order of
+  the list of inputs.
+- `maxConcurrentCalls` is the largest number of calls of this port that run at the same
+  time. In a server, all requests share this number. The other entries wait, and no
+  entry gets lost. The flag of this example is `--guests-threads-max-concurrent-calls`.
+- All other calls go on after one call fails. `GuestsError` keeps the error of the
+  method, so `?` and `ControllerError::from` give back the same `error_type()`.
+- A call that crashes undoes its rows and gives the type `internalError`. All other
+  calls go on, and the place of the crash stands on stderr. This rule needs the
+  setting `panic = "unwind"` of Cargo, which is the default.
+- Two calls that change the same store run one after the other from their first use of
+  the store. Two guests never get the same last room.
+
+The generator refuses a method without `input` and a method with `subject`, `stream`
+or `changes`. The generator also refuses controllers that call each other in a circle.
+A controller that lists `callInParallel` lists no store and has no method with
+`changes: true`. The open transaction of the caller would block the database for every
+call.
+
+The crates `thiserror` and `tokio` stand in `Cargo.toml`. A controller tests its
+decisions with the generated mock, such as `MockGuests`.
+
 ### Login
 
 `login` belongs to a program with a method that has `subject: true`. The adapter
@@ -1060,6 +1154,11 @@ unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
 
+`maxConcurrentCalls` is required for each port of the kind `callInParallel`. It is the
+largest number of calls that run at the same time. There is no default, and every
+other port refuses the key. Such a port has no `timeLimit`, because nothing can stop a
+call that already runs. The clients of the called method have their own `timeLimit`.
+
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the
 connection after about two minutes. On other systems, a Rust client also gives up
@@ -1099,10 +1198,10 @@ setting. A setting with `x-env` keeps the name in `x-env`.
 
 ## Fixed numbers
 
-`timeLimit` and `openRequests` are the numbers that you choose. The programs also
-contain numbers that no setting changes. The table names every fixed number that a
-user or an operator can notice, for programs in Go and in Rust. A log line goes to
-stderr.
+`timeLimit`, `maxConcurrentCalls` and `openRequests` are the numbers that you choose.
+The programs also contain numbers that no setting changes. The table names every fixed
+number that a user or an operator can notice, for programs in Go and in Rust. A log
+line goes to stderr.
 
 | Number | Where | Effect | Log line |
 |---|---|---|---|
@@ -1161,8 +1260,9 @@ events of a store, the client of another program, the source of a token, a port
 of the kind `runConcreteFunctions`, and a port with a name and a kind such as
 `verifyToken` or `readClock`. A port without a name, such as `kind: readFile`, has
 no layer. A port of the kind `callTool` has no layer, because a test can give the
-program another executable file in its configuration. The generator refuses
-`default: true`. A program without the key gets no layer.
+program another executable file in its configuration. A port of the kind
+`callInParallel` has no layer, and the wish reaches the ports of each called method.
+The generator refuses `default: true`. A program without the key gets no layer.
 
 | Switch | What main does |
 |---|---|
@@ -1279,6 +1379,7 @@ writes the loader from this file.
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
 | `<adapter>_time_limit` | the time limit of a client, `timeLimit` in the wiring gives the default |
+| `<adapter>_max_concurrent_calls` | the limit of a port that calls in parallel, `maxConcurrentCalls` in the wiring gives the default |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
 | `<driver>_open_requests` | the limit of a server, `openRequests` in the wiring gives the default |

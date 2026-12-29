@@ -53,13 +53,17 @@ type mainDriver struct {
 	Controllers []string
 	IsWrapped   bool
 
-	OpenRequests *limitOfRequests
+	OpenRequests *limitOfOpen
 }
 
-type limitOfRequests struct {
+type limitOfOpen struct {
 	Field   string
 	Key     string
 	Largest int64
+}
+
+func limitNamed(key string) *limitOfOpen {
+	return &limitOfOpen{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
 }
 
 type building struct {
@@ -153,7 +157,7 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 
 		if driver.AnswersRequests() {
 			key := program.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
-			s.Drivers[i].OpenRequests = &limitOfRequests{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
+			s.Drivers[i].OpenRequests = limitNamed(key)
 		}
 
 		for _, trait := range driver.Controllers {
@@ -165,8 +169,12 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 
 	login := controllers.Controller{Name: controllers.Authentication, Ports: []string{crateports.TicketVerifierPort}}
 
+	isBuiltAlready := func(name string) bool {
+		return slices.ContainsFunc(p.Controllers, func(c program.Controller) bool { return c.Name == name && c.IsBuiltByAPort })
+	}
+
 	for _, declared := range append([]controllers.Controller{login}, w.spec.Controllers...) {
-		if slices.Contains(called, declared.Name) {
+		if slices.Contains(called, declared.Name) && !isBuiltAlready(declared.Name) {
 			c := w.mainControllerOf(declared, tool, imports)
 			w.importRunsOf(c, imports)
 			s.Controllers = append(s.Controllers, c)
