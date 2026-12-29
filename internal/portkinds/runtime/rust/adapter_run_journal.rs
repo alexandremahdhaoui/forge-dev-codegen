@@ -91,6 +91,7 @@ pub struct Plan {
     written: BTreeMap<Place, Recorded>,
     recorded: BTreeMap<Place, Recorded>,
     record: Option<FileVersion>,
+    unchanged_owners: BTreeSet<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -113,6 +114,7 @@ impl Plan {
             written: recorded.clone(),
             recorded,
             record,
+            unchanged_owners: BTreeSet::new(),
         })
     }
 
@@ -173,11 +175,28 @@ impl Plan {
         Ok(())
     }
 
+    pub fn leave_unchanged(&mut self, owners: &[String]) {
+        self.unchanged_owners.extend(owners.iter().cloned());
+    }
+
+    fn refuse_a_change_of_an_unchanged_owner(&self) -> Result<(), Cause> {
+        for change in &self.files {
+            let owner = self.recorded.get(&change.place).map(|recorded| &recorded.owner);
+            if let Some(owner) = owner.filter(|owner| self.unchanged_owners.contains(*owner)) {
+                return Err(Cause::new(format!(
+                    "cannot change {}, because it belongs to {owner}. Start the command for {owner} first",
+                    change.place
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn remove_other_managed(&mut self, directory: &Path, kept: &[Place], owners: &[String]) -> Result<(), Cause> {
         let mut removed = Vec::new();
         let mut files_without_owner: BTreeMap<&String, Vec<&Place>> = BTreeMap::new();
         for (place, Recorded { owner, .. }) in &self.recorded {
-            if place.root() != directory || kept.contains(place) {
+            if place.root() != directory || kept.contains(place) || self.unchanged_owners.contains(owner) {
                 continue;
             }
             if owners.contains(owner) || !run_files::exists(place)? {
@@ -236,6 +255,7 @@ impl Plan {
     }
 
     pub fn finish(mut self) -> Result<Self, Cause> {
+        self.refuse_a_change_of_an_unchanged_owner()?;
         self.places().try_for_each(refuse_a_name_without_room_for_its_hidden_copy)?;
         self.show_missing_directories()?;
         if self.written != self.recorded {

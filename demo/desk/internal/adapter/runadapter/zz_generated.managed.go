@@ -222,6 +222,17 @@ func (p *plan) removeManaged(kind string, target place) error {
 	return nil
 }
 
+func (p *plan) refuseAChangeOfAnUnchangedOwner() error {
+	for _, change := range p.files {
+		recorded, isRecorded := p.recorded[change.place]
+		if isRecorded && slices.Contains(p.unchangedOwners, recorded.owner) {
+			return fmt.Errorf("cannot change %s, because it belongs to %s. Start the command for %s first", change.place, recorded.owner, recorded.owner)
+		}
+	}
+
+	return nil
+}
+
 func (p *plan) removeOtherManaged(directory string, kept []place, owners []string) error {
 	unused, withoutOwner := []place{}, map[string][]string{}
 
@@ -231,6 +242,10 @@ func (p *plan) removeOtherManaged(directory string, kept []place, owners []strin
 		}
 
 		owner := p.recorded[target].owner
+		if slices.Contains(p.unchangedOwners, owner) {
+			continue
+		}
+
 		if slices.Contains(owners, owner) {
 			unused = append(unused, target)
 			continue

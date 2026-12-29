@@ -453,6 +453,10 @@ repository from which the file comes. `removeOtherManagedFiles` gets the known
 owners in `Owners`. The command stops when an installed file has another owner, and
 the error lists the files of this owner.
 
+`removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
+stay as they are. Use this list for a command that works on one repository only. The
+command stops when another change of the same run would change a file of these owners.
+
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
