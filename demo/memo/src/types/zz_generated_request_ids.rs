@@ -75,15 +75,20 @@ impl<F: Future> Future for WithIds<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
-        let _before = Before(CURRENT.replace(self.ids.clone()));
+        let _kept = keep(self.ids.clone());
 
         self.work.as_mut().poll(context)
     }
 }
 
-struct Before(Option<Arc<RequestIds>>);
+#[must_use]
+pub struct KeptIds(Option<Arc<RequestIds>>);
 
-impl Drop for Before {
+pub fn keep(ids: Option<Arc<RequestIds>>) -> KeptIds {
+    KeptIds(CURRENT.replace(ids))
+}
+
+impl Drop for KeptIds {
     fn drop(&mut self) {
         CURRENT.set(self.0.take());
     }
