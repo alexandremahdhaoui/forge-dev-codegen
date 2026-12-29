@@ -838,7 +838,7 @@ impl UdpDriver {
                     }
 {{- if .Events }}
 
-                    self.send_events(&socket, frame.session_id);
+                    with_ids(Some(ids), async { self.send_events(&socket, frame.session_id) }).await;
 {{- end }}
                 }
 {{- end }}

@@ -17,7 +17,9 @@ use arena::types::entry::Entry;
 use arena::types::event_stream::{EventSender, Events};
 use arena::types::listener::Listener;
 use arena::types::measures::Measures;
+use arena::types::observability::OpenedTrace;
 use arena::types::place::Place;
+use arena::types::request_ids::RequestIds;
 use arena::types::step::Step;
 use arena::types::welcome::Welcome;
 use tokio::net::UdpSocket;
@@ -31,6 +33,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 struct Game {
     listeners: Mutex<Vec<EventSender<Count>>>,
     ended: Mutex<Vec<String>>,
+    opened: Mutex<Vec<Option<OpenedTrace>>>,
 }
 
 impl Game {
@@ -66,6 +69,10 @@ impl GameController for Game {
     fn count(&self, _input: Listener) -> Result<Events<Count>, ControllerError> {
         let (sender, counts) = Events::channel();
         self.listeners.lock().unwrap().push(sender);
+        self.opened.lock().unwrap().push(RequestIds::current().map(|ids| OpenedTrace {
+            trace_id: ids.trace_id.clone(),
+            span_id: ids.span_id.clone(),
+        }));
 
         Ok(counts)
     }
@@ -399,6 +406,25 @@ async fn a_datagram_in_the_moment_of_the_end_keeps_the_session() {
     server.pass(59).await;
 
     assert!(server.game.ended().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_events_of_a_session_open_with_the_trace_of_its_hello() {
+    let _clock = StoppedClock::hold();
+    let server = Server::start(64, IDLE_MS).await;
+
+    for session_id in [ADA, BOB] {
+        assert!(server.enter(session_id).await);
+        assert!(server.is_open(session_id).await);
+        assert_eq!(RequestIds::current(), None);
+    }
+
+    let recorded = server.recorded.messages.lock().unwrap();
+    let hellos: Vec<_> = recorded.iter().map(|message| message.opened_trace.clone()).filter(Option::is_some).collect();
+
+    assert_eq!(hellos.len(), 2);
+    assert_ne!(hellos[0], hellos[1]);
+    assert_eq!(*server.game.opened.lock().unwrap(), hellos);
 }
 
 #[tokio::test(start_paused = true)]
