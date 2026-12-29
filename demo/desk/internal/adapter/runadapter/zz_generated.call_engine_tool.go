@@ -33,7 +33,10 @@ import (
 	"example.org/desk/internal/util/texts"
 )
 
-const longestTimeLimit = math.MaxInt64 / int64(time.Second)
+const (
+	longestTimeLimit = math.MaxInt64 / int64(time.Second)
+	withoutALimit    = -1
+)
 
 func callEngineTool(ctx context.Context, directory string, request runtypes.CallEngineTool) ([]byte, error) {
 	var input map[string]json.RawMessage
@@ -84,7 +87,7 @@ func answerOfTheEngine(ctx context.Context, directory string, request runtypes.C
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "desk", Version: "1"}, nil)
 
-	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: command}, nil)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: command, MaxLineLength: withoutALimit}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("starting %s: %w", program, err)
 	}

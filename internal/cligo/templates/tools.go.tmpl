@@ -45,11 +45,11 @@ func Serve(ctx context.Context, program Program, tools []Tool) error {
 		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema), Annotations: &tool.hints}, tool.answer)
 	}
 
-	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}
+	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: mcp.DefaultMaxLineLength}
 	os.Stdout = os.Stderr
 
 	if err := server.Run(ctx, transport); err != nil && ctx.Err() == nil {
-		return fmt.Errorf("serving the tools: %w", err)
+		return fmt.Errorf("serving the tools: a line of the agent has at most %d bytes: %w", transport.MaxLineLength, err)
 	}
 
 	return nil

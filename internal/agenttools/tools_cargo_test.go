@@ -699,7 +699,7 @@ func checkALineThatIsTooLong(t *testing.T, desks []program) {
 	t.Helper()
 
 	reasons := map[string]string{
-		"Go":   "inbound JSON-RPC frame exceeded the configured maximum line length",
+		"Go":   "a line of the agent has at most 16777216 bytes: inbound JSON-RPC frame exceeded the configured maximum line length",
 		"Rust": "a line of the agent has more than 16777216 bytes",
 	}
 
