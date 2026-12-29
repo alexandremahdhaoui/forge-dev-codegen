@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -98,7 +99,7 @@ func buildTheInn(t *testing.T) bothPrograms {
 	goRoot, rustRoot := goprogramtest.Copy(t, inn+"/go"), programtest.Copy(t, inn+"/rust")
 
 	for _, root := range []string{goRoot, rustRoot} {
-		for _, file := range []string{"api/inn.v1.yaml", "controllers.yaml", "wiring.yaml"} {
+		for _, file := range []string{"api/bell.v1.yaml", "api/inn.v1.yaml", "controllers.yaml", "wiring.yaml"} {
 			goprogramtest.Write(t, root, file, goprogramtest.Read(t, inn, file))
 		}
 	}
@@ -254,7 +255,16 @@ func checkTheInn(t *testing.T, both bothPrograms, program string) {
 func checkTheServer(t *testing.T, program string) {
 	t.Helper()
 
-	server := exec.Command(program, "serve", "--rest-addr=127.0.0.1:0", "--health-addr="+programtest.FreeAddress(t))
+	rings := make(chan string, 3*fiftyOne)
+
+	bells := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rings <- r.Header.Get("Traceparent")
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(bells.Close)
+
+	server := exec.Command(program, "serve", "--rest-addr=127.0.0.1:0", "--health-addr="+programtest.FreeAddress(t), "--bell-client-base-url="+bells.URL)
 	server.Dir = t.TempDir()
 	server.Env = []string{"HOME=" + server.Dir, doorCode}
 
@@ -279,10 +289,21 @@ func checkTheServer(t *testing.T, program string) {
 		t.Fatalf("the server prints %q and the error %v", line, err)
 	}
 
-	post := func(path, body string) string {
+	post := func(path, body, traceParent string) string {
 		t.Helper()
 
-		response, err := http.Post("http://127.0.0.1:"+port+path, "application/json", strings.NewReader(body))
+		request, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+port+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		request.Header.Set("Content-Type", "application/json")
+
+		if traceParent != "" {
+			request.Header.Set("Traceparent", traceParent)
+		}
+
+		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +311,7 @@ func checkTheServer(t *testing.T, program string) {
 		defer func() { _ = response.Body.Close() }()
 
 		text, err := io.ReadAll(response.Body)
-		if err != nil || response.StatusCode != http.StatusOK {
+		if err != nil || response.StatusCode >= http.StatusMultipleChoices {
 			t.Fatalf("%s gives %d, %s and the error %v", path, response.StatusCode, text, err)
 		}
 
@@ -304,9 +325,38 @@ func checkTheServer(t *testing.T, program string) {
 		t.Fatal(err)
 	}
 
-	checkThatEachRoomHasOneGuest(t, outcomesIn(t, post("/parties", string(body))), names, fiftyOne+1)
+	checkThatEachRoomHasOneGuest(t, outcomesIn(t, post("/parties", string(body), "")), names, fiftyOne+1)
 
-	if got := post("/visits", `{"guest":"late","party":1}`); !strings.Contains(got, `"guest":"late"`) {
+	if got := post("/visits", `{"guest":"late","party":1}`, ""); !strings.Contains(got, `"guest":"late"`) {
 		t.Errorf("the last room goes to %s", got)
+	}
+
+	const parent = "00f067aa0ba902b7"
+
+	seen := map[string]bool{"": true}
+
+	for _, sent := range []string{"4bf92f3577b34da6a3ce929d0e0e4736", "", "0af7651916cd43dd8448eb211c80319c"} {
+		traceParent := ""
+		if sent != "" {
+			traceParent = "00-" + sent + "-" + parent + "-01"
+		}
+
+		post("/rings", `{"names":["ada","bob","eve"]}`, traceParent)
+
+		first, second, third := <-rings, <-rings, <-rings
+		if first != second || first != third {
+			t.Errorf("the calls of one request carry the traces %q, %q and %q", first, second, third)
+		}
+
+		trace, span := "", ""
+		if parts := strings.Split(first, "-"); len(parts) == 4 {
+			trace, span = parts[1], parts[2]
+		}
+
+		if seen[trace] || seen[span] || span == parent || (sent != "" && trace != sent) {
+			t.Errorf("a request with the trace %q gives the calls the header %q", sent, first)
+		}
+
+		seen[trace], seen[span] = true, true
 	}
 }

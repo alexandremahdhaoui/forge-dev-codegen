@@ -1,0 +1,4 @@
+name: inn
+kind: rest
+openapi:
+  specPath: ../../../api/bell.v1.yaml

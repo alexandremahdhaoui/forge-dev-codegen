@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use players::types::request_ids::{with_ids, RequestIds};
+use players::types::request_ids::{keep, with_ids, RequestIds};
 
 const TRACE: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
@@ -51,6 +51,23 @@ fn a_header_with_a_mistake_starts_a_new_trace() {
         assert_eq!(ids.parent_span_id, None, "{sent:?}");
         assert_eq!(ids.trace_flags, "01", "{sent:?}");
     }
+}
+
+#[test]
+fn a_thread_that_works_for_two_requests_never_keeps_the_ids_of_the_first() {
+    let [first, second] = [(); 2].map(|()| Some(Arc::new(RequestIds::after(None, number))));
+
+    for ids in [&first, &second] {
+        let kept = keep(ids.clone());
+        assert_eq!(&RequestIds::current(), ids);
+
+        drop(kept);
+        assert_eq!(RequestIds::current(), None);
+    }
+
+    let _outer = keep(first.clone());
+    drop(keep(second));
+    assert_eq!(RequestIds::current(), first);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

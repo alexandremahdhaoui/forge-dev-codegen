@@ -64,6 +64,12 @@ stores:
       - memory
       - sqlite
 controllers:
+  Bell:
+    ports:
+      - BellClient
+    methods:
+      ring:
+        input: Visit
   Guest:
     ports:
       - RoomStore
@@ -133,6 +139,17 @@ controllers:
       simulate:
         input: Party
         answer: Outcomes
+  Tower:
+    ports:
+      - kind: callInParallel
+        name: Rings
+        adapters:
+          - threads
+        spec:
+          calls: Bell.ring
+    methods:
+      ringForAll:
+        input: Names
 errors:
   innIsFull:
     httpStatus: 409

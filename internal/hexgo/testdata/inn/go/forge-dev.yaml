@@ -27,5 +27,6 @@ generate:
   packageName: main
 layout:
   cells:
+    - adapter/bellclientadapter
     - driver/clidriver
     - driver/restdriver

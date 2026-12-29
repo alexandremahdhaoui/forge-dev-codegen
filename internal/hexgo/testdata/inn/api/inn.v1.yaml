@@ -33,6 +33,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Outcomes"
+  /rings:
+    post:
+      operationId: ringForAll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Names"
+      responses:
+        "204":
+          description: The bell rang once for each guest
   /visits:
     post:
       operationId: visit
@@ -61,6 +73,15 @@ components:
           type: string
         room:
           type: string
+    Names:
+      type: object
+      required:
+        - names
+      properties:
+        names:
+          type: array
+          items:
+            type: string
     Outcome:
       type: object
       required:

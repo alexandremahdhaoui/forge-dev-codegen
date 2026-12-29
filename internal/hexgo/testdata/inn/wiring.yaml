@@ -21,6 +21,8 @@ drivers:
 injectErrors:
   default: false
 ports:
+  BellClient:
+    timeLimit: 5s
   Guests:
     adapters:
       guests_threads:
@@ -37,6 +39,11 @@ ports:
   Openings:
     adapters:
       openings_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 2
+  Rings:
+    adapters:
+      rings_threads:
         adapterPolicy:
           maxConcurrentCalls: 2
 storage:

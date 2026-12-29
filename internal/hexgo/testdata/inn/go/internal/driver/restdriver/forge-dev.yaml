@@ -18,6 +18,8 @@ openapi:
   specPath: ../../../api/inn.v1.yaml
 layout:
   calls:
+    ringForAll:
+      method: Tower.ringForAll
     simulate:
       method: Reception.simulate
     visit:

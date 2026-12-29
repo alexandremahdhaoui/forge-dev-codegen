@@ -48,6 +48,8 @@ func generateTheInn(t *testing.T, documents map[string]string) (inGo, inRust err
 	goRoot, rustRoot := goprogramtest.Copy(t, inn+"/go"), programtest.Copy(t, inn+"/rust")
 
 	for _, root := range []string{goRoot, rustRoot} {
+		goprogramtest.Write(t, root, "api/bell.v1.yaml", goprogramtest.Read(t, inn, "api/bell.v1.yaml"))
+
 		for file, content := range documents {
 			goprogramtest.Write(t, root, file, content)
 		}
@@ -56,11 +58,14 @@ func generateTheInn(t *testing.T, documents map[string]string) (inGo, inRust err
 	goprogramtest.Write(t, goRoot, "internal/driver/clidriver/cli.yaml", documents["cli.yaml"])
 	goprogramtest.Write(t, rustRoot, "src/driver/cli/cli.yaml", documents["cli.yaml"])
 
-	inGo = generateInOrder(t, goRoot, goprogramtest.GenerateCommands, func(t *testing.T, root string) (map[string]string, error) {
-		t.Helper()
+	rest := func(name string) generation {
+		return func(t *testing.T, root string) (map[string]string, error) {
+			t.Helper()
 
-		return goprogramtest.GenerateServer(t, root, "internal/driver/restdriver")
-	}, goprogramtest.GenerateRoot)
+			return goprogramtest.GenerateServer(t, root, "internal/"+name)
+		}
+	}
+	inGo = generateInOrder(t, goRoot, goprogramtest.GenerateCommands, rest("adapter/bellclientadapter"), rest("driver/restdriver"), goprogramtest.GenerateRoot)
 
 	cell := func(name string) generation {
 		return func(t *testing.T, root string) (map[string]string, error) {
@@ -69,7 +74,7 @@ func generateTheInn(t *testing.T, documents map[string]string) (inGo, inRust err
 			return programtest.GenerateCell(t, root, name)
 		}
 	}
-	inRust = generateInOrder(t, rustRoot, cell("driver/cli"), cell("driver/rest"), programtest.GenerateRoot)
+	inRust = generateInOrder(t, rustRoot, cell("adapter/bell_client"), cell("driver/cli"), cell("driver/rest"), programtest.GenerateRoot)
 
 	return inGo, inRust
 }
@@ -90,7 +95,7 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 		"no spec":                  {declared, guests + "/spec", "", `callInParallel port "Guests": spec: it holds null, it takes a map with the keys calls`},
 		"another key":              {declared, guests + "/spec/limit", "5", `callInParallel port "Guests": spec: unknown key "limit", the keys are calls`},
 		"a call without a method":  {declared, guests + "/spec/calls", "Guest", `callInParallel port "Guests": calls: "Guest" names no method, write Controller.method`},
-		"an unknown controller":    {declared, guests + "/spec/calls", "Visitor.visit", `calls: controllers.yaml has no controller Visitor, the controllers are Guest, Keeper, Reception`},
+		"an unknown controller":    {declared, guests + "/spec/calls", "Visitor.visit", `calls: controllers.yaml has no controller Visitor, the controllers are Bell, Guest, Keeper, Reception, Tower`},
 		"an unknown method":        {declared, guests + "/spec/calls", "Guest.leave", `calls: controller Guest has no method leave, the methods are meet, visit`},
 		"a method without input":   {declared, "controllers/Keeper/methods/open", "{}", `callInParallel port "Openings": calls: Keeper.open has no input, and each entry of the list is the input of one call`},
 		"a method with a ticket":   {declared, "controllers/Keeper/methods/open", "input: Room\nsubject: true", `callInParallel port "Openings": calls: Keeper.open carries subject: true, and only a driver checks a ticket`},
