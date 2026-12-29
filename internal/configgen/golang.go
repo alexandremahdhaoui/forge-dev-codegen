@@ -188,8 +188,9 @@ func (e configError) Unwrap() error { return e.cause }
 {{range .Binary.Config}}{{if .HoldsRecords}}
 // {{.Record}} is one entry of {{.Name}}.
 type {{.Record}} struct {
+{{- $list := .}}
 {{- range .Fields}}
-	{{pascal .}} string ` + "`json:{{quote .}}`" + `
+	{{pascal .}} {{if $list.IsOptional .}}*string ` + "`json:\"{{.}},omitempty\"`" + `{{else}}string ` + "`json:{{quote .}}`" + `{{end}}
 {{- end}}
 }
 {{end}}{{end}}
@@ -639,15 +640,15 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
 {{- else if .HoldsRecords}}
 		case {{quote (entry .)}}:
-			var records []map[string]string
+			var records []map[string]*string
 
-			records, err = readRecords(nodes[2*i+1], at, {{quoted .Fields ", "}})
+			records, err = readRecords(nodes[2*i+1], at, []string{ {{- quoted .Fields ", " -}} }, []string{ {{- quoted .OptionalFields ", " -}} })
 			file.{{field .}} = []{{.Record}}{}
-
+{{$list := .}}
 			for _, record := range records {
 				file.{{field .}} = append(file.{{field .}}, {{.Record}}{
 {{- range .Fields}}
-					{{pascal .}}: record[{{quote .}}],
+					{{pascal .}}: {{if not ($list.IsOptional .)}}*{{end}}record[{{quote .}}],
 {{- end}}
 				})
 			}
@@ -795,7 +796,7 @@ func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, err
 {{- end}}
 {{- if .Records}}
 
-func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...string) ([]map[string]string, error) {
+func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields, optional []string) ([]map[string]*string, error) {
 	held := node
 	if node.Kind == yaml.AliasNode {
 		held = node.Alias
@@ -805,7 +806,7 @@ func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...s
 		return nil, at(node, "a list belongs here")
 	}
 
-	records := []map[string]string{}
+	records := []map[string]*string{}
 
 	for _, entry := range held.Content {
 		names, nodes, err := readMap(entry, at)
@@ -813,21 +814,23 @@ func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...s
 			return nil, err
 		}
 
-		record := map[string]string{}
+		record := map[string]*string{}
 
 		for i, name := range names {
 			if !slices.Contains(fields, name) {
 				return nil, at(nodes[2*i], fmt.Sprintf("unknown entry %q, the entries are %s", name, strings.Join(fields, ", ")))
 			}
 
-			record[name], err = readString(nodes[2*i+1], at)
+			text, err := readString(nodes[2*i+1], at)
 			if err != nil {
 				return nil, err
 			}
+
+			record[name] = &text
 		}
 
 		for _, field := range fields {
-			if _, found := record[field]; !found {
+			if record[field] == nil && !slices.Contains(optional, field) {
 				return nil, at(entry, fmt.Sprintf("the entry %q is missing", field))
 			}
 		}

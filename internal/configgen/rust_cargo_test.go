@@ -809,7 +809,8 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 	t.Parallel()
 
 	const (
-		repositories = "configFile:\n  type: string\n  format: config-file\n  x-env: DEMO_FILE\nrepositories:" + listOfRepositories
+		optional     = "\n      label:\n        type: string"
+		repositories = "configFile:\n  type: string\n  format: config-file\n  x-env: DEMO_FILE\nrepositories:" + listOfRepositories + optional
 		required     = "      required:\n        - configFile\n        - repositories\n"
 		inFile       = `reading config file "@file": `
 		complete     = "  - namespace: a\n    address: b\n"
@@ -829,6 +830,18 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 		{name: "an empty list", file: "repositories: []\n", stdout: []string{`"repositories":[]`}},
 		{name: "a file without the required list", file: "# empty\n", stderr: "resolving repositories: set it with the config file", library: "repositories"},
 		{name: "an unknown key", file: "repositories:\n" + complete + "    adress: c\n", stderr: inFile + "line 4 column 5: unknown field `adress`", library: "column 5: "},
+		{
+			name:   "an optional key in one of two entries",
+			file:   "repositories:\n" + complete + "    label: c\n" + complete,
+			stdout: []string{`"repositories":[{"address":"b","label":"c","namespace":"a"},{"address":"b","namespace":"a"}]`},
+		},
+		{
+			name:   "an empty text for an optional key",
+			file:   "repositories:\n" + complete + "    label: \"\"\n",
+			stdout: []string{`"repositories":[{"address":"b","label":"","namespace":"a"}]`},
+		},
+		{name: "an optional key without a value", file: "repositories:\n" + complete + "    label:\n", stderr: inFile + "line 4 column", library: " column"},
+		{name: "an unquoted number for an optional key", file: "repositories:\n" + complete + "    label: 5\n", stderr: inFile + `line 4 column 12: expected a string but found 5, add quotes: "5"`},
 		{name: "a missing key", file: "repositories:\n  - namespace: a\n", stderr: "missing field `address`", library: `": `},
 		{name: "a key without a value", file: "repositories:\n  - namespace: a\n    address:\n", stderr: inFile + "line 3 column", library: " column"},
 		{name: "a key written twice", file: "repositories:\n" + complete + "    address: c\n", stderr: inFile + "line 4 column 5: duplicate", library: "column 5: "},

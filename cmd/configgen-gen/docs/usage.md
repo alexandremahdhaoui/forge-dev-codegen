@@ -138,6 +138,8 @@ repositories:
     properties:
       address:
         type: string
+      label:
+        type: string
       namespace:
         type: string
   default: []
@@ -152,14 +154,23 @@ repositories:
     address: git@github.com:team/setup.git
   - namespace: private
     address: git@github.com:ada/setup.git
+    label: laptop
 ```
 
-The list keeps the order of the file. Each property is a text and must be in
-`required`. The only possible default is `[]`. An unknown key, a missing key and a
-key without a value are refused with their line.
+The list keeps the order of the file. Each property is a text. A property that
+`required` does not list is optional, so an entry of the file can leave out this key.
+The only possible default of the list is `[]`. An unknown key, a missing required key
+and a key without a value are refused with their line.
+
+| Language | Type of an optional property | Entry without the key |
+|---|---|---|
+| Go | `*string` | `nil` |
+| Rust | `Option<String>` | `None` |
+| Python | a key of the `dict` | the `dict` has no such key |
+| TypeScript | an optional property | `undefined` |
 
 ```
-reading config file "/home/ada/demo.yaml": line 4 column 5: unknown field `adress`, expected `address` or `namespace`
+reading config file "/home/ada/demo.yaml": line 4 column 5: unknown field `adress`, expected one of `address`, `label`, `namespace`
 ```
 
 ## A default that names another key
