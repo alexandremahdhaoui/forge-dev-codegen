@@ -359,7 +359,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 {{- end}}
 {{- if .Records}}
 
-    def records_of(node: Any, fields: tuple[str, ...]) -> list[dict[str, str]]:
+    def records_of(node: Any, fields: tuple[str, ...], optional: tuple[str, ...]) -> list[dict[str, str]]:
         if not isinstance(node, yaml.SequenceNode):
             raise at(node.start_mark, "a list belongs here")
 
@@ -373,7 +373,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
                 record[name] = string_of(value)
 
             for field in fields:
-                if field not in record:
+                if field not in record and field not in optional:
                     raise at(entry.start_mark, f"the entry {_shown(field)} is missing")
 
             records.append(record)
@@ -410,7 +410,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
     readers = {
 {{- range .InFile}}
-        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {string_of(key): string_of(value) for key, value in entries_of(node).values()}{{else if .HoldsRecords}}lambda node: records_of(node, ({{range .Fields}}{{quote .}}, {{end}})){{else if .IsString}}string_of{{else}}text_of{{end}},
+        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {string_of(key): string_of(value) for key, value in entries_of(node).values()}{{else if .HoldsRecords}}lambda node: records_of(node, ({{range .Fields}}{{quote .}}, {{end}}), ({{range .OptionalFields}}{{quote .}}, {{end}})){{else if .IsString}}string_of{{else}}text_of{{end}},
 {{- end}}
     }
 

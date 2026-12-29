@@ -138,6 +138,8 @@ func (k Key) HoldsRecords() bool { return k.Type == TypeRecords }
 
 func (k Key) Record() string { return rustname.Pascal(k.Name) + "Entry" }
 
+func (k Key) IsOptional(property string) bool { return slices.Contains(k.OptionalFields, property) }
+
 func (k Key) RefusesNothing() bool { return k.Filled && !k.Secret }
 
 func (k Key) Waits() string {

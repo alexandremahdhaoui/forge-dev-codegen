@@ -15,6 +15,7 @@
 package configgen
 
 import (
+	"slices"
 	"strings"
 	"text/template"
 
@@ -28,6 +29,20 @@ func emitTypeScript(b Binary) (File, error) {
 	}
 
 	return render(tsTmpl, "zz_generated.config.ts", viewOf(b, "//"))
+}
+
+func tsRecord(k Key) string {
+	parts := []string{}
+
+	if required := slices.DeleteFunc(slices.Clone(k.Fields), k.IsOptional); len(required) > 0 {
+		parts = append(parts, "Record<"+quoted(required, " | ")+", string>")
+	}
+
+	if len(k.OptionalFields) > 0 {
+		parts = append(parts, "Partial<Record<"+quoted(k.OptionalFields, " | ")+", string>>")
+	}
+
+	return "Readonly<" + strings.Join(parts, " & ") + ">"
 }
 
 func tsDefault(k Key) string {
@@ -63,6 +78,7 @@ var tsFuncs = template.FuncMap{
 	"camel":   surface.Camel,
 	"quote":   Quote,
 	"quoted":  quoted,
+	"record":  tsRecord,
 	"entry":   fileEntry,
 	"sources": sources,
 	"names":   fileNames,
@@ -79,7 +95,7 @@ var tsFuncs = template.FuncMap{
 		case TypeMap:
 			return "Readonly<Record<string, string>>"
 		case TypeRecords:
-			return "readonly Readonly<Record<" + quoted(k.Fields, " | ") + ", string>>[]"
+			return "readonly " + tsRecord(k) + "[]"
 		case TypeInt, TypeDuration:
 			return "number"
 		case TypeBool:
@@ -426,7 +442,7 @@ type ConfigFile = {
   readonly lists: Map<string, string[]>;
   readonly maps: Map<string, Record<string, string>>;
 {{- range .InFile}}{{if .HoldsRecords}}
-  {{camel .Name}}Entries?: Record<{{quoted .Fields " | "}}, string>[];
+  {{camel .Name}}Entries?: {{record .}}[];
 {{- end}}{{end}}
 };
 
@@ -539,26 +555,28 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 {{- end}}
 {{- if .Records}}
 
-  const recordsOf = <T extends string>(node: Node, fields: readonly T[]): Record<T, string>[] => {
+  const recordsOf = <T>(node: Node, fields: readonly string[], optional: readonly string[]): T[] => {
     const held = heldBy(node);
     if (!isSeq<Node>(held)) throw at(offsetOf(node), "a list belongs here");
 
     return held.items.map((entry) => {
       const found = entriesOf(entry);
       for (const [name, [key]] of found) {
-        if (!fields.some((field) => field === name)) {
+        if (!fields.includes(name)) {
           throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, the entries are ${fields.join(\", \")}`" + `);
         }
       }
 
-      const pairs = fields.map((field) => {
-        const pair = found.get(field);
-        if (pair === undefined) throw at(offsetOf(entry), ` + "`the entry ${JSON.stringify(field)} is missing`" + `);
+      const missing = fields.find((field) => !found.has(field) && !optional.includes(field));
+      if (missing !== undefined) throw at(offsetOf(entry), ` + "`the entry ${JSON.stringify(missing)} is missing`" + `);
 
-        return [field, stringOf(pair[1])];
+      const written = fields.flatMap((field) => {
+        const pair = found.get(field);
+
+        return pair === undefined ? [] : [[field, stringOf(pair[1])]];
       });
 
-      return Object.fromEntries(pairs) as Record<T, string>;
+      return Object.fromEntries(written) as T;
     });
   };
 {{- end}}
@@ -576,7 +594,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 {{- else if eq .Type "map"}}
         file.maps.set(name, Object.fromEntries([...entriesOf(value).values()].map(([entry, held]) => [stringOf(entry), stringOf(held)])));
 {{- else if .HoldsRecords}}
-        file.{{camel .Name}}Entries = recordsOf(value, [{{quoted .Fields ", "}}]);
+        file.{{camel .Name}}Entries = recordsOf(value, [{{quoted .Fields ", "}}], [{{quoted .OptionalFields ", "}}]);
 {{- else}}
         file.texts.set(name, {{if .IsString}}string{{else}}text{{end}}Of(value));
 {{- end}}

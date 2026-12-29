@@ -768,9 +768,15 @@ impl {{pascal .Name}}Config {
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct {{.Record}} {
+{{- $list := .}}
 {{- range .Fields}}
+{{- if $list.IsOptional .}}
+    #[serde(rename = {{quote .}}, default, deserialize_with = "present")]
+    pub {{field .}}: Option<String>,
+{{- else}}
     #[serde(rename = {{quote .}})]
     pub {{field .}}: String,
+{{- end}}
 {{- end}}
 }
 
@@ -778,11 +784,13 @@ impl {{.Record}} {
     fn json(&self) -> String {
         let pairs = [
 {{- range .Fields}}
-            format!("{}:\"{}\"", {{quote (printf "\"%s\"" .)}}, json_escape(&self.{{field .}})),
+            {{if $list.IsOptional .}}self.{{field .}}.as_ref(){{else}}Some(&self.{{field .}}){{end}}
+                .map(|text| format!("{}:\"{}\"", {{quote (printf "\"%s\"" .)}}, json_escape(text))),
 {{- end}}
         ];
+        let written: Vec<String> = pairs.into_iter().flatten().collect();
 
-        ["{", &pairs.join(","), "}"].concat()
+        ["{", &written.join(","), "}"].concat()
     }
 }
 {{end}}

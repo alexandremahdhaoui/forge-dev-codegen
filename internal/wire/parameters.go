@@ -142,8 +142,12 @@ func (p Parameter) records(program controllers.Spec, crate, value, place string,
 	fields := make([]Assignment, 0, len(t.Fields))
 
 	for _, f := range t.Fields {
-		if !slices.Contains(p.Fields, f.Name) || f.Shape.Kind != controllers.String || f.Secret {
+		if !slices.Contains(p.Fields, f.Name) || f.Secret {
 			return "", fmt.Errorf("the parameter %s has the string properties %s, and %s.%s is not one of them", p.Name, strings.Join(p.Fields, ", "), t.Name, f.Name)
+		}
+
+		if property := p.property(f.Name); property.String() != f.Shape.String() {
+			return "", fmt.Errorf("the property %s of the parameter %s is %s, and %s.%s is %s", f.Name, p.Name, property, t.Name, f.Name, f.Shape)
 		}
 
 		fields = append(fields, Assignment{Ident: f.Ident, Code: "entry." + f.Ident + ".clone()"})
@@ -154,6 +158,16 @@ func (p Parameter) records(program controllers.Spec, crate, value, place string,
 	}
 
 	return value + ".iter().map(|entry| " + Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields) + ").collect()", nil
+}
+
+func (p Parameter) property(name string) controllers.Shape {
+	text := controllers.Shape{Kind: controllers.String}
+
+	if p.IsOptional(name) {
+		return controllers.Shape{Kind: controllers.Optional, Item: &text}
+	}
+
+	return text
 }
 
 func (p Parameter) choice(crate, value string, t controllers.Type) (string, error) {
