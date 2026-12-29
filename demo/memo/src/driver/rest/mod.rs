@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Json,State};
+use axum::extract::{Json, State};
 use axum::http::StatusCode;
 use axum::routing;
 use axum::Router;

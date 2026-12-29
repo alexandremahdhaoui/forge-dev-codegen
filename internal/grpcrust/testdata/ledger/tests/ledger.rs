@@ -185,7 +185,7 @@ async fn a_client_reads_back_the_name_of_every_error() {
     }
 }
 
-async fn status_of(reason: &str) -> tonic::Status {
+async fn status_of(reason: &[u8]) -> tonic::Status {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let endpoint = endpoint_of(accounts, Arc::new(Broken)).await;
     let channel = tonic::transport::Endpoint::from_shared(endpoint).unwrap().connect().await.unwrap();
@@ -193,9 +193,17 @@ async fn status_of(reason: &str) -> tonic::Status {
     client.ready().await.unwrap();
 
     let path = tonic::codegen::http::uri::PathAndQuery::from_static("/sample.ledger.v1.Ledger/Refuse");
-    let codec: tonic_prost::ProstCodec<String, ()> = tonic_prost::ProstCodec::default();
+    let codec: tonic_prost::ProstCodec<Vec<u8>, ()> = tonic_prost::ProstCodec::default();
 
-    client.unary(tonic::Request::new(reason.to_string()), path, codec).await.unwrap_err()
+    client.unary(tonic::Request::new(reason.to_vec()), path, codec).await.unwrap_err()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_is_not_valid_utf_8_is_refused() {
+    let status = status_of(b"a\xffb").await;
+
+    assert_eq!(status.code(), tonic::Code::Internal, "{status}");
+    assert!(status.message().contains("data is not UTF-8 encoded"), "{status}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -209,7 +217,7 @@ async fn every_error_has_the_code_of_its_http_status_and_its_name_in_the_metadat
         ("callsAreTooMany", tonic::Code::ResourceExhausted),
         ("reasonIsMissing", tonic::Code::Unimplemented),
     ] {
-        let status = status_of(name).await;
+        let status = status_of(name.as_bytes()).await;
 
         assert_eq!(status.code(), code, "{status}");
         assert_eq!(status.metadata().get("type").unwrap(), name, "{status}");

@@ -30,6 +30,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"example.org/desk/internal/types/desktypes"
+	"example.org/desk/internal/util/jsonvalues"
 )
 
 type Tool struct {
@@ -232,6 +233,10 @@ func (t Tool) argumentsOf(input json.RawMessage) ([]string, error) {
 	given := map[string]any{}
 
 	if len(input) > 0 {
+		if !jsonvalues.IsText(input) {
+			return nil, errors.New("the input is no JSON text in UTF-8")
+		}
+
 		decoder := json.NewDecoder(bytes.NewReader(input))
 		decoder.UseNumber()
 
