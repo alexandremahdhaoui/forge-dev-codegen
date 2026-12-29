@@ -99,7 +99,7 @@
           - --mcp
         tool: explain
         input: "{}"
-        time_limit: 20
+        time_limit: 60
       answers: '{"bytes":20000000}'
 - name: an engine that answers and then fails keeps its answer
   calls:

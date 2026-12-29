@@ -48,11 +48,14 @@ func Serve(ctx context.Context, program Program, tools []Tool) error {
 	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: mcp.DefaultMaxLineLength}
 	os.Stdout = os.Stderr
 
-	if err := server.Run(ctx, transport); err != nil && ctx.Err() == nil {
-		return fmt.Errorf("serving the tools: a line of the agent has at most %d bytes: %w", transport.MaxLineLength, err)
+	switch err := server.Run(ctx, transport); {
+	case err == nil || ctx.Err() != nil:
+		return nil
+	case strings.Contains(err.Error(), "maximum line length"):
+		return fmt.Errorf("serving the tools: a line of the agent has more than %d bytes: %w", transport.MaxLineLength, err)
+	default:
+		return fmt.Errorf("serving the tools: %w", err)
 	}
-
-	return nil
 }
 {{- if .Changes }}
 
