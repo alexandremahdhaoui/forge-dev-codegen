@@ -22,11 +22,20 @@ injectErrors:
   default: false
 ports:
   Guests:
-    maxConcurrentCalls: 50
+    adapters:
+      guests_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 50
   Meetings:
-    maxConcurrentCalls: 4
+    adapters:
+      meetings_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 4
   Openings:
-    maxConcurrentCalls: 2
+    adapters:
+      openings_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 2
 storage:
   inn:
     default: memory

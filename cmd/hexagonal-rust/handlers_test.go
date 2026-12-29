@@ -111,12 +111,12 @@ layout:
 		wiring, config string
 		want           []string
 	}{
-		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapters: a\n", cells, []string{
-			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default, maxConcurrentCalls and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
-			`wiring:6: unknown key "adapters", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default, maxConcurrentCalls and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
+		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapter: a\n", cells, []string{
+			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and timeLimit, an entry of adapters has the key adapterPolicy, adapterPolicy has the key maxConcurrentCalls, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
+			`wiring:6: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and timeLimit, an entry of adapters has the key adapterPolicy, adapterPolicy has the key maxConcurrentCalls, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
 		}},
 		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
-			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default, maxConcurrentCalls and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
+			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and timeLimit, an entry of adapters has the key adapterPolicy, adapterPolicy has the key maxConcurrentCalls, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
 			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
 			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
 			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
@@ -130,7 +130,19 @@ layout:
 		}},
 		"a binary and a default": {"binary: \"\"\nports:\n  ChatStore: {}\n", cells, []string{
 			`wiring:1: binary is empty, it names the binary main lands in`,
-			`wiring:3: port "ChatStore" is empty, write default to choose one of several adapters, timeLimit such as 5s for a client of another server, or maxConcurrentCalls such as 50 for a port that calls in parallel`,
+			`wiring:3: port "ChatStore" is empty, write default to choose one of several adapters, timeLimit such as 5s for a client of another server, or adapters with the adapterPolicy of an adapter that calls in parallel`,
+		}},
+		"policies without a use": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  IdentityClient:\n    timeLimit: 5s\n  TicketVerifier:\n    default: ticket_verifier_client\n    adapters:\n      ticket_verifier_client:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n      ticket_verifier_jwks:\n        adapterPolicy:\n          maxConcurrentCalls: 5\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
+			`wiring:15: adapter "ticket_verifier_client" of port "TicketVerifier" calls nothing in parallel, so maxConcurrentCalls limits nothing, remove the adapter`,
+			`wiring:16: port "TicketVerifier" has no adapter "ticket_verifier_jwks", the adapters are ticket_verifier_client, ticket_verifier_secret`,
+		}},
+		"policies without a limit": {"binary: social\nports:\n  Clock:\n    adapters:\n  IdentityClient:\n    adapters:\n      identity_client:\n  TicketVerifier:\n    adapters:\n      ticket_verifier_client:\n        adapterPolicy:\n", cells, []string{
+			`wiring:4: port "Clock": adapters is empty, name an adapter with its adapterPolicy or remove adapters`,
+			`wiring:7: adapter "identity_client" of port "IdentityClient" has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below ports.IdentityClient.adapters.identity_client.adapterPolicy, or remove the adapter`,
+			`wiring:11: adapter "ticket_verifier_client" of port "TicketVerifier" has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below ports.TicketVerifier.adapters.ticket_verifier_client.adapterPolicy, or remove the adapter`,
+		}},
+		"a policy with a wrong number": {"binary: social\nports:\n  Guests:\n    adapters:\n      guests_threads:\n        adapterPolicy:\n          maxConcurrentCalls: 0\n", cells, []string{
+			`wiring:7: adapter "guests_threads" of port "Guests": maxConcurrentCalls is 0, write a number from 1 to 4294967295 such as 50`,
 		}},
 		"a misspelled driver": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  web:\n    enabled: true\n", cells, []string{
 			`wiring:5: wiring driver "web": no cell manifest provides a driver with that name, the cells provide lines, spare`,

@@ -1120,12 +1120,16 @@ controllers:
           list: Booking
 ```
 
-`maxConcurrentCalls` in `wiring.yaml` is required and has no default:
+`maxConcurrentCalls` in `wiring.yaml` is required and has no default. The key stands in
+the `adapterPolicy` of the adapter `guests_threads`:
 
 ```yaml
 ports:
   Guests:
-    maxConcurrentCalls: 50
+    adapters:
+      guests_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 50
 ```
 
 The port gets one function:
@@ -1213,11 +1217,28 @@ unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
 
-`maxConcurrentCalls` is required for each port of the kind `callInParallel` and has no
-default. `maxConcurrentCalls` is the largest number of calls that run at the same time.
-Every other port refuses the key `maxConcurrentCalls`. A port of the kind
-`callInParallel` has no `timeLimit`, because nothing can stop a call that already runs.
-The clients of the called method have their own `timeLimit`.
+`adapters` below a port holds one entry for each adapter with an `adapterPolicy`. An
+`adapterPolicy` holds the rules for the calls of one adapter. The key of the entry is the
+name of the adapter, such as `guests_threads` for the port `Guests` with the adapter
+`threads`:
+
+```yaml
+ports:
+  Guests:
+    adapters:
+      guests_threads:
+        adapterPolicy:
+          maxConcurrentCalls: 50
+```
+
+`maxConcurrentCalls` is the largest number of calls that run at the same time. The key is
+required for the adapter of each port of the kind `callInParallel` and has no default.
+Every other adapter refuses `maxConcurrentCalls`. The port `Guests` has only one adapter,
+so the port has no `default`.
+
+`timeLimit` of a client stands directly below the port and not in the `adapterPolicy`. A
+port of the kind `callInParallel` has no `timeLimit`, because nothing can stop a call that
+already runs. The clients of the called method have their own `timeLimit`.
 
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the

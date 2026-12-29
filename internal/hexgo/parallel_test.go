@@ -80,6 +80,8 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 		declared = "controllers.yaml"
 		wiring   = "wiring.yaml"
 		guests   = "controllers/Reception/ports/0"
+		threads  = "ports/Guests/adapters/guests_threads"
+		limit    = threads + "/adapterPolicy/maxConcurrentCalls"
 		opening  = "kind: callInParallel\nname: MoreOpenings\nadapters:\n  - threads\nspec:\n  calls: Keeper.open"
 	)
 
@@ -98,12 +100,19 @@ func TestAWrongPortThatCallsInParallelIsRefusedInBothLanguagesWithTheSameWords(t
 		"a circle of one":          {declared, guests + "/spec/calls", "Reception.gather", `controller "Reception": the ports of the kind callInParallel call each other in a circle: Reception, Reception`},
 		"a store of the caller":    {declared, "controllers/Reception/ports/3", "RoomStore", `controller "Reception": it lists the store RoomStore and a port of the kind callInParallel`},
 		"a store in the middle":    {declared, "controllers/Guest/ports/3", opening, `controller "Guest": it lists the store RoomStore and a port of the kind callInParallel`},
-		"no limit":                 {wiring, "ports/Guests", "", `port "Guests" calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below ports.Guests`},
-		"a limit of zero":          {wiring, "ports/Guests/maxConcurrentCalls", "0", `port "Guests" has maxConcurrentCalls: 0 below ports.Guests, write a number from 1 to 4294967295 such as 50`},
-		"a limit below zero":       {wiring, "ports/Guests/maxConcurrentCalls", "-1", `port "Guests" has maxConcurrentCalls: -1 below ports.Guests, write a number from 1 to 4294967295`},
-		"a limit above all limits": {wiring, "ports/Guests/maxConcurrentCalls", "4294967296", `port "Guests" has maxConcurrentCalls: 4294967296 below ports.Guests`},
-		"a limit as a text":        {wiring, "ports/Guests/maxConcurrentCalls", `"50"`, `key "ports.Guests.maxConcurrentCalls" holds a text, it takes a whole number`},
-		"a limit of another port":  {wiring, "ports/Door", "maxConcurrentCalls: 5", `port "Door" calls nothing in parallel, so maxConcurrentCalls limits nothing, remove maxConcurrentCalls`},
+		"no limit":                 {wiring, "ports/Guests", "", `port "Guests" calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below ports.Guests.adapters.guests_threads.adapterPolicy`},
+		"no adapters":              {wiring, "ports/Guests/adapters", "{}", `port "Guests": adapters is empty, name an adapter with its adapterPolicy or remove adapters`},
+		"an adapter without value": {wiring, threads, "null", `adapter "guests_threads" of port "Guests" has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below ports.Guests.adapters.guests_threads.adapterPolicy, or remove the adapter`},
+		"a policy without a value": {wiring, threads + "/adapterPolicy", "{}", `adapter "guests_threads" of port "Guests" has no adapterPolicy, or its adapterPolicy is empty`},
+		"an unknown adapter":       {wiring, threads, "=> guest_threads", `port "Guests" has no adapter "guest_threads", the adapters are guests_threads`},
+		"the refused old name":     {wiring, threads + "/adapterPolicy", "=> callPolicy", `unknown key "callPolicy", the keys are binary`},
+		"a time in the policy":     {wiring, threads + "/adapterPolicy/timeLimit", "5s", `unknown key "timeLimit", the keys are binary`},
+		"a limit below the port":   {wiring, "ports/Guests/maxConcurrentCalls", "5", `unknown key "maxConcurrentCalls", the keys are binary`},
+		"a limit of zero":          {wiring, limit, "0", `adapter "guests_threads" of port "Guests": maxConcurrentCalls is 0, write a number from 1 to 4294967295 such as 50`},
+		"a limit below zero":       {wiring, limit, "-1", `adapter "guests_threads" of port "Guests": maxConcurrentCalls is -1, write a number from 1 to 4294967295`},
+		"a limit above all limits": {wiring, limit, "4294967296", `adapter "guests_threads" of port "Guests": maxConcurrentCalls is 4294967296`},
+		"a limit as a text":        {wiring, limit, `"50"`, `key "ports.Guests.adapters.guests_threads.adapterPolicy.maxConcurrentCalls" holds a text, it takes a whole number`},
+		"a limit of another port":  {wiring, "ports/Door", "adapters:\n  door_system:\n    adapterPolicy:\n      maxConcurrentCalls: 5", `adapter "door_system" of port "Door" calls nothing in parallel, so maxConcurrentCalls limits nothing, remove the adapter`},
 		"a time limit":             {wiring, "ports/Guests/timeLimit", "5s", `port "Guests" calls in parallel, and nothing can stop a call that already runs, so remove timeLimit. The clients of the called method have their own timeLimit`},
 		"a needless default":       {wiring, "ports/Guests/default", "guests_threads", `wiring port "Guests": guests_threads is its only adapter, so default chooses nothing, remove default`},
 	} {

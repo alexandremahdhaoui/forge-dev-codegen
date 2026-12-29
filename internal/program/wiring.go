@@ -31,6 +31,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+const (
+	adaptersKey      = "adapters"
+	adapterPolicyKey = "adapterPolicy"
+)
+
 var (
 	errPrefixIsEmpty = errors.New("envPrefix is empty, remove the key and binary gives the prefix")
 	variablePrefix   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -66,23 +71,36 @@ type WiringPort struct {
 	Default   string  `json:"default"`
 	TimeLimit *string `json:"timeLimit,omitempty"`
 
+	Adapters map[string]WiringAdapter `json:"adapters,omitempty"`
+}
+
+type WiringAdapter struct {
+	AdapterPolicy AdapterPolicy `json:"adapterPolicy"`
+}
+
+type AdapterPolicy struct {
 	MaxConcurrentCalls *int64 `json:"maxConcurrentCalls,omitempty"`
 }
 
 func isALimit(number int64) bool { return number >= 1 && number <= math.MaxUint32 }
 
-func refuseMaxConcurrentCalls(trait, reason string) error {
-	return refusal.At(fmt.Errorf("port %q %s", trait, strings.ReplaceAll(reason, "{place}", "ports."+trait)), "ports", trait, cellmanifest.MaxConcurrentCallsKey)
+func placeOfThePolicy(trait, adapter string) []any {
+	return []any{"ports", trait, adaptersKey, adapter, adapterPolicyKey}
 }
 
 func (p WiringPort) validate(trait string) error {
-	if p.MaxConcurrentCalls != nil && !isALimit(*p.MaxConcurrentCalls) {
-		return refuseMaxConcurrentCalls(trait, fmt.Sprintf("has maxConcurrentCalls: %d below {place}, write a number from 1 to %d such as 50", *p.MaxConcurrentCalls, uint32(math.MaxUint32)))
+	for _, adapter := range slices.Sorted(maps.Keys(p.Adapters)) {
+		if limit := p.Adapters[adapter].AdapterPolicy.MaxConcurrentCalls; limit != nil && !isALimit(*limit) {
+			return refusal.At(
+				fmt.Errorf("adapter %q of port %q: maxConcurrentCalls is %d, write a number from 1 to %d such as 50", adapter, trait, *limit, uint32(math.MaxUint32)),
+				append(placeOfThePolicy(trait, adapter), cellmanifest.MaxConcurrentCallsKey)...,
+			)
+		}
 	}
 
 	if p.TimeLimit == nil {
-		if p.Default == "" && p.MaxConcurrentCalls == nil {
-			return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, timeLimit such as 5s for a client of another server, or maxConcurrentCalls such as 50 for a port that calls in parallel", trait), "ports", trait)
+		if p.Default == "" && len(p.Adapters) == 0 {
+			return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, timeLimit such as 5s for a client of another server, or adapters with the adapterPolicy of an adapter that calls in parallel", trait), "ports", trait)
 		}
 
 		return nil
@@ -154,7 +172,7 @@ func unknownKeys(doc []byte) error {
 	for _, section := range []struct {
 		name string
 		keys []string
-	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.MaxConcurrentCallsKey, cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
+	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{adaptersKey, "default", cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
@@ -164,10 +182,50 @@ func unknownKeys(doc []byte) error {
 			if limits, isPresent := entry["limits"]; isPresent {
 				mistakes = append(mistakes, refusal.At(checkKeysOfLimits(name, limits), section.name, name, "limits"))
 			}
+
+			if adapters, isPresent := entry[adaptersKey]; isPresent && section.name == "ports" {
+				mistakes = append(mistakes, checkKeysOfAdapters(name, adapters))
+			}
 		}
 	}
 
 	return errors.Join(mistakes...)
+}
+
+func checkKeysOfAdapters(trait string, adapters any) error {
+	given, isMap := adapters.(map[string]any)
+
+	switch {
+	case len(given) == 0 && (isMap || adapters == nil):
+		return refusal.At(fmt.Errorf("port %q: adapters is empty, name an adapter with its adapterPolicy or remove adapters", trait), "ports", trait, adaptersKey)
+	case !isMap:
+		return nil
+	}
+
+	mistakes := []error{}
+
+	for _, name := range slices.Sorted(maps.Keys(given)) {
+		place := placeOfThePolicy(trait, name)
+		adapter, isMap := given[name].(map[string]any)
+		policy, isPolicy := adapter[adapterPolicyKey].(map[string]any)
+
+		mistakes = append(mistakes, refusal.At(unknownIn(adapter, adapterPolicyKey), place[:len(place)-1]...), refusal.At(unknownIn(policy, cellmanifest.MaxConcurrentCallsKey), place...))
+
+		if isNoValue := given[name] == nil || isMap && adapter[adapterPolicyKey] == nil; isNoValue || isPolicy && len(policy) == 0 {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q has no adapterPolicy, or its adapterPolicy is empty. Add a line such as maxConcurrentCalls: 50 below %s, or remove the adapter", name, trait, dotted(place)), place...))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func dotted(place []any) string {
+	names := []string{}
+	for _, name := range place {
+		names = append(names, fmt.Sprint(name))
+	}
+
+	return strings.Join(names, ".")
 }
 
 func checkKeysOfLimits(driver string, limits any) error {
@@ -188,7 +246,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default, maxConcurrentCalls and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and timeLimit, an entry of adapters has the key adapterPolicy, adapterPolicy has the key maxConcurrentCalls, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
 		}
 	}
 
