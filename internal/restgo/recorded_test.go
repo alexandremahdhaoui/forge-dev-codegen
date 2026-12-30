@@ -275,11 +275,10 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
 	const (
-		timeLimit = 2 * time.Second
-		sends     = 2
+		timeLimit = 4 * time.Second
 		margin    = 2 * time.Second
 
-		longestQuickEnd = 10 * time.Second
+		longestQuickEnd = 4 * time.Second
 	)
 
 	quick := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -318,7 +317,7 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 			t.Errorf("the %s server with a quick collector stops after %s", p.language, quickEnd)
 		}
 
-		if silentEnd > quickEnd+sends*timeLimit+margin {
+		if silentEnd > quickEnd+timeLimit+margin {
 			t.Errorf("the %s server without a collector stops after %s, and with a quick collector after %s", p.language, silentEnd, quickEnd)
 		}
 
@@ -326,8 +325,8 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 
 		for _, lost := range []string{`losing the last metrics, because .*`, `losing (?:\d+ )?spans, because .*`} {
 			lines := regexp.MustCompile(lost).FindAllString(log, -1)
-			if len(lines) != 1 || !strings.Contains(lines[0], "no answer came within the timeLimit of 2s") {
-				t.Errorf("the log of the %s server has not one line %q with the timeLimit of 2s\n%s", p.language, lost, log)
+			if len(lines) != 1 || !strings.Contains(lines[0], "no answer came within the timeLimit of 4s") {
+				t.Errorf("the log of the %s server has not one line %q with the timeLimit of 4s\n%s", p.language, lost, log)
 			}
 		}
 	}

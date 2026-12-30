@@ -36,6 +36,7 @@ const (
 	pauseOfThePerson   = 500 * time.Millisecond
 	longestStop        = 5 * time.Second
 	toleranceOfTheStop = 5 * time.Second
+	longestFreeStop    = longestStop - time.Second
 	longestSlowRequest = 5 * time.Second
 )
 
@@ -148,7 +149,7 @@ func (s Server) Check(t *testing.T) {
 	took, tookOfTheFree := time.Since(signalled), <-endOfTheFree
 	t.Logf("the server ends %s after the signal, and a server without an open request after %s", took, tookOfTheFree)
 
-	if tookOfTheFree > longestStop+toleranceOfTheStop {
+	if tookOfTheFree > longestFreeStop {
 		t.Errorf("a server without an open request ends %s after the signal", tookOfTheFree)
 	}
 

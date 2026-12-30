@@ -668,7 +668,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		tookOfTheFree := <-endOfTheFree
 		t.Logf("the program ends after %s, and a program without requests after %s", took, tookOfTheFree)
 
-		if tookOfTheFree > stopLimit+tolerance {
+		if tookOfTheFree > tolerance {
 			t.Errorf("a program without requests ends after %s", tookOfTheFree)
 		}
 
