@@ -149,7 +149,7 @@ fn main() {
 
     let ended = run(&called.command, &called.arguments, &called.format);
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("menu: {}", error_chain(&*error));
+        eprintln!("{}", menu::types::logs::error_of_the_program("menu", &error_chain(&*error)));
         1
     });
 

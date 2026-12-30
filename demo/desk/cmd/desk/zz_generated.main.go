@@ -34,6 +34,7 @@ import (
 	"example.org/desk/internal/driver/clidriver"
 	"example.org/desk/internal/types/desktypes"
 	"example.org/desk/internal/types/runtypes"
+	"example.org/desk/internal/util/logs"
 )
 
 var program = clidriver.Program{
@@ -163,7 +164,7 @@ func main() {
 	stop()
 
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "desk: %v\n", err)
+		logs.ErrorOfTheProgram("desk", err)
 		code = 1
 	}
 

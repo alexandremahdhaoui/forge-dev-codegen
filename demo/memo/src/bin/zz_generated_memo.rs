@@ -344,7 +344,7 @@ async fn run_program() {
     let mut secrets = memo::controller::HiddenSecrets::default();
     let ended = run(&called.command, &called.arguments, called.force, &mut secrets).await;
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("memo: {}", secrets.in_error(&*error));
+        eprintln!("{}", memo::types::logs::error_of_the_program("memo", &secrets.in_error(&*error)));
         1
     });
 
@@ -413,7 +413,7 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
 
 fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
     for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
-        eprintln!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal");
+        eprintln!("{}", memo::types::logs::error(format_args!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal")));
     }
 }
 
@@ -429,8 +429,22 @@ fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>)
     let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
 
     if let Err(error) = ended {
-        eprintln!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"));
+        eprintln!("{}", memo::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
+}
+
+fn json_line(line: &memo::types::logs::Line) -> String {
+    memo::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
+}
+
+fn log_a_panic(panic: &std::panic::PanicHookInfo<'_>) {
+    let trace = std::backtrace::Backtrace::capture();
+    let trace = match trace.status() {
+        std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
+        _ => String::new(),
+    };
+
+    eprintln!("{}", memo::types::logs::error(format_args!("{panic}{trace}")));
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -479,7 +493,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoShowConfig::load(arguments).context("loading the configuration")?;
 
     let injection = config.inject_errors.then(|| {
-        eprintln!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true");
+        eprintln!("{}", memo::types::logs::warn(format_args!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true")));
 
         Arc::new(memo::adapter::injection::Injection::default())
     });
@@ -571,13 +585,16 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
 }
 
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
+    memo::types::logs::write_as(json_line);
+    std::panic::set_hook(Box::new(log_a_panic));
+
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
     let health = memo::driver::health::HealthDriver::start(&config.health_addr)
         .context("starting the health checks, which read --health-addr, MEMO_HEALTH_ADDR or the config file")?;
 
     let injection = config.inject_errors.then(|| {
-        eprintln!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true");
+        eprintln!("{}", memo::types::logs::warn(format_args!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true")));
 
         Arc::new(memo::adapter::injection::Injection::default())
     });

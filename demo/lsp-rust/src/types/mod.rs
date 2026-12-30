@@ -29,6 +29,7 @@ pub mod zz_generated_finding;
 pub mod zz_generated_formatting;
 pub mod zz_generated_guest;
 pub mod zz_generated_juice;
+pub mod zz_generated_logs;
 pub mod zz_generated_menu;
 pub mod zz_generated_menu_ports;
 pub mod zz_generated_name;
@@ -53,6 +54,8 @@ pub use zz_generated_formatting as formatting;
 pub use zz_generated_guest as guest;
 
 pub use zz_generated_juice as juice;
+
+pub use zz_generated_logs as logs;
 
 pub use zz_generated_menu as menu;
 

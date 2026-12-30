@@ -24,8 +24,9 @@ use axum::routing;
 use axum::Router;
 
 use crate::controller::{MemoController, ControllerError, ObservabilityController};
+use crate::types::logs;
 use crate::types::observability;
-use crate::types::request_ids::{with_ids, RequestIds};
+use crate::types::request_ids::{keep, with_ids, RequestIds};
 
 mod zz_generated_connection;
 mod zz_generated_wire;
@@ -46,7 +47,7 @@ fn reject(status: StatusCode, error_type: &str, message: String) -> Rejection {
 }
 
 fn internal_error(cause: &impl std::fmt::Debug) -> Rejection {
-    eprintln!("{cause:?}");
+    eprintln!("{}", logs::error(format_args!("{cause:?}")));
 
     reject(StatusCode::INTERNAL_SERVER_ERROR, "internalError", "internal error".to_string())
 }
@@ -59,7 +60,8 @@ fn rejection_of(error: ControllerError) -> Rejection {
     }
 
     if std::error::Error::source(&error).is_some() {
-        eprintln!("{error:?}");
+        let line_of = if status.is_server_error() { logs::error } else { logs::warn };
+        eprintln!("{}", line_of(format_args!("{error:?}")));
     }
 
     reject(status, error.error_type(), error.to_string())
@@ -206,7 +208,7 @@ fn read_body<W: serde::de::DeserializeOwned>(
             }
             JsonRejection::JsonSyntaxError(_) => (StatusCode::BAD_REQUEST, "requestNotValid", "the text is no JSON"),
             other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes")));
 
                 (StatusCode::PAYLOAD_TOO_LARGE, "bodyTooLarge", "the text cannot be read")
             }
@@ -303,6 +305,10 @@ struct ActiveRequest {
 
 impl ActiveRequest {
     fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState) -> Self {
+        if let Some(ids) = RequestIds::current() {
+            ids.belong_to(operation);
+        }
+
         let active = Self {
             operation,
             method: method.to_string(),
@@ -333,7 +339,7 @@ impl Drop for ActiveRequest {
 
 fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
     if let Err(error) = written {
-        eprintln!("losing metrics or traces of {operation}: {error:?}");
+        eprintln!("{}", logs::error(format_args!("losing metrics or traces of {operation}: {error:?}")));
     }
 }
 
@@ -368,7 +374,7 @@ struct HttpState {
 impl HttpState {
     fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, Rejection> {
         self.free.try_acquire().map_err(|_| {
-            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+            eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
             reject(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "too many open requests, try again".to_string())
         })
@@ -408,6 +414,7 @@ impl Drop for RecordedRequest {
             parent_span_id: self.ids.parent_span_id.clone(),
         };
 
+        let _kept = keep(Some(self.ids.clone()));
         log_a_loss(request.operation.unwrap_or("an unknown path"), self.state.observability_controller.record(&request));
     }
 }

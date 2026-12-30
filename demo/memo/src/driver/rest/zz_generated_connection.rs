@@ -169,10 +169,12 @@ impl AsyncWrite for Client {
         ready!(end.as_mut().poll(context));
 
         if client.discarded > 0 {
-            eprintln!(
+            let line = crate::types::logs::warn(format_args!(
                 "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
                 client.discarded
-            );
+            ));
+
+            eprintln!("{line}");
         }
 
         Poll::Ready(Ok(()))
@@ -204,7 +206,7 @@ impl Accepting {
                 Ok(accepted) => return std::task::Poll::Ready(accepted),
                 Err(error) if matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset) => {}
                 Err(error) => {
-                    eprintln!("accepting no connection for {PAUSE_AFTER_A_FAILED_ACCEPT:?}: {error}");
+                    eprintln!("{}", crate::types::logs::error(format_args!("accepting no connection for {PAUSE_AFTER_A_FAILED_ACCEPT:?}: {error}")));
                     self.pause = Some(Box::pin(tokio::time::sleep(PAUSE_AFTER_A_FAILED_ACCEPT)));
                 }
             }

@@ -65,6 +65,7 @@ files:
   - src/types/zz_generated_formatting.rs
   - src/types/zz_generated_guest.rs
   - src/types/zz_generated_juice.rs
+  - src/types/zz_generated_logs.rs
   - src/types/zz_generated_menu.rs
   - src/types/zz_generated_menu_ports.rs
   - src/types/zz_generated_name.rs
