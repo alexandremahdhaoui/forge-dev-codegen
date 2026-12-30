@@ -239,6 +239,7 @@ func TestEveryLoaderNamesEveryMistakeOfTheSettingsInOneMessage(t *testing.T) {
 	const (
 		apiKey  = "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"
 		names   = "resolving names: set it with --names, DEMO_NAMES or the config file"
+		path    = "resolving path when store is disk: set it with --path, DEMO_PATH or the config file"
 		places  = "resolving places when store is disk: set it with --places, DEMO_PLACES or the config file"
 		homeDir = "resolving homeDir: set it with --home-dir or DEMO_HOME"
 		output  = "reading output from --output: parsing output hidden: the values are yaml, json"
@@ -269,6 +270,12 @@ output:
     - yaml
     - json
   default: yaml
+path:
+  type: string
+  default: "{homeDir}/x"
+  x-required-when:
+    key: store
+    equals: disk
 places:`+mapOfTexts+`
   default: {}
   x-required-when:
@@ -289,8 +296,14 @@ url:
 	for _, test := range []mistakesRun{
 		{name: "one missing value", args: []string{"--names=a"}, lines: []string{apiKey}},
 		{name: "two missing values", lines: []string{apiKey, names}},
-		{name: "a missing value that a choice needs stands last", args: []string{"--store=disk"}, lines: []string{apiKey, names, places}},
-		{name: "a wrong choice beside missing values", args: []string{withKey, "--output=xml", "--store=disk"}, lines: []string{names, output, places}},
+		{name: "a missing value that a choice needs stands last", args: []string{"--store=disk"}, lines: []string{apiKey, names, path, places}},
+		{
+			name:     "a value that a choice needs has a line although its default names a missing value",
+			homeless: true,
+			args:     []string{withKey, "--config-dir=@home", "--names=a", "--places=a=b", "--store=disk"},
+			lines:    []string{homeDir, path},
+		},
+		{name: "a wrong choice beside missing values", args: []string{withKey, "--output=xml", "--store=disk"}, lines: []string{names, output, path, places}},
 		{name: "the file holds one of two missing values", file: "names:\n  - a\n", lines: []string{apiKey}},
 		{name: "a missing path of the file stands alone", homeless: true, lines: []string{homeDir}},
 		{name: "a mistake in the file stands alone", file: "nope: a\n", lines: []string{"unknown entry"}, ownWords: true},

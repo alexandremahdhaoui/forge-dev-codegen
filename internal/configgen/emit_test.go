@@ -133,8 +133,8 @@ func TestTheRustLoaderResolvesAChoiceBeforeTheKeyThatWaitsOnIt(t *testing.T) {
 	}
 
 	want := `                Some(v) => v,
-                None if value_store.is_none() => return Ok(None),
                 None if value_store.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("path when store is sqlite: set it with --path or DEMO_PATH".to_string())),
+                None if value_store.is_none() => return Ok(None),
                 None => "".to_string(),
             };`
 	if !strings.Contains(body, want) {

@@ -388,13 +388,13 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
 {{- if .Required}}
       throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}});
 {{- else}}
-{{- if .Needs}}
-      if ({{range $i, $name := .Needs}}{{if $i}} || {{end}}value{{pascal $name}} === undefined{{end}}) return undefined;
-{{- end}}
 {{- if .RequiredWhen}}
       if ({{holds .}}) {
         throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
       }
+{{- end}}
+{{- if .Needs}}
+      if ({{range $i, $name := .Needs}}{{if $i}} || {{end}}value{{pascal $name}} === undefined{{end}}) return undefined;
 {{- end}}
       raw = {{if .HoldsRecords}}[]{{else}}{{default .}}{{end}};
 {{- end}}

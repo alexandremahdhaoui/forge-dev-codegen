@@ -625,13 +625,13 @@ class {{pascal .Name}}Config:
 {{- if .Required}}
                 raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}})
 {{- else}}
-{{- if .Needs}}
-                if None in ({{range .Needs}}values[{{quote .}}], {{end}}):
-                    raise _UnknownDefault
-{{- end}}
 {{- if .RequiredWhen}}
                 if {{holds .}}:
                     raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}})
+{{- end}}
+{{- if .Needs}}
+                if None in ({{range .Needs}}values[{{quote .}}], {{end}}):
+                    raise _UnknownDefault
 {{- end}}
 {{- end}}
 {{- end}}`))

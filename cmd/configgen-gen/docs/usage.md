@@ -92,7 +92,9 @@ Three mistakes stop the loader before it reads the other values:
   of the config file without this value, because the file can hold the other
   values.
 
-A key gets no line of its own when its default names a value that has a line.
+A key without a value gets no line of its own when the choice that it waits on
+has a line. The same rule holds for a key whose default names a value that has a
+line, unless a choice requires the key.
 
 A failed load gives one error. The type of the error is the type of the mistake
 when there is only one mistake. Several mistakes give `ConfigError::Several` in

@@ -577,14 +577,14 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 {{- define "missing"}}
 {{- if .Required}}
 			return fmt.Errorf("resolving {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
-{{- else}}
-{{- template "unknown" .}}
-{{- end}}
-{{- if .RequiredWhen}}
+{{- else if .RequiredWhen}}
 			if {{holds .}} {
 				return fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
 			}
 {{end}}
+{{- if not .Required}}
+{{- template "unknown" .}}
+{{- end}}
 {{- $key := .}}
 {{- range .Lacks}}
 			if c.{{field .}} == "" {
