@@ -47,6 +47,16 @@ type ProgramOutput struct {
 	Stdout   []byte
 	Stderr   []byte
 }
+{{ end }}{{ if eq .Answers "*ReadableFiles" }}
+type ReadableFiles struct {
+	Files      []NamedFile
+	Unreadable []UnreadableFile
+}
+
+type UnreadableFile struct {
+	Path   string
+	Reason string
+}
 {{ end }}{{ if eq .Answers "Fetched" }}
 type Fetched interface{ isFetched() }
 

@@ -359,7 +359,8 @@ A port kind is an adapter that the generator writes completely.
 | Kind | Setting | Does |
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
-| `readFiles` | `directory` | reads every file below the path with its path, its mode and its content |
+| `readFiles` | `directory` | reads every file below the path with its path, its mode and its content, and refuses when one file is not readable |
+| `readReadableFiles` | `directory` | reads the same files, and answers each file and each directory that is not readable in the list `Unreadable` with its path and the reason |
 | `readTypedDocuments` | `directory`, `schema` | reads every YAML file below the path, checks each file against a schema and returns structs |
 | `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
@@ -484,7 +485,10 @@ stops when the log of the stopped run is damaged. The error names the log and
 says what to compare before you delete the log.
 
 `readFiles` answers `nil` when the directory is missing, and a list without an
-entry when the directory contains no file.
+entry when the directory contains no file. Use `readFiles` when a missing file has a
+consequence, for example when the command removes the installed file. Use
+`readReadableFiles` when the command can still answer without some of the files, for
+example a search. The path `.` in `Unreadable` is the directory itself.
 
 `editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`, in
 the same way as git. The key `program` is a shell such as `sh`, because these
