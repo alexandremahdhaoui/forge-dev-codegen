@@ -6,7 +6,9 @@ use {{ .CratePath }}adapter::run_names::{path_below, quoted};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}adapter::run_system::Impossible;
 use {{ .CratePath }}port::failure::Cause;
-use {{ .CratePath }}types::run::{GitPushChange, ShownChange};
+use {{ .CratePath }}types::run::{GitPush, GitPushChange, ShownChange};
+
+const LETTERS_OF_A_HASH: [usize; 2] = [40, 64];
 
 impl Impossible for GitPushChange {
     fn check(&self, programs: &Programs) -> Result<Option<ShownChange>, Cause> {
@@ -14,10 +16,11 @@ impl Impossible for GitPushChange {
         let repository = path_below(&self.directory, &request.path)?;
         let git = Git::new(programs, &self.program, &repository)?;
         refuse_a_bad_address(&request.address, &repository)?;
-        let commit = git.commit(&request.commit)?;
+        refuse_a_name(&request.commit)?;
+        git.commit(&request.commit)?;
         git.branch(&request.branch)?;
-        let known = git.known_commit(&request.address, &request.branch)?;
-        let count = git.count_commits(&commit, known.as_deref())?;
+        let known = known_commit(&git, request)?;
+        let count = git.count_commits(&request.commit, known.as_deref())?;
         let target = format!(
             "{} of {}, branch {}",
             number_of_commits(count),
@@ -32,14 +35,41 @@ impl Impossible for GitPushChange {
     }
 
     fn send(&self, programs: &Programs) -> Result<(), Cause> {
-        let repository = path_below(&self.directory, &self.request.path)?;
+        let request = &self.request;
+        let repository = path_below(&self.directory, &request.path)?;
         let git = Git::new(programs, &self.program, &repository)?;
-        let (address, branch) = (&self.request.address, &self.request.branch);
-        let commit = git.commit(&self.request.commit)?;
-        let update = format!("{commit}:{}", git.branch(branch)?);
+        let known = known_commit(&git, request)?.unwrap_or_default();
+        let reference = git.branch(&request.branch)?;
+        let only_after_the_known_commit = format!("--force-with-lease={reference}:{known}");
+        let update = format!("{}:{reference}", request.commit);
         @step push
-        git.in_the_terminal(&["push", "--quiet", address, &update])?;
-        git.remember(&commit, address, branch)
+        git.in_the_terminal(&["push", "--quiet", &only_after_the_known_commit, &request.address, &update])?;
+        git.remember(&request.commit, &request.address, &request.branch)
     }
+}
+
+fn refuse_a_name(commit: &str) -> Result<(), Cause> {
+    if LETTERS_OF_A_HASH.contains(&commit.len()) && commit.bytes().all(|letter| letter.is_ascii_hexdigit()) {
+        return Ok(());
+    }
+    Err(Cause::new(format!(
+        "{} is no complete hash of a commit, and a name can lead to another commit during the run",
+        quoted(commit)
+    )))
+}
+
+fn known_commit(git: &Git, request: &GitPush) -> Result<Option<String>, Cause> {
+    let known = git.known_commit(&request.address, &request.branch)?;
+    if let Some(known) = &known {
+        if !git.holds(known, &request.commit)? {
+            return Err(Cause::new(format!(
+                "{} does not hold the commit {known}, the last known commit of {} at {}",
+                request.commit,
+                quoted(&request.branch),
+                quoted(&request.address)
+            )));
+        }
+    }
+    Ok(known)
 }
 {{ end -}}

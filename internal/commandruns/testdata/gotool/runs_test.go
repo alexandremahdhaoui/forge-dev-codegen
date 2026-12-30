@@ -42,6 +42,12 @@ func TestMain(m *testing.M) {
 	}
 }
 
+func hashOfHead(repository string) string {
+	hash, _ := exec.Command("git", "-C", repository, "rev-parse", "HEAD").Output()
+
+	return strings.TrimSpace(string(hash))
+}
+
 func act(ctx context.Context, action, home, state string) error {
 	run := runadapter.New(state)
 
@@ -67,7 +73,7 @@ func act(ctx context.Context, action, home, state string) error {
 	}
 
 	if branch := os.Getenv("PUSH"); branch != "" {
-		changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: "HEAD", Address: filepath.Join(settings.DataDir, "remote"), Branch: branch})
+		changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: hashOfHead(repository), Address: filepath.Join(settings.DataDir, "remote"), Branch: branch})
 	} else if repository != "" {
 		changes.GitMoveBranchInDataDir(runtypes.GitMoveBranch{Path: "repository", From: "HEAD", To: "next", Message: "move"})
 	}

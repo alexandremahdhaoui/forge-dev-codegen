@@ -37,7 +37,7 @@ func newPushes(t *testing.T) pushes {
 
 func (p pushes) push(branches ...string) {
 	for _, branch := range branches {
-		p.changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: "HEAD", Address: p.remote(), Branch: branch})
+		p.changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: hashOfHead(p.path), Address: p.remote(), Branch: branch})
 	}
 }
 

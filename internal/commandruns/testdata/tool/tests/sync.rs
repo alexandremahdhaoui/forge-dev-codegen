@@ -267,7 +267,7 @@ fn every_push_gets_its_try_and_a_program_stops_the_run() {
     let failed = |branch: &str| format!("\n  push 1 commit of repository, branch {branch}: running git push in ");
     assert!(text_of_the_run.contains(first), "{text_of_the_run}");
     assert!(text_of_the_run.contains(&failed("main")) && text_of_the_run.contains(&failed("taken")), "{text_of_the_run}");
-    assert_eq!(text_of_the_run.matches("(fetch first)").count(), 2, "{text_of_the_run}");
+    assert_eq!(text_of_the_run.matches("(stale info)").count(), 2, "{text_of_the_run}");
 
     let marker = machines.sandbox.root.join("started");
     let start = format!("run\ttouch {}\tvalue", marker.display());
