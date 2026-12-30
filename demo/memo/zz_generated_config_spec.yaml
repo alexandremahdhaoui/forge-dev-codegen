@@ -97,6 +97,17 @@ components:
           - show
           x-env: MEMO_MEMOS_STORAGE_MEMORY_CAPACITY
           x-flag: memos-storage-memory-capacity
+        memos_storage_sqlite_create_missing_tables:
+          default: false
+          description: Whether this start creates the tables of the domain memos that
+            a sqlite file with other tables lacks. A start without this setting refuses
+            such a file
+          type: boolean
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES
+          x-flag: memos-storage-sqlite-create-missing-tables
         memos_storage_sqlite_path:
           description: The sqlite file of the domain memos
           type: string

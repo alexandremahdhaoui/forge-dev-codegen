@@ -28,6 +28,7 @@ fn sqlite_path(name: &str) -> std::path::PathBuf {
 fn sqlite_store_at(path: &std::path::Path) -> ProfileSqliteStore {
     ProfileSqliteStore::new(ProfileSqliteStoreConfig {
         path: path.display().to_string(),
+        create_missing_tables: false,
     }, &Default::default())
     .unwrap()
 }
@@ -165,6 +166,7 @@ fn a_sqlite_store_finds_a_row_by_every_field_of_a_composite_lookup() {
 fn a_store_whose_name_key_and_lookup_are_words_of_sql_keeps_its_rows() {
     let store = OrderSqliteStore::new(OrderSqliteStoreConfig {
         path: sqlite_path("words_of_sql").display().to_string(),
+        create_missing_tables: false,
     }, &Default::default())
     .unwrap();
     let order = |group: &str, table: &str| Order {

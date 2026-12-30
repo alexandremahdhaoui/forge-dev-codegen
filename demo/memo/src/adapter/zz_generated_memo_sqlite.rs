@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
 
-use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases, SCHEMA_OF_MEMOS};
+use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases, DOMAIN_MEMOS};
 use crate::port::transaction::{Cause, Transaction, TransactionError, Transactional};
 use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, ke
 
 pub struct MemoSqliteStoreConfig {
     pub path: String,
+    pub create_missing_tables: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -76,9 +77,9 @@ pub struct MemoSqliteStore {
 impl MemoSqliteStore {
     pub fn new(config: MemoSqliteStoreConfig, databases: &SqliteDatabases) -> Result<Self, MemoSqliteError> {
         let path = config.path;
-        let database = databases.open(&path, SCHEMA_OF_MEMOS)?;
+        let database = databases.open(&path, &DOMAIN_MEMOS, config.create_missing_tables)?;
         database
-            .create("memo", SCHEMA)
+            .create(SCHEMA)
             .map_err(|source| MemoSqliteError::Schema { path, source })?;
 
         Ok(Self {

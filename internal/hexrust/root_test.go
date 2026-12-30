@@ -229,9 +229,10 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 	}
 
 	for name, want := range map[string]configProperty{
-		"friends_storage":                 {Default: "sqlite", Env: "SOCIAL_FRIENDS_STORAGE", Flag: "friends-storage"},
-		"friends_storage_sqlite_path":     {Env: "SOCIAL_FRIENDS_STORAGE_SQLITE_PATH", Flag: "friends-storage-sqlite-path"},
-		"friends_storage_memory_capacity": {Default: float64(100), Env: "SOCIAL_FRIENDS_STORAGE_MEMORY_CAPACITY", Flag: "friends-storage-memory-capacity"},
+		"friends_storage":                              {Default: "sqlite", Env: "SOCIAL_FRIENDS_STORAGE", Flag: "friends-storage"},
+		"friends_storage_sqlite_path":                  {Env: "SOCIAL_FRIENDS_STORAGE_SQLITE_PATH", Flag: "friends-storage-sqlite-path"},
+		"friends_storage_sqlite_create_missing_tables": {Default: false, Env: "SOCIAL_FRIENDS_STORAGE_SQLITE_CREATE_MISSING_TABLES", Flag: "friends-storage-sqlite-create-missing-tables"},
+		"friends_storage_memory_capacity":              {Default: float64(100), Env: "SOCIAL_FRIENDS_STORAGE_MEMORY_CAPACITY", Flag: "friends-storage-memory-capacity"},
 
 		"clock": {Default: "clock_system", Env: "SOCIAL_CLOCK", Flag: "clock"},
 

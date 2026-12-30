@@ -15,28 +15,23 @@
 package hexrust
 
 import (
-	"slices"
-
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-type schemaView struct {
-	Constant string
-	Text     string
+type databaseView struct {
+	storeddl.Database
 }
 
-func schemaConstant(domain string) string { return "SCHEMA_OF_" + rustname.Upper(domain) }
+func (d databaseView) Constant() string { return domainConstant(d.Domain) }
 
-func schemasOf(spec controllers.Spec) []schemaView {
-	schemas := []schemaView{}
+func domainConstant(domain string) string { return "DOMAIN_" + rustname.Upper(domain) }
 
-	for _, domain := range spec.Domains() {
-		if slices.Contains(domain.Kinds, controllers.AdapterSqlite) {
-			schemas = append(schemas, schemaView{Constant: schemaConstant(domain.Name), Text: storeddl.SchemaOf(spec, domain)})
-		}
+func viewsOf(databases []storeddl.Database) []databaseView {
+	views := []databaseView{}
+	for _, database := range databases {
+		views = append(views, databaseView{database})
 	}
 
-	return schemas
+	return views
 }
