@@ -13,7 +13,7 @@ const LONGEST_LINE: usize = 16_384;
 
 const LONGEST_BODY: usize = LONGEST_LINE - 1_024;
 
-static FORM:OnceLock<fn(&Line) -> String> = OnceLock::new();
+static FORM: OnceLock<fn(&Line) -> String> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
