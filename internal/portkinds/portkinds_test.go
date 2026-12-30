@@ -44,7 +44,7 @@ func TestTheProgramCarriesFiveKindsForServersAndTwentyOneForCommandsAndEachIsNam
 	}
 
 	ofCommands := []string{
-		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch", "gitReadIgnoredFiles",
+		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch", "gitReadSkippedFiles",
 		"readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram",
 		"writeCronTable", "writeFile", "writeManagedFile",
 	}
@@ -54,7 +54,7 @@ func TestTheProgramCarriesFiveKindsForServersAndTwentyOneForCommandsAndEachIsNam
 
 	inGo := []string{
 		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush",
-		"gitReadBranch", "gitReadIgnoredFiles", "readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile",
+		"gitReadBranch", "gitReadSkippedFiles", "readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile",
 		"removeOtherManagedFiles", "runProgram", "verifyToken", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {

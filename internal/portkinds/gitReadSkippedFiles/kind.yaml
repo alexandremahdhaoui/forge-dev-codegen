@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-kind: gitReadIgnoredFiles
-function: git_read_ignored_files_in_{directory}
+kind: gitReadSkippedFiles
+function: git_read_skipped_files_in_{directory}
 spec:
   directory:
     type: directory

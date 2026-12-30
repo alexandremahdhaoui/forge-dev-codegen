@@ -54,7 +54,7 @@ func Cell() portkinds.CommandCell {
 			{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "gitProgram"}},
 			{Kind: "writeCronTable", Settings: crontab},
 			{Kind: "gitReadBranch", Settings: repositories},
-			{Kind: "gitReadIgnoredFiles", Settings: repositories},
+			{Kind: "gitReadSkippedFiles", Settings: repositories},
 			{Kind: "gitFetch", Settings: repositories},
 			{Kind: "gitBuildCommit", Settings: repositories},
 			{Kind: "gitBuildMerge", Settings: repositories},
