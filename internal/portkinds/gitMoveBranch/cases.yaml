@@ -16,13 +16,13 @@
   calls:
     - given: &built
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf one > repository/file
-        - printf old > repository/removed
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - git -C repository branch next
-        - git -C repository worktree add --quiet "$PWD/other" next
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+        - printf old > directory/repository/removed
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - git -C directory/repository branch next
+        - git -C directory/repository worktree add --quiet "$PWD/other" next
         - printf two > other/file
         - rm other/removed
         - printf run > other/script
@@ -30,24 +30,26 @@
         - git -C other add --all
         - git -C other commit --quiet --message two
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
       shows:
-        - "change tracked SANDBOX/repository/file: one becomes two"
-        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
-        - "create tracked SANDBOX/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
+        - "change tracked SANDBOX/directory/repository/file: one becomes two"
+        - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
       then:
-        - run: "git -C repository status --short"
+        - run: "git -C directory/repository status --short"
           prints: ""
-        - run: "git -C repository log --format=%s"
+        - run: "git -C directory/repository log --format=%s"
           prints: "two\none"
-        - run: "git -C repository reflog -1 --format=%gs"
+        - run: "git -C directory/repository reflog -1 --format=%gs"
           prints: move
-        - run: "stat -c %a repository/script"
+        - run: "stat -c %a directory/repository/script"
           prints: "755"
     - takes:
+        path: repository
         from: HEAD
         to: next
         message: move
@@ -56,34 +58,38 @@
   calls:
     - given: *built
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
       shows:
-        - "change tracked SANDBOX/repository/file: one becomes two"
-        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
-        - "create tracked SANDBOX/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
+        - "change tracked SANDBOX/directory/repository/file: one becomes two"
+        - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
     - given:
         - "printf three > other/file"
         - "git -C other commit --quiet --all --message three"
-        - "printf mine > repository/file"
+        - "printf mine > directory/repository/file"
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
-      refuses: SANDBOX/repository/file was edited in the meantime, start the command again
+      refuses: SANDBOX/directory/repository/file was edited in the meantime, start the command again
 - name: a commit that forgets the branch is refused
   calls:
     - given: *built
       takes:
+        path: repository
         from: next
         to: main
         message: move
-      refuses: "SANDBOX/repository/file was edited in the meantime"
+      refuses: "SANDBOX/directory/repository/file was edited in the meantime"
     - given:
-        - "git -C repository commit --quiet --allow-empty --message mine"
+        - "git -C directory/repository commit --quiet --allow-empty --message mine"
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
@@ -92,45 +98,48 @@
   calls:
     - given: &hook
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - git -C repository commit --quiet --allow-empty --message one
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
         - printf '#!/bin/sh\necho ran >> "%s/marker"\n' "$PWD" > hook
         - |
           for name in .git .GIT; do
-            blob=$(git -C repository hash-object -w ../hook)
-            hooks=$(printf '100755 blob %s\treference-transaction\n' "$blob" | git -C repository mktree)
-            directory=$(printf '040000 tree %s\thooks\n' "$hooks" | git -C repository mktree)
-            tree=$(printf '040000 tree %s\t%s\n' "$directory" "$name" | git -C repository mktree)
-            git -C repository branch "with$name" "$(git -C repository commit-tree "$tree" -p main -m two)"
+            blob=$(git -C directory/repository hash-object -w ../../hook)
+            hooks=$(printf '100755 blob %s\treference-transaction\n' "$blob" | git -C directory/repository mktree)
+            directory=$(printf '040000 tree %s\thooks\n' "$hooks" | git -C directory/repository mktree)
+            tree=$(printf '040000 tree %s\t%s\n' "$directory" "$name" | git -C directory/repository mktree)
+            git -C directory/repository branch "with$name" "$(git -C directory/repository commit-tree "$tree" -p main -m two)"
           done
       takes:
+        path: repository
         from: HEAD
         to: with.git
         message: move
-      refuses: "refusing the changes: git refuses the content of HASH: running git read-tree in SANDBOX/repository: SANDBOX/program ended with exit status: 128: error: invalid path '.git/hooks/reference-transaction'"
+      refuses: "refusing the changes: git refuses the content of HASH: running git read-tree in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 128: error: invalid path '.git/hooks/reference-transaction'"
       then:
-        - run: "test ! -e marker && test ! -e repository/.git/hooks/reference-transaction"
+        - run: "test ! -e marker && test ! -e directory/repository/.git/hooks/reference-transaction"
           prints: ""
     - takes:
+        path: repository
         from: HEAD
         to: with.GIT
         message: move
       refuses: "invalid path '.GIT/hooks/reference-transaction'"
       then:
-        - run: "test ! -e marker && ls -A repository"
+        - run: "test ! -e marker && ls -A directory/repository"
           prints: .git
 - name: a path through a symlink is refused in the commit and in the working files
   calls:
     - given: *hook
       takes:
+        path: repository
         from: HEAD
         to: HEAD
         message: nothing
       shows: []
     - given:
         - |
-          cd repository
-          blob=$(git hash-object -w ../hook)
+          cd directory/repository
+          blob=$(git hash-object -w ../../hook)
           target=$(printf .git/hooks | git hash-object -w --stdin)
           inside=$(printf '100755 blob %s\treference-transaction\n' "$blob" | git mktree)
           symlink=$(printf '120000 blob %s\tdeep\n' "$target" | git mktree)
@@ -139,74 +148,81 @@
           git branch both "$(git commit-tree "$both" -p main -m two)"
           git branch plain "$(git commit-tree "$directory" -p main -m two)"
       takes:
+        path: repository
         from: HEAD
         to: both
         message: move
       refuses: refusing the changes
     - given:
-        - "ln -s .git/hooks repository/deep"
+        - "ln -s .git/hooks directory/repository/deep"
       takes:
+        path: repository
         from: HEAD
         to: plain
         message: move
-      refuses: SANDBOX/repository/deep is a symlink, and a directory is needed there, move the symlink away and start the command again
+      refuses: SANDBOX/directory/repository/deep is a symlink, and a directory is needed there, move the symlink away and start the command again
       then:
-        - run: "test ! -e marker && test ! -e repository/.git/hooks/reference-transaction"
+        - run: "test ! -e marker && test ! -e directory/repository/.git/hooks/reference-transaction"
           prints: ""
 - name: a version that only the index holds is a part of the list
   calls:
     - given: *built
       takes:
+        path: repository
         from: HEAD
         to: HEAD
         message: nothing
       shows: []
     - given:
-        - "printf staged > repository/file"
-        - "printf new > repository/new"
-        - "git -C repository add file new"
-        - "printf one > repository/file"
-        - "rm repository/new"
+        - "printf staged > directory/repository/file"
+        - "printf new > directory/repository/new"
+        - "git -C directory/repository add file new"
+        - "printf one > directory/repository/file"
+        - "rm directory/repository/new"
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
       shows:
-        - "change tracked SANDBOX/repository/file: one becomes two"
-        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
-        - "create tracked SANDBOX/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
-        - "forget the staged version of file in SANDBOX/repository: staged becomes nothing"
-        - "forget the staged version of new in SANDBOX/repository: new becomes nothing"
+        - "change tracked SANDBOX/directory/repository/file: one becomes two"
+        - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
+        - "forget the staged version of file in SANDBOX/directory/repository: staged becomes nothing"
+        - "forget the staged version of new in SANDBOX/directory/repository: new becomes nothing"
       then:
-        - run: "git -C repository status --short"
+        - run: "git -C directory/repository status --short"
           prints: ""
 - name: a hidden file of a run that stays out of the commit is a part of the list
   calls:
     - given: *built
       takes:
+        path: repository
         from: HEAD
         to: HEAD
         message: nothing
       shows: []
     - given:
-        - mkdir repository/deep
-        - printf kept > repository/deep/.file.sample-tool-1798069249955111041
-        - printf mine > repository/.notes.sample-tool-2026
+        - mkdir directory/repository/deep
+        - printf kept > directory/repository/deep/.file.sample-tool-1798069249955111041
+        - printf mine > directory/repository/.notes.sample-tool-2026
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
       shows:
-        - "change tracked SANDBOX/repository/file: one becomes two"
-        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
-        - "create tracked SANDBOX/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
-        - leave deep/.file.sample-tool-1798069249955111041 out of the commit in SANDBOX/repository
+        - "change tracked SANDBOX/directory/repository/file: one becomes two"
+        - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
+        - leave deep/.file.sample-tool-1798069249955111041 out of the commit in SANDBOX/directory/repository
       then:
-        - run: "cat repository/deep/.file.sample-tool-1798069249955111041"
+        - run: "cat directory/repository/deep/.file.sample-tool-1798069249955111041"
           prints: kept
     - takes:
+        path: repository
         from: HEAD
         to: next
         message: move
@@ -215,41 +231,44 @@
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - git -C repository commit --quiet --allow-empty --message one
-        - git -C repository branch next
-        - git -C repository worktree add --quiet "$PWD/other" next
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository branch next
+        - git -C directory/repository worktree add --quiet "$PWD/other" next
         - printf two > "other/$(printf 'red\033[31m name')"
         - git -C other add --all
         - git -C other commit --quiet --message two
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
       shows:
-        - "create tracked \"SANDBOX/repository/red\\u{1b}[31m name\": nothing becomes two"
-        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
+        - "create tracked \"SANDBOX/directory/repository/red\\u{1b}[31m name\": nothing becomes two"
+        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
 - name: a merge that a person did not finish is refused before the list
   calls:
     - given: *built
       takes:
+        path: repository
         from: HEAD
         to: next
         message: move
       shows:
-        - "change tracked SANDBOX/repository/file: one becomes two"
-        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
-        - "create tracked SANDBOX/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
+        - "change tracked SANDBOX/directory/repository/file: one becomes two"
+        - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
     - given:
-        - printf 'ours' > repository/file
-        - git -C repository commit --quiet --all --message ours
+        - printf 'ours' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message ours
         - printf 'theirs' > other/file
         - git -C other commit --quiet --all --message theirs
-        - git -C repository merge next > /dev/null || true
-        - git -C repository add file
+        - git -C directory/repository merge next > /dev/null || true
+        - git -C directory/repository add file
       takes:
+        path: repository
         from: HEAD
         to: HEAD
         message: move
-      refuses: "refusing the changes: cannot commit in SANDBOX/repository during git merge, run git merge --continue or git merge --abort first"
+      refuses: "refusing the changes: cannot commit in SANDBOX/directory/repository during git merge, run git merge --continue or git merge --abort first"

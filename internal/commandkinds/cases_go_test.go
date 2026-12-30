@@ -80,6 +80,23 @@ func shownCommit(built *runtypes.BuiltCommit) string {
 }
 `
 
+const fetchedInGo = `
+func shownFetched(answer runtypes.Fetched) string {
+	switch held := answer.(type) {
+	case runtypes.FetchedCommit:
+		return "fetched " + held.Commit
+	case runtypes.FetchedEmpty:
+		return "empty"
+	case runtypes.FetchedRewritten:
+		return "rewritten"
+	case runtypes.FetchedUnreachable:
+		return "unreachable: " + held.Reason
+	default:
+		return fmt.Sprintf("%T", answer)
+	}
+}
+`
+
 const outputInGo = `fmt.Sprintf("exit code %d\nstdout: %s\nstderr: %s", answer.ExitCode, answer.Stdout, answer.Stderr)`
 
 const changedInGo = `
@@ -214,7 +231,7 @@ func goCases(kind portkinds.Kind) string {
 		out += changedInGo
 	}
 
-	out += map[string]string{"builtCommit": builtInGo, "optionalFiles": listedInGo}[kind.Answers]
+	out += map[string]string{"builtCommit": builtInGo, "fetched": fetchedInGo, "optionalFiles": listedInGo}[kind.Answers]
 
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
@@ -245,7 +262,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"builtCommit": "shownCommit(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
+			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":

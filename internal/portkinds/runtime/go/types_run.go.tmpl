@@ -40,6 +40,24 @@ type ProgramOutput struct {
 	Stdout   []byte
 	Stderr   []byte
 }
+{{ end }}{{ if eq .Answers "Fetched" }}
+type Fetched interface{ isFetched() }
+
+type FetchedCommit struct{ Commit string }
+
+type FetchedEmpty struct{}
+
+type FetchedRewritten struct{}
+
+type FetchedUnreachable struct{ Reason string }
+
+func (FetchedCommit) isFetched() {}
+
+func (FetchedEmpty) isFetched() {}
+
+func (FetchedRewritten) isFetched() {}
+
+func (FetchedUnreachable) isFetched() {}
 {{ end }}{{ if eq .Answers "[]NamedFile" }}
 type NamedFile struct {
 	Path    string

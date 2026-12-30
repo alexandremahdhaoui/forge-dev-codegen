@@ -26,7 +26,7 @@ func written(path string) runtypes.WriteFile {
 }
 
 func (s sandbox) changesBelow(directory string, fill func(*runtypes.SampleChanges)) []runtypes.Change {
-	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Directory: s.path(directory), Program: "sh", Repository: s.path("repository")})
+	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Directory: s.path(directory), Program: "sh"})
 	fill(changes)
 
 	return changes.List()

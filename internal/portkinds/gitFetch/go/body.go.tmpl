@@ -11,53 +11,126 @@ import (
 	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-const allowedFormat = "SSH SIGNATURE"
+const (
+	allowedFormat = "SSH SIGNATURE"
+	noSuchBranch  = 2
+)
 
 var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
 
-func gitFetch(ctx context.Context, program, repository string, request runtypes.GitFetch) (string, error) {
-	g, err := newGit(program, repository)
+func gitFetch(ctx context.Context, directory, program string, request runtypes.GitFetch) (runtypes.Fetched, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	if err := refuseAnOption(request.Remote); err != nil {
-		return "", err
+	if err := refuseABadAddress(request.Address, g.repository); err != nil {
+		return nil, err
 	}
 
-	branch, err := g.branch(ctx, request.Branch)
+	fetched, err := fetchFrom(ctx, g, request.Address, request.Branch)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	fetched := "refs/remotes/" + request.Remote + "/" + request.Branch
-	if err := g.inTheTerminal(ctx, "fetch", "--quiet", request.Remote, "+"+branch+":"+fetched); err != nil {
-		return "", err
+	if _, isUnreachable := fetched.(runtypes.FetchedUnreachable); isUnreachable {
+		return fetched, nil
 	}
 
-	newest, err := g.commit(ctx, fetched)
+	newest, isThere := fetched.(runtypes.FetchedCommit)
+
+	isLost, err := losesASharedCommit(ctx, g, request, newest.Commit)
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+
+	if isLost {
+		return runtypes.FetchedRewritten{}, nil
+	}
+
+	if !isThere {
+		return fetched, nil
 	}
 
 	if request.AllowedSigners != nil {
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, newest, fetched, *request.AllowedSigners); err != nil {
-			return "", err
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, newest.Commit, request); err != nil {
+			return nil, err
 		}
+	}
+
+	if err := g.remember(ctx, newest.Commit, request.Address, request.Branch); err != nil {
+		return nil, err
 	}
 
 	return newest, nil
 }
 
-func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, newest, fetched, signers string) error {
+func fetchFrom(ctx context.Context, g git, address, branch string) (runtypes.Fetched, error) {
+	reference, err := g.branch(ctx, branch)
+	if err != nil {
+		return nil, err
+	}
+
+	reached := fetchedReference(address, branch)
+
+	failed := g.inTheTerminal(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", address, "+"+reference+":"+reached)
+	if failed == nil {
+		commit, err := g.commit(ctx, reached)
+
+		return runtypes.FetchedCommit{Commit: commit}, err
+	}
+
+	listed := g.inTheTerminal(ctx, "ls-remote", "--exit-code", "--heads", address, reference)
+
+	var ended endOfProgram
+
+	switch {
+	case listed == nil:
+		return nil, failed
+	case !errors.As(listed, &ended) || ended.code < 0:
+		return nil, listed
+	case ended.code == noSuchBranch:
+		return runtypes.FetchedEmpty{}, nil
+	default:
+		return runtypes.FetchedUnreachable{Reason: strings.TrimSpace(strings.ToValidUTF8(ended.stderr, "\uFFFD"))}, nil
+	}
+}
+
+func losesASharedCommit(ctx context.Context, g git, request runtypes.GitFetch, newest string) (bool, error) {
+	known, err := g.knownCommit(ctx, request.Address, request.Branch)
+	if known == "" || err != nil {
+		return false, err
+	}
+
+	shared, err := g.sharedCommits(ctx, "HEAD", known)
+	if err != nil {
+		return false, err
+	}
+
+	for _, commit := range shared {
+		if newest == "" {
+			return true, nil
+		}
+
+		isKept, err := g.holds(ctx, commit, newest)
+		if !isKept || err != nil {
+			return err == nil, err
+		}
+	}
+
+	return false, nil
+}
+
+func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, newest string, request runtypes.GitFetch) error {
 	commits, err := g.text(ctx, "rev-list", newest, "--not", "HEAD")
 	if err != nil {
 		return err
 	}
 
-	verify := append(slices.Clone(refuseOtherFormats), "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit")
+	verify := append(slices.Clone(refuseOtherFormats), "-c", "gpg.ssh.allowedSignersFile="+*request.AllowedSigners,"verify-commit")
 
 	for commit := range strings.FieldsSeq(commits) {
 		_, failed := g.bytes(ctx, append(slices.Clone(verify), commit)...)
@@ -74,7 +147,7 @@ func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, newest, fet
 			reason = failed
 		}
 
-		return fmt.Errorf("no allowed key signed the commit %s of %s: %w", commit, fetched, reason)
+		return fmt.Errorf("no allowed key signed the commit %s of %s at %s: %w", commit, texts.Quoted(request.Branch), texts.Quoted(request.Address), reason)
 	}
 
 	return nil

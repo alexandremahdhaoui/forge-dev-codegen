@@ -37,7 +37,6 @@ fn changes_below(sandbox: &sandbox::Sandbox, directory: &str, fill: Fill) -> Vec
     let mut changes = SampleChanges::new(&SampleSettings {
         directory: sandbox.path(directory),
         program: "sh".into(),
-        repository: sandbox.path("repository"),
     });
     fill(&mut changes);
     changes.into_list()

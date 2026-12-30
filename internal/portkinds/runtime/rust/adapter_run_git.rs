@@ -60,6 +60,45 @@ pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
     Ok(())
 }
 
+pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Cause> {
+    refuse_an_option(address)?;
+    if holds_a_secret(address) {
+        return Err(Cause::new(format!(
+            "the address for {} holds a user name or a password, use a credential helper of git",
+            quoted_path(repository)
+        )));
+    }
+    Ok(())
+}
+
+fn holds_a_secret(address: &str) -> bool {
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return false;
+    };
+    let host = rest.split('/').next().unwrap_or_default();
+    host.rsplit_once('@').is_some_and(|(user, _)| scheme != "ssh" || user.contains(':'))
+}
+
+pub fn fetched_reference(address: &str, branch: &str) -> String {
+    reference_of_a_remote("fetched", address, branch)
+}
+
+fn known_reference(address: &str, branch: &str) -> String {
+    reference_of_a_remote("known", address, branch)
+}
+
+fn reference_of_a_remote(state: &str, address: &str, branch: &str) -> String {
+    let in_a_reference = |text: &str| -> String {
+        text.bytes()
+            .map(|byte| match byte.is_ascii_alphanumeric() {
+                true => char::from(byte).to_string(),
+                false => format!("_{byte:02X}"),
+            })
+            .collect()
+    };
+    format!("refs/{{ .Tool }}/{state}/{}/{}", in_a_reference(address), in_a_reference(branch))
+}
+
 impl<'a> Git<'a> {
     pub fn new(programs: &'a Programs, program: &'a Path, repository: &'a Path) -> Result<Self, Cause> {
         refuse_a_relative_path(repository)?;
@@ -126,10 +165,22 @@ impl<'a> Git<'a> {
         Ok(reference)
     }
 
-    pub fn refuse_an_unknown_remote(&self, name: &str) -> Result<(), Cause> {
-        refuse_an_option(name)?;
-        let refusal = format!("{} names no remote of {}", quoted(name), quoted_path(self.repository));
-        self.bytes_or_refusal(&["remote", "get-url", name], Some(refusal)).map(|_| ())
+    pub fn checked_out_branch(&self) -> Result<String, Cause> {
+        let refusal = format!("no branch is checked out in {}", quoted_path(self.repository));
+        let arguments = ["symbolic-ref", "--quiet", "HEAD"];
+        let reference = self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal.clone()))?)?;
+        let branch = reference.strip_prefix("refs/heads/").ok_or_else(|| Cause::new(refusal))?;
+        Ok(branch.to_string())
+    }
+
+    pub fn known_commit(&self, address: &str, branch: &str) -> Result<Option<String>, Cause> {
+        let reference = known_reference(address, branch);
+        let commit = self.text(&["for-each-ref", "--format=%(objectname)", &reference])?;
+        Ok(Some(commit).filter(|commit| !commit.is_empty()))
+    }
+
+    pub fn remember(&self, commit: &str, address: &str, branch: &str) -> Result<(), Cause> {
+        self.bytes(&["update-ref", &known_reference(address, branch), commit]).map(|_| ())
     }
 
     pub fn refuse_a_commit_that_git_refuses(&self, commit: &str) -> Result<(), Cause> {
@@ -151,6 +202,16 @@ impl<'a> Git<'a> {
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
+            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+        }
+    }
+
+    pub fn shared_commits(&self, one: &str, two: &str) -> Result<Vec<String>, Cause> {
+        let arguments = ["merge-base", "--all", one, two];
+        let output = self.finish(&arguments)?;
+        match output.status.code() {
+            Some(0) => Ok(self.read(&arguments, output.stdout)?.lines().map(String::from).collect()),
+            Some(1) => Ok(Vec::new()),
             _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
         }
     }

@@ -14,12 +14,12 @@ import (
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-func gitBuildCommit(ctx context.Context, program, repository string, request runtypes.GitBuildCommit) (*runtypes.BuiltCommit, error) {
+func gitBuildCommit(ctx context.Context, directory, program string, request runtypes.GitBuildCommit) (*runtypes.BuiltCommit, error) {
 	if request.Content.WorkingDirectory == (request.Content.OldCommit != nil) {
 		return nil, errors.New("the content of a commit is the working directory or an old commit, and the request names both or none")
 	}
 
-	g, err := newGit(program, repository)
+	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
 		return nil, err
 	}

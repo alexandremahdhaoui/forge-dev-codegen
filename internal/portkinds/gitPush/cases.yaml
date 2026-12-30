@@ -17,23 +17,27 @@
     - given: &remote
         - ln -s "$(command -v git)" program
         - git init --quiet --bare --initial-branch main remote
-        - git clone --quiet remote repository 2> /dev/null
-        - git -C repository commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository 2> /dev/null
+        - git -C directory/repository commit --quiet --allow-empty --message one
       takes:
+        path: repository
         commit: HEAD
-        remote: origin
+        address: SANDBOX/remote
         branch: main
       shows:
-        - "push from SANDBOX/repository: HEAD to main on origin"
+        - "push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote"
       then:
         - run: "git -C remote log --format=%s main"
           prints: one
+        - run: "git -C directory/repository for-each-ref --format='%(refname:lstrip=2)' --points-at HEAD refs/sample-tool | cut -d / -f 1"
+          prints: known
     - takes:
+        path: repository
         commit: HEAD
-        remote: origin
+        address: SANDBOX/remote
         branch: main
       shows:
-        - "push from SANDBOX/repository: HEAD to main on origin"
+        - "push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote"
       then:
         - run: "git -C remote log --format=%s main"
           prints: one
@@ -41,36 +45,47 @@
   calls:
     - given: *remote
       takes:
+        path: repository
         commit: HEAD
-        remote: origin
+        address: SANDBOX/remote
         branch: main
       shows:
-        - "push from SANDBOX/repository: HEAD to main on origin"
+        - "push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote"
     - given:
         - "git clone --quiet remote other"
         - "git -C other commit --quiet --allow-empty --message two"
         - "git -C other push --quiet"
-        - "git -C repository commit --quiet --allow-empty --message three"
+        - "git -C directory/repository commit --quiet --allow-empty --message three"
       takes:
+        path: repository
         commit: HEAD
-        remote: origin
+        address: SANDBOX/remote
         branch: main
-      refuses: "the files are written and push from SANDBOX/repository: HEAD to main on origin failed, start the command again"
-- name: an unknown remote and an unknown commit and a bad branch are refused before any change
+      refuses: "the files are written and push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote failed, start the command again"
+- name: a bad address and an unknown commit and a bad branch are refused before any change
   calls:
     - given: *remote
       takes:
+        path: repository
         commit: HEAD
-        remote: nowhere
+        address: --receive-pack=touch
         branch: main
-      refuses: "refusing the changes: nowhere names no remote of SANDBOX/repository"
+      refuses: "refusing the changes: \"--receive-pack=touch\" names nothing in git"
     - takes:
+        path: repository
+        commit: HEAD
+        address: https://sample:password@example.org/remote.git
+        branch: main
+      refuses: "refusing the changes: the address for SANDBOX/directory/repository holds a user name or a password, use a credential helper of git"
+    - takes:
+        path: repository
         commit: missing
-        remote: origin
+        address: SANDBOX/remote
         branch: main
-      refuses: "refusing the changes: missing names no commit in SANDBOX/repository"
+      refuses: "refusing the changes: missing names no commit in SANDBOX/directory/repository"
     - takes:
+        path: repository
         commit: HEAD
-        remote: origin
+        address: SANDBOX/remote
         branch: "a b"
       refuses: "refusing the changes: \"a b\" names no branch"

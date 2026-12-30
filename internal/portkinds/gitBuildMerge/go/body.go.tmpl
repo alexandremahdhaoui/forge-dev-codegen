@@ -14,8 +14,8 @@ import (
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-func gitBuildMerge(ctx context.Context, program, repository string, request runtypes.GitBuildMerge) (*runtypes.BuiltCommit, error) {
-	g, err := newGit(program, repository)
+func gitBuildMerge(ctx context.Context, directory, program string, request runtypes.GitBuildMerge) (*runtypes.BuiltCommit, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
 		return nil, err
 	}

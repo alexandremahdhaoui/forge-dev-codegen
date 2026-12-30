@@ -42,7 +42,7 @@ const (
 	readsTheDirectory = "      - kind: readFile\n        spec:\n          directory: memoDir\n"
 	writes            = "      - kind: writeFile\n        spec:\n          directory: memoDir\n"
 	writesAtHome      = "      - kind: writeFile\n        spec:\n          directory: homeDir\n"
-	withTheProgram    = "      - kind: gitFetch\n        spec:\n          program: gitPath\n          repository: memoDir\n"
+	withTheProgram    = "      - kind: gitFetch\n        spec:\n          directory: memoDir\n          program: gitPath\n"
 
 	settings       = "settings:\n"
 	gitPath        = "  gitPath:\n    type: string\n    format: program\n    default: git\n    description: Path of git\n"

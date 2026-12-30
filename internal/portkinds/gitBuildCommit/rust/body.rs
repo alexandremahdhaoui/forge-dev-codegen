@@ -5,13 +5,14 @@ use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::{Difference, Git};
 use {{ .CratePath }}adapter::run_git_commits::built;
-use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
+use {{ .CratePath }}adapter::run_names::{path_below, quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{BuiltCommit, CommitContent, GitBuildCommit};
 
-pub fn read(program: &Path, repository: &Path, request: &GitBuildCommit) -> Result<BuiltCommit, Cause> {
+pub fn read(directory: &Path, program: &Path, request: &GitBuildCommit) -> Result<BuiltCommit, Cause> {
     let programs = &Programs::default();
+    let repository = &path_below(directory, &request.path)?;
     let git = Git::new(programs, program, repository)?;
     git.refuse_an_open_merge()?;
     let parent = git.commit(&request.parent)?;

@@ -32,12 +32,12 @@ func newPushes(t *testing.T) pushes {
 		t.Fatalf("making the repository: %v\n%s", err, out)
 	}
 
-	return pushes{sandbox: s, path: path, changes: runtypes.NewSampleChanges(runtypes.SampleSettings{Git: "git", Repository: path, Shell: "sh"})}
+	return pushes{sandbox: s, path: path, changes: runtypes.NewSampleChanges(runtypes.SampleSettings{DataDir: filepath.Dir(path), Git: "git", Shell: "sh"})}
 }
 
 func (p pushes) push(branches ...string) {
 	for _, branch := range branches {
-		p.changes.GitPushInRepository(runtypes.GitPush{Commit: "HEAD", Remote: "origin", Branch: branch})
+		p.changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: "HEAD", Address: p.remote(), Branch: branch})
 	}
 }
 
@@ -56,13 +56,13 @@ func (p pushes) perform() string {
 		p.t.Fatal("the run hides a failure")
 	}
 
-	return strings.ReplaceAll(err.Error(), p.path, "REPOSITORY")
+	return strings.NewReplacer(p.path, "REPOSITORY", p.remote(), "REMOTE").Replace(err.Error())
 }
 
-func (p pushes) hasPushed(branch string) bool {
-	remote := filepath.Join(filepath.Dir(p.path), "remote")
+func (p pushes) remote() string { return filepath.Join(filepath.Dir(p.path), "remote") }
 
-	return exec.Command("git", "-C", remote, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
+func (p pushes) hasPushed(branch string) bool {
+	return exec.Command("git", "-C", p.remote(), "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
 }
 
 func (p pushes) contains(text string, parts ...string) {
@@ -81,8 +81,8 @@ func TestEveryPushGetsItsTryAndTheErrorNamesEachFailure(t *testing.T) {
 
 	text := p.perform()
 	p.contains(text,
-		"the files are written and 2 changes failed, start the command again: \n  push from REPOSITORY: HEAD to main on origin: running git push in REPOSITORY: git ended with exit status: 1: ",
-		"\n  push from REPOSITORY: HEAD to taken on origin: ")
+		"the files are written and 2 changes failed, start the command again: \n  push from REPOSITORY: HEAD to main on REMOTE: running git push in REPOSITORY: git ended with exit status: 1: ",
+		"\n  push from REPOSITORY: HEAD to taken on REMOTE: ")
 
 	if strings.Count(text, "[rejected]") != 2 || strings.Contains(text, "not started") {
 		t.Errorf("the error is\n%s", text)
@@ -102,8 +102,8 @@ func TestAProgramAfterAFailedPushStopsTheRun(t *testing.T) {
 
 	text := p.perform()
 	p.contains(text,
-		"the files are written and 1 change failed, start the command again: \n  push from REPOSITORY: HEAD to main on origin: ",
-		"\n  not started: start sh -c \"touch "+started+"\"\n  not started: push from REPOSITORY: HEAD to fourth on origin")
+		"the files are written and 1 change failed, start the command again: \n  push from REPOSITORY: HEAD to main on REMOTE: ",
+		"\n  not started: start sh -c \"touch "+started+"\"\n  not started: push from REPOSITORY: HEAD to fourth on REMOTE")
 
 	if _, isStarted := snapshot(t, p.home)["/started"]; isStarted || !p.hasPushed("third") || p.hasPushed("fourth") {
 		t.Errorf("the run did not stop at the program\n%s", text)
@@ -111,7 +111,7 @@ func TestAProgramAfterAFailedPushStopsTheRun(t *testing.T) {
 }
 
 func TestAPushThatOutlivesAKilledRunBlocksTheNextStartUntilItEnds(t *testing.T) {
-	for command, isPushed := range map[string]bool{"get-url": false, "push": true} {
+	for command, isPushed := range map[string]bool{"check-ref-format": false, "push": true, "update-ref": true} {
 		t.Run(command, func(t *testing.T) {
 			p := newPushes(t)
 			program, gate, slow := gitBehindAGate(t, command)
@@ -133,7 +133,7 @@ func TestAPushAfterAFailedProgramDoesNotStart(t *testing.T) {
 	p.push("fifth")
 
 	text := p.perform()
-	p.contains(text, "\n  not started: push from REPOSITORY: HEAD to fifth on origin")
+	p.contains(text, "\n  not started: push from REPOSITORY: HEAD to fifth on REMOTE")
 
 	if p.hasPushed("fifth") {
 		t.Errorf("a push started after the failed program\n%s", text)

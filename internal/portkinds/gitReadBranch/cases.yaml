@@ -1,0 +1,42 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: the checked out branch is answered also in a repository without a commit
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch master directory/repository
+      takes:
+        path: repository
+      answers: master
+    - given:
+        - git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository switch --quiet --create work/today
+      takes:
+        path: repository
+      answers: work/today
+- name: a commit without a branch and a directory without a repository are refused
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository switch --quiet --detach
+        - mkdir directory/empty
+      takes:
+        path: repository
+      refuses: no branch is checked out in SANDBOX/directory/repository
+    - takes:
+        path: empty
+      refuses: "running git symbolic-ref in SANDBOX/directory/empty: SANDBOX/program ended with exit status: 128: fatal: not a git repository"

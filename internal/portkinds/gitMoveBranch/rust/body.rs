@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use {{ .CratePath }}adapter::run_files::Place;
 use {{ .CratePath }}adapter::run_git::{Difference, Git};
 use {{ .CratePath }}adapter::run_journal::{Plan, Restore, State, Tracked};
-use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
+use {{ .CratePath }}adapter::run_names::{path_below, quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitMoveBranchChange, ShownChange};
@@ -35,13 +35,12 @@ pub struct GitIndex {
 
 impl Restore for GitMoveBranchChange {
     fn plan(&self, programs: &Programs, plan: &mut Plan) -> Result<(), Cause> {
-        let git = Git::new(programs, &self.program, &self.repository)?;
-        let repository = quoted_path(&self.repository);
+        let path = path_below(&self.directory, &self.request.path)?;
+        let git = Git::new(programs, &self.program, &path)?;
+        let repository = quoted_path(&path);
         git.refuse_a_part_of_a_repository()?;
         git.refuse_an_open_merge()?;
-        let reference = git
-            .text(&["symbolic-ref", "--quiet", "HEAD"])
-            .map_err(|_| Cause::new(format!("no branch is checked out in {repository}")))?;
+        let reference = git.branch(&git.checked_out_branch()?)?;
         let old = git.commit("HEAD")?;
         let from = git.commit(&self.request.from)?;
         let new = git.commit(&self.request.to)?;
@@ -49,10 +48,10 @@ impl Restore for GitMoveBranchChange {
             return Err(Cause::new(format!("{new} does not contain the commit {old} of {reference}")));
         }
         git.refuse_a_commit_that_git_refuses(&new)?;
-        replace_files(&git, plan, &self.repository, &from, &new)?;
+        replace_files(&git, plan, &path, &from, &new)?;
         let branch = GitBranch {
             program: self.program.clone(),
-            repository: self.repository.clone(),
+            repository: path.clone(),
             reference: reference.clone(),
             message: self.request.message.clone(),
         };
@@ -75,7 +74,7 @@ impl Restore for GitMoveBranchChange {
         }
         let index = GitIndex {
             program: self.program.clone(),
-            repository: self.repository.clone(),
+            repository: path.clone(),
             reference,
             old_commit: old,
             new_commit: new,

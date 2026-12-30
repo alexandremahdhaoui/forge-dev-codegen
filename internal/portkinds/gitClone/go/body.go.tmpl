@@ -7,25 +7,20 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
 func planGitClone(_ context.Context, p *plan, change runtypes.GitCloneChange) error {
-	address := change.Request.Address
-	if err := refuseAnOption(address); err != nil {
-		return err
-	}
-
 	target, err := newPlace(change.Directory, change.Request.Path)
 	if err != nil {
 		return err
 	}
 
-	if holdsASecret(address) {
-		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", target)
+	address := change.Request.Address
+	if err := refuseABadAddress(address, target.path()); err != nil {
+		return err
 	}
 
 	if err := refuseAMissingProgram(change.Program, ""); err != nil {
@@ -64,13 +59,5 @@ func clone(ctx context.Context, program, address string, lock *os.File, hidden p
 	}
 
 	return nil
-}
-
-func holdsASecret(address string) bool {
-	scheme, rest, isURL := strings.Cut(address, "://")
-	host, _, _ := strings.Cut(rest, "/")
-	end := strings.LastIndex(host, "@")
-
-	return isURL && end >= 0 && (scheme != "ssh" || strings.Contains(host[:end], ":"))
 }
 {{ end -}}

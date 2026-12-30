@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
@@ -36,7 +37,7 @@ func whenTheNameIsUnknown(cause, refusal error) error {
 	return cause
 }
 
-func newGit(program, repository string) (git, error) {
+func newGit(lock *os.File, program, repository string) (git, error) {
 	if err := refuseARelativePath(repository); err != nil {
 		return git{}, err
 	}
@@ -47,14 +48,16 @@ func newGit(program, repository string) (git, error) {
 		}
 	}
 
-	return git{program: program, repository: repository}, nil
+	return git{program: program, repository: repository, lock: lock}, nil
 }
 
-func newGitThatHolds(lock *os.File, program, repository string) (git, error) {
-	g, err := newGit(program, repository)
-	g.lock = lock
+func newGitBelow(lock *os.File, directory, program, path string) (git, error) {
+	repository, err := pathBelow(directory, path)
+	if err != nil {
+		return git{}, err
+	}
 
-	return g, err
+	return newGit(lock, program, repository)
 }
 
 func refuseAnOption(name string) error {
@@ -63,6 +66,53 @@ func refuseAnOption(name string) error {
 	}
 
 	return nil
+}
+
+func refuseABadAddress(address, repository string) error {
+	if err := refuseAnOption(address); err != nil {
+		return err
+	}
+
+	if holdsASecret(address) {
+		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", texts.Quoted(repository))
+	}
+
+	return nil
+}
+
+func holdsASecret(address string) bool {
+	scheme, rest, isURL := strings.Cut(address, "://")
+	host, _, _ := strings.Cut(rest, "/")
+	end := strings.LastIndex(host, "@")
+
+	return isURL && end >= 0 && (scheme != "ssh" || strings.Contains(host[:end], ":"))
+}
+
+func fetchedReference(address, branch string) string {
+	return referenceOfARemote("fetched", address, branch)
+}
+
+func knownReference(address, branch string) string {
+	return referenceOfARemote("known", address, branch)
+}
+
+func referenceOfARemote(state, address, branch string) string {
+	return "refs/{{ .Tool }}/" + state + "/" + inAReference(address) + "/" + inAReference(branch)
+}
+
+func inAReference(text string) string {
+	var escaped strings.Builder
+
+	for _, letter := range []byte(text) {
+		if letter < utf8.RuneSelf && (unicode.IsLetter(rune(letter)) || unicode.IsDigit(rune(letter))) {
+			escaped.WriteByte(letter)
+			continue
+		}
+
+		_, _ = fmt.Fprintf(&escaped, "_%02X", letter)
+	}
+
+	return escaped.String()
 }
 
 func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
@@ -145,4 +195,52 @@ func (g git) branch(ctx context.Context, name string) (string, error) {
 	}
 
 	return reference, nil
+}
+
+func (g git) checkedOutBranch(ctx context.Context) (string, error) {
+	refusal := fmt.Errorf("no branch is checked out in %s", texts.Quoted(g.repository))
+
+	reference, err := g.text(ctx, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return "", whenTheNameIsUnknown(err, refusal)
+	}
+
+	branch, isBranch := strings.CutPrefix(reference, "refs/heads/")
+	if !isBranch {
+		return "", refusal
+	}
+
+	return branch, nil
+}
+
+func (g git) knownCommit(ctx context.Context, address, branch string) (string, error) {
+	return g.text(ctx, "for-each-ref", "--format=%(objectname)", knownReference(address, branch))
+}
+
+func (g git) remember(ctx context.Context, commit, address, branch string) error {
+	_, err := g.bytes(ctx, "update-ref", knownReference(address, branch), commit)
+
+	return err
+}
+
+func (g git) holds(ctx context.Context, ancestor, commit string) (bool, error) {
+	_, err := g.bytes(ctx, "merge-base", "--is-ancestor", ancestor, commit)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+func (g git) sharedCommits(ctx context.Context, one, two string) ([]string, error) {
+	commits, err := g.text(ctx, "merge-base", "--all", one, two)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return nil, nil
+	}
+
+	return strings.Fields(commits), err
 }

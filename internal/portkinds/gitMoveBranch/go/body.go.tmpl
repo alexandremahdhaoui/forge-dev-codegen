@@ -45,7 +45,7 @@ type trackedVersion struct {
 }
 
 func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBranchChange) error {
-	g, err := newGitThatHolds(p.lock, change.Program, change.Repository)
+	g, err := newGitBelow(p.lock, change.Directory, change.Program, change.Request.Path)
 	if err != nil {
 		return err
 	}
@@ -58,9 +58,14 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 		return err
 	}
 
-	reference, err := g.text(ctx, "symbolic-ref", "--quiet", "HEAD")
+	name, err := g.checkedOutBranch(ctx)
 	if err != nil {
-		return whenTheNameIsUnknown(err, fmt.Errorf("no branch is checked out in %s", texts.Quoted(g.repository)))
+		return err
+	}
+
+	reference, err := g.branch(ctx, name)
+	if err != nil {
+		return err
 	}
 
 	old, err := g.commit(ctx, "HEAD")
@@ -320,7 +325,7 @@ func (b *gitBranch) name() string {
 }
 
 func (b *gitBranch) read(ctx context.Context, lock *os.File) ([]byte, error) {
-	g, err := newGitThatHolds(lock, b.Program, b.Repository)
+	g, err := newGit(lock, b.Program, b.Repository)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +336,7 @@ func (b *gitBranch) read(ctx context.Context, lock *os.File) ([]byte, error) {
 }
 
 func (b *gitBranch) write(ctx context.Context, lock *os.File, _ string, from, to []byte) error {
-	g, err := newGitThatHolds(lock, b.Program, b.Repository)
+	g, err := newGit(lock, b.Program, b.Repository)
 	if err != nil {
 		return err
 	}
@@ -344,7 +349,7 @@ func (b *gitBranch) write(ctx context.Context, lock *os.File, _ string, from, to
 func (i *gitIndex) name() string { return "the index of " + texts.Quoted(i.Repository) }
 
 func (i *gitIndex) read(ctx context.Context, lock *os.File) ([]byte, error) {
-	g, err := newGitThatHolds(lock, i.Program, i.Repository)
+	g, err := newGit(lock, i.Program, i.Repository)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +369,7 @@ func (i *gitIndex) read(ctx context.Context, lock *os.File) ([]byte, error) {
 }
 
 func (i *gitIndex) write(ctx context.Context, lock *os.File, _ string, _, to []byte) error {
-	g, err := newGitThatHolds(lock, i.Program, i.Repository)
+	g, err := newGit(lock, i.Program, i.Repository)
 	if err != nil {
 		return err
 	}

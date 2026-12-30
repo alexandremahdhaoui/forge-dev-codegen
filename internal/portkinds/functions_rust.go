@@ -36,6 +36,7 @@ var rustTypes = map[string]rustType{
 	"builtCommit":    {Spelled: "BuiltCommit", Declares: "BuiltCommit"},
 	"bytes":          {Spelled: "Vec<u8>"},
 	"commitContent":  {Spelled: "CommitContent", Declares: "CommitContent"},
+	"fetched":        {Spelled: "Fetched", Declares: "Fetched"},
 	"mode":           {Spelled: "u32"},
 	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
 	"optionalFiles":  {Spelled: "Option<Vec<NamedFile>>", Declares: "NamedFile", Optional: true},
@@ -65,6 +66,14 @@ pub struct BuiltCommit {
 pub enum CommitContent {
     WorkingDirectory,
     OldCommit { commit: String, paths: Vec<String> },
+}
+`,
+	"Fetched": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fetched {
+    Fetched { commit: String },
+    Empty,
+    Rewritten,
+    Unreachable { reason: String },
 }
 `,
 	"FileContent": `#[derive(Debug, Clone, PartialEq, Eq)]

@@ -159,8 +159,8 @@ exec git "$@"
 				t.Fatal(err)
 			}
 
-			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Git: program, Repository: r.path})
-			changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: "move"})
+			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{DataDir: filepath.Dir(r.path), Git: program})
+			changes.GitMoveBranchInDataDir(runtypes.GitMoveBranch{Path: "repository", From: "HEAD", To: "next", Message: "move"})
 
 			run := runadapter.New(r.state)
 			defer run.Release()
@@ -268,8 +268,8 @@ func TestATextThatTheLogCannotKeepIsRefusedBeforeAnyChange(t *testing.T) {
 		"the program": {program, "move"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Git: test.program, Repository: r.path})
-			changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: test.message})
+			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{DataDir: filepath.Dir(r.path), Git: test.program})
+			changes.GitMoveBranchInDataDir(runtypes.GitMoveBranch{Path: "repository", From: "HEAD", To: "next", Message: test.message})
 
 			run := runadapter.New(r.state)
 			defer run.Release()

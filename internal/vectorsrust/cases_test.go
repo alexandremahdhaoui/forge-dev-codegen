@@ -208,8 +208,8 @@ controllers:
     ports:
       - kind: gitPush
         spec:
+          directory: homeDir
           program: gitPath
-          repository: homeDir
     methods:
       ping:
         changes: true

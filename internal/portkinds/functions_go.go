@@ -43,6 +43,7 @@ var goTypes = map[string]string{
 	"builtCommit":    builtCommitInGo,
 	"bytes":          "[]byte",
 	"commitContent":  "CommitContent",
+	"fetched":        "Fetched",
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
 	"optionalFiles":  "[]NamedFile",

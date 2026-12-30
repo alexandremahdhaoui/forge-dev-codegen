@@ -11,13 +11,8 @@ use {{ .CratePath }}types::run::{GitCloneChange, ShownChange};
 
 impl Keep for GitCloneChange {
     fn place(&self) -> Result<Place, Cause> {
-        run_git::refuse_an_option(&self.request.address)?;
         let place = Place::new(&self.directory, &self.request.path)?;
-        if holds_a_secret(&self.request.address) {
-            return Err(Cause::new(format!(
-                "the address for {place} holds a user name or a password, use a credential helper of git"
-            )));
-        }
+        run_git::refuse_a_bad_address(&self.request.address, &place.path())?;
         run_programs::refuse_a_missing_program(&self.program, None)?;
         Ok(place)
     }
@@ -40,13 +35,5 @@ impl Keep for GitCloneChange {
             .map(|_| ())
             .map_err(|source| source.during(format!("cloning {}", quoted(&self.request.address))))
     }
-}
-
-fn holds_a_secret(address: &str) -> bool {
-    let Some((scheme, rest)) = address.split_once("://") else {
-        return false;
-    };
-    let host = rest.split('/').next().unwrap_or_default();
-    host.rsplit_once('@').is_some_and(|(user, _)| scheme != "ssh" || user.contains(':'))
 }
 {{ end -}}

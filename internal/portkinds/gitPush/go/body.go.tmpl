@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
@@ -15,22 +16,23 @@ import (
 type sendGitPush struct{ runtypes.GitPushChange }
 
 func (s sendGitPush) check(ctx context.Context, lock *os.File) error {
-	g, err := newGitThatHolds(lock, s.Program, s.Repository)
+	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return err
 	}
 
-	if err := g.refuseAnUnknownRemote(ctx, s.Request.Remote); err != nil {
+	if err := refuseABadAddress(s.Request.Address, g.repository); err != nil {
 		return err
 	}
 
-	_, err = s.update(ctx, g)
+	_, _, err = s.commitAndReference(ctx, g)
 
 	return err
 }
 
 func (s sendGitPush) show() runtypes.ShownChange {
-	target := fmt.Sprintf("%s: %s to %s on %s", texts.Quoted(s.Repository), texts.Quoted(s.Request.Commit), texts.Quoted(s.Request.Branch), texts.Quoted(s.Request.Remote))
+	repository := filepath.Join(s.Directory, s.Request.Path)
+	target := fmt.Sprintf("%s: %s to %s on %s", texts.Quoted(repository), texts.Quoted(s.Request.Commit), texts.Quoted(s.Request.Branch), texts.Quoted(s.Request.Address))
 
 	return runtypes.ShownChange{Action: "push from", Target: target}
 }
@@ -38,42 +40,33 @@ func (s sendGitPush) show() runtypes.ShownChange {
 func (sendGitPush) isIndependent() bool { return true }
 
 func (s sendGitPush) send(ctx context.Context, lock *os.File) error {
-	g, err := newGitThatHolds(lock, s.Program, s.Repository)
+	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return err
 	}
 
-	update, err := s.update(ctx, g)
+	commit, reference, err := s.commitAndReference(ctx, g)
 	if err != nil {
 		return err
 	}
 
 	@step "push"
 
-	return g.inTheTerminal(ctx, "push", "--quiet", s.Request.Remote, update)
-}
-
-func (s sendGitPush) update(ctx context.Context, g git) (string, error) {
-	commit, err := g.commit(ctx, s.Request.Commit)
-	if err != nil {
-		return "", err
-	}
-
-	branch, err := g.branch(ctx, s.Request.Branch)
-
-	return commit + ":" + branch, err
-}
-
-func (g git) refuseAnUnknownRemote(ctx context.Context, name string) error {
-	if err := refuseAnOption(name); err != nil {
+	if err := g.inTheTerminal(ctx, "push", "--quiet", s.Request.Address, commit+":"+reference); err != nil {
 		return err
 	}
 
-	_, err := g.bytes(ctx, "remote", "get-url", name)
+	return g.remember(ctx, commit, s.Request.Address, s.Request.Branch)
+}
+
+func (s sendGitPush) commitAndReference(ctx context.Context, g git) (commit, reference string, err error) {
+	commit, err = g.commit(ctx, s.Request.Commit)
 	if err != nil {
-		return whenTheNameIsUnknown(err, fmt.Errorf("%s names no remote of %s", texts.Quoted(name), texts.Quoted(g.repository)))
+		return "", "", err
 	}
 
-	return nil
+	reference, err = g.branch(ctx, s.Request.Branch)
+
+	return commit, reference, err
 }
 {{ end -}}

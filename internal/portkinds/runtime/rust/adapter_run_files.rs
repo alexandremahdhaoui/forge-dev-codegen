@@ -6,7 +6,7 @@ use std::fs::{File, Permissions};
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, RenameFlags, Stat, CWD};
 use rustix::io::Errno;
@@ -14,7 +14,7 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 {{- end }}
 
-use {{ .CratePath }}adapter::run_names::{quoted_path, refuse_a_relative_path};
+use {{ .CratePath }}adapter::run_names::{path_below, quoted_path};
 use {{ .CratePath }}port::failure::Cause;
 
 const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
@@ -52,15 +52,7 @@ impl Place {
             root: root.into(),
             name: name.into(),
         };
-        refuse_a_relative_path(&place.root)?;
-        let mut parts = place.name.components().peekable();
-        if parts.peek().is_none() || !parts.all(|part| matches!(part, Component::Normal(_))) {
-            return Err(Cause::new(format!(
-                "{:?} does not name a file below {}",
-                place.name,
-                quoted_path(&place.root)
-            )));
-        }
+        path_below(&place.root, &place.name)?;
         Ok(place)
     }
 

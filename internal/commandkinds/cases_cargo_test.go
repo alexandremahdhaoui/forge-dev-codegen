@@ -196,7 +196,13 @@ func requestOf(module string, kind portkinds.Kind, takes map[string]interface{})
 }
 
 var shownAnswers = map[string]string{
-	"bytes":          "sandbox::read(answer)",
+	"bytes": "sandbox::read(answer)",
+	"fetched": `match answer {
+        sample_crate::git_fetch::types::run::Fetched::Fetched { commit } => format!("fetched {commit}"),
+        sample_crate::git_fetch::types::run::Fetched::Empty => "empty".to_string(),
+        sample_crate::git_fetch::types::run::Fetched::Rewritten => "rewritten".to_string(),
+        sample_crate::git_fetch::types::run::Fetched::Unreachable { reason } => format!("unreachable: {reason}"),
+    }`,
 	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
 	"optionalFiles":  `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,
 	"programOutput":  `format!("exit code {}\nstdout: {}\nstderr: {}", answer.exit_code, sandbox::read(answer.stdout), sandbox::read(answer.stderr))`,

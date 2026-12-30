@@ -18,11 +18,12 @@ fn commits_that_are_built_at_the_same_time_never_meet_in_one_index() {
     sandbox.run("printf two > repository/file");
     let build = || {
         let reads = SampleReadsSystem::new(SampleSettings {
+            directory: sandbox.path(""),
             program: "git".into(),
-            repository: sandbox.path("repository"),
         });
         let built = reads
-            .git_build_commit_in_repository(GitBuildCommit {
+            .git_build_commit_in_directory(GitBuildCommit {
+                path: "repository".to_string(),
                 parent: "HEAD".to_string(),
                 content: CommitContent::WorkingDirectory,
                 message: "two".to_string(),
