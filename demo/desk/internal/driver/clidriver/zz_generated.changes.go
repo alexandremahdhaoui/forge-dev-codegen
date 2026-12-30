@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"example.org/desk/internal/controller/changescontroller"
 	"example.org/desk/internal/types/runtypes"
@@ -57,18 +58,44 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 		}
 	}
 
+	failures := checked.Failures()
+
 	done, err := checked.Perform(ctx)
 	if err != nil {
+		for _, failure := range failures {
+			d.screen.warn(failure)
+		}
+
 		return d.explain(err)
 	}
 
 	d.keep(done.Kept)
 
+	end := "Done"
 	if count == 0 {
-		return d.screen.print("Nothing to do")
+		end = "Nothing to do"
 	}
 
-	return d.screen.print("Done")
+	if err := d.screen.print(end); err != nil {
+		return err
+	}
+
+	return d.fail(failures, "The command made these changes:")
+}
+
+func (d *DriverOfChanges[Input]) fail(failures []string, wordsForAnAgent string) error {
+	if len(failures) == 0 {
+		return nil
+	}
+
+	lines := strings.Split(d.screen.hide(strings.Join(failures, "\n")), "\n")
+	for i, line := range lines {
+		lines[i] = printable(line)
+	}
+
+	d.screen.wordsForAnAgent = wordsForAnAgent
+
+	return errors.New(strings.Join(lines, "\n"))
 }
 
 func numberOfChanges(checked changescontroller.Checked) int {
@@ -92,10 +119,12 @@ func (d *DriverOfChanges[Input]) Preview(ctx context.Context, input Input) error
 	}
 
 	if numberOfChanges(checked) == 0 {
-		return d.screen.print("Nothing to do")
+		if err := d.screen.print("Nothing to do"); err != nil {
+			return err
+		}
 	}
 
-	return nil
+	return d.fail(checked.Failures(), "The command would make these changes:")
 }
 
 func (d *DriverOfChanges[Input]) show(ctx context.Context, input Input) (changescontroller.Checked, error) {
@@ -143,8 +172,11 @@ func (d *DriverOfChanges[Input]) keep(files []string) {
 func (d *DriverOfChanges[Input]) explain(err error) error {
 	var failed *changescontroller.Error
 	if errors.As(err, &failed) {
-		d.screen.isUnfinished = failed.IsUnfinished
 		d.keep(failed.Kept)
+	}
+
+	if failed != nil && failed.IsUnfinished {
+		d.screen.wordsForAnAgent = "The command stopped during these changes:"
 	}
 
 	if d.screen.record != nil {

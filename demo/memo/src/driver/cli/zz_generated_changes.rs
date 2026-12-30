@@ -50,19 +50,34 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
             self.screen.ask(count)?;
         }
 
-        let done = checked.perform().map_err(|error| self.explain(error))?;
+        let failures = checked.failures();
+        let done = checked.perform().map_err(|error| {
+            failures.iter().for_each(|failure| self.screen.warn(Some(failure.clone())));
+            self.explain(error)
+        })?;
         self.keep(&done.kept);
-        self.screen.print(if count == 0 { "Nothing to do" } else { "Done" })
+        self.screen.print(if count == 0 { "Nothing to do" } else { "Done" })?;
+        self.fail(&failures)
     }
 
     pub fn preview(&self, input: &Input) -> Result<(), DriverError> {
         self.screen.warn(self.state.warning());
 
-        if number_of_changes(self.show(input)?.as_ref()) == 0 {
-            return self.screen.print("Nothing to do");
+        let checked = self.show(input)?;
+
+        if number_of_changes(checked.as_ref()) == 0 {
+            self.screen.print("Nothing to do")?;
         }
 
-        Ok(())
+        self.fail(&checked.failures())
+    }
+
+    fn fail(&self, failures: &[String]) -> Result<(), DriverError> {
+        if failures.is_empty() {
+            return Ok(());
+        }
+
+        Err(self.screen.failure(failures))
     }
 
     fn show(&self, input: &Input) -> Result<Box<dyn CheckedChanges>, DriverError> {

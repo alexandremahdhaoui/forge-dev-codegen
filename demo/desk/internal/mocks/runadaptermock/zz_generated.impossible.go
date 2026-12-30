@@ -49,20 +49,31 @@ func (_m *mockimpossible) EXPECT() *mockimpossible_Expecter {
 }
 
 // check provides a mock function for the type mockimpossible
-func (_mock *mockimpossible) check(ctx context.Context, lock *os.File) error {
+func (_mock *mockimpossible) check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error) {
 	ret := _mock.Called(ctx, lock)
 
 	if len(ret) == 0 {
 		panic("no return value specified for check")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) error); ok {
+	var r0 *runtypes.ShownChange
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) (*runtypes.ShownChange, error)); ok {
+		return returnFunc(ctx, lock)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) *runtypes.ShownChange); ok {
 		r0 = returnFunc(ctx, lock)
 	} else {
-		r0 = ret.Error(0)
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*runtypes.ShownChange)
+		}
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *os.File) error); ok {
+		r1 = returnFunc(ctx, lock)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // mockimpossible_check_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'check'
@@ -95,12 +106,12 @@ func (_c *mockimpossible_check_Call) Run(run func(ctx context.Context, lock *os.
 	return _c
 }
 
-func (_c *mockimpossible_check_Call) Return(err error) *mockimpossible_check_Call {
-	_c.Call.Return(err)
+func (_c *mockimpossible_check_Call) Return(shownChange *runtypes.ShownChange, err error) *mockimpossible_check_Call {
+	_c.Call.Return(shownChange, err)
 	return _c
 }
 
-func (_c *mockimpossible_check_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) error) *mockimpossible_check_Call {
+func (_c *mockimpossible_check_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error)) *mockimpossible_check_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -202,50 +213,6 @@ func (_c *mockimpossible_send_Call) Return(err error) *mockimpossible_send_Call 
 }
 
 func (_c *mockimpossible_send_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) error) *mockimpossible_send_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// show provides a mock function for the type mockimpossible
-func (_mock *mockimpossible) show() runtypes.ShownChange {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for show")
-	}
-
-	var r0 runtypes.ShownChange
-	if returnFunc, ok := ret.Get(0).(func() runtypes.ShownChange); ok {
-		r0 = returnFunc()
-	} else {
-		r0 = ret.Get(0).(runtypes.ShownChange)
-	}
-	return r0
-}
-
-// mockimpossible_show_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'show'
-type mockimpossible_show_Call struct {
-	*mock.Call
-}
-
-// show is a helper method to define mock.On call
-func (_e *mockimpossible_Expecter) show() *mockimpossible_show_Call {
-	return &mockimpossible_show_Call{Call: _e.mock.On("show")}
-}
-
-func (_c *mockimpossible_show_Call) Run(run func()) *mockimpossible_show_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *mockimpossible_show_Call) Return(shownChange runtypes.ShownChange) *mockimpossible_show_Call {
-	_c.Call.Return(shownChange)
-	return _c
-}
-
-func (_c *mockimpossible_show_Call) RunAndReturn(run func() runtypes.ShownChange) *mockimpossible_show_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -50,6 +50,7 @@ type Changes[Input any] interface {
 
 type Checked interface {
 	Show() []runtypes.ShownChange
+	Failures() []string
 	Perform(ctx context.Context) (runtypes.RunReport, error)
 }
 
@@ -85,6 +86,8 @@ func (s *state) Recover(ctx context.Context) (runtypes.RunReport, error) {
 }
 
 func (c *checked) Show() []runtypes.ShownChange { return c.run.Show() }
+
+func (c *checked) Failures() []string { return c.run.Failures() }
 
 func (c *checked) Perform(ctx context.Context) (runtypes.RunReport, error) {
 	report, err := c.run.Perform(ctx)

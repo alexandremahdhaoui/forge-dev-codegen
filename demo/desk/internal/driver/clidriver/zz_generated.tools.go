@@ -130,12 +130,12 @@ func (d *DriverOfChanges[Input]) AnswerPreview(ctx context.Context, input Input)
 }
 
 func (s *Screen) recorded(run func() error) (any, error) {
-	s.record = &record{Changes: []string{}, Warnings: []string{}}
+	s.record, s.wordsForAnAgent = &record{Changes: []string{}, Warnings: []string{}}, ""
 
 	if err := run(); err != nil {
 		lines := []string{err.Error()}
-		if s.isUnfinished && len(s.record.Changes) > 0 {
-			lines = append(append(lines, "The command stopped during these changes:"), s.record.Changes...)
+		if s.wordsForAnAgent != "" && len(s.record.Changes) > 0 {
+			lines = append(append(lines, s.wordsForAnAgent), s.record.Changes...)
 		}
 
 		return nil, errors.New(strings.Join(append(lines, s.record.Warnings...), "\n"))

@@ -45,6 +45,7 @@ type Run interface {
 
 type CheckedRun interface {
 	Show() []runtypes.ShownChange
+	Failures() []string
 	Perform(ctx context.Context) (runtypes.RunReport, error)
 }
 
@@ -64,15 +65,21 @@ type run struct {
 type checkedRun struct {
 	run           *run
 	announcements []runtypes.ShownChange
+	failures      []string
 	plan          *plan
-	sends         []impossible
+	sends         []checkedSend
 }
 
 type impossible interface {
-	check(ctx context.Context, lock *os.File) error
-	show() runtypes.ShownChange
+	check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error)
 	isIndependent() bool
 	send(ctx context.Context, lock *os.File) error
+}
+
+type checkedSend struct {
+	impossible
+
+	shown runtypes.ShownChange
 }
 
 func (e *RunError) Error() string {
@@ -190,12 +197,12 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		switch held := change.(type) {
 		case runtypes.Announcement:
 			checked.announcements = append(checked.announcements, held.Shown())
+		case runtypes.FailAfter:
+			checked.failures = append(checked.failures, held.Text)
 		case runtypes.WriteFileChange:
 			err = planWriteFile(ctx, checked.plan, held)
 		case runtypes.RunProgramChange:
-			send := sendRunProgram{held}
-			checked.sends = append(checked.sends, send)
-			err = send.check(ctx, r.lock)
+			err = checked.add(ctx, sendRunProgram{held})
 		}
 
 		if err != nil {
@@ -208,6 +215,15 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 	}
 
 	return checked, nil
+}
+
+func (c *checkedRun) add(ctx context.Context, send impossible) error {
+	shown, err := send.check(ctx, c.run.lock)
+	if shown != nil {
+		c.sends = append(c.sends, checkedSend{impossible: send, shown: *shown})
+	}
+
+	return err
 }
 
 func (r *run) Warning(context.Context) string {
@@ -244,11 +260,13 @@ func (c *checkedRun) Show() []runtypes.ShownChange {
 	shown = append(shown, c.plan.shown...)
 
 	for _, send := range c.sends {
-		shown = append(shown, send.show())
+		shown = append(shown, send.shown)
 	}
 
 	return shown
 }
+
+func (c *checkedRun) Failures() []string { return c.failures }
 
 func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 	if err := c.run.takeLock(ctx); err != nil {
@@ -284,13 +302,9 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 	return report, nil
 }
 
-func wordsOf(send impossible) string {
-	shown := send.show()
+func wordsOf(send checkedSend) string { return send.shown.Action + " " + send.shown.Target }
 
-	return shown.Action + " " + shown.Target
-}
-
-func sendAll(ctx context.Context, lock *os.File, sends []impossible) (failed string, cause error) {
+func sendAll(ctx context.Context, lock *os.File, sends []checkedSend) (failed string, cause error) {
 	causes, format, notStarted, isStopped := []any{}, "", "", false
 
 	for _, send := range sends {
