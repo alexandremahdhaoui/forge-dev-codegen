@@ -245,6 +245,9 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 	}
 
 	c.Secrets, c.Injection = secretsOf(keys), w.injectionOf(keys, true, imports)
+	if len(c.Secrets) > 0 {
+		imports[w.packageOf("internal/util/texts")] = true
+	}
 
 	for _, port := range planned.Ports {
 		c.Ports = append(c.Ports, w.mainPortOf(port, imports))

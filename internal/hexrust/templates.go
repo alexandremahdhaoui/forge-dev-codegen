@@ -114,7 +114,7 @@ fn main() {
         std::process::exit(1);
     }
 }
-{{ if not .Secrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ if not .Secrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ template "log_panics" . }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{ if .Drivers }}async {{ end }}fn run({{ if .Secrets }}secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<()> {
 {{- if .Traces }}
     {{ .Crate }}::types::logs::write_as(json_line);
@@ -132,9 +132,7 @@ fn main() {
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ .Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
-{{- if .Traces }}
     log_panics(secrets.clone());
-{{- end }}
 {{- end }}
 {{ template "health" . }}{{ template "ports" . }}{{ template "controllers" . }}
 {{- if .Drivers }}{{ template "serve" . }}{{ end }}
@@ -204,7 +202,11 @@ fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>)
 fn json_line(line: &{{ .Crate }}::types::logs::Line) -> String {
     {{ .Crate }}::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
 }
+{{ end }}
+{{- end -}}
 
+{{- define "log_panics" }}
+{{- if or .Traces .HidesSecrets }}
 fn log_panics({{ if .HidesSecrets }}secrets: {{ .Crate }}::controller::HiddenSecrets{{ end }}) {
     std::panic::set_hook(Box::new({{ if .HidesSecrets }}move {{ end }}|panic| {
         let trace = std::backtrace::Backtrace::capture();

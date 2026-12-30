@@ -113,3 +113,40 @@ func TestAStoppedProgramWaitsUntilTheProgramThatItStartedHasSaved(t *testing.T) 
 		})
 	}
 }
+
+func TestTheCrashOfACommandNamesItsPlaceAndHidesTheSecret(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, vault)
+	home := t.TempDir()
+
+	const password = "4711471147114711"
+
+	check := func(name string, code int, stderr string) {
+		if code != 2 || strings.Contains(stderr, password) || !strings.HasPrefix(stderr, "panic: the vault crashed with the password hidden\n\ngoroutine ") ||
+			!strings.Contains(stderr, "internal/controller/vaultcontroller/vault.go:") {
+			t.Errorf("%s ends with %d and prints\n%s\nwant 2, the place of the crash and the word hidden", name, code, stderr)
+		}
+	}
+
+	_, stderr, code := play(t, bin, home, "", "find", "crash", "--safe-plain-password="+password)
+	check("a command", code, stderr)
+
+	var complaints strings.Builder
+
+	command := exec.Command(bin, "--mcp")
+	command.Dir, command.Env, command.Stderr = home, []string{"HOME=" + home, "VAULT_SAFE_PLAIN_PASSWORD=" + password}, &complaints
+
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), &mcp.CommandTransport{Command: command}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "find", Arguments: map[string]any{"title": "crash"}}); err == nil {
+		t.Error("a tool that crashes gives an answer")
+	}
+
+	_ = session.Close()
+
+	check("a tool", command.ProcessState.ExitCode(), complaints.String())
+}

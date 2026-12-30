@@ -35,6 +35,10 @@ func (c *controller) Find(ctx context.Context, ports Ports, input vaulttypes.Sea
 		return vaulttypes.Found{}, fmt.Errorf("reading the password: %w", err)
 	}
 
+	if input.Title == "crash" {
+		panic("the vault crashed with the password " + password)
+	}
+
 	if input.Title == "closed" {
 		return vaulttypes.Found{}, vaulttypes.NewVaultIsClosed(password)
 	}

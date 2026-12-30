@@ -301,7 +301,7 @@ static PROGRAM: Program = Program {
 
     std::process::exit(code);
 }
-{{ if not .HidesSecrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ if not .HidesSecrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ template "log_panics" . }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?
@@ -336,9 +336,7 @@ fn build_{{ .Snake }}(arguments: &[String], is_for_an_agent: bool{{ template "se
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
-{{- if and .IsServe $plan.Traces }}
     log_panics(secrets.clone());
-{{- end }}
 {{- end }}
 {{ if .IsServe }}
 {{- template "health" $plan }}
