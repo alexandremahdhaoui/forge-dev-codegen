@@ -16,6 +16,7 @@ package configgen_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,10 +48,8 @@ func main() {
 	config, err := LoadDemoConfig(os.Args[1:])
 	if err != nil {
 		text := err.Error()
-		for _, named := range []error{ErrMissingRequired, ErrUnknownFlag} {
-			if errors.Is(err, named) {
-				text = strings.TrimSuffix(text, ": "+named.Error())
-			}
+		if errors.Is(err, ErrMissingRequired) {
+			text = strings.ReplaceAll(text, ": "+ErrMissingRequired.Error(), "")
 		}
 
 		fmt.Fprintln(os.Stderr, text)
@@ -222,15 +221,114 @@ func (r demoRun) checkAgainst(t *testing.T, rust answer, other answer) {
 func (r demoRun) sharedPartOf(t *testing.T, refusal string) string {
 	t.Helper()
 
-	line, _, _ := strings.Cut(refusal, "\n")
 	if r.library == "" {
-		return line
+		return refusal
 	}
 
-	shared, _, found := strings.Cut(line, r.library)
+	shared, _, found := strings.Cut(refusal, r.library)
 	if !found {
-		t.Errorf("the refusal misses %q\n%s", r.library, line)
+		t.Errorf("the refusal misses %q\n%s", r.library, refusal)
 	}
 
 	return shared
+}
+
+func TestEveryLoaderNamesEveryMistakeOfTheSettingsInOneMessage(t *testing.T) {
+	t.Parallel()
+
+	const (
+		apiKey  = "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"
+		names   = "resolving names: set it with --names, DEMO_NAMES or the config file"
+		places  = "resolving places when store is disk: set it with --places, DEMO_PLACES or the config file"
+		homeDir = "resolving homeDir: set it with --home-dir or DEMO_HOME"
+		output  = "reading output from --output: parsing output hidden: the values are yaml, json"
+		withKey = "--api-key=12345678"
+	)
+
+	spec := specOf(`
+apiKey:
+  type: string
+  x-secret: true
+configFile:
+  type: string
+  format: config-file
+  default: "{homeDir}/config.yaml"
+count:
+  type: integer
+  default: 1
+homeDir:
+  type: string
+  x-env: DEMO_HOME
+names:`+listOfTexts+`
+output:
+  type: string
+  enum:
+    - yaml
+    - json
+  default: yaml
+places:`+mapOfTexts+`
+  default: {}
+  x-required-when:
+    key: store
+    equals: disk
+store:
+  type: string
+  default: memory
+url:
+  type: string
+  default: "{apiKey}x"
+  x-secret: true
+`) + "      required:\n        - apiKey\n        - homeDir\n        - names\n"
+
+	commands := otherLoaders(t, spec, plainMains)
+	commands[configgen.LangRust] = []string{buildCrate(t, demoManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
+
+	for _, test := range []struct {
+		name     string
+		file     string
+		homeless bool
+		args     []string
+		lines    []string
+		ownWords bool
+	}{
+		{name: "one missing value", args: []string{"--names=a"}, lines: []string{apiKey}},
+		{name: "two missing values", lines: []string{apiKey, names}},
+		{name: "a missing value that a choice needs stands last", args: []string{"--store=disk"}, lines: []string{apiKey, names, places}},
+		{name: "a wrong choice beside missing values", args: []string{withKey, "--output=xml", "--store=disk"}, lines: []string{names, output, places}},
+		{name: "the file holds one of two missing values", file: "names:\n  - a\n", lines: []string{apiKey}},
+		{name: "a missing path of the file stands alone", homeless: true, lines: []string{homeDir}},
+		{name: "a mistake in the file stands alone", file: "nope: a\n", lines: []string{"unknown entry"}, ownWords: true},
+		{name: "an unknown flag stands alone", args: []string{"--nope=1"}, lines: []string{"unknown flag"}, ownWords: true},
+		{
+			name:     "a short secret and a wrong number stay hidden",
+			args:     []string{"--api-key=1234567", "--count=many"},
+			lines:    []string{"the secret is shorter than 8 characters", "parsing count hidden as int", names},
+			ownWords: true,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			home := "DEMO_HOME=" + directory
+
+			if test.homeless {
+				home = "NO_HOME="
+			}
+
+			if test.file != "" {
+				writeFiles(t, directory, map[string]string{"config.yaml": test.file})
+			}
+
+			for language, command := range commands {
+				answer := demoRun{args: test.args}.answerOf(t, strings.NewReplacer(), home, command...)
+				lines := strings.Split(strings.TrimSuffix(answer.stderr, "\n"), "\n")
+
+				same := slices.EqualFunc(lines, test.lines, func(line, want string) bool {
+					return line == want || test.ownWords && strings.Contains(line, want)
+				})
+				if !answer.failed || !same || strings.Contains(answer.stderr, "1234567") || strings.Contains(answer.stderr, "many") {
+					t.Errorf("%s prints\n%s\nthe lines are\n%s", language, answer.stderr, strings.Join(test.lines, "\n"))
+				}
+			}
+		})
+	}
 }

@@ -75,6 +75,7 @@ A UDP controller never sees a network address. The controller answers a type or 
 - `timeLimit` is required for the adapter `system` of a port of the kind `callTool`. A call ended after 25 seconds before, so `timeLimit: 25s` keeps the old behavior. The new setting has a flag, such as `--other-desk-system-time-limit`.
 - A function of a port of the kind `callTool` takes one struct in Rust and no longer one argument for each value. For example, `lint(&path, None)` becomes `lint(LintInput { path, text: None })`, and the struct stands in the module of the port. The number of values of a tool has no effect on `clippy` any more.
 - A client accepts the optional key `maxConcurrentCalls` in its `adapterPolicy`. Without the key, a client makes every call at once, as before. A handwritten test that builds the configuration of a Rust client adds the line `max_concurrent_calls: None`.
+- A program names all missing and all wrong settings in one message, with one line for each setting. `ConfigError` of Rust has the new variant `Several` for more than one mistake. The guide of `configgen-gen` describes the mistakes that stop the program alone.
 - A second YAML document after `---` in one file is refused.
 - The generator adds the setting `homeDir` when a default names `{homeDir}`, and refuses a line in `settings` that repeats this setting.
 - The generated main needs the crate `anyhow`. A program with a driver or with a command that uses a port needs the crate `tokio` too. The generator refuses a `Cargo.toml` without these crates and names the missing crate.

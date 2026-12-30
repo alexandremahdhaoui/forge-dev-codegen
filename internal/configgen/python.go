@@ -110,6 +110,10 @@ from __future__ import annotations
 import json
 import os
 import re
+{{- if .Binary.Config}}
+from collections.abc import Iterator
+from contextlib import contextmanager
+{{- end}}
 from dataclasses import dataclass
 {{- if and .File .Choices}}
 from typing import Any, Literal
@@ -141,6 +145,20 @@ class MissingRequiredError(ConfigError):
 
 class UnknownFlagError(ConfigError):
     """Raised when argv holds a flag the spec does not declare."""
+{{- if .Binary.Config}}
+
+
+@contextmanager
+def _gather(refused: list[ConfigError]) -> Iterator[None]:
+    try:
+        yield
+    except ConfigError as error:
+        refused.append(error)
+
+
+def _together(refused: list[ConfigError]) -> ConfigError:
+    return refused[0] if len(refused) == 1 else ConfigError("\n".join(map(str, refused)))
+{{- end}}
 
 
 _DURATION = re.compile(r"^(\d+(?:\.\d+)?)(ns|us|ms|s|m|h)$")
@@ -472,99 +490,118 @@ class {{pascal .Name}}Config:
 {{- end}}{{end}}
         })
 
-        values: dict[str, object] = {}
+        values: dict[str, object] = {
+{{- range .Config}}
+            {{quote .Name}}: "",
+{{- end}}
+        }
+{{- if .Config}}
+        refused: list[ConfigError] = []
+{{- end}}
 {{range .Resolved}}
+        with _gather(refused):
 {{- if .HoldsRecords}}
-        records = file.get({{quote (entry .)}})
-        if records is None:
+            records = file.get({{quote (entry .)}})
+            if records is None:
 {{- if .Required}}
 {{- template "missing" .}}
 {{- else}}
-            records = []
+                records = []
 {{- end}}
-        values[{{quote .Name}}] = records
+            values[{{quote .Name}}] = records
 {{else if .Repeats}}
-        {{if eq .Type "list"}}texts{{else}}entries{{end}} = _read_entries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
+            {{if eq .Type "list"}}texts{{else}}entries{{end}} = _read_entries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
 {{- if eq .Type "map"}}
-        names = None if entries is None else _parse_map(_place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries)
+            names = None if entries is None else _parse_map(_place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries)
 {{- end}}
 {{- $held := "texts"}}{{if eq .Type "map"}}{{$held = "names"}}{{end}}
 {{- if .InFile}}
-        if {{$held}} is None:
-            {{$held}} = file.get({{quote (entry .)}})
+            if {{$held}} is None:
+                {{$held}} = file.get({{quote (entry .)}})
 {{- end}}
-        if {{$held}} is None:
+            if {{$held}} is None:
 {{- template "missing" .}}
 {{- if not .Required}}
-            {{$held}} = {{default .}}
+                {{$held}} = {{default .}}
 {{- end}}
-        values[{{quote .Name}}] = {{$held}}
+            values[{{quote .Name}}] = {{$held}}
 {{else}}
-        raw = None
+            raw = None
 {{- if .Flag}}
-        if {{quote .Flag}} in flags:
-            raw = flags[{{quote .Flag}}]{{if $.Repeats}}[-1]{{end}}
+            if {{quote .Flag}} in flags:
+                raw = flags[{{quote .Flag}}]{{if $.Repeats}}[-1]{{end}}
 {{- end}}
 {{- if .Env}}
-        if raw is None:
-            raw = os.environ.get({{quote .Env}})
+            if raw is None:
+                raw = os.environ.get({{quote .Env}})
 {{- end}}
 {{- if .RefusesNothing}}
-        if raw == "":
-            raise ConfigError("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) + ": the value is empty")
+            if raw == "":
+                raise ConfigError("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) + ": the value is empty")
 {{- end}}
 {{- if .InFile}}
-        if raw is None:
-            raw = file.get({{quote (entry .)}})
+            if raw is None:
+                raw = file.get({{quote (entry .)}})
 {{- end}}
 {{- if and .Secret .RequiredWhen}}
-        if raw == "" and {{holds .}}:
-            raise ConfigError({{quote (printf "resolving %s: the secret is empty" .Waits)}})
+            if raw == "" and {{holds .}}:
+                raise ConfigError({{quote (printf "resolving %s: the secret is empty" .Waits)}})
 {{- end}}
 {{- if .ConfigFile}}
-        named = raw is not None
+            named = raw is not None
 {{- if .Hidden}}
-        place = "from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) if named else {{quote .Default}}
+            place = "from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) if named else {{quote .Default}}
 {{- end}}
 {{- end}}
-        if raw is None:
+{{- if and .Secret .References}}
+            given = raw is not None
+{{- end}}
+            if raw is None:
 {{- template "missing" .}}
 {{- if not .Required}}
-            raw = {{default .}}
+                raw = {{default .}}
 {{- end}}
 {{- if and .Secret .Required}}
-        if raw == "":
-            raise ConfigError("resolving {{.Name}}: the secret is empty")
+            if raw == "":
+                raise ConfigError("resolving {{.Name}}: the secret is empty")
 {{- end}}
 {{- if .Secret}}
-        if 0 < len(raw) < {{.Shortest}}:
-            raise ConfigError("resolving {{.Name}}: {{.TooShort}}")
+            if {{if .References}}(given or not refused) and {{end}}0 < len(raw) < {{.Shortest}}:
+                raise ConfigError("resolving {{.Name}}: {{.TooShort}}")
 {{- end}}
 {{- if eq .Type "enum"}}
-        values[{{quote .Name}}] = _parse_choice("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}),{{quote .Name}}, raw, ({{range .Values}}{{quote .}}, {{end}}))
+            values[{{quote .Name}}] = _parse_choice("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, raw, ({{range .Values}}{{quote .}}, {{end}}))
 {{- else if and .Hidden (ne .Type "string")}}
-        try:
-            values[{{quote .Name}}] = {{if eq .Type "duration"}}_parse_duration_ms{{else if eq .Type "bool"}}_parse_bool{{else}}int{{end}}(raw)
-        except (ConfigError, ValueError):
-            raise ConfigError("parsing {{.Name}} hidden as {{.Type}}") from None
+            try:
+                values[{{quote .Name}}] = {{if eq .Type "duration"}}_parse_duration_ms{{else if eq .Type "bool"}}_parse_bool{{else}}int{{end}}(raw)
+            except (ConfigError, ValueError):
+                raise ConfigError("parsing {{.Name}} hidden as {{.Type}}") from None
 {{- else if eq (pytype .Type) "int"}}
 {{- if eq (printf "%s" .Type) "duration"}}
-        values[{{quote .Name}}] = _parse_duration_ms(raw)
+            values[{{quote .Name}}] = _parse_duration_ms(raw)
 {{- else}}
-        try:
-            values[{{quote .Name}}] = int(raw)
-        except ValueError:
-            raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from None
+            try:
+                values[{{quote .Name}}] = int(raw)
+            except ValueError:
+                raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from None
 {{- end}}
 {{- else if eq (pytype .Type) "bool"}}
-        values[{{quote .Name}}] = _parse_bool(raw)
+            values[{{quote .Name}}] = _parse_bool(raw)
 {{- else}}
-        values[{{quote .Name}}] = raw
+            values[{{quote .Name}}] = raw
 {{- end}}
 {{- if .ConfigFile}}
+
+        if refused:
+            raise _together(refused)
+
         {{if $.InFile}}file = {{end}}_read_file(raw, named{{if .Hidden}}, place{{end}})
 {{- end}}
 {{end}}{{end}}
+{{- if .Config}}
+        if refused:
+            raise _together(refused)
+{{end}}
         return cls(
 {{- range .Config}}
             {{snake .Name}}=values[{{quote .Name}}],  # type: ignore[arg-type]
@@ -588,9 +625,9 @@ class {{pascal .Name}}Config:
 {{end}}
 {{- define "missing"}}
 {{- if .Required}}
-            raise MissingRequiredError("resolving {{.Name}}")
+                raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}})
 {{- else if .RequiredWhen}}
-            if {{holds .}}:
-                raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}})
+                if {{holds .}}:
+                    raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}})
 {{- end}}
 {{- end}}`))

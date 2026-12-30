@@ -74,16 +74,32 @@ merges two sources. The loader refuses a required key with no value and a
 flag that the Spec schema does not declare. The Rust loader names the key and
 its source in every refusal, and refuses a variable that is not valid UTF-8.
 
+Every loader names all missing values and all wrong values of the flags and the
+variables in one message. Each mistake has its own line:
+
 ```
-reading timeout from --timeout: parsing duration "5"
 resolving token: set it with --token, DEMO_TOKEN or the config file
+reading timeout from --timeout: parsing duration "5"
 ```
 
+Three mistakes stop the loader alone:
+
+- An unknown flag stops the loader before it reads a value, because the flag can
+  be the misspelled name of a missing value.
+- A mistake in the config file stops the loader, because the file can hold the
+  missing values.
+- A missing or wrong value for the path of the config file stops the loader
+  before the other values, because the file can hold them.
+
+A failed load gives one error. The type of the error is the type of the mistake
+when there is only one mistake. Several mistakes give `ConfigError::Several` in
+Rust and a plain `ConfigError` in Python and TypeScript. The Go error fulfills
+`errors.Is(err, ErrMissingRequired)` when at least one value is missing.
+
 The loaders of Go, Python and TypeScript name the flag or the variable in
-every refusal of a list, a map, an enum, an empty text with `minLength: 1` and
-a key that waits on a choice. Their refusal of a wrong number, boolean or
-duration, of a secret and of a missing required key does not name the flag or
-the variable.
+every refusal of a missing value, a list, a map, an enum and an empty text with
+`minLength: 1`. Their refusal of a wrong number, boolean or duration and of an
+empty or short secret does not name the flag or the variable.
 
 ## Lists and maps
 

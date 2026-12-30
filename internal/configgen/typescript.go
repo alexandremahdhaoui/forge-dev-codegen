@@ -62,7 +62,7 @@ func tsDefault(k Key) string {
 
 	for _, part := range k.DefaultParts() {
 		if part.Key != "" {
-			parts = append(parts, "raw"+rustname.Pascal(part.Key))
+			parts = append(parts, "(value"+rustname.Pascal(part.Key)+` ?? "")`)
 
 			continue
 		}
@@ -84,7 +84,7 @@ var tsFuncs = template.FuncMap{
 	"names":   fileNames,
 	"default": tsDefault,
 	"holds": func(k Key) string {
-		return "raw" + rustname.Pascal(k.RequiredWhen.Key) + " === " + Quote(k.RequiredWhen.Equals)
+		return "value" + rustname.Pascal(k.RequiredWhen.Key) + " === " + Quote(k.RequiredWhen.Equals)
 	},
 	"fieldtype": func(k Key) string {
 		switch k.Type {
@@ -150,6 +150,25 @@ export class ConfigError extends Error {
 }
 export class MissingRequiredError extends ConfigError {}
 export class UnknownFlagError extends ConfigError {}
+{{- if .Binary.Config}}
+
+function gather<T>(refused: ConfigError[], read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    refused.push(error);
+
+    return undefined;
+  }
+}
+
+function together(refused: readonly ConfigError[]): ConfigError {
+  const [first, ...rest] = refused;
+
+  return first !== undefined && rest.length === 0 ? first : new ConfigError(refused.map((error) => error.message).join("\n"));
+}
+{{- end}}
 
 const UNIT_MS: Record<string, number> = {
   ns: 1e-6,
@@ -310,88 +329,107 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
     {{quote .Flag}}: {{if eq (tstype .Type) "boolean"}}true{{else}}false{{end}},
 {{- end}}{{end}}
   });
-
+{{- if .Config}}
+  const refused: ConfigError[] = [];
+{{- end}}
 {{range .Resolved}}
+  const {{if .ConfigFile}}found{{else}}value{{end}}{{pascal .Name}} = gather(refused, () => {
 {{- if .HoldsRecords}}
-  let raw{{pascal .Name}} = file.{{camel .Name}}Entries;
+    let raw = file.{{camel .Name}}Entries;
 {{- else if .Repeats}}
 {{- if eq .Type "list"}}
-  let raw{{pascal .Name}} = readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags);
+    let raw = readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags);
 {{- else}}
-  const entries{{pascal .Name}} = readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags);
-  let raw{{pascal .Name}} = entries{{pascal .Name}} && parseMap(placeOf(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries{{pascal .Name}});
+    const entries = readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags);
+    let raw = entries && parseMap(placeOf(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries);
 {{- end}}
 {{- if .InFile}}
-  raw{{pascal .Name}} ??= file.{{.Type}}s.get({{quote (entry .)}});
+    raw ??= file.{{.Type}}s.get({{quote (entry .)}});
 {{- end}}
 {{- else}}
-  let raw{{pascal .Name}}: string | undefined = undefined;
+    let raw: string | undefined = undefined;
 {{- if .Flag}}
-  if (Object.hasOwn(flags, {{quote .Flag}})) raw{{pascal .Name}} = flags[{{quote .Flag}}]{{if $.Repeats}}?.at(-1){{end}};
+    if (Object.hasOwn(flags, {{quote .Flag}})) raw = flags[{{quote .Flag}}]{{if $.Repeats}}?.at(-1){{end}};
 {{- end}}
 {{- if .Env}}
-  if (raw{{pascal .Name}} === undefined) raw{{pascal .Name}} = process.env[{{quote .Env}}];
+    if (raw === undefined) raw = process.env[{{quote .Env}}];
 {{- end}}
 {{- if .RefusesNothing}}
-  if (raw{{pascal .Name}} === "") {
-    throw new ConfigError(` + "`reading {{.Name}} from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}: the value is empty`" + `);
-  }
-{{- end}}
-{{- if .InFile}}
-  if (raw{{pascal .Name}} === undefined) raw{{pascal .Name}} = file.texts.get({{quote (entry .)}});
-{{- end}}
-{{- if and .Secret .RequiredWhen}}
-  if (raw{{pascal .Name}} === "" && {{holds .}}) {
-    throw new ConfigError({{quote (printf "resolving %s: the secret is empty" .Waits)}});
-  }
-{{- end}}
-{{- if .ConfigFile}}
-  const named = raw{{pascal .Name}} !== undefined;
-{{- end}}
-{{- end}}
-  if (raw{{pascal .Name}} === undefined) {
-{{- if .Required}}
-    throw new MissingRequiredError("resolving {{.Name}}");
-{{- else}}
-{{- if .RequiredWhen}}
-    if ({{holds .}}) {
-      throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
+    if (raw === "") {
+      throw new ConfigError(` + "`reading {{.Name}} from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}: the value is empty`" + `);
     }
 {{- end}}
-    raw{{pascal .Name}} = {{if .HoldsRecords}}[]{{else}}{{default .}}{{end}};
+{{- if .InFile}}
+    if (raw === undefined) raw = file.texts.get({{quote (entry .)}});
 {{- end}}
-  }
-{{- if eq .Type "enum"}}
-  const choice{{pascal .Name}} = parseChoice(
-    ` + "`reading {{.Name}} from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}`" + `, {{quote .Name}}, raw{{pascal .Name}}, [{{quoted .Values ", "}}] as const,
-  );
-  raw{{pascal .Name}} = choice{{pascal .Name}};
+{{- if and .Secret .RequiredWhen}}
+    if (raw === "" && {{holds .}}) {
+      throw new ConfigError({{quote (printf "resolving %s: the secret is empty" .Waits)}});
+    }
 {{- end}}
 {{- if .ConfigFile}}
-{{- if .Hidden}}
-  const place = named ? ` + "`from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}`" + ` : {{quote .Default}};
+    const named = raw !== undefined;
 {{- end}}
-  {{if $.InFile}}const file = {{end}}readConfigFile(raw{{pascal .Name}}, named{{if .Hidden}}, place{{end}});
+{{- if and .Secret .References}}
+    const given = raw !== undefined;
 {{- end}}
+{{- end}}
+    if (raw === undefined) {
+{{- if .Required}}
+      throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}});
+{{- else}}
+{{- if .RequiredWhen}}
+      if ({{holds .}}) {
+        throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
+      }
+{{- end}}
+      raw = {{if .HoldsRecords}}[]{{else}}{{default .}}{{end}};
+{{- end}}
+    }
 {{- if and .Secret .Required}}
-  if (raw{{pascal .Name}} === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
+    if (raw === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
 {{- end}}
 {{- if .Secret}}
-  if (raw{{pascal .Name}} !== "" && [...raw{{pascal .Name}}].length < {{.Shortest}}) {
-    throw new ConfigError("resolving {{.Name}}: {{.TooShort}}");
-  }
+    if ({{if .References}}(given || refused.length === 0) && {{end}}raw !== "" && [...raw].length < {{.Shortest}}) {
+      throw new ConfigError("resolving {{.Name}}: {{.TooShort}}");
+    }
 {{- end}}
-{{- end}}
+{{if .ConfigFile}}
+{{- if .Hidden}}
+    const place = named ? ` + "`from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}`" + ` : {{quote .Default}};
+{{end}}
+    return { path: raw, named{{if .Hidden}}, place{{end}} };
+{{- else if eq .Type "enum"}}
+    return parseChoice(
+      ` + "`reading {{.Name}} from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}`" + `, {{quote .Name}}, raw, [{{quoted .Values ", "}}] as const,
+    );
+{{- else if and .Hidden (ne .Type "string") (not .Repeats) (not .HoldsRecords)}}
+    const text = raw;
 
+    return parseHidden({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}});
+{{- else}}
+    return {{template "parse" .}};
+{{- end}}
+  });
+{{- if .ConfigFile}}
+  if (found{{pascal .Name}} === undefined || refused.length > 0) throw together(refused);
+
+  {{if $.InFile}}const file = {{end}}readConfigFile(found{{pascal .Name}}.path, found{{pascal .Name}}.named{{if .Hidden}}, found{{pascal .Name}}.place{{end}});
+  const value{{pascal .Name}} = found{{pascal .Name}}.path;
+{{- end}}
+{{end}}
+{{- if .Config}}
+  if (
+{{- range $i, $key := .Config}}{{if $i}} ||{{end}}
+    value{{pascal .Name}} === undefined
+{{- end}}
+  ) {
+    throw together(refused);
+  }
+{{end}}
   {{if $.Secrets}}const config: {{pascal .Name}}Config ={{else}}return{{end}} {
 {{- range .Config}}
-{{- if eq .Type "enum"}}
-    {{camel .Name}}: choice{{pascal .Name}},
-{{- else if and .Hidden (ne .Type "string") (not .Repeats)}}
-    {{camel .Name}}: parseHidden({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}),
-{{- else}}
-    {{camel .Name}}: {{template "parse" .}},
-{{- end}}
+    {{camel .Name}}: value{{pascal .Name}},
 {{- end}}
   };
 {{- if $.Secrets}}
@@ -429,10 +467,10 @@ export function {{camel .Name}}ConfigJson(c: {{pascal .Name}}Config): string {
 }
 {{end}}
 {{- define "parse"}}
-{{- if eq (printf "%s" .Type) "duration"}}parseDurationMs(raw{{pascal .Name}})
-{{- else if eq (tstype .Type) "number"}}parseInt10({{quote .Name}}, raw{{pascal .Name}})
-{{- else if eq (tstype .Type) "boolean"}}parseBool(raw{{pascal .Name}})
-{{- else}}raw{{pascal .Name}}
+{{- if eq (printf "%s" .Type) "duration"}}parseDurationMs({{if .Hidden}}text{{else}}raw{{end}})
+{{- else if eq (tstype .Type) "number"}}parseInt10({{quote .Name}}, {{if .Hidden}}text{{else}}raw{{end}})
+{{- else if eq (tstype .Type) "boolean"}}parseBool({{if .Hidden}}text{{else}}raw{{end}})
+{{- else}}raw
 {{- end}}
 {{- end}}
 {{- define "file"}}
