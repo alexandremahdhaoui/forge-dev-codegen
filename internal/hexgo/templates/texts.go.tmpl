@@ -73,6 +73,18 @@ func Printable(text string) string {
 	return printable.String()
 }
 
+func StartOf(text string, most int, sizeOf func(rune) int) (string, bool) {
+	size := 0
+
+	for at, letter := range text {
+		if size += sizeOf(letter); size > most {
+			return text[:at], true
+		}
+	}
+
+	return text, false
+}
+
 type Secrets []string
 
 func NewSecrets(values ...string) Secrets {

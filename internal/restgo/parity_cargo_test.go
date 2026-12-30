@@ -344,6 +344,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })
 	t.Run("the end of a stream", func(t *testing.T) { checkTheEndOfAStream(t, inGo, inRust) })
+	t.Run("the log line of a crash", func(t *testing.T) { checkTheLogLineOfACrash(t, inGo, inRust) })
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the log of missing headers", func(t *testing.T) { checkTheLineOfMissingHeaders(t, inGo) })
 	t.Run("the log of drops", func(t *testing.T) { checkTheLinesOfDrops(t, inGo, inRust) })
@@ -360,10 +361,12 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 	t.Run("concurrent calls of a client", func(t *testing.T) { bothLanguagesLimitTheConcurrentCalls(t, inGo, inRust) })
 	t.Run("a wrong limit of concurrent calls", func(t *testing.T) { aWrongLimitOfConcurrentCallsIsFound(t, inGo, inRust) })
+	t.Run("the longest log line", func(t *testing.T) { compareTheLongestLine(t, inGo, inRust) })
+	t.Run("the severity of each event", checkThatEachEventWasSeen)
 }
 
 func (p *program) printed(t *testing.T) string {
 	t.Helper()
 
-	return programtest.BodiesOf(t, string(must(os.ReadFile(p.stderr))))
+	return p.bodiesOf(t, string(must(os.ReadFile(p.stderr))))
 }

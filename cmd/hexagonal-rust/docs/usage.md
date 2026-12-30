@@ -1569,8 +1569,21 @@ These lines stay plain text:
 
 - the answer to a wrong flag or a wrong command, because the program has not started a
   server yet
-- the crash of a goroutine in Go, because the Go runtime prints the text and ends the
-  program
+- the crash of a goroutine in Go that your own code started, because the Go runtime
+  prints the text and ends the program
+
+A crash while a server answers a request gives one line with `ERROR`, the ids of the
+request and the text of the crash, in Rust and in Go. The program keeps running.
+
+A line has at most 16384 bytes, because the container programs of Kubernetes split a
+longer line into parts. A longer `body` ends with a mark that names the original length:
+
+```text
+calling the login server: ... cut, the whole text has 2097152 bytes
+```
+
+The line of a crash holds the text of the crash first and the list of the called functions
+after it, so the end of a long list can be missing.
 
 An adapter that you write yourself uses the same functions. In Rust, the module
 `types::logs` forms the line and the adapter prints the line:
@@ -1612,6 +1625,7 @@ line goes to stderr.
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
+| 16384 bytes | log line of a server | a longer `body` is cut. The cut `body` has at most 15360 bytes in JSON, so 1024 bytes stay free for the other keys and the mark | the line itself, because its end names the original length |
 | 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
 | 8192 bytes | health checks in Rust | a longer request gets no answer | one line |

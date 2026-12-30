@@ -14,14 +14,21 @@ import (
 	"slices"
 {{- end }}
 	"sync/atomic"
-{{- with .RequestIDs }}
+{{- if .RequestIDs }}
 	"time"
-
+{{- end }}
+	"unicode/utf8"
+{{ with .RequestIDs }}
 	{{ quote . }}
 {{- end }}
+	{{ quote .Texts }}
 )
 
-const timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
+const (
+	timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
+	longestLine          = 16_384
+	longestBody          = longestLine - 1_024
+)
 
 var asJSON atomic.Pointer[slog.Logger]
 
@@ -31,7 +38,7 @@ func WriteJSON(service, version string) {
 
 	asJSON.Store(logger)
 	slog.SetDefault(logger)
-	slog.SetLogLoggerLevel(slog.LevelWarn)
+	slog.SetLogLoggerLevel(slog.LevelError)
 }
 
 func Infof(ctx context.Context, format string, values ...any) {
@@ -115,8 +122,32 @@ func named(groups []string, a slog.Attr) slog.Attr {
 	case slog.LevelKey:
 		a.Key = "severityText"
 	case slog.MessageKey:
-		a.Key = "body"
+		return slog.String("body", shortened(a.Value.String()))
 	}
 
 	return a
+}
+
+func shortened(body string) string {
+	start, isCut := texts.StartOf(body, longestBody, sizeInJSON)
+	if !isCut {
+		return body
+	}
+
+	return fmt.Sprintf("%s... cut, the whole text has %d bytes", start, len(body))
+}
+
+func sizeInJSON(letter rune) int {
+	switch letter {
+	case '"', '\\', '\n', '\r', '\t':
+		return 2
+	case '\u007F', '\u2028', '\u2029', utf8.RuneError:
+		return 6
+	}
+
+	if letter < ' ' {
+		return 6
+	}
+
+	return utf8.RuneLen(letter)
 }

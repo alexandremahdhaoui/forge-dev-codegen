@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use players::adapter::injection::Injection;
+use players::adapter::log_lines::json_of;
 use players::adapter::notes_client::{NotesRestClient, NotesRestClientConfig};
 use players::adapter::notes_client_injected::NotesClientInjected;
 use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
@@ -14,6 +15,7 @@ use players::port::places_client::PlacesClient;
 use players::port::token_source::{TokenSource, TokenSourceError};
 use players::types::event_stream::{Events, NoEvent};
 use players::types::injection;
+use players::types::logs;
 use players::types::notes_messages::{
     DropNoteRequest, FindNoteRequest, ListNotesRequest, Note, RefuseRequest, WatchNotesRequest, WriteNoteRequest,
 };
@@ -134,6 +136,10 @@ fn play(notes: &dyn NotesClient, places: &dyn PlacesClient, operation: &str, inp
             print(places.get_place(GetPlaceRequest { name: text(0) }).map(|found| place(&found) + ", " + &events(&stream, place)));
         }
         "watchPlaces" => print(places.watch_places(WatchPlacesRequest {}).map(|stream| events(&stream, place))),
+        "log" => {
+            logs::write_as(|line| json_of("probe", "0.1.0", line));
+            eprintln!("{}", logs::error(format_args!("{}", text(0).repeat(text(1).parse().unwrap()))));
+        }
         other => panic!("no operation has the name {other}"),
     }
 }

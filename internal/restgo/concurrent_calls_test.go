@@ -192,7 +192,7 @@ func bothLanguagesLimitTheConcurrentCalls(t *testing.T, inGo, inRust *program) {
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			const want = "reading the parameter places_client_max_concurrent_calls: the number is not from 1 to 4294967295\n"
-			if printed, err := command.CombinedOutput(); err == nil || programtest.BodiesOf(t, string(printed)) != want {
+			if printed, err := command.CombinedOutput(); err == nil || p.bodiesOf(t, string(printed)) != want {
 				t.Errorf("%s with %s concurrent calls ends with %v and prints %q, want %q", p.language, number, err, printed, want)
 			}
 		}

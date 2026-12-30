@@ -46,6 +46,8 @@ func (c *controller) Refuse(_ context.Context, _ Ports, input playerstypes.Refus
 		return playerstypes.NewReasonsAreTooMany()
 	case "other":
 		return playerstypes.NewNoteIsOfAnother()
+	case "crash":
+		panic("the first line\nthe second line")
 	default:
 		return playerstypes.NewReasonIsMissing()
 	}
