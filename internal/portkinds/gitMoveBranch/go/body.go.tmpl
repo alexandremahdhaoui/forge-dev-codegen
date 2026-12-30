@@ -59,6 +59,17 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 		return err
 	}
 
+	clone, err := g.text(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+
+	if earlier, isMoved := p.moved[clone]; isMoved {
+		return fmt.Errorf("%s and %s are the same clone, and a run moves a branch only once", texts.Quoted(earlier), texts.Quoted(change.Request.Path))
+	}
+
+	p.moved[clone] = change.Request.Path
+
 	name, err := g.checkedOutBranch(ctx)
 	if err != nil {
 		return err

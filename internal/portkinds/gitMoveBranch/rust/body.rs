@@ -40,6 +40,7 @@ impl Restore for GitMoveBranchChange {
         let repository = quoted_path(&path);
         git.refuse_a_part_of_a_repository()?;
         git.refuse_an_open_merge()?;
+        plan.refuse_a_second_move(git.text(&["rev-parse", "--absolute-git-dir"])?, &self.request.path)?;
         let name = git.checked_out_branch()?;
         let reference = git.branch(&name)?;
         let old = git.commit("HEAD")?;

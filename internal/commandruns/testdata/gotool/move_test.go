@@ -286,6 +286,45 @@ func TestATextThatTheLogCannotKeepIsRefusedBeforeAnyChange(t *testing.T) {
 	}
 }
 
+func TestOneCloneWithTwoPathsIsRefusedAndTwoWorktreesOfOneCloneMoveTogether(t *testing.T) {
+	r := newRepository(t)
+	directory := filepath.Dir(r.path)
+	before := r.everything()
+
+	if err := os.Symlink(r.path, filepath.Join(directory, "second")); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(second string) error {
+		changes := runtypes.NewSampleChanges(runtypes.SampleSettings{DataDir: directory, Git: "git"})
+		for _, path := range []string{"repository", second} {
+			changes.GitMoveBranchInDataDir(runtypes.GitMoveBranch{Path: path, From: "HEAD", To: "next", Message: "move"})
+		}
+
+		run := runadapter.New(r.state)
+		defer run.Release()
+
+		_, err := run.Check(t.Context(), changes.List())
+
+		return err
+	}
+
+	const want = "refusing the changes: repository and second are the same clone, and a run moves a branch only once"
+	if err := check("second"); err == nil || err.Error() != want {
+		t.Errorf("one clone with two paths gives %v, want %s", err, want)
+	}
+
+	if after := r.everything(); !maps.Equal(before, after) {
+		t.Errorf("the refused run changed the repository: %q", after)
+	}
+
+	r.git("worktree", "add", "--quiet", "-b", "third", filepath.Join(directory, "third"))
+
+	if err := check("third"); err != nil {
+		t.Errorf("two worktrees of one clone give %v", err)
+	}
+}
+
 func TestACommitThatAPersonMakesAfterAKillIsNeverRemoved(t *testing.T) {
 	_, _, steps, commit := movedRepository(t)
 
