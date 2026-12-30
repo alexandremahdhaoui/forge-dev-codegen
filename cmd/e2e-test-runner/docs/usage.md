@@ -127,10 +127,14 @@ case. No other case can name a story in `after`.
 
 A step with `run` fails when a file changes and the case does not list the file.
 A step with `program` prepares files for the next step, so the runner compares
-only the files that this step lists.
+only the files that this step lists. Start the program under test with `run` and
+never with `program`, because `program` does not report an unlisted change.
 
 The runner never compares the content of a directory `.git`, because git chooses
-the names and the texts of these files. A step with git checks a repository:
+the names and the texts of these files. A step with `run` still fails when a
+directory `.git` disappears. A case that expects the end of a repository lists the
+path of `.git` below `expect.files` without a value. A step with git checks a
+repository:
 
 ```yaml
 sync_pushes_a_commit:

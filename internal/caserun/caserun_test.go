@@ -215,8 +215,16 @@ echo '{"version":1,"files":[{"place":{"root":"'$HOME'","name":"a"},"checksum":"0
 				step(tool, commits, ""),
 				step(tool, writesA, listsA),
 				step(tool, commits+"; rm note", "          memoDir/set/note:\n"),
-				step(tool, "rm -r $MEMO_MEMO_DIR", ""),
+				step(tool, "rm -r $MEMO_MEMO_DIR", "          memoDir/set/.git:\n"),
 			}, "",
+		},
+		"the tool removes a repository that the case does not list": {
+			[]string{step(tool, creates, ""), step(tool, "rm -r $MEMO_MEMO_DIR", "")},
+			"memoDir/set/.git is gone, and expect.files does not list it",
+		},
+		"a listed repository that the tool leaves alone": {
+			[]string{step(tool, creates, ""), step(tool, "true", "          memoDir/set/.git:\n")},
+			"memoDir/set/.git is still there, the case expects that it is gone",
 		},
 		"the tool writes beside the directory of git": {
 			[]string{step(tool, creates+"; echo a > note", "")},

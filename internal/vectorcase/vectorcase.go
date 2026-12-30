@@ -550,8 +550,8 @@ func textOf(held any) (*string, error) {
 }
 
 func checkExpectedPath(path string, tool commands.Declaration) error {
-	if slices.Contains(strings.Split(path, "/"), DirectoryOfGit) {
-		return fmt.Errorf("the runner never compares a directory %s, check it with a step that starts git", DirectoryOfGit)
+	if strings.Contains(path, "/"+DirectoryOfGit+"/") {
+		return fmt.Errorf("the runner never compares the content of a directory %s, check it with a step that starts git", DirectoryOfGit)
 	}
 
 	return checkPath(path, tool)

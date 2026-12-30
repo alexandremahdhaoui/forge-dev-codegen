@@ -157,7 +157,7 @@ func (p player) compareFile(r run, path string, before, after snapshot) []string
 		return p.compareContent(r, r.Changed[at], p.ModeOfANewFile, was, is)
 	case hasMode:
 		return compareMode(path, mode, was, is)
-	case is == nil && was.kind == aRepository, is != nil && is.kind == aRepository:
+	case is != nil && is.kind == aRepository:
 		return nil
 	default:
 		return compareUnlisted(r, path, was, is, before.holdsARepositoryBelow(path) || after.holdsARepositoryBelow(path))
