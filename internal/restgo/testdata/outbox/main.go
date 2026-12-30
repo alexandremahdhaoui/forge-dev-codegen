@@ -28,7 +28,7 @@ func printEvents(path string) error {
 		return fmt.Errorf("opening %q: %w", path, err)
 	}
 
-	rows, err := database.Query("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY rowid")
+	rows, err := database.Query("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY position")
 	if err != nil {
 		return fmt.Errorf("reading the outbox: %w", err)
 	}

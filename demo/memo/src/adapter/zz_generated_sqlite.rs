@@ -42,7 +42,7 @@ pub struct Domain {
 pub const DOMAIN_MEMOS: Domain = Domain {
     tables: &["memo", "outbox", ],
     schema: r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"#,
+CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"#,
     flag_that_creates_the_tables: "--memos-storage-sqlite-create-missing-tables",
 };
 

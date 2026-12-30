@@ -77,7 +77,7 @@ func textsOf(t *testing.T, path, query string) string {
 func tablesOf(t *testing.T, path string) string {
 	t.Helper()
 
-	return textsOf(t, path, "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+	return textsOf(t, path, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'sqlite_sequence' ORDER BY name")
 }
 
 func bytesOf(t *testing.T, path string) map[string]string {

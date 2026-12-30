@@ -22,7 +22,7 @@ import (
 
 const (
 	outboxTableName = "outbox"
-	outboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (id TEXT PRIMARY KEY, event TEXT NOT NULL);"
+	outboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"
 
 	randomUUID = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
 	timeInUTC  = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"

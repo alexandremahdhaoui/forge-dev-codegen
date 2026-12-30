@@ -34,7 +34,7 @@ pathEnv:
 
 Each file holds one table for each store,
 `"<snake>"("<key>" TEXT PRIMARY KEY, body TEXT NOT NULL)`, and the table
-`outbox(id TEXT PRIMARY KEY, event TEXT NOT NULL)`. `<key>` is the field
+`outbox` with the columns `position`, `id` and `event`. `<key>` is the field
 that `key` of the store names. Every identifier is quoted, so a key
 named after a SQL keyword or spelled in camelCase gives a valid table.
 A row of `seed` adds no event to `outbox`, because no program changed it.

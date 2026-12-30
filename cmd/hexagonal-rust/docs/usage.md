@@ -339,14 +339,29 @@ belongs to a person, and never a name or an email address. The generator refuses
 key with `personalData: true`. A key without this mark is not checked.
 
 `change` is `created`, `updated` or `deleted`. A write that changes no field adds
-no event. No program sends or deletes the events yet, so the table grows. A file of
-an older version has no table `outbox`, so the first start needs the setting
+no event. No program sends or deletes the events yet, so the table grows.
+
+The table `outbox` has the columns `position`, `id` and `event`. `position` is a number
+that grows with each event of the file, and no number comes a second time after an event
+was deleted. Two events of one method can have the same `time`, so read and send the
+events in the order of `position`, and send the number with each event:
+
+```sh
+sqlite3 hotel.db "SELECT json_set(event, '$.position', position) FROM outbox ORDER BY position"
+```
+
+A file of an older version has no table `outbox`, so the first start needs the setting
 `create-missing-tables`. The file keeps its table `audit` with the complete old rows.
-An operator deletes that table by hand:
+An operator deletes that table once by hand. Stop every program that uses the file
+before, also a program of the older version:
 
 ```sh
 sqlite3 hotel.db "PRAGMA secure_delete = ON; DROP TABLE audit; VACUUM;"
 ```
+
+Delete the old table `audit` before a new version of the program gets a store with the
+name `AuditStore`. The program would otherwise use the old table for this store, and
+every write would fail.
 
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file

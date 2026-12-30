@@ -256,7 +256,7 @@ func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
 
 	want := "CREATE TABLE IF NOT EXISTS \"row\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
 		"CREATE INDEX IF NOT EXISTS \"row_page_by_place\" ON \"row\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
-		"CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);\n"
+		"CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);\n"
 
 	if got := Script(stores[0], nil); got != want {
 		t.Errorf("testenv-sqlite seeds:\n got %q\nwant %q", got, want)

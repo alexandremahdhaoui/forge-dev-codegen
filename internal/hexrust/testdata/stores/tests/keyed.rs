@@ -5,10 +5,13 @@ use stores::adapter::profile_memory::{
     ProfileMemoryStore, ProfileMemoryStoreConfig,
 };
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
+use stores::adapter::sample_sqlite::{SampleSqliteStore, SampleSqliteStoreConfig};
 use stores::port::order_store::OrderStore;
 use stores::port::profile_store::{ProfileStore, ProfileStoreError};
+use stores::port::sample_store::SampleStore;
 use stores::types::order::Order;
 use stores::types::profile::Profile;
+use stores::types::sample::Sample;
 
 fn profile(account_id: &str, alias: &str, tag: &str) -> Profile {
     Profile {
@@ -57,7 +60,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 fn waiting_events(path: &std::path::Path) -> Vec<String> {
     let connection = rusqlite::Connection::open(path).unwrap();
     let mut statement = connection
-        .prepare("SELECT json_remove(event, '$.time') FROM outbox ORDER BY rowid")
+        .prepare("SELECT json_remove(event, '$.time') FROM outbox ORDER BY position")
         .unwrap();
 
     statement
@@ -121,6 +124,33 @@ fn each_change_waits_in_the_outbox_with_the_names_of_the_changed_fields() {
             r#"{"object":"Profile","objectId":"account-1","change":"deleted","changedFields":["accountId","alias","tag"]}"#,
         ]
     );
+}
+
+#[test]
+fn a_change_of_the_last_digit_of_a_number_is_an_event() {
+    let path = sqlite_path("last_digit");
+    let config = SampleSqliteStoreConfig {
+        path: path.display().to_string(),
+        create_missing_tables: false,
+    };
+    let store = SampleSqliteStore::new(config, &Default::default()).unwrap();
+    let numbers = [
+        (-9.537606526623301e156, -9.5376065266233e156),
+        (-2.3738950689163862e-11, -2.373895068916386e-11),
+        (1.75410082946472e-137, 1.7541008294647201e-137),
+        (-7.7168672790033304e-177, -7.71686727900333e-177),
+        (1.953134219866258e-220, 1.9531342198662582e-220),
+        (-5.69381408450711e163, -5.6938140845071097e163),
+    ];
+
+    for (index, (before, after)) in numbers.into_iter().enumerate() {
+        for value in [before, after] {
+            store.put(Sample { id: index.to_string(), value }).unwrap();
+        }
+    }
+
+    let updated = waiting_events(&path).into_iter().filter(|event| event.contains(r#""updated","changedFields":["value"]"#));
+    assert_eq!(updated.count(), numbers.len());
 }
 
 #[test]

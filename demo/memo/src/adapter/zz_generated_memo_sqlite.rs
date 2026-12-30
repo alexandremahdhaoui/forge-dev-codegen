@@ -24,7 +24,7 @@ use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
 
 const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"#;
+CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"#;
 
 pub struct MemoSqliteStoreConfig {
     pub path: String,

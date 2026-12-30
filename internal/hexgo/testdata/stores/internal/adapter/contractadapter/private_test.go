@@ -50,7 +50,7 @@ func TestAnOldSqliteFileAndItsJournalFilesBecomePrivateAndKeepEveryRow(t *testin
 
 			other := otherProgram(t, path)
 			run(t, other, "PRAGMA journal_mode = "+mode)
-			run(t, other, "INSERT INTO outbox VALUES ('other', '{}')")
+			run(t, other, "INSERT INTO outbox (id, event) VALUES ('other', '{}')")
 
 			for _, suffix := range suffixes {
 				done(t, os.Chmod(path+suffix, 0o644))

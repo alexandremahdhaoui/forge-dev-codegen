@@ -56,7 +56,7 @@ fn texts_of(path: &Path, query: &str) -> Vec<String> {
 }
 
 fn tables_of(path: &Path) -> Vec<String> {
-    texts_of(path, "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+    texts_of(path, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'sqlite_sequence' ORDER BY name")
 }
 
 fn bytes_of(path: &Path) -> Vec<Option<Vec<u8>>> {

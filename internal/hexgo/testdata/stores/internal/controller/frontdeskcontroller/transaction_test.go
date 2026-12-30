@@ -649,6 +649,35 @@ func TestTheHotelWorksAfterAPersonDeletedTheRowsOfEveryGuest(t *testing.T) {
 	same(t, found(hotel.guests.Get(t.Context(), "ada")), &storestypes.Guest{Id: "ada", Name: "guest ada"})
 }
 
+func TestThePositionOfAnEventGivesTheOrderAndNoPositionComesTwice(t *testing.T) {
+	path := freePath(t)
+	hotel, other := hotelInSqlite(t, path), otherProgram(t, path)
+	stay := storestypes.Stay{Id: "ada in 101", GuestId: "ada", Room: "101"}
+
+	positions := func(want string) {
+		t.Helper()
+
+		var got string
+
+		done(t, other.QueryRowContext(t.Context(), "SELECT group_concat(position || ' ' || (event ->> 'change'), ', ' ORDER BY position) FROM outbox").Scan(&got))
+		same(t, got, want)
+	}
+
+	done(t, inTransaction(func(transaction *storeadapter.Transaction) error {
+		stays := hotel.stays.InTransaction(transaction)
+		done(t, stays.Put(t.Context(), stay))
+		done(t, stays.Delete(t.Context(), stay.Id))
+
+		return stays.Put(t.Context(), stay)
+	}))
+	positions("1 created, 2 deleted, 3 created")
+
+	must[sql.Result](t)(other.ExecContext(t.Context(), "DELETE FROM outbox WHERE position > 1"))
+	must[sql.Result](t)(other.ExecContext(t.Context(), "VACUUM"))
+	done(t, hotel.stays.Delete(t.Context(), stay.Id))
+	positions("1 created, 4 deleted")
+}
+
 func waitingEvents(t *testing.T, path string) []string {
 	t.Helper()
 
@@ -658,7 +687,7 @@ func waitingEvents(t *testing.T, path string) []string {
 
 	var events string
 
-	done(t, database.QueryRowContext(t.Context(), "SELECT group_concat(json_remove(event, '$.time', '$.changedFields'), char(10) ORDER BY rowid) FROM outbox").Scan(&events))
+	done(t, database.QueryRowContext(t.Context(), "SELECT group_concat(json_remove(event, '$.time', '$.changedFields'), char(10) ORDER BY position) FROM outbox").Scan(&events))
 
 	return strings.Split(events, "\n")
 }

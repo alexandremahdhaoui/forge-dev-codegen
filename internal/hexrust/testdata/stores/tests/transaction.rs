@@ -503,6 +503,34 @@ fn the_hotel_works_after_a_person_deleted_the_rows_of_every_guest() {
 }
 
 #[test]
+fn the_position_of_an_event_gives_the_order_and_no_position_comes_twice() {
+    let path = free_path("positions");
+    let hotel = hotel_in_sqlite(&path);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let positions = || -> String {
+        other
+            .query_row(
+                "SELECT group_concat(position || ' ' || (event ->> 'change'), ', ' ORDER BY position) FROM outbox",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+
+    let transaction = Arc::new(Transaction::default());
+    let stays = hotel.stays_in_transaction.in_transaction(&transaction);
+    stays.put(stay("ada", "101")).unwrap();
+    stays.delete("ada in 101").unwrap();
+    stays.put(stay("ada", "101")).unwrap();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap();
+    assert_eq!(positions(), "1 created, 2 deleted, 3 created");
+
+    other.execute_batch("DELETE FROM outbox WHERE position > 1; VACUUM;").unwrap();
+    hotel.stays.delete("ada in 101").unwrap();
+    assert_eq!(positions(), "1 created, 4 deleted");
+}
+
+#[test]
 fn an_event_in_the_outbox_names_the_method_and_the_user_of_the_change() {
     let path = free_path("origin");
     let hotel = hotel_in_sqlite(&path);
@@ -518,7 +546,7 @@ fn an_event_in_the_outbox_names_the_method_and_the_user_of_the_change() {
 
     let connection = rusqlite::Connection::open(&path).unwrap();
     let mut events = connection
-        .prepare("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY rowid")
+        .prepare("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY position")
         .unwrap();
     let events: Vec<String> = events.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
 

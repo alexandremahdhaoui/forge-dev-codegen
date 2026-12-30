@@ -130,7 +130,7 @@ fn an_event_in_the_outbox_names_the_fields_with_personal_data_and_holds_no_value
     store.delete("visitor-1").unwrap();
 
     let mut statement = other
-        .prepare("SELECT json_remove(event, '$.time') FROM outbox ORDER BY rowid")
+        .prepare("SELECT json_remove(event, '$.time') FROM outbox ORDER BY position")
         .unwrap();
     let waiting: Vec<String> = statement
         .query_map([], |row| row.get(0))

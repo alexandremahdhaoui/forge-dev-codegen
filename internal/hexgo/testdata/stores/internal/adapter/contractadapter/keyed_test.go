@@ -16,6 +16,7 @@ package contractadapter_test
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 
 	"example.org/stores/internal/adapter/storeadapter"
@@ -79,7 +80,7 @@ func TestEachChangeWaitsInTheOutboxWithTheNamesOfTheChangedFields(t *testing.T) 
 	done(t, store.Put(t.Context(), storestypes.Profile{AccountId: "account-1", Alias: "kay", Tag: "0002"}))
 	done(t, store.Delete(t.Context(), "account-1"))
 
-	rows, err := otherProgram(t, path).Query("SELECT json_remove(event, '$.time') FROM outbox ORDER BY rowid")
+	rows, err := otherProgram(t, path).Query("SELECT json_remove(event, '$.time') FROM outbox ORDER BY position")
 	done(t, err)
 
 	defer func() { _ = rows.Close() }()
@@ -100,6 +101,30 @@ func TestEachChangeWaitsInTheOutboxWithTheNamesOfTheChangedFields(t *testing.T) 
 		`{"object":"Profile","objectId":"account-1","change":"updated","changedFields":["tag"]}`,
 		`{"object":"Profile","objectId":"account-1","change":"deleted","changedFields":["accountId","alias","tag"]}`,
 	})
+}
+
+func TestAChangeOfTheLastDigitOfANumberIsAnEvent(t *testing.T) {
+	path := freePath(t)
+	store := must[storeadapter.SampleStore](t)(storeadapter.NewSampleStoreSqlite(t.Context(), storeadapter.SampleStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases()))
+	numbers := [][2]float64{
+		{-9.537606526623301e156, -9.5376065266233e156},
+		{-2.3738950689163862e-11, -2.373895068916386e-11},
+		{1.75410082946472e-137, 1.7541008294647201e-137},
+		{-7.7168672790033304e-177, -7.71686727900333e-177},
+		{1.953134219866258e-220, 1.9531342198662582e-220},
+		{-5.69381408450711e163, -5.6938140845071097e163},
+	}
+
+	for index, pair := range numbers {
+		for _, value := range pair {
+			done(t, store.Put(t.Context(), storestypes.Sample{Id: strconv.Itoa(index), Value: value}))
+		}
+	}
+
+	var updated int
+
+	done(t, otherProgram(t, path).QueryRow(`SELECT count(*) FROM outbox WHERE event ->> 'change' = 'updated' AND event -> 'changedFields' = '["value"]'`).Scan(&updated))
+	same(t, updated, len(numbers))
 }
 
 func TestBothStoresFindARowByEveryFieldOfACompositeLookup(t *testing.T) {
