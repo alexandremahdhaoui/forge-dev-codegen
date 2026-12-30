@@ -49,6 +49,9 @@ types:
     row: integer
     side:
       optional: string
+  SeatChoice:
+    crowd: Crowd
+    withSide: boolean
 controllers:
   Party:
     methods:
@@ -63,5 +66,9 @@ controllers:
         answer: Guest
       list:
         input: Choice
+        answer:
+          list: Guest
+      seats:
+        input: SeatChoice
         answer:
           list: Guest

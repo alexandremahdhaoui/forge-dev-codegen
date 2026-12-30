@@ -66,6 +66,10 @@ func (c *controller) List(_ context.Context, input partytypes.Choice) ([]partyty
 	}
 }
 
+func (c *controller) Seats(ctx context.Context, input partytypes.SeatChoice) ([]partytypes.Guest, error) {
+	return c.List(ctx, partytypes.Choice{Crowd: input.Crowd})
+}
+
 func ada() partytypes.Guest {
 	note := "a: b\nc"
 

@@ -10,6 +10,7 @@ use crate::types::guest::Guest;
 use crate::types::mood::Mood;
 use crate::types::person::Person;
 use crate::types::seat::Seat;
+use crate::types::seat_choice::SeatChoice;
 use crate::types::wanted::Wanted;
 
 impl PartyMethods for PartyControllerImpl {
@@ -50,6 +51,10 @@ impl PartyMethods for PartyControllerImpl {
                 ..bob()
             }],
         })
+    }
+
+    fn seats(&self, input: SeatChoice) -> Result<Vec<Guest>, ControllerError> {
+        self.list(Choice { crowd: input.crowd })
     }
 }
 

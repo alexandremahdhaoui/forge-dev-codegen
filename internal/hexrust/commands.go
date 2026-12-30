@@ -360,6 +360,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- define "flag" }}
         Flag {
             name: {{ text .Name }},
+            short: {{ if .Short }}Some('{{ .Short }}'){{ else }}None{{ end }},
             value: {{ text .Value }},
             switch: {{ .Switch }},
             secret: {{ .Secret }},

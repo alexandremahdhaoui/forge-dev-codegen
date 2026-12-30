@@ -6,7 +6,13 @@ parameters:
       - some
       - endless
     default: some
+    shortFlag: c
     description: Guests that come
+  withSide:
+    type: boolean
+    default: false
+    shortFlag: s
+    description: Show the side of each seat
   cardNames:
     type: array
     items:
@@ -71,7 +77,8 @@ commands:
     description: Print the seat of each guest
     parameters:
       - crowd
-    calls: Party.list
+      - withSide
+    calls: Party.seats
     formatting:
       default: table
       formats:

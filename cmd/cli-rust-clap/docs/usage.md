@@ -280,9 +280,15 @@ wins over the default.
 | `format` | `directory`, `program` or `duration` |
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
+| `shortFlag` | one letter for a short form of the flag |
 | `x-env` | another name for the environment variable |
 | `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |
 | `minLength` | only for a secret, the smallest number of characters, 8 without this key and never less than 8 |
+
+With `shortFlag: m` at the parameter `mood`, the words `-m calm`, `-mcalm` and
+`-m=calm` mean the same as `--mood=calm`. The generator uses `-h`, `-o` and `-V` itself
+and refuses these three letters. Two parameters of one command never have the same
+letter. A setting in `controllers.yaml` has no short flag.
 
 This generator does not read `wiring.yaml`. A name in `x-env` that equals the
 program name and another parameter is therefore refused, for example
@@ -575,6 +581,9 @@ Rust:
 - a boolean in `arguments`, because a word does not say which value it turns on
 - a list or a map in `arguments` that does not stand in the last place
 - an argument with a default in front of an argument without a default
+- a short flag with more than one letter, and a short flag that two parameters of one
+  command have
+- a short flag of a parameter that no command takes as a flag
 - a secret with a default, and a secret that is a number, a boolean, a
   duration, a path, a list, a map or a value of `enum`
 - `minLength` below 8, and `minLength` on a parameter that is no secret

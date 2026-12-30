@@ -252,6 +252,44 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 		}
 	})
 
+	t.Run("a short flag means the same as its long flag", func(t *testing.T) {
+		for words, long := range map[string]string{
+			"guests -c none":             "guests --crowd=none",
+			"guests -cnone":              "guests --crowd=none",
+			"guests -c=none":             "guests --crowd=none",
+			"guests -cendless -oyaml":    "guests --crowd=endless --output=yaml",
+			"guests -c=":                 "guests --crowd=",
+			"guests -c many":             "guests --crowd=many",
+			"seats -s":                   "seats --with-side",
+			"seats -s=true":              "seats --with-side=true",
+			"seats -s=false":             "seats --with-side=false",
+			"seats -sc none":             "seats --with-side --crowd=none",
+			"seats -scnone -oname":       "seats --with-side --crowd=none --output=name",
+			"-c none guests":             "--crowd=none guests",
+			"-cnone guests":              "--crowd=none guests",
+			"-s seats":                   "--with-side seats",
+			"guests -s":                  "guests --with-side",
+			"cards ada -- -c":            "cards ada -- -c",
+			"guests --crowd=some -cnone": "guests --crowd=some --crowd=none",
+		} {
+			short, asLong := both.check(t, strings.Fields(words)...), both.check(t, strings.Fields(long)...)
+			if short != asLong {
+				t.Errorf("%s gives %+v\n%s gives %+v", words, short, long, asLong)
+			}
+		}
+	})
+
+	t.Run("the help shows a short flag in front of its long flag", func(t *testing.T) {
+		for _, program := range []string{both.inGo, both.inRust} {
+			got := both.run(t, program, []string{"seats", "--help"})
+			for _, want := range []string{"  -c, --crowd <none|some|endless>  ", "  -s, --with-side[=<true|false>]  "} {
+				if !strings.Contains(got.out, want) {
+					t.Errorf("%s misses %q\n%s", program, want, got.out)
+				}
+			}
+		}
+	})
+
 	t.Run("a dash is no command of a program with a secret", func(t *testing.T) {
 		both.check(t, "-", "cards")
 		both.check(t, "--", "cards")

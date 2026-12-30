@@ -28,6 +28,7 @@ import (
 type Flag struct {
 	Key      string
 	Name     string
+	Short    string
 	Value    string
 	Switch   bool
 	Required bool
@@ -54,8 +55,11 @@ func FlagOf(key configgen.Key, property map[string]any) Flag {
 		value = "TEXT"
 	}
 
+	short, _ := property[cellmanifest.ShortFlag].(string)
+
 	return Flag{
 		Name:   key.Flag,
+		Short:  short,
 		Value:  value,
 		Switch: key.Type == configgen.TypeBool,
 		Secret: key.Secret,

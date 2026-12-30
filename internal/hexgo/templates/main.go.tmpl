@@ -231,6 +231,6 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 
 {{- define "flags" }}
 {{- range . }}
-				{Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsSwitch: {{ .Switch }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
+				{Name: {{ quote .Name }}, {{ if .Short }}Short: {{ quote .Short }}, {{ end }}Value: {{ quote .Value }}, IsSwitch: {{ .Switch }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
 {{- end }}
 {{ end }}

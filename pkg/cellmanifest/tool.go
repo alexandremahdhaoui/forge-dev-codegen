@@ -70,6 +70,7 @@ func (c Column) Place() []string { return strings.Split(c.Value, ".") }
 
 const (
 	OutputFlag = "output"
+	ShortFlag  = "shortFlag"
 
 	FormatJSON  = "json"
 	FormatName  = "name"
@@ -109,6 +110,7 @@ func IsListOfObjects(property map[string]any) bool {
 
 func ConfigProperty(property map[string]any) map[string]any {
 	out := maps.Clone(property)
+	delete(out, ShortFlag)
 
 	if IsPath(property) {
 		delete(out, "format")

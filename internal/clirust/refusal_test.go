@@ -174,7 +174,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	const (
 		documentKeys  = "the keys are commands, parameters"
 		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
-		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-env, x-secret"
+		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, shortFlag, type, x-env, x-secret"
 		list          = "type: array\n    items:\n      type: string"
 		argumentName  = "    arguments:\n      - name\n"
 		namesTwoWords = argumentName + "      - homeDir\n"
@@ -272,6 +272,14 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a list before another argument":            {readOnlyTool, readOnlyWith("type: string\n    default: world", list, lists, namesTwoWords), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
 		"a map before another argument":             {readOnlyTool, readOnlyWith("type: string\n    default: world", "type: object\n    additionalProperties:\n      type: string", lists, namesTwoWords), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
 		"an optional argument before a required":    {lists, namesTwoWords, `command "greet": the argument "name" has a default and "homeDir" has none, so put "homeDir" first`},
+		"a short flag of two letters":               {"default: world", "default: world\n    shortFlag: na", `parameter "name": shortFlag is "na", a short flag is one letter, such as shortFlag: f`},
+		"a short flag without a letter":             {"default: world", "default: world\n    shortFlag: \"1\"", `parameter "name": shortFlag is "1", a short flag is one letter, such as shortFlag: f`},
+		"an empty short flag":                       {"default: world", "default: world\n    shortFlag: \"\"", `parameter "name": `},
+		"the short flag of the help":                {"default: world", "default: world\n    shortFlag: h", `parameter "name": shortFlag is "h", and the generator uses -h for --help, choose another letter`},
+		"the short flag of the format":              {"default: world", "default: world\n    shortFlag: o", `parameter "name": shortFlag is "o", and the generator uses -o for --output, choose another letter`},
+		"the short flag of the version":             {"default: world", "default: world\n    shortFlag: V", `parameter "name": shortFlag is "V", and the generator uses -V for --version, choose another letter`},
+		"one short flag for two parameters":         {readOnlyTool, readOnlyWith("default: world", "default: world\n    shortFlag: n", "x-env: HOME\n", "x-env: HOME\n    shortFlag: n\n"), `command "greet": the parameters "homeDir" and "name" have the same short flag -n, give one of them another letter`},
+		"a short flag of an argument":               {readOnlyTool, readOnlyWith("default: world", "default: world\n    shortFlag: n", lists, listsHome+argumentName), `parameter "name": it carries shortFlag, and no command takes the parameter as a flag`},
 		"an empty default of a directory":           {"x-env: HOME\n", "x-env: HOME\n    default: \"\"\n", `parameter "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {

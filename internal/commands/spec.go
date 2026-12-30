@@ -433,6 +433,42 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 	}
 }
 
+func (s *spec) checkShortFlags(general, own []string) error {
+	mistakes := []error{}
+	isAFlag := map[string]bool{}
+
+	for _, c := range s.Commands {
+		names := map[string]string{}
+
+		for _, name := range own {
+			letter, _ := s.Properties[name][cellmanifest.ShortFlag].(string)
+			isListed := slices.Contains(c.Listed, name) && !slices.Contains(c.Arguments, name)
+
+			if letter == "" || cellmanifest.IsListOfObjects(s.Properties[name]) || !isListed && !slices.Contains(general, name) {
+				continue
+			}
+
+			isAFlag[name] = true
+
+			if other := names[letter]; other != "" {
+				twice := fmt.Errorf("the parameters %q and %q have the same short flag -%s, give one of them another letter", other, name, letter)
+				mistakes = append(mistakes, inCommand(c.Name, twice, "parameters"))
+			}
+
+			names[letter] = name
+		}
+	}
+
+	for _, name := range own {
+		if s.Properties[name][cellmanifest.ShortFlag] != nil && !isAFlag[name] {
+			unused := fmt.Errorf("parameter %q: it carries shortFlag, and no command takes the parameter as a flag", name)
+			mistakes = append(mistakes, refusal.At(unused, "parameters", name, cellmanifest.ShortFlag))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
 func (s *spec) keysBeside(program controllers.Spec) ([]configgen.Key, error) {
 	all := program.SettingsOf(s.Tool, s.Properties)
 	all.Required = append(all.Required, s.Required...)

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -42,6 +43,10 @@ var (
 		Force:    "the generator adds the flag --force to every command that changes something",
 		"help":   "every command has the flag --help",
 	}
+
+	shortFlag = regexp.MustCompile(`^[A-Za-z]$`)
+
+	reservedShortFlags = map[string]string{"h": "--help", "o": "--output", "V": "--version"}
 )
 
 type Parameters struct {
@@ -58,6 +63,7 @@ type parameter struct {
 	MinLength            *int            `json:"minLength"`
 	Items                json.RawMessage `json:"items"`
 	AdditionalProperties json.RawMessage `json:"additionalProperties"`
+	ShortFlag            *string         `json:"shortFlag"`
 	XEnv                 string          `json:"x-env"`
 	XSecret              bool            `json:"x-secret"`
 }
@@ -140,6 +146,22 @@ func (p parameter) check() error {
 
 	if slices.Contains(cellmanifest.PathFormats(), p.Format) && (p.Type != "string" || p.Enum != nil) {
 		return refusal.At(fmt.Errorf("format %s needs type: string and no enum", p.Format), "format")
+	}
+
+	return refusal.At(p.checkShortFlag(), cellmanifest.ShortFlag)
+}
+
+func (p parameter) checkShortFlag() error {
+	if p.ShortFlag == nil {
+		return nil
+	}
+
+	if !shortFlag.MatchString(*p.ShortFlag) {
+		return fmt.Errorf("shortFlag is %q, a short flag is one letter, such as shortFlag: f", *p.ShortFlag)
+	}
+
+	if long, reserved := reservedShortFlags[*p.ShortFlag]; reserved {
+		return fmt.Errorf("shortFlag is %q, and the generator uses -%s for %s, choose another letter", *p.ShortFlag, *p.ShortFlag, long)
 	}
 
 	return nil
@@ -270,6 +292,10 @@ func (s *Spec) readSettings(d document) error {
 			s.ConfigFile, err = configFilePath(d.Settings[name])
 		} else {
 			err = s.Settings.Add(name, configgen.Entry(d.Settings[name]))
+		}
+
+		if s.Settings.Properties[name][cellmanifest.ShortFlag] != nil {
+			err = refusal.At(fmt.Errorf("it carries shortFlag, and only a parameter in the file of the commands has a short flag"), cellmanifest.ShortFlag)
 		}
 
 		if err != nil {
