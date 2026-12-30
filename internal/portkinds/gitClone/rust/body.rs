@@ -20,7 +20,8 @@ impl Keep for GitCloneChange {
 
     fn show(&self) -> ShownChange {
         let path = self.directory.join(&self.request.path);
-        let target = format!("{}: {}", quoted_path(&path), quoted(&self.request.address));
+        let address = without_a_secret_path(&self.request.address);
+        let target = format!("{}: {}", quoted_path(&path), quoted(address));
         ShownChange::without_content("clone into", target)
     }
 
@@ -33,8 +34,9 @@ impl Keep for GitCloneChange {
         let path = hidden.path().display().to_string();
         let address = &self.request.address;
         let command = run_git::clean_command(programs, &self.program, &["clone", "--quiet", "--", address, &path])?;
-        let during = |source: Cause| source.during(format!("cloning {}", quoted(without_a_secret_path(address))));
-        let output = run_git::finish_with_a_remote(command, address).map_err(during)?;
+        let shown = without_a_secret_path(address);
+        let during = |source: Cause| source.during(format!("cloning {}", quoted(shown)));
+        let output = run_git::finish_with_a_remote(command, &[(address, shown)]).map_err(during)?;
         if !output.status.success() {
             return Err(during(run_programs::refusal(&self.program.display().to_string(), &output)));
         }

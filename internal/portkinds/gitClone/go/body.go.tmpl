@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
@@ -31,7 +32,7 @@ func planGitClone(_ context.Context, p *plan, change runtypes.GitCloneChange) er
 	add := func(ctx context.Context, lock *os.File, hidden place) error {
 		return clone(ctx, change.Program, address, lock, hidden)
 	}
-	shown := runtypes.ShownChange{Action: "clone into", Target: target.String() + ": " + texts.Quoted(address)}
+	shown := runtypes.ShownChange{Action: "clone into", Target: target.String() + ": " + texts.Quoted(addresses.WithoutASecretPath(address))}
 
 	return p.keep(keptDirectory{place: target, add: add}, shown)
 }
@@ -55,8 +56,9 @@ func clone(ctx context.Context, program, address string, lock *os.File, hidden p
 	command := gitCommand(ctx, program, "clone", "--quiet", "--", address, hidden.path())
 	command.Stdin = lock
 
-	if err := runWithARemote(program, address, command); err != nil {
-		return fmt.Errorf("cloning %s: %w", texts.Quoted(addresses.WithoutASecretPath(address)), err)
+	shown := addresses.WithoutASecretPath(address)
+	if err := runWithARemote(program, strings.NewReplacer(address, shown), command); err != nil {
+		return fmt.Errorf("cloning %s: %w", texts.Quoted(shown), err)
 	}
 
 	return nil

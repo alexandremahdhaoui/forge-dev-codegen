@@ -264,7 +264,8 @@ fn every_push_gets_its_try_and_a_program_stops_the_run() {
     assert!(branch("first").status.success() && branch("second").status.success(), "{}", text(&output));
     let text_of_the_run = text(&output);
     let first = "the files are written and 2 changes failed, start the command again:";
-    let failed = |branch: &str| format!("\n  push 1 commit of repository, branch {branch}: running git push in ");
+    let remote = machines.sandbox.git(&machines.repository, &["config", "--get", "remote.origin.url"]);
+    let failed = |branch: &str| format!("\n  push 1 commit of repository, branch {branch} to {remote}: running git push in ");
     assert!(text_of_the_run.contains(first), "{text_of_the_run}");
     assert!(text_of_the_run.contains(&failed("main")) && text_of_the_run.contains(&failed("taken")), "{text_of_the_run}");
     assert_eq!(text_of_the_run.matches("(stale info)").count(), 2, "{text_of_the_run}");

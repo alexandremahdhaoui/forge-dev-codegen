@@ -1,18 +1,17 @@
 {{- define "system" -}}
 {{ .Header }}
 
-use {{ .CratePath }}adapter::run_git::{number_of_commits, refuse_a_bad_address, Git};
+use {{ .CratePath }}adapter::run_git::{number_of_commits, refuse_a_bad_address, Git, RealAddress};
 use {{ .CratePath }}adapter::run_names::{path_below, quoted};
 use {{ .CratePath }}adapter::run_programs::Programs;
-use {{ .CratePath }}adapter::run_system::Impossible;
+use {{ .CratePath }}adapter::run_system::{Checked, Impossible};
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitPush, GitPushChange, ShownChange};
-use {{ .CratePath }}util::addresses::without_a_secret_path;
 
 const LETTERS_OF_A_HASH: [usize; 2] = [40, 64];
 
 impl Impossible for GitPushChange {
-    fn check(&self, programs: &Programs) -> Result<Option<ShownChange>, Cause> {
+    fn check(&self, programs: &Programs) -> Result<Option<Checked>, Cause> {
         let request = &self.request;
         let repository = path_below(&self.directory, &request.path)?;
         let git = Git::new(programs, &self.program, &repository)?;
@@ -20,36 +19,51 @@ impl Impossible for GitPushChange {
         refuse_a_name(&request.commit)?;
         git.commit(&request.commit)?;
         git.branch(&request.branch)?;
-        let known = known_commit(&git, request)?;
+        let remote = git.real_address(&request.address)?;
+        let known = known_commit(&git, request, &remote)?;
         let count = git.count_commits(&request.commit, known.as_deref())?;
         let target = format!(
-            "{} of {}, branch {}",
+            "{} of {}, branch {} to {}",
             number_of_commits(count),
             quoted(&request.path),
-            quoted(&request.branch)
+            quoted(&request.branch),
+            quoted(&remote.shown)
         );
-        Ok((count > 0).then(|| ShownChange::without_content("push", target)))
+        Ok((count > 0).then(|| Checked {
+            shown: ShownChange::without_content("push", target),
+            address: remote.address,
+        }))
     }
 
     fn is_independent(&self) -> bool {
         true
     }
 
-    fn send(&self, programs: &Programs) -> Result<(), Cause> {
+    fn send(&self, programs: &Programs, checked: &Checked) -> Result<(), Cause> {
         let request = &self.request;
         let repository = path_below(&self.directory, &request.path)?;
         let git = Git::new(programs, &self.program, &repository)?;
-        let known = known_commit(&git, request)?.unwrap_or_default();
+        let remote = git.real_address(&request.address)?;
+        remote.refuse_another_address_than(&checked.address)?;
+        let known = known_commit(&git, request, &remote)?.unwrap_or_default();
         let reference = git.branch(&request.branch)?;
         let only_after_the_known_commit = format!("--force-with-lease={reference}:{known}");
         let update = format!("{}:{reference}", request.commit);
-        let arguments = ["push", "--quiet", &only_after_the_known_commit, &request.address, &update];
+        let arguments = [
+            "push",
+            "--quiet",
+            "--no-follow-tags",
+            "--recurse-submodules=no",
+            &only_after_the_known_commit,
+            &request.address,
+            &update,
+        ];
         @step push
-        let output = git.with_the_remote(&request.address, &arguments)?;
+        let output = git.with_the_remote(&request.address, &remote, &arguments)?;
         if !output.status.success() {
             return Err(git.refusal(&arguments, &output));
         }
-        git.remember(&request.commit, &request.address, &request.branch)
+        git.remember(&request.commit, &remote.address, &request.branch)
     }
 }
 
@@ -63,15 +77,15 @@ fn refuse_a_name(commit: &str) -> Result<(), Cause> {
     )))
 }
 
-fn known_commit(git: &Git, request: &GitPush) -> Result<Option<String>, Cause> {
-    let known = git.known_commit(&request.address, &request.branch)?;
+fn known_commit(git: &Git, request: &GitPush, remote: &RealAddress) -> Result<Option<String>, Cause> {
+    let known = git.known_commit(&remote.address, &request.branch)?;
     if let Some(known) = &known {
         if !git.holds(known, &request.commit)? {
             return Err(Cause::new(format!(
                 "{} does not hold the commit {known}, the last known commit of {} at {}",
                 request.commit,
                 quoted(&request.branch),
-                quoted(without_a_secret_path(&request.address))
+                quoted(&remote.shown)
             )));
         }
     }

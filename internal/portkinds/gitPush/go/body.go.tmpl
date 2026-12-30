@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
-	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -19,7 +18,7 @@ var lettersOfAHash = []int{40, 64}
 
 type sendGitPush struct{ runtypes.GitPushChange }
 
-func (s sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error) {
+func (s sendGitPush) check(ctx context.Context, lock *os.File) (*checkedSend, error) {
 	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return nil, err
@@ -41,7 +40,12 @@ func (s sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownC
 		return nil, err
 	}
 
-	known, err := s.knownCommit(ctx, g)
+	remote, err := g.realAddress(ctx, s.Request.Address)
+	if err != nil {
+		return nil, err
+	}
+
+	known, err := s.knownCommit(ctx, g, remote)
 	if err != nil {
 		return nil, err
 	}
@@ -51,20 +55,30 @@ func (s sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownC
 		return nil, err
 	}
 
-	target := fmt.Sprintf("%s of %s, branch %s", numberOfCommits(count), texts.Quoted(s.Request.Path), texts.Quoted(s.Request.Branch))
+	target := fmt.Sprintf("%s of %s, branch %s to %s",
+		numberOfCommits(count), texts.Quoted(s.Request.Path), texts.Quoted(s.Request.Branch), texts.Quoted(remote.shown))
 
-	return &runtypes.ShownChange{Action: "push", Target: target}, nil
+	return &checkedSend{shown: runtypes.ShownChange{Action: "push", Target: target}, address: remote.address}, nil
 }
 
 func (sendGitPush) isIndependent() bool { return true }
 
-func (s sendGitPush) send(ctx context.Context, lock *os.File) error {
+func (s sendGitPush) send(ctx context.Context, lock *os.File, checked checkedSend) error {
 	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return err
 	}
 
-	known, err := s.knownCommit(ctx, g)
+	remote, err := g.realAddress(ctx, s.Request.Address)
+	if err != nil {
+		return err
+	}
+
+	if err := remote.refuseAnotherAddressThan(checked.address); err != nil {
+		return err
+	}
+
+	known, err := s.knownCommit(ctx, g, remote)
 	if err != nil {
 		return err
 	}
@@ -74,15 +88,18 @@ func (s sendGitPush) send(ctx context.Context, lock *os.File) error {
 		return err
 	}
 
-	onlyAfterTheKnownCommit := "--force-with-lease=" + reference + ":" + known
+	arguments := []string{
+		"push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease=" + reference + ":" + known,
+		s.Request.Address, s.Request.Commit + ":" + reference,
+	}
 
 	@step "push"
 
-	if err := g.withTheRemote(ctx, s.Request.Address, "push", "--quiet", onlyAfterTheKnownCommit, s.Request.Address, s.Request.Commit+":"+reference); err != nil {
+	if err := g.withTheRemote(ctx, s.Request.Address, remote, arguments...); err != nil {
 		return err
 	}
 
-	return g.remember(ctx, s.Request.Commit, s.Request.Address, s.Request.Branch)
+	return g.remember(ctx, s.Request.Commit, remote.address, s.Request.Branch)
 }
 
 func (s sendGitPush) refuseAName() error {
@@ -94,8 +111,8 @@ func (s sendGitPush) refuseAName() error {
 	return fmt.Errorf("%s is no complete hash of a commit, and a name can lead to another commit during the run", texts.Quoted(s.Request.Commit))
 }
 
-func (s sendGitPush) knownCommit(ctx context.Context, g git) (string, error) {
-	known, err := g.knownCommit(ctx, s.Request.Address, s.Request.Branch)
+func (s sendGitPush) knownCommit(ctx context.Context, g git, remote realAddress) (string, error) {
+	known, err := g.knownCommit(ctx, remote.address, s.Request.Branch)
 	if known == "" || err != nil {
 		return "", err
 	}
@@ -107,7 +124,7 @@ func (s sendGitPush) knownCommit(ctx context.Context, g git) (string, error) {
 
 	if !isPart {
 		return "", fmt.Errorf("%s does not hold the commit %s, the last known commit of %s at %s",
-			s.Request.Commit, known, texts.Quoted(s.Request.Branch), texts.Quoted(addresses.WithoutASecretPath(s.Request.Address)))
+			s.Request.Commit, known, texts.Quoted(s.Request.Branch), texts.Quoted(remote.shown))
 	}
 
 	return known, nil

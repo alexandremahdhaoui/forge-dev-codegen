@@ -93,10 +93,23 @@
         address: "ssh://git@example.invalid/repository"
         path: copy
       refuses: "all changes were undone: cloning ssh://git@example.invalid/repository: SANDBOX/program ended with exit status: 7: no network"
-- name: an address of the web shows no path in an error because the path can hold a token
+- name: an address of the web shows no path in the list and in an error because the path can hold a token
   calls:
     - given:
         - mkdir directory
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          for last; do :; done
+          exec git init --quiet "$last"
+          EOF
+        - chmod +x program
+      takes:
+        address: https://example.org/to/ken.git
+        path: other
+      shows:
+        - "clone into SANDBOX/directory/other: https://example.org"
+    - given:
         - "printf '#!/bin/sh\\necho not found: https://example.org/to/ken.git >&2\\nexit 7\\n' > program"
         - "chmod 0755 program"
       takes:

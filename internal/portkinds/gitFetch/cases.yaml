@@ -220,6 +220,113 @@
         address: file://SANDBOX/a:b@c
         branch: main
       answers: empty
+- name: a fetch follows the settings of git and stops for the name of a remote and when a push would go to another address
+  calls:
+    - given: *remote
+      takes:
+        path: repository
+        address: origin
+        branch: main
+      refuses: "the address origin for SANDBOX/directory/repository is no URL and no path, and a path contains a /"
+    - given:
+        - git -C directory/repository remote add team/backup "$PWD/remote"
+      takes:
+        path: repository
+        address: team/backup
+        branch: main
+      refuses: "team/backup is the name of a remote in SANDBOX/directory/repository, and only a URL or a path can be an address"
+    - given:
+        - git -C directory/repository config "url.$PWD/second.pushInsteadOf" "$PWD/remote"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "git fetches from SANDBOX/remote and pushes to SANDBOX/second. Write an address into the config that git uses for both. The command git -C SANDBOX/directory/repository config --get-regexp insteadof shows the settings of git that replace addresses"
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/second.pushInsteadOf"
+        - git -C directory/repository config "url.$PWD/remote.pushInsteadOf" "$PWD/remote"
+        - git -C directory/repository config "url.$PWD/second.insteadOf" "$PWD/remote"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "git fetches from SANDBOX/second and pushes to SANDBOX/remote. Write an address into the config that git uses for both."
+      then:
+        - run: "git -C directory/repository for-each-ref refs/sample-tool"
+          prints: ""
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/remote.pushInsteadOf"
+        - git clone --quiet --bare remote second
+        - git -C second rev-parse HEAD > expected
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+      then:
+        - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool | uniq | diff - expected"
+          prints: ""
+    - given:
+        - git -C directory/repository config "url.https://sample:hidden@example.org/.insteadOf" "web:"
+        - git -C directory/repository config "url.git@example.org:.pushInsteadOf" "https://example.org/"
+      takes:
+        path: repository
+        address: web:team/file
+        branch: main
+      refuses: "git replaces the address web:team/file by an address with a user name or a password. Use a credential helper of git and remove the setting. The command git -C SANDBOX/directory/repository config --get-regexp insteadof shows the settings of git that replace addresses"
+    - takes:
+        path: repository
+        address: https://example.org/to/ken.git
+        branch: main
+      refuses: "git fetches from https://example.org and pushes to git@example.org:to/ken.git. Write an address into the config that git uses for both."
+    - given:
+        - git -C directory/repository config --unset "url.git@example.org:.pushInsteadOf"
+        - git -C directory/repository config "url.https://example.org/new/.pushInsteadOf" "https://example.org/"
+      takes:
+        path: repository
+        address: https://example.org/to/ken.git
+        branch: main
+      refuses: "git fetches from one address and pushes to another address at https://example.org. Write an address into the config that git uses for both."
+    - given:
+        - git -C directory/repository config "remote.sample-tool:address.url" "$PWD/second"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "sample-tool needs the name sample-tool:address itself, so rename the remote with this name in SANDBOX/directory/repository"
+- name: a commit that left the remote is rewritten at the first fetch also when git replaces the address
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git -C remote commit --quiet --allow-empty --message password
+        - git clone --quiet remote directory/repository
+        - git -C remote update-ref refs/heads/main main~1
+        - git -C directory/repository config "url.$PWD/.insteadOf" "web:"
+      takes:
+        path: repository
+        address: web:remote
+        branch: main
+      answers: rewritten with 0 own commits
+- name: a failure of the question for the real address names the command of git
+  calls:
+    - given:
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          case " $* " in
+            *" remote --verbose "*) echo broken >&2; exit 1 ;;
+          esac
+          exec git "$@"
+          EOF
+        - chmod +x program
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "running git remote in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 1: broken"
 - name: a remote without the branch is empty and its first commit is fetched later
   calls:
     - given:

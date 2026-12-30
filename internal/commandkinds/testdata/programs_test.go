@@ -9,6 +9,130 @@ import (
 	"example.org/cases/everything/internal/types/runtypes"
 )
 
+const (
+	aRepositoryThatReadsTheInstalledSettings = `
+		git init --quiet --bare --initial-branch main remote
+		git init --quiet --bare --initial-branch main second
+		git clone --quiet remote repository 2> /dev/null
+		git -C repository commit --quiet --allow-empty --message one
+		git -C repository push --quiet
+		git -C repository config include.path "$PWD/.gitconfig"`
+	aRepositoryWithATagAndASubmodule = `
+		git init --quiet --bare --initial-branch main remote
+		git -C remote config receive.advertisePushOptions true
+		printf '#!/bin/sh\necho ${GIT_PUSH_OPTION_0-none} > options\n' > remote/hooks/pre-receive
+		chmod +x remote/hooks/pre-receive
+		git init --quiet --bare --initial-branch main inner
+		git clone --quiet inner seed 2> /dev/null
+		git -C seed commit --quiet --allow-empty --message one
+		git -C seed push --quiet
+		git clone --quiet remote repository 2> /dev/null
+		cd repository
+		git -c protocol.file.allow=always submodule --quiet add ../inner submodule
+		git -C submodule commit --quiet --allow-empty --message hidden
+		git add --all
+		git commit --quiet --message one
+		git tag --annotate --message hidden hidden
+		mkdir -p .git/hooks
+		printf '#!/bin/sh\necho started > hook\n' > .git/hooks/pre-push
+		chmod +x .git/hooks/pre-push`
+)
+
+func TestAPushSendsOnlyItsBranchWithEverySettingOfTheUser(t *testing.T) {
+	for _, setting := range []string{"push.followTags true", "push.recurseSubmodules on-demand", "push.pushOption hidden"} {
+		t.Run(setting, func(t *testing.T) {
+			s := newSandbox(t)
+			s.run(aRepositoryWithATagAndASubmodule)
+			s.run("git -C repository config " + setting)
+
+			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Directory: s.path(""), Program: "git"})
+			changes.GitPushInDirectory(runtypes.GitPush{
+				Path: "repository", Commit: s.run("git -C repository rev-parse HEAD"), Address: s.path("remote"), Branch: "main",
+			})
+
+			if err := s.runs(changes.List()); err != nil {
+				t.Fatal(err)
+			}
+
+			s.prints("git -C remote for-each-ref --format='%(refname)'", "refs/heads/main")
+			s.prints("git -C inner log --format=%s main", "one")
+			s.prints("cat remote/options", "none")
+			s.prints("cat repository/hook", "started")
+		})
+	}
+}
+
+func TestARunThatInstallsAnotherAddressInTheSettingsOfGitSendsNothingAndTheNextRunShowsTheNewAddress(t *testing.T) {
+	for _, scenario := range []struct{ name, address, base, replaced, real string }{
+		{"another server", "SANDBOX/remote", "SANDBOX/second", "SANDBOX/remote", "SANDBOX/second"},
+		{"ssh on a new computer", "file://SANDBOX/remote", "SANDBOX/", "file://SANDBOX/", "SANDBOX/remote"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			s := newSandbox(t)
+			s.run(aRepositoryThatReadsTheInstalledSettings)
+
+			settings := runtypes.SampleSettings{Directory: s.path(""), Program: "git"}
+			fetch := func() {
+				request := runtypes.GitFetch{Path: "repository", Address: s.text(scenario.address), Branch: "main"}
+				if _, err := runadapter.NewSampleReads(settings).GitFetchInDirectory(context.Background(), request); err != nil {
+					t.Fatal(err)
+				}
+			}
+			push := func(files ...runtypes.WriteManagedFile) (string, error) {
+				changes := runtypes.NewSampleChanges(settings)
+				for _, file := range files {
+					changes.WriteManagedFileInDirectory(file)
+				}
+
+				changes.GitPushInDirectory(runtypes.GitPush{
+					Path: "repository", Commit: s.run("git -C repository rev-parse HEAD"), Address: s.text(scenario.address), Branch: "main",
+				})
+
+				run := runadapter.New(s.path("state"))
+				defer run.Release()
+
+				checked, err := run.Check(context.Background(), changes.List())
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				shown := checked.Show()
+				_, err = checked.Perform(context.Background())
+
+				return s.hidden(shown[len(shown)-1].Target), err
+			}
+
+			fetch()
+			s.run("git -C repository commit --quiet --allow-empty --message two")
+
+			installed := s.text("[url \"" + scenario.base + "\"]\n\tinsteadOf = " + scenario.replaced + "\n")
+
+			shown, err := push(managed(".gitconfig", installed, "setup"))
+			if want := "1 commit of repository, branch main to " + scenario.address; shown != want {
+				t.Errorf("the list shows %q, want %q", shown, want)
+			}
+
+			s.refuses(err, "nothing was sent, because this run installed new settings of git, and git now pushes to "+scenario.real+" and no longer to "+scenario.address)
+			s.prints("git -C remote log --format=%s main; git -C second for-each-ref", "one")
+			s.prints("cat .gitconfig", strings.TrimSpace(installed))
+			s.prints("git -C repository log --format=%s", "two\none")
+
+			fetch()
+
+			shown, err = push()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if want := " of repository, branch main to " + scenario.real; !strings.HasSuffix(shown, want) {
+				t.Errorf("the list shows %q, want %q at the end", shown, want)
+			}
+
+			s.prints(s.text("git -C "+scenario.real+" log --format=%s main"), "two\none")
+		})
+	}
+}
+
 func TestASignalWithoutANameIsShownWithItsNumberOnly(t *testing.T) {
 	s := newSandbox(t)
 	s.run(`printf '#!/bin/sh\nkill -34 $$\n' > program && chmod +x program`)

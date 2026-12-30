@@ -567,7 +567,24 @@ failure. A `runProgram` after a failed push does not start and stops the run. A 
 `runProgram` stops the run too. The error lists each change that did not start. A push
 without a new commit shows no line in the list and does not start. `gitPush` takes the
 complete hash of a commit, and the branch must still have the commit that the last
-`gitFetch` or `gitPush` saw. Call `gitFetch` before each push.
+`gitFetch` or `gitPush` saw. Call `gitFetch` before each push. A push sends only the
+commit and its history, so the settings `push.followTags` and `push.recurseSubmodules`
+of the user have no effect. The setting `push.pushOption` has no effect either, because
+its texts can contain a secret. The setting `push.gpgSign` still works, because the user
+wants the signature and it contains no free text. The hook `pre-push` of the user still
+runs, and the program does not search what the hook sends.
+
+`gitFetch` and `gitPush` accept a URL or a path that contains a `/`, and refuse the name
+of a remote. The settings `insteadOf` and `pushInsteadOf` of git replace addresses. The
+list shows the address that git really uses, for example
+`push 2 commits of setup, branch main to git@example.org:me/setup.git`. A real address
+with `http` or `https` loses its path in every list, because this path can hold a token.
+Both functions stop when git fetches from one address and pushes to another one. A push
+also sends nothing when the same run installed new settings of git and the address in the
+list is no longer the address of the push. The user then starts the command again. The
+push compares only the settings of git. A new `HostName` in an installed `~/.ssh/config`
+leads the same address to another server without an error. The remote name `TOOL:address`
+belongs to the program, and a repository with a remote of this name is refused.
 
 `gitFetch` changes no file in the working directory and returns one of these types:
 

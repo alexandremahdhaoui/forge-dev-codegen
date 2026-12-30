@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -24,7 +25,15 @@ var variablesOfAnotherRepository = []string{
 
 var codesOfAnUnknownName = []int{1, 2}
 
-const lettersOfADirectory = 80
+const (
+	lettersOfADirectory = 80
+	remoteOfTheAddress  = "{{ .Tool }}:address"
+)
+
+type realAddress struct {
+	address, shown string
+	remotes        []string
+}
 
 type git struct {
 	program, repository string
@@ -77,11 +86,96 @@ func refuseABadAddress(address, repository string) error {
 		return err
 	}
 
+	if !strings.ContainsAny(address, "/:") {
+		return fmt.Errorf("the address %s for %s is no URL and no path, and a path contains a /", texts.Quoted(address), texts.Quoted(repository))
+	}
+
 	if addresses.HasAUserOrAPassword(address) {
 		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", texts.Quoted(repository))
 	}
 
 	return nil
+}
+
+func (r realAddress) refuseAnotherAddressThan(listed string) error {
+	if r.address == listed {
+		return nil
+	}
+
+	shown := addresses.WithoutASecretPath(listed)
+
+	now := texts.Quoted(r.shown) + " and no longer to " + texts.Quoted(shown)
+	if r.shown == shown {
+		now = "another address at " + texts.Quoted(shown)
+	}
+
+	return fmt.Errorf("nothing was sent, because this run installed new settings of git, and git now pushes to %s", now)
+}
+
+func (g git) refuseTheNameOfARemote(ctx context.Context, address string) error {
+	names, err := g.bytes(ctx, "remote")
+	if err != nil {
+		return err
+	}
+
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(names), "\n"), "\n") {
+		switch name {
+		case address:
+			return fmt.Errorf("%s is the name of a remote in %s, and only a URL or a path can be an address", texts.Quoted(address), texts.Quoted(g.repository))
+		case remoteOfTheAddress:
+			return fmt.Errorf("{{ .Tool }} needs the name %s itself, so rename the remote with this name in %s", name, texts.Quoted(g.repository))
+		}
+	}
+
+	return nil
+}
+
+func (g git) realAddress(ctx context.Context, address string) (realAddress, error) {
+	if err := g.refuseTheNameOfARemote(ctx, address); err != nil {
+		return realAddress{}, err
+	}
+
+	answer, err := g.bytes(ctx, "-c", "remote."+remoteOfTheAddress+".url="+address, "remote", "--verbose")
+	if err != nil {
+		return realAddress{}, err
+	}
+
+	fetches, pushes := map[string][]string{}, map[string][]string{}
+
+	for remote := range strings.SplitSeq(string(answer), "\n") {
+		name, line, _ := strings.Cut(remote, "\t")
+
+		for end, found := range map[string]map[string][]string{" (fetch)": fetches, " (push)": pushes} {
+			if at := strings.LastIndex(line, end); at >= 0 {
+				found[name] = append(found[name], line[:at])
+			}
+		}
+	}
+
+	if len(fetches[remoteOfTheAddress]) != 1 || len(pushes[remoteOfTheAddress]) != 1 {
+		return realAddress{}, fmt.Errorf("git does not name one address for %s", texts.Quoted(addresses.WithoutASecretPath(address)))
+	}
+
+	fetched, pushed := fetches[remoteOfTheAddress][0], pushes[remoteOfTheAddress][0]
+	short := texts.Quoted(addresses.WithoutASecretPath(address))
+	showTheSettings := fmt.Sprintf("The command git -C %s config --get-regexp insteadof shows the settings of git that replace addresses", texts.Quoted(g.repository))
+	shown, shownPush := addresses.WithoutASecretPath(fetched), addresses.WithoutASecretPath(pushed)
+
+	switch {
+	case addresses.HasAUserOrAPassword(fetched) || addresses.HasAUserOrAPassword(pushed):
+		return realAddress{}, fmt.Errorf("git replaces the address %s by an address with a user name or a password. Use a credential helper of git and remove the setting. %s", short, showTheSettings)
+	case fetched == pushed:
+		delete(fetches, remoteOfTheAddress)
+		maps.DeleteFunc(fetches, func(_ string, found []string) bool { return !slices.Contains(found, fetched) })
+
+		return realAddress{address: fetched, shown: shown, remotes: slices.Sorted(maps.Keys(fetches))}, nil
+	case shown == shownPush:
+		return realAddress{}, fmt.Errorf("git fetches from one address and pushes to another address at %s. Write an address into the config that git uses for both. %s",
+			texts.Quoted(shown), showTheSettings)
+	default:
+		return realAddress{}, fmt.Errorf("git fetches from %s and pushes to %s. Write an address into the config that git uses for both. %s",
+			texts.Quoted(shown), texts.Quoted(shownPush), showTheSettings)
+	}
 }
 
 func fetchedReference(address, branch string) string {
@@ -125,7 +219,8 @@ func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
 }
 
 func gitCommand(ctx context.Context, program string, arguments ...string) *exec.Cmd {
-	command := commandWithTimeToStop(ctx, program, append([]string{"-c", "core.fsync=all"}, arguments...)...)
+	settings := []string{"-c", "core.fsync=all", "-c", "push.pushOption=", "--no-replace-objects"}
+	command := commandWithTimeToStop(ctx, program, append(settings, arguments...)...)
 	command.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 
@@ -145,18 +240,23 @@ func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
 }
 
 func (g git) failed(arguments []string, cause error) error {
+	for arguments[0] == "-c" {
+		arguments = arguments[2:]
+	}
+
 	return fmt.Errorf("running git %s in %s: %w", arguments[0], texts.Quoted(g.repository), cause)
 }
 
-func (g git) withTheRemote(ctx context.Context, address string, arguments ...string) error {
-	if err := runWithARemote(g.program, address, g.command(ctx, arguments)); err != nil {
+func (g git) withTheRemote(ctx context.Context, address string, remote realAddress, arguments ...string) error {
+	hidden := strings.NewReplacer(remote.address, remote.shown, address, addresses.WithoutASecretPath(address))
+	if err := runWithARemote(g.program, hidden, g.command(ctx, arguments)); err != nil {
 		return g.failed(arguments, err)
 	}
 
 	return nil
 }
 
-func runWithARemote(program, address string, command *exec.Cmd) error {
+func runWithARemote(program string, hidden *strings.Replacer, command *exec.Cmd) error {
 	_, err := answerOf(program, command)
 
 	var ended endOfProgram
@@ -164,9 +264,7 @@ func runWithARemote(program, address string, command *exec.Cmd) error {
 		return err
 	}
 
-	shown := addresses.WithoutASecretPath(address)
-	ended.text = strings.ReplaceAll(ended.text, address, shown)
-	ended.stderr = strings.ReplaceAll(ended.stderr, address, shown)
+	ended.text, ended.stderr = hidden.Replace(ended.text), hidden.Replace(ended.stderr)
 
 	return ended
 }
@@ -273,24 +371,10 @@ func (g git) commitAt(ctx context.Context, reference string) (string, error) {
 	return commit, err
 }
 
-func (g git) commitsOfTheRemotes(ctx context.Context, address, branch string) ([]string, error) {
-	remotes, err := g.bytes(ctx, "config", "--null", "--get-regexp", `^remote\..*\.url$`)
-
-	var ended endOfProgram
-	if err != nil && (!errors.As(err, &ended) || ended.code != 1) {
-		return nil, err
-	}
-
+func (g git) commitsOfTheRemotes(ctx context.Context, remotes []string, branch string) ([]string, error) {
 	commits := []string{}
 
-	for entry := range strings.SplitSeq(string(remotes), "\x00") {
-		key, ofTheRemote, _ := strings.Cut(entry, "\n")
-		if ofTheRemote != address {
-			continue
-		}
-
-		name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
-
+	for _, name := range remotes {
 		commit, err := g.commitAt(ctx, "refs/remotes/"+name+"/"+branch)
 		if err != nil {
 			return nil, err

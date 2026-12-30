@@ -16,9 +16,14 @@ use {{ .CratePath }}port::run::{CheckedRun, Run, RunError};
 use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
 {{- if .Impossibles }}
 
+pub struct Checked {
+    pub shown: ShownChange,
+    pub address: String,
+}
+
 pub trait Impossible: Send {
-    fn check(&self, programs: &Programs) -> Result<Option<ShownChange>, Cause>;
-    fn send(&self, programs: &Programs) -> Result<(), Cause>;
+    fn check(&self, programs: &Programs) -> Result<Option<Checked>, Cause>;
+    fn send(&self, programs: &Programs, checked: &Checked) -> Result<(), Cause>;
 
     fn is_independent(&self) -> bool {
         false
@@ -44,7 +49,7 @@ struct CheckedRunSystem {
     plan: Plan,
 {{- end }}
 {{- if .Impossibles }}
-    sends: Vec<(ShownChange, Box<dyn Impossible>)>,
+    sends: Vec<(Checked, Box<dyn Impossible>)>,
 {{- end }}
 }
 
@@ -154,7 +159,7 @@ impl Run for RunSystem {
         }
 {{- end }}
 {{- if .Impossibles }}
-        let mut sends: Vec<(ShownChange, Box<dyn Impossible>)> = Vec::new();
+        let mut sends: Vec<(Checked, Box<dyn Impossible>)> = Vec::new();
 {{- end }}
         let mut announcements = Vec::new();
         let mut failures = Vec::new();
@@ -173,8 +178,8 @@ impl Run for RunSystem {
 {{- end }}
 {{- range .Impossibles }}
                 Change::{{ . }}(change) => {
-                    if let Some(shown) = change.check(&programs).map_err(refused)? {
-                        sends.push((shown, Box::new(change)));
+                    if let Some(checked) = change.check(&programs).map_err(refused)? {
+                        sends.push((checked, Box::new(change)));
                     }
                 }
 {{- end }}
@@ -237,7 +242,7 @@ impl CheckedRun for CheckedRunSystem {
         shown.extend_from_slice(self.plan.shown());
 {{- end }}
 {{- if .Impossibles }}
-        shown.extend(self.sends.iter().map(|(shown, _)| shown.clone()));
+        shown.extend(self.sends.iter().map(|(checked, _)| checked.shown.clone()));
 {{- end }}
         shown
     }
@@ -270,18 +275,18 @@ impl CheckedRun for CheckedRunSystem {
 }
 {{- if .Impossibles }}
 
-fn send_all(sends: &[(ShownChange, Box<dyn Impossible>)], programs: &Programs) -> Result<(), RunError> {
+fn send_all(sends: &[(Checked, Box<dyn Impossible>)], programs: &Programs) -> Result<(), RunError> {
     let mut failed: Vec<(String, Cause)> = Vec::new();
     let mut not_started = String::new();
     let mut is_stopped = false;
-    for (shown, send) in sends {
-        let action = format!("{} {}", shown.action, shown.target);
+    for (checked, send) in sends {
+        let action = format!("{} {}", checked.shown.action, checked.shown.target);
         is_stopped = is_stopped || (!failed.is_empty() && !send.is_independent());
         if is_stopped {
             not_started += &format!("\n  not started: {action}");
             continue;
         }
-        if let Err(source) = send.send(programs) {
+        if let Err(source) = send.send(programs, checked) {
             is_stopped = !send.is_independent();
             failed.push((action, source));
         }

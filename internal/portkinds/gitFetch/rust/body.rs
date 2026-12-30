@@ -3,12 +3,11 @@
 
 use std::path::Path;
 
-use {{ .CratePath }}adapter::run_git::{fetched_reference, refuse_a_bad_address, Git};
+use {{ .CratePath }}adapter::run_git::{fetched_reference, refuse_a_bad_address, Git, RealAddress};
 use {{ .CratePath }}adapter::run_names::{path_below, quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{Fetched, GitFetch};
-use {{ .CratePath }}util::addresses::without_a_secret_path;
 
 const NO_SUCH_BRANCH: i32 = 2;
 const ALLOWED_FORMAT: &str = "SSH SIGNATURE";
@@ -35,15 +34,17 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
     let git = Git::new(programs, program, &repository)?;
     let (address, branch) = (&request.address, &request.branch);
     refuse_a_bad_address(address, &repository)?;
-    let newest = match fetch(&git, address, branch)? {
+    let reference = git.branch(branch)?;
+    let remote = git.real_address(address)?;
+    let newest = match fetch(&git, address, &remote, &reference, &fetched_reference(&remote.address, branch))? {
         Remote::Newest(commit) => Some(commit),
         Remote::WithoutTheBranch => None,
         Remote::Unreachable { reason } => return Ok(Fetched::Unreachable { reason }),
     };
     let own = git.commits_without("HEAD", newest.as_deref())?;
-    let mut states = Vec::from_iter(git.known_commit(address, branch)?);
+    let mut states = Vec::from_iter(git.known_commit(&remote.address, branch)?);
     if newest.is_some() {
-        states.extend(git.commits_of_the_remotes(address, branch)?);
+        states.extend(git.commits_of_the_remotes(&remote.remotes, branch)?);
     }
     let mut kept = own.clone();
     let mut first_loss = None;
@@ -55,7 +56,7 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
         }
     }
     if let Some(state) = first_loss {
-        git.remember(&state, address, branch)?;
+        git.remember(&state, &remote.address, branch)?;
         return Ok(Fetched::Rewritten {
             is_gone: newest.is_none(),
             own_commits: kept.len(),
@@ -66,28 +67,26 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
         refuse_a_commit_without_a_known_signature(&git, &own, &here, signers)?;
         if let Some(commit) = &newest {
             let new = git.commits_without(commit, Some("HEAD"))?;
-            let there = format!("{} at {}", quoted(branch), quoted(without_a_secret_path(address)));
+            let there = format!("{} at {}", quoted(branch), quoted(&remote.shown));
             refuse_a_commit_without_a_known_signature(&git, &new, &there, signers)?;
         }
     }
     let Some(commit) = newest else {
-        git.forget(address, branch)?;
+        git.forget(&remote.address, branch)?;
         return Ok(Fetched::Empty);
     };
-    git.remember(&commit, address, branch)?;
+    git.remember(&commit, &remote.address, branch)?;
     Ok(Fetched::Fetched { commit })
 }
 
-fn fetch(git: &Git, address: &str, branch: &str) -> Result<Remote, Cause> {
-    let reference = git.branch(branch)?;
-    let fetched = fetched_reference(address, branch);
+fn fetch(git: &Git, address: &str, remote: &RealAddress, reference: &str, fetched: &str) -> Result<Remote, Cause> {
     let update = format!("+{reference}:{fetched}");
     let arguments = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", address, &update];
-    let failed = git.with_the_remote(address, &arguments)?;
+    let failed = git.with_the_remote(address, remote, &arguments)?;
     if failed.status.success() {
-        return git.commit(&fetched).map(Remote::Newest);
+        return git.commit(fetched).map(Remote::Newest);
     }
-    let output = git.with_the_remote(address, &["ls-remote", "--exit-code", "--heads", address, &reference])?;
+    let output = git.with_the_remote(address, remote, &["ls-remote", "--exit-code", "--heads", address, reference])?;
     match output.status.code() {
         None | Some(0) => Err(git.refusal(&arguments, &failed)),
         Some(NO_SUCH_BRANCH) => Ok(Remote::WithoutTheBranch),
