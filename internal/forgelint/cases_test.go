@@ -196,6 +196,14 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			},
 			commands + ":22:3", "no case proves the parameter short of the command show\n",
 		},
+		"a new parameter that is a file": {
+			[]edit{
+				{commands, parameterTitle, "  source:\n    type: string\n    format: file\n    description: File with the memos\n" + parameterTitle},
+				{commands, argumentTitle, argumentTitle + "    parameters:\n      - source\n"},
+				{program, typeTitle, "  Source:\n    content: bytes\n    path: string\n" + typeTitle + "    source: Source\n"},
+			},
+			commands + ":22:3", "no case proves the parameter source of the command show\n",
+		},
 		"the flag --force of a command that only reads": {
 			[]edit{
 				{commands, parameterTitle, "  force:\n    type: boolean\n    default: false\n    description: Go on without a broken memo\n" + parameterTitle},

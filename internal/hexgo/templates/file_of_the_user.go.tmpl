@@ -1,0 +1,62 @@
+{{ .Header }}
+
+package useradapter
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+	"unicode"
+
+	{{ quote .Texts }}
+)
+
+func RefusalOfTheStandardInput(isForAnAgent, asks bool) string {
+	switch {
+	case isForAnAgent:
+		return "the agent uses the standard input, give the path of a file"
+	case asks:
+		return "the question of this command needs the standard input too, start the command with --force"
+	default:
+		return ""
+	}
+}
+
+func ReadFile(path, refusal string) (name string, content []byte, err error) {
+	if path != "-" {
+		content, err = os.ReadFile(path)
+
+		return path, content, cannotRead(path, err)
+	}
+
+	name = "standard input"
+	if refusal != "" {
+		return "", nil, fmt.Errorf("cannot read %s: %s", name, refusal)
+	}
+
+	content, err = io.ReadAll(os.Stdin)
+
+	return name, content, cannotRead(name, err)
+}
+
+func cannotRead(path string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	if strings.ContainsFunc(path, unicode.IsControl) {
+		path = `"` + texts.Escape(path) + `"`
+	}
+
+	reason := err.Error()
+
+	var number syscall.Errno
+	if errors.As(err, &number) {
+		reason = strings.ToUpper(number.Error()[:1]) + number.Error()[1:]
+	}
+
+	return fmt.Errorf("cannot read %s: %s", path, reason)
+}

@@ -43,6 +43,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a config file without a path":          {"settings/configFile", "{}", `setting "configFile": it names no default, remove the line to keep the usual path`},
 		"a second config file":                  {"settings/file", "type: string\nformat: config-file\ndescription: a", `setting "file": format "config-file" generates nothing, the formats are directory, duration, program`},
 		"a config file below an unknown name":   {"settings/configFile", `default: "{house}/a"`, `settings: checking the parameters: mapping key "configFile": default "{house}/a" names "house"`},
+		"a setting that is a file":              {"settings/noteDir/format", "file", `setting "noteDir": format "file" generates nothing, the formats are directory, duration, program`},
 		"a setting with a short flag":           {"settings/noteDir/shortFlag", "n", `setting "noteDir": it carries shortFlag, and only a parameter in the file of the commands has a short flag`},
 		"a type name in lower case":             {"types/Note", "=> note", `type "note": the name starts with an upper case letter`},
 		"a type name of the generator":          {"types/Subject", "id: string", `type "Subject": the name is reserved`},

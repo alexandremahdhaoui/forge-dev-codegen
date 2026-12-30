@@ -110,7 +110,7 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		return spec{}, err
 	}
 
-	s := spec{Tool: tool, listsAreRight: true}
+	s := spec{Tool: tool, listsAreRight: true, Parameters: controllers.Parameters{OfCommands: true}}
 	mistakes := []error{}
 
 	if len(d.Commands) == 0 {
@@ -334,7 +334,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	}
 
 	mistakes = append(mistakes, c.bind(program, d.Formatting), c.refuseAWrongPromise())
-	mistakes = append(mistakes, s.checkDefaultOfTheSelection(c))
+	mistakes = append(mistakes, s.checkDefaultOfTheSelection(c), s.checkShownColumns(c))
 
 	return c, errors.Join(mistakes...)
 }

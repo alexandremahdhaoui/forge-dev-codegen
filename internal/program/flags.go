@@ -49,7 +49,7 @@ func FlagOf(key configgen.Key, property map[string]any) Flag {
 	switch {
 	case key.ConfigFile:
 		value = "FILE"
-	case cellmanifest.IsPath(property):
+	case cellmanifest.IsPath(property), property["format"] == cellmanifest.FormatFile:
 		value = strings.ToUpper(fmt.Sprint(property["format"]))
 	case value == "":
 		value = "TEXT"

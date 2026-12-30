@@ -36,7 +36,8 @@ const (
 )
 
 var (
-	formats = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+	formats           = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+	formatsOfCommands = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatFile, cellmanifest.FormatProgram}
 
 	reservedParameters = map[string]string{
 		StateDir: "the generator adds it to every tool that changes something",
@@ -52,6 +53,7 @@ var (
 type Parameters struct {
 	Properties map[string]map[string]any
 	Required   []string
+	OfCommands bool
 }
 
 type parameter struct {
@@ -86,7 +88,7 @@ func (p *Parameters) Add(name string, raw configgen.Entry) error {
 		return err
 	}
 
-	if err := declared.check(); err != nil {
+	if err := declared.check(p.OfCommands); err != nil {
 		return err
 	}
 
@@ -121,7 +123,12 @@ func (p *Parameters) Add(name string, raw configgen.Entry) error {
 	return nil
 }
 
-func (p parameter) check() error {
+func (p parameter) check(isOfCommands bool) error {
+	formats := formats
+	if isOfCommands {
+		formats = formatsOfCommands
+	}
+
 	if p.Description == "" {
 		return fmt.Errorf("it has no description, --help prints the description")
 	}
@@ -144,16 +151,20 @@ func (p parameter) check() error {
 		return refusal.At(fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", ")), "format")
 	}
 
-	if slices.Contains(cellmanifest.PathFormats(), p.Format) && (p.Type != "string" || p.Enum != nil) {
+	if slices.Contains(append(cellmanifest.PathFormats(), cellmanifest.FormatFile), p.Format) && (p.Type != "string" || p.Enum != nil) {
 		return refusal.At(fmt.Errorf("format %s needs type: string and no enum", p.Format), "format")
 	}
 
-	return refusal.At(p.checkShortFlag(), cellmanifest.ShortFlag)
+	return refusal.At(p.checkShortFlag(isOfCommands), cellmanifest.ShortFlag)
 }
 
-func (p parameter) checkShortFlag() error {
+func (p parameter) checkShortFlag(isOfCommands bool) error {
 	if p.ShortFlag == nil {
 		return nil
+	}
+
+	if !isOfCommands {
+		return fmt.Errorf("it carries shortFlag, and only a parameter in the file of the commands has a short flag")
 	}
 
 	if !shortFlag.MatchString(*p.ShortFlag) {
@@ -292,10 +303,6 @@ func (s *Spec) readSettings(d document) error {
 			s.ConfigFile, err = configFilePath(d.Settings[name])
 		} else {
 			err = s.Settings.Add(name, configgen.Entry(d.Settings[name]))
-		}
-
-		if s.Settings.Properties[name][cellmanifest.ShortFlag] != nil {
-			err = refusal.At(fmt.Errorf("it carries shortFlag, and only a parameter in the file of the commands has a short flag"), cellmanifest.ShortFlag)
 		}
 
 		if err != nil {

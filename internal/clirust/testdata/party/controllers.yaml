@@ -36,6 +36,11 @@ types:
     title:
       type: string
       personalData: true
+  Letter:
+    content: bytes
+    path: string
+  LetterChoice:
+    letter: Letter
   Mood:
     enum:
       - calm
@@ -68,6 +73,9 @@ controllers:
         input: Choice
         answer:
           list: Guest
+      read:
+        input: LetterChoice
+        answer: Person
       seats:
         input: SeatChoice
         answer:

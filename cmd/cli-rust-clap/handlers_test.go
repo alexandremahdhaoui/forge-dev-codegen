@@ -289,7 +289,7 @@ layout:
 			`wiring:20: the column LETTER reads text.first, and Greeting.text has the type string, which has no field "first"`,
 		}},
 		"a parameter and a command": {wrongParameter, "", []string{
-			`wiring:8: format "folder" generates nothing, the formats are directory, duration, program`,
+			`wiring:8: format "folder" generates nothing, the formats are directory, duration, file, program`,
 			`wiring:13: calls: controller Greeting has no method wave, the methods are greet`,
 		}},
 		"two parameters and three commands": {wrongEntries, "", []string{

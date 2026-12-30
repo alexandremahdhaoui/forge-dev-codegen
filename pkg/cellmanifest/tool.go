@@ -64,6 +64,8 @@ func (f Formatting) ColumnOfTheName() Column {
 type Column struct {
 	Name  string `json:"name" yaml:"name"`
 	Value string `json:"value" yaml:"value"`
+
+	ShownWith string `json:"shownWith,omitempty" yaml:"shownWith,omitempty"`
 }
 
 func (c Column) Place() []string { return strings.Split(c.Value, ".") }
@@ -91,6 +93,7 @@ const (
 	FormatConfigFile = "config-file"
 	FormatDirectory  = "directory"
 	FormatDuration   = "duration"
+	FormatFile       = "file"
 	FormatProgram    = "program"
 )
 
@@ -112,11 +115,12 @@ func ConfigProperty(property map[string]any) map[string]any {
 	out := maps.Clone(property)
 	delete(out, ShortFlag)
 
-	if IsPath(property) {
+	isAPath := IsPath(property) || property["format"] == FormatFile
+	if isAPath {
 		delete(out, "format")
 	}
 
-	if IsPath(property) || property["format"] == FormatConfigFile {
+	if isAPath || property["format"] == FormatConfigFile {
 		out["minLength"] = 1
 	}
 
@@ -130,6 +134,16 @@ func (t Tool) Command(name string) (Command, bool) {
 	}
 
 	return t.Commands[at], true
+}
+
+func (t Tool) ReadsAFile() bool {
+	for _, property := range t.Parameters {
+		if property["format"] == FormatFile {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (t Tool) AnAgentForces() bool {
