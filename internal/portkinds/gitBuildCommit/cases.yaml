@@ -51,7 +51,7 @@
         content: the working directory
         message: one
         sign: false
-      refuses: the repository SANDBOX/directory/repository has no commit yet, create one with git commit
+      refuses: the repository SANDBOX/directory/repository has no commit yet, create the first commit
 - name: the content of an old commit comes back for the named paths
   calls:
     - given: &two
@@ -235,21 +235,21 @@
         content: the working directory
         message: marks
         sign: false
-      refuses: cannot commit in SANDBOX/directory/repository during git merge, run git merge --continue or git merge --abort first
+      refuses: cannot commit in SANDBOX/directory/repository during git merge, end git merge first
     - given:
         - git -C directory/repository merge --abort
         - git -C directory/repository rebase theirs > /dev/null 2>&1 || true
         - git -C directory/repository add file
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git rebase, run git rebase --continue or git rebase --abort first
+      refuses: cannot commit in SANDBOX/directory/repository during git rebase, end git rebase first
     - given:
         - git -C directory/repository rebase --abort
         - git -C directory/repository cherry-pick theirs > /dev/null 2>&1 || true
         - git -C directory/repository add file
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git cherry-pick, run git cherry-pick --continue or git cherry-pick --abort first
+      refuses: cannot commit in SANDBOX/directory/repository during git cherry-pick, end git cherry-pick first
     - given:
         - git -C directory/repository cherry-pick --abort
         - printf 'later\n' > directory/repository/file
@@ -258,7 +258,7 @@
         - git -C directory/repository add file
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git revert, run git revert --continue or git revert --abort first
+      refuses: cannot commit in SANDBOX/directory/repository during git revert, end git revert first
 - name: a cherry pick with a second commit and a patch of git am are refused after the first commit
   calls:
     - given:
@@ -280,13 +280,13 @@
         - printf 'solved\n' > directory/repository/file
         - git -C directory/repository commit --quiet --all --message solved
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git cherry-pick, run git cherry-pick --continue or git cherry-pick --abort first
+      refuses: cannot commit in SANDBOX/directory/repository during git cherry-pick, end git cherry-pick first
     - given:
         - git -C directory/repository cherry-pick --quit
         - git -C directory/repository format-patch --quiet --stdout theirs~1..theirs > patch
         - git -C directory/repository am --quiet ../../patch > /dev/null 2>&1 || true
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git am, run git am --continue or git am --abort first
+      refuses: cannot commit in SANDBOX/directory/repository during git am, end git am first
 - name: a refused commit and a built commit never write the index of the user
   calls:
     - given:
@@ -303,6 +303,42 @@
       takes: *commit
       answers: "HASH\nfile: two\nsame: same\n"
       then:
+        - run: "sha256sum --check before"
+          prints: "directory/repository/.git/index: OK"
+- name: a commit holds exactly what git would commit from the index of the user after an add of all files
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf 'local\nforced\nremains\n' > .git/info/exclude
+          for name in assumed back local remains skipped staged; do printf old > "$name"; done
+          git add --force .
+          git commit --quiet --message one
+          git rm --quiet --cached back local
+          printf edited > remains
+          printf staged > staged
+          printf new > gone
+          printf forced > forced
+          git add --force staged gone forced
+          printf edited > staged
+          rm gone
+          printf intent > intent
+          git add --intent-to-add intent
+          git update-index --assume-unchanged assumed
+          git update-index --skip-worktree skipped
+          printf edited > assumed
+          printf edited > skipped
+          cp --preserve .git/index ../../index
+          GIT_INDEX_FILE=../../index git add --all
+          GIT_INDEX_FILE=../../index git write-tree > ../../tree
+        - sha256sum directory/repository/.git/index > before
+      takes: *commit
+      answers: "HASH\nassumed: old\nback: old\nforced: forced\nintent: intent\nremains: edited\nskipped: old\nstaged: edited\n"
+      then:
+        - run: "git -C directory/repository ls-tree -r --name-only \"$(cat tree)\""
+          prints: "assumed\nback\nforced\nintent\nremains\nskipped\nstaged"
         - run: "sha256sum --check before"
           prints: "directory/repository/.git/index: OK"
 - name: a file with the marks of a conflict is refused also when git has no open merge

@@ -1,5 +1,6 @@
 {{ .Header }}
 
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -170,7 +171,7 @@ impl<'a> Git<'a> {
         let arguments = ["rev-parse", "--verify", "--quiet", &commit];
         let repository = quoted_path(self.repository);
         let refusal = match name {
-            "HEAD" => format!("the repository {repository} has no commit yet, create one with git commit"),
+            "HEAD" => format!("the repository {repository} has no commit yet, create the first commit"),
             _ => format!("{} names no commit in {repository}", quoted(name)),
         };
         self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal))?)
@@ -325,7 +326,7 @@ impl<'a> Git<'a> {
         let repository = quoted_path(self.repository);
         if let Some(command) = self.open_command()? {
             return Err(Cause::new(format!(
-                "cannot commit in {repository} during git {command}, run git {command} --continue or git {command} --abort first"
+                "cannot commit in {repository} during git {command}, end git {command} first"
             )));
         }
         let unmerged = self.text(&["diff-files", "--name-only", "--diff-filter=U", "-z"])?;
@@ -413,13 +414,27 @@ impl<'a> Git<'a> {
     }
 
     pub fn tree_of_the_index(&self) -> Result<String, Cause> {
+        self.with_a_copy_of_the_index(|_| Ok(()))
+    }
+
+    pub fn with_a_copy_of_the_index(
+        &self,
+        change: impl FnOnce(&dyn Fn(&[&str]) -> Result<Vec<u8>, Cause>) -> Result<(), Cause>,
+    ) -> Result<String, Cause> {
         let directory = self.directory_of_git()?;
         let (present, copy) = (directory.join("index"), TemporaryIndex::in_directory(&directory));
         if present.exists() {
-            std::fs::copy(&present, &copy.path)
+            copy_with_its_time(&present, &copy.path)
                 .map_err(|error| Cause::of(format!("copying {}", quoted_path(&present)), error))?;
         }
-        self.read(&["write-tree"], self.bytes_with_index(&copy, &["write-tree"])?)
+        let run = |arguments: &[&str]| self.bytes_with_index(&copy, arguments);
+        change(&run)?;
+        self.read(&["write-tree"], run(&["write-tree"])?)
+    }
+
+    pub fn has_the_ignored_file(&self, name: &str) -> Result<bool, Cause> {
+        let ignored = self.bytes(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", name])?;
+        Ok(!ignored.is_empty())
     }
 
     fn bytes_with_index(&self, index: &TemporaryIndex, arguments: &[&str]) -> Result<Vec<u8>, Cause> {
@@ -463,6 +478,14 @@ impl Drop for TemporaryIndex {
     fn drop(&mut self) {
         self.remove();
     }
+}
+
+fn copy_with_its_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut from = File::open(from)?;
+    let time = from.metadata()?.modified()?;
+    let mut to = File::create(to)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_modified(time)
 }
 
 fn next_content(rest: &mut &[u8]) -> Option<Vec<u8>> {

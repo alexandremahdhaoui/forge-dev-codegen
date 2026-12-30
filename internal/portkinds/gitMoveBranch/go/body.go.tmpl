@@ -5,11 +5,8 @@ package runadapter
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -123,6 +120,10 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 		return err
 	}
 
+	if old == wanted {
+		return nil
+	}
+
 	branch := &gitBranch{Program: g.program, Repository: g.repository, Reference: reference, Message: change.Request.Message}
 	if err := moveTheBranch(ctx, g, p, branch, from, old, wanted); err != nil {
 		return err
@@ -210,12 +211,27 @@ func replaceTheFiles(ctx context.Context, g git, p *plan, from, to string) error
 			return err
 		}
 
+		if changed.before == nil {
+			if err := g.refuseAnIgnoredFile(ctx, target, changed.name); err != nil {
+				return err
+			}
+		}
+
 		if err := p.replace(target, known[i], wanted[i]); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func (g git) refuseAnIgnoredFile(ctx context.Context, target place, name string) error {
+	ignored, err := g.bytes(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", name)
+	if len(ignored) == 0 || err != nil {
+		return err
+	}
+
+	return fmt.Errorf("git ignores %s, and a merged commit brings another file to this place, move your file to another place and start the command again", target)
 }
 
 func (g git) versions(ctx context.Context, files []*fileInGit) ([]*trackedVersion, error) {
@@ -301,8 +317,7 @@ func modeOfNewFiles() uint32 {
 }
 
 func moveTheBranch(ctx context.Context, g git, p *plan, branch *gitBranch, from, old, wanted string) error {
-	isMoved, err := p.changeState(ctx, state{GitBranch: branch}, []byte(old), []byte(wanted))
-	if !isMoved || err != nil {
+	if _, err := p.changeState(ctx, state{GitBranch: branch}, []byte(old), []byte(wanted)); err != nil {
 		return err
 	}
 
@@ -352,13 +367,10 @@ func replaceTheIndex(ctx context.Context, g git, p *plan, index *gitIndex, from 
 	}
 
 	for i, version := range versions {
-		shown, kind := runtypes.ShownChange{Action: "forget"}, "removal"
 		if version != nil {
-			shown.Before, kind = &runtypes.FileContent{Content: version.content}, "version"
+			target := "the staged version of " + texts.Quoted(lost[i].name) + " in " + texts.Quoted(g.repository)
+			p.shown = append(p.shown, runtypes.ShownChange{Action: "forget", Target: target, Before: &runtypes.FileContent{Content: version.content}})
 		}
-
-		shown.Target = "the staged " + kind + " of " + texts.Quoted(lost[i].name) + " in " + texts.Quoted(g.repository)
-		p.shown = append(p.shown, shown)
 	}
 
 	_, err = p.changeState(ctx, state{GitIndex: index}, []byte(staged), []byte(tree))
@@ -367,25 +379,7 @@ func replaceTheIndex(ctx context.Context, g git, p *plan, index *gitIndex, from 
 }
 
 func (g git) treeOfTheIndex(ctx context.Context) (string, error) {
-	index, err := g.newTemporaryIndex(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	defer index.remove()
-
-	present := filepath.Join(filepath.Dir(index.path), "index")
-
-	content, err := os.ReadFile(present)
-	if err == nil {
-		err = os.WriteFile(index.path, content, privateMode)
-	}
-
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("copying %s: %w", texts.Quoted(present), reasonOf(err))
-	}
-
-	return index.writeTree(ctx)
+	return g.withACopyOfTheIndex(ctx, func(temporaryIndex) error { return nil })
 }
 
 func (b *gitBranch) name() string {
@@ -442,7 +436,7 @@ func (i *gitIndex) write(ctx context.Context, lock *os.File, _ string, _, to []b
 		return err
 	}
 
-	_, err = g.bytes(ctx, "read-tree", string(to))
+	_, err = g.bytes(ctx, "read-tree", "-i", "-m", string(to))
 
 	return err
 }

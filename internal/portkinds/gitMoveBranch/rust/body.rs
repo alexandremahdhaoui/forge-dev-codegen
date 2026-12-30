@@ -55,24 +55,25 @@ impl Restore for GitMoveBranchChange {
             show_merge(&git, plan, &format!("{}, branch {}", quoted(&self.request.path), quoted(&name)), &from, &new)?;
         }
         replace_files(&git, plan, &path, &from, &new)?;
+        if old == new {
+            return Ok(());
+        }
         let branch = GitBranch {
             program: self.program.clone(),
             repository: path.clone(),
             reference: reference.clone(),
             message: self.request.message.clone(),
         };
-        if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
-            for name in git.files_left_by_runs(&from)? {
-                let target = format!("{} out of the commit in {repository}", quoted(&name));
-                plan.show(ShownChange::without_content("leave", target));
-            }
+        plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())?;
+        for name in git.files_left_by_runs(&from)? {
+            let target = format!("{} out of the commit in {repository}", quoted(&name));
+            plan.show(ShownChange::without_content("leave", target));
         }
         let (staged, tree) = (git.tree_of_the_index()?, git.tree(&new)?);
         for (name, version) in versions_only_in_the_index(&git, &staged, [&old, &from, &new])? {
-            let kind = if version.is_some() { "version" } else { "removal" };
-            let target = format!("the staged {kind} of {} in {repository}", quoted(&name));
+            let target = format!("the staged version of {} in {repository}", quoted(&name));
             plan.show(ShownChange {
-                before: version,
+                before: Some(version),
                 ..ShownChange::without_content("forget", target)
             });
         }
@@ -117,9 +118,7 @@ fn show_merge(git: &Git, plan: &mut Plan, target: &str, from: &str, new: &str) -
     Ok(())
 }
 
-type Version = Option<Vec<u8>>;
-
-fn versions_only_in_the_index(git: &Git, staged: &str, commits: [&str; 3]) -> Result<Vec<(String, Version)>, Cause> {
+fn versions_only_in_the_index(git: &Git, staged: &str, commits: [&str; 3]) -> Result<Vec<(String, Vec<u8>)>, Cause> {
     let [first, others @ ..] = commits;
     let mut lost = git.differences(first, staged, &[])?;
     for commit in others {
@@ -127,13 +126,9 @@ fn versions_only_in_the_index(git: &Git, staged: &str, commits: [&str; 3]) -> Re
         let names: BTreeSet<String> = differences.into_iter().map(|difference| difference.name).collect();
         lost.retain(|difference| names.contains(&difference.name));
     }
-    let blobs: Vec<&str> = lost.iter().filter_map(|Difference { after, .. }| Some(after.as_ref()?.1.as_str())).collect();
-    let mut contents = git.contents(&blobs)?.into_iter();
-    let versions = lost.iter().map(|Difference { name, after, .. }| {
-        let version = after.as_ref().and_then(|_| contents.next());
-        (name.clone(), version)
-    });
-    Ok(versions.collect())
+    let (names, blobs): (Vec<String>, Vec<String>) = lost.into_iter().filter_map(|lost| Some((lost.name, lost.after?.1))).unzip();
+    let contents = git.contents(&blobs.iter().map(String::as_str).collect::<Vec<_>>())?;
+    Ok(names.into_iter().zip(contents).collect())
 }
 
 fn replace_files(git: &Git, plan: &mut Plan, repository: &Path, from: &str, to: &str) -> Result<(), Cause> {
@@ -149,7 +144,13 @@ fn replace_files(git: &Git, plan: &mut Plan, repository: &Path, from: &str, to: 
         let mut side = |facts: Option<(String, String)>| facts.and_then(|(mode, _)| Some((mode == "100755", contents.next()?)));
         let known = side(difference.before);
         let new = side(difference.after);
-        plan.replace(Place::new(repository, difference.name)?, known, new)?;
+        let place = Place::new(repository, &difference.name)?;
+        if known.is_none() && git.has_the_ignored_file(&difference.name)? {
+            return Err(Cause::new(format!(
+                "git ignores {place}, and a merged commit brings another file to this place, move your file to another place and start the command again"
+            )));
+        }
+        plan.replace(place, known, new)?;
     }
     Ok(())
 }
@@ -193,7 +194,7 @@ impl Tracked for GitIndex {
 
     fn write(&self, programs: &Programs, _from: &[u8], to: &[u8], _file_with_to: &Path) -> Result<(), Cause> {
         self.git(programs)?
-            .bytes(&["read-tree", &String::from_utf8_lossy(to)])
+            .bytes(&["read-tree", "-i", "-m", &String::from_utf8_lossy(to)])
             .map(|_| ())
     }
 }

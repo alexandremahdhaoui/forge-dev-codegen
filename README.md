@@ -370,6 +370,12 @@ name such as `.file.TOOL-1798069249955111041`. `gitBuildCommit` leaves
 this file out of the commit, and the list of `gitMoveBranch` names it. A
 file that the parent commit already holds always stays in the commit.
 
+`gitBuildCommit` with the working directory commits exactly what `git add --all`
+and `git commit` would commit from the index of the user. The index is the list of
+files that git prepares for the next commit. A file that git ignores enters the
+commit after `git add --force`, and leaves the commit after `git rm --cached`.
+The index of the user changes only when `gitMoveBranch` moves the branch.
+
 `gitBuildCommit` and `gitMoveBranch` refuse a repository with an open merge,
 rebase, cherry-pick, revert or `git am`, or with an unsolved conflict. `gitBuildCommit`
 also refuses a changed file that still contains the marks `<<<<<<<`,

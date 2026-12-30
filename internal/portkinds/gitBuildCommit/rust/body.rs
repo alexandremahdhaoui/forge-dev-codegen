@@ -33,7 +33,7 @@ pub fn read(directory: &Path, program: &Path, request: &GitBuildCommit) -> Resul
 
 fn tree_of_the_working_directory(git: &Git, parent: &str) -> Result<String, Cause> {
     let left = git.files_left_by_runs(parent)?;
-    git.with_temporary_index(parent, |index| {
+    git.with_a_copy_of_the_index(|index| {
         index(&["add", "--all"])?;
         for name in &left {
             index(&["update-index", "--force-remove", "--", name])?;

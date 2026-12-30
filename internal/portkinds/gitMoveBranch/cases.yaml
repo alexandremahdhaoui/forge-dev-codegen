@@ -247,6 +247,83 @@
       then:
         - run: "git -C directory/repository status --short"
           prints: ""
+- name: the index follows the commit without a line for a staged removal and keeps the marks of the user
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          for name in assumed back local skipped; do printf old > "$name"; done
+          git add .
+          git commit --quiet --message one
+          printf 'local\n' > .git/info/exclude
+          git update-index --assume-unchanged assumed
+          git update-index --skip-worktree skipped
+          printf edited > assumed
+          printf edited > skipped
+          git rm --quiet --cached local
+          git branch next "$(git commit-tree -p HEAD -m two "$(git write-tree)")"
+          git rm --quiet --cached back
+      takes:
+        path: repository
+        from: next
+        to: next
+        message: move
+      shows:
+        - commit removed file repository/local
+      then:
+        - run: "git -C directory/repository ls-files -v"
+          prints: "h assumed\nH back\nS skipped"
+        - run: "cd directory/repository && cat assumed back local skipped"
+          prints: editedoldoldedited
+- name: an index without a new commit stays as it is
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - git -C directory/repository rm --quiet --cached file
+      takes:
+        path: repository
+        from: HEAD
+        to: HEAD
+        message: nothing
+      shows: []
+      then:
+        - run: "git -C directory/repository status --short"
+          prints: "D  file\n?? file"
+- name: an ignored file of the user in the place of a new file is refused with the next step
+  calls:
+    - given: *built
+      takes:
+        path: repository
+        from: HEAD
+        to: HEAD
+        message: nothing
+      shows: []
+    - given:
+        - printf script > directory/repository/.git/info/exclude
+        - printf mine > directory/repository/script
+      takes:
+        path: repository
+        from: HEAD
+        to: next
+        message: move
+      refuses: "refusing the changes: git ignores SANDBOX/directory/repository/script, and a merged commit brings another file to this place, move your file to another place and start the command again"
+      then:
+        - run: "cat directory/repository/script"
+          prints: mine
+    - given:
+        - rm directory/repository/.git/info/exclude
+      takes:
+        path: repository
+        from: HEAD
+        to: next
+        message: move
+      refuses: SANDBOX/directory/repository/script was edited in the meantime, start the command again
 - name: a hidden file of a run that stays out of the commit is a part of the list
   calls:
     - given: *built
@@ -324,4 +401,4 @@
         from: HEAD
         to: HEAD
         message: move
-      refuses: "refusing the changes: cannot commit in SANDBOX/directory/repository during git merge, run git merge --continue or git merge --abort first"
+      refuses: "refusing the changes: cannot commit in SANDBOX/directory/repository during git merge, end git merge first"

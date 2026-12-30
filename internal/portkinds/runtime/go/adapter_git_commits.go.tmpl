@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -164,7 +165,7 @@ func (g git) refuseAnOpenMerge(ctx context.Context) error {
 
 	repository := texts.Quoted(g.repository)
 	if open != "" {
-		return fmt.Errorf("cannot commit in %s during git %s, run git %s --continue or git %s --abort first", repository, open, open, open)
+		return fmt.Errorf("cannot commit in %s during git %s, end git %s first", repository, open, open)
 	}
 
 	unmerged, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=U", "-z")
@@ -277,6 +278,51 @@ func (g git) withTemporaryIndex(ctx context.Context, commit string, change func(
 	}
 
 	return index.writeTree(ctx)
+}
+
+func (g git) withACopyOfTheIndex(ctx context.Context, change func(index temporaryIndex) error) (string, error) {
+	index, err := g.newTemporaryIndex(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	defer index.remove()
+
+	present := filepath.Join(filepath.Dir(index.path), "index")
+	if err := copyWithItsTime(present, index.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("copying %s: %w", texts.Quoted(present), reasonOf(err))
+	}
+
+	if err := change(index); err != nil {
+		return "", err
+	}
+
+	return index.writeTree(ctx)
+}
+
+func copyWithItsTime(from, to string) error {
+	present, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = present.Close() }()
+
+	facts, err := present.Stat()
+	if err != nil {
+		return err
+	}
+
+	content, err := io.ReadAll(present)
+	if err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(to, content, facts.Mode().Perm()); err != nil {
+		return err
+	}
+
+	return os.Chtimes(to, facts.ModTime(), facts.ModTime())
 }
 
 func (g git) filesLeftByRuns(ctx context.Context, commit string) ([]string, error) {

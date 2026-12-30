@@ -504,7 +504,8 @@ with a password, because the list of changes shows the address. After Ctrl-C or
 SIGTERM git gets 10 seconds to end.
 
 `gitBuildCommit` returns the hash of the new commit and all its files. `Content` is
-either the working directory or some paths of an old commit. The port answers the
+either the working directory or some paths of an old commit. The commit of the working
+directory holds exactly what `git add --all` and `git commit` would commit. The port answers the
 parent when the content does not change. The port refuses a repository with an open
 merge, rebase, cherry-pick, revert or `git am`, and a changed file with the marks
 `<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
