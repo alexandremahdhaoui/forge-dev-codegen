@@ -528,7 +528,7 @@ impl {{ $s.Struct }} {
         .map_err(sql)?;
 {{- end }}
         tx.execute(
-            "{{ $s.AuditPutSQL }}",
+            "{{ $s.PutEventSQL }}",
             (&id, transaction.action(), transaction.user_id(), &before, &after),
         )
         .map_err(sql)?;
@@ -552,7 +552,7 @@ impl {{ $s.Struct }} {
         tx.execute("DELETE FROM {{ $s.TableSQL }} WHERE {{ $s.KeySQL }} = ?1", [id])
             .map_err(sql)?;
         tx.execute(
-            "{{ $s.AuditDeleteSQL }}",
+            "{{ $s.DeleteEventSQL }}",
             (id, transaction.action(), transaction.user_id(), &before),
         )
         .map_err(sql)?;

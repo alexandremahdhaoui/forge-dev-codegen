@@ -641,8 +641,9 @@ prints the message to stderr, and a program that calls the server can write the
 message into its own log. A message such as `no guest has the email "{email}"`
 shows the value there.
 
-The generator refuses a store whose `key` is personal data, because an audit event
-holds the key as plain text. Use a UUID as the key, and add a lookup by the field.
+The generator refuses a store whose `key` is personal data, because each event in the
+table `outbox` holds the key as plain text. Use a UUID as the key, and add a lookup by
+the field.
 The key of `publishes` and the answer of a tool of the kind `callTool` cannot be
 personal data either, because their errors show the value.
 

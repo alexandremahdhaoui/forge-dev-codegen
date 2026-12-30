@@ -65,7 +65,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"personal data that is false":           {"types/Note/title", "type: string\npersonalData: false", `field "title": personalData is false, the only value is true, remove the key when the field holds no personal data`},
 		"personal data with a short name":       {"types/Note/title", "type: string\npersonal: true", `field "title": unknown key "personal", the keys are format, personalData, type, x-secret`},
 		"personal data without a type":          {"types/Note/title", "personalData: true", `field "title": it has no type, add a line such as type: string`},
-		"a store whose key is personal data":    {"types/Pass/id", "type: string\npersonalData: true", `store "PassStore": its key "id" is personal data, and an audit event holds the key as plain text, use a UUID as the key`},
+		"a store whose key is personal data":    {"types/Pass/id", "type: string\npersonalData: true", `store "PassStore": its key "id" is personal data, and each event in the table outbox holds the key as plain text, use a UUID as the key`},
 		"a feed whose key is personal data":     {"types/Chat/reference", "type: string\npersonalData: true", `store "ChatStore": publishes: its key names "reference", which is personal data, and every error of the feed holds the key as plain text, use a UUID as the key`},
 		"a format that generates nothing":       {"types/Chat/openedAt/format", "uuid", `field "openedAt": format "uuid" generates nothing, the only format is date-time`},
 		"a date that sorts no store":            {"types/Note/title", "type: string\nformat: date-time", `type "Note": field "title": format date-time generates nothing here`},

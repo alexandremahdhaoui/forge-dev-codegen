@@ -121,7 +121,7 @@ func {{ .Var }}Write(ctx context.Context, origin Origin, changes *sqliteChanges,
 		return {{ .Var }}FailedStatement(key, err)
 	}
 
-	if _, err := changes.ExecContext(ctx, {{ quote .AuditPutSQL }}, key, origin.Action, origin.UserID, before, after); err != nil {
+	if _, err := changes.ExecContext(ctx, {{ quote .PutEventSQL }}, key, origin.Action, origin.UserID, before, after); err != nil {
 		return {{ .Var }}FailedStatement(key, err)
 	}
 
@@ -210,7 +210,7 @@ func (s *{{ .Var }}Sqlite) Delete(ctx context.Context, {{ .KeyArgument }} string
 
 		_, err := changes.ExecContext(ctx, {{ quote .DeleteSQL }}, {{ .KeyArgument }})
 		if err == nil {
-			_, err = changes.ExecContext(ctx, {{ quote .AuditDeleteSQL }}, {{ .KeyArgument }}, transaction.origin.Action, transaction.origin.UserID, *before)
+			_, err = changes.ExecContext(ctx, {{ quote .DeleteEventSQL }}, {{ .KeyArgument }}, transaction.origin.Action, transaction.origin.UserID, *before)
 		}
 
 		if err != nil {

@@ -39,8 +39,8 @@ type Statements struct {
 	SelectSQL       string
 	PutSQL          string
 	DeleteSQL       string
-	AuditPutSQL     string
-	AuditDeleteSQL  string
+	PutEventSQL     string
+	DeleteEventSQL  string
 
 	uniques [][]string
 }
@@ -72,7 +72,7 @@ func StatementsOf(spec controllers.Spec, store controllers.Store) Statements {
 
 	s.PutSQL = "INSERT INTO " + s.TableSQL + " (" + s.KeySQL + ", body) VALUES (?1, ?2) ON CONFLICT(" + s.KeySQL + ") DO UPDATE SET body = excluded.body"
 	s.DeleteSQL = "DELETE FROM " + s.TableSQL + " WHERE " + s.KeySQL + " = ?1"
-	s.AuditPutSQL, s.AuditDeleteSQL = AuditPut(store.Prefix()), AuditDelete(store.Prefix())
+	s.PutEventSQL, s.DeleteEventSQL = EventOfPut(store.Prefix()), EventOfDelete(store.Prefix())
 
 	return s
 }

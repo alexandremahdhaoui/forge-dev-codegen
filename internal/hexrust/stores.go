@@ -69,8 +69,8 @@ type storeView struct {
 	Fields             []fieldView
 	HasSecret          bool
 	HasPersonalData    bool
-	AuditPutSQL        string
-	AuditDeleteSQL     string
+	PutEventSQL        string
+	DeleteEventSQL     string
 	HoldsDigestsSQL    string
 	Key                string
 	KeyIdent           string
@@ -138,8 +138,8 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 		Fields:             held.Fields,
 		HasSecret:          held.HasSecret,
 		HasPersonalData:    len(spec.PathsOfPersonalData(row)) > 0,
-		AuditPutSQL:        rustLiteral(statements.AuditPutSQL),
-		AuditDeleteSQL:     rustLiteral(statements.AuditDeleteSQL),
+		PutEventSQL:        rustLiteral(statements.PutEventSQL),
+		DeleteEventSQL:     rustLiteral(statements.DeleteEventSQL),
 		Key:                store.Key,
 		KeyIdent:           key.Ident,
 		KeySQL:             rustLiteral(storeddl.Identifier(store.Key)),

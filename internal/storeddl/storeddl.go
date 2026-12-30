@@ -28,13 +28,13 @@ const (
 	timeInUTC  = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 )
 
-func AuditPut(object string) string {
-	return audit(object, "iif(?4 IS NULL, 'created', 'updated')", "?5")
+func EventOfPut(object string) string {
+	return event(object, "iif(?4 IS NULL, 'created', 'updated')", "?5")
 }
 
-func AuditDelete(object string) string { return audit(object, "'deleted'", "NULL") }
+func EventOfDelete(object string) string { return event(object, "'deleted'", "NULL") }
 
-func audit(object, change, after string) string {
+func event(object, change, after string) string {
 	const (
 		before = "?4"
 		origin = "json_object('action', nullif(?2, ''), 'userId', nullif(?3, ''))"
