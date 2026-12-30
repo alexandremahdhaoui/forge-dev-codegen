@@ -29,6 +29,7 @@ import (
 )
 
 type Operation struct {
+	ID          string
 	Method      string
 	MethodLower string
 	Path        string
@@ -89,6 +90,7 @@ func Operations(doc []byte) ([]Operation, error) {
 			}
 
 			ops = append(ops, Operation{
+				ID:          op.OperationID,
 				Method:      strings.ToUpper(method),
 				MethodLower: method,
 				Path:        path,

@@ -26,6 +26,13 @@ open requests within 5 seconds. The health checks open before
 `new_rest_handlers()` runs, so open a database inside this function and not at
 the top level of `handlers.py`.
 
+The server writes each log line as one JSON object to stderr. A line `request ended`
+names the operation, the status and the duration of each request, and a health check
+gives no line. The answer has the request id in the header `x-request-id`. The guide of
+`hexagonal-rust` describes the keys under `Log lines`. A handler writes an own line with
+the module `logging` of Python, and the line has the ids of the request. Only a mistake
+that Python finds while it loads `handlers.py` stays plain text.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

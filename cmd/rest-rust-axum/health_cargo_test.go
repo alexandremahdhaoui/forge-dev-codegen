@@ -22,11 +22,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
-	out, err := generate(GenerateInput{
-		Kind: "rest-api", Language: "rust", Name: "words",
-		OpenapiSpec: "paths:\n  /words:\n    get:\n      operationId: words\n",
-	})
+func TestTheServerAnswersTheHealthChecksAndWritesEachLogLineAsJSON(t *testing.T) {
+	out, err := generate(GenerateInput{Kind: "rest-api", Language: "rust", Name: "words", Version: "0.1.0", OpenapiSpec: programtest.OperationsOfTheLog})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +35,12 @@ func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
 	programtest.MustCargo(t, root, target, "clippy", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "build")
 
-	programtest.Server{
+	server := programtest.Server{
 		Command: func() *exec.Cmd { return exec.Command(filepath.Join(target, "debug", "words")) },
 		Prefix:  "WORDS",
 		Hold:    programtest.SlowRequest("/words", "200 OK: slow"),
-	}.Check(t)
+	}
+
+	server.Check(t)
+	server.CheckTheLog(t)
 }

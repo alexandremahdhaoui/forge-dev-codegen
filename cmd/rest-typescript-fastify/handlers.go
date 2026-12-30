@@ -275,7 +275,7 @@ async function main(): Promise<void> {
     method: "{{ .Method }}",
     url: "{{ .ColonPath }}",
     handler: async (request, reply) => {
-      Object.assign(requests.get(request) ?? {}, { operation: "{{ .CamelName }}", route: "{{ .Path }}" });
+      Object.assign(requests.get(request) ?? {}, { operation: {{ printf "%q" .ID }}, route: "{{ .Path }}" });
 
       const out = handlers.{{ .GoName }}(request.params as Record<string, string>);
       await reply.status(out.status).type("text/plain").send(out.body);

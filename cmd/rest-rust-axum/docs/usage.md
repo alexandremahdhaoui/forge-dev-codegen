@@ -26,6 +26,13 @@ open requests, and the process ends at most 5 seconds later. The health checks
 open at the start of `serve`, so work that the author does before `serve` runs
 without health checks.
 
+The server writes each log line as one JSON object to stderr. A line `request ended`
+names the operation, the status and the duration of each request, and a health check
+gives no line. The answer has the request id in the header `x-request-id`. The guide of
+`hexagonal-rust` describes the keys under `Log lines`. The crash of a handler gives a
+line with `ERROR` and the ids of the request. The text of `eprintln!` in a handler stays
+plain text.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

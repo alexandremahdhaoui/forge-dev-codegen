@@ -1,0 +1,33 @@
+pub fn text_of_time(time: SystemTime) -> Result<String, SystemTimeError> {
+    let since = time.duration_since(UNIX_EPOCH)?;
+    let seconds = since.as_secs();
+    let (year, month, day) = date_of(seconds / 86_400);
+
+    Ok(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        seconds / 3_600 % 24,
+        seconds / 60 % 60,
+        seconds % 60,
+        since.subsec_millis()
+    ))
+}
+
+fn date_of(days_since_1970: u64) -> (u64, u64, u64) {
+    const DAYS_OF_400_YEARS: u64 = 146_097;
+    const DAYS_FROM_MARCH_OF_YEAR_0_TO_1970: u64 = 719_468;
+
+    let days = days_since_1970 + DAYS_FROM_MARCH_OF_YEAR_0_TO_1970;
+    let cycle = days / DAYS_OF_400_YEARS;
+    let day_of_cycle = days % DAYS_OF_400_YEARS;
+    let year_of_cycle = (day_of_cycle - day_of_cycle / 1_460 + day_of_cycle / 36_524
+        - day_of_cycle / 146_096)
+        / 365;
+    let day_of_year =
+        day_of_cycle - (365 * year_of_cycle + year_of_cycle / 4 - year_of_cycle / 100);
+    let month_since_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_since_march + 2) / 5 + 1;
+    let month = (month_since_march + 2) % 12 + 1;
+    let year = cycle * 400 + year_of_cycle + u64::from(month <= 2);
+
+    (year, month, day)
+}

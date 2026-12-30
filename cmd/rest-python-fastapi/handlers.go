@@ -255,10 +255,10 @@ def _attributes_of(scope, route: str, status: int) -> dict[str, int | str]:
     return attributes
 
 
-def _route(handlers, name: str, path: str):
+def _route(handlers, name: str, operation: str, path: str):
     def endpoint(request: Request) -> Response:
         logged = _current.get()
-        logged.operation, logged.route = name, path
+        logged.operation, logged.route = operation, path
         handler = handlers.get(name)
         if handler is None:
             _log("ERROR", f"operation {name} is not implemented")
@@ -275,7 +275,11 @@ def _route(handlers, name: str, path: str):
 
 def _add_routes(app: FastAPI, handlers) -> None:
 {{- range .Operations }}
-    app.add_api_route("{{ .Path }}", _route(handlers, "{{ .CamelName }}", "{{ .Path }}"), methods=["{{ .Method }}"])
+    app.add_api_route(
+        "{{ .Path }}",
+        _route(handlers, "{{ .CamelName }}", {{ printf "%q" .ID }}, "{{ .Path }}"),
+        methods=["{{ .Method }}"],
+    )
 {{- end }}
 
 

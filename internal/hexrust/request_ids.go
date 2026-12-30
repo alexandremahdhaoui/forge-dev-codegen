@@ -15,8 +15,10 @@
 package hexrust
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
@@ -34,6 +36,15 @@ func (w *writer) addRequestIDs() error {
 	}
 
 	return w.render(requestIDsTemplate, rustlayers.Types, wire.ModuleOfRequestIDs, "request_ids", map[string]any{"Header": header})
+}
+
+func RustRequestIDs() (string, error) {
+	var text strings.Builder
+	if err := requestIDsTemplate.Execute(&text, map[string]any{"Header": ""}); err != nil {
+		return "", fmt.Errorf("rendering the request ids: %w", err)
+	}
+
+	return text.String(), nil
 }
 
 var requestIDsTemplate = template.Must(template.New("request_ids").Parse(`{{ .Header }}

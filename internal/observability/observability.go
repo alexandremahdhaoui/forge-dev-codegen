@@ -40,6 +40,12 @@ func RustLogs(header string, hasRequestIDs, hasServer bool) (string, error) {
 	return files["logs"], err
 }
 
+func RustTime() (string, error) {
+	files, err := render(view{}, map[string]string{"time": "time.rs.tmpl"})
+
+	return files["time"], err
+}
+
 func Rust(header string) (map[string]string, error) {
 	return render(view{Header: header}, map[string]string{
 		"src/adapter/zz_generated_log_lines.rs":                        "log_lines.rs.tmpl",

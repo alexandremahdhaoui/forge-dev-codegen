@@ -8,7 +8,11 @@ fn words(_: &HashMap<String, String>) -> (u16, String) {
     (200, "slow".to_string())
 }
 
+fn crash(_: &HashMap<String, String>) -> (u16, String) {
+    panic!("the first line\n{}", "\"é".repeat(20_000));
+}
+
 #[tokio::main]
 async fn main() {
-    zz_generated_rest::serve(zz_generated_rest::RESTHandlers { words }).await;
+    zz_generated_rest::serve(zz_generated_rest::RESTHandlers { crash, words }).await;
 }
