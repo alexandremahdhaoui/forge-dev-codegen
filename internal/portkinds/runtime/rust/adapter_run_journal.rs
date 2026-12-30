@@ -719,7 +719,7 @@ fn edited(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited during the run"))
 }
 
-fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
+pub fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited in the meantime, start the command again"))
 }
 

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use {{ .CratePath }}adapter::run_files::Place;
 use {{ .CratePath }}adapter::run_git::{number_of_commits, Difference, Git};
-use {{ .CratePath }}adapter::run_journal::{Plan, Restore, State, Tracked};
+use {{ .CratePath }}adapter::run_journal::{edited_since_the_read, Plan, Restore, State, Tracked};
 use {{ .CratePath }}adapter::run_names::{path_below, quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
@@ -150,7 +150,16 @@ fn replace_files(git: &Git, plan: &mut Plan, repository: &Path, from: &str, to: 
                 "git ignores {place}, and a merged commit brings another file to this place, move your file to another place and start the command again"
             )));
         }
-        plan.replace(place, known, new)?;
+        let edited = edited_since_the_read(&place);
+        let hidden = format!("git hides your changes of {place}");
+        if let Err(cause) = plan.replace(place, known, new) {
+            let mark = if cause == edited { git.mark_of_the_user(&difference.name)? } else { None };
+            return Err(mark.map_or(cause, |mark| {
+                Cause::new(format!(
+                    "{hidden} because of the mark {mark}, and a merged commit changes the file too, save a copy of your file, remove the mark or give the file the content of the last commit, and start the command again"
+                ))
+            }));
+        }
     }
     Ok(())
 }
@@ -193,9 +202,11 @@ impl Tracked for GitIndex {
     }
 
     fn write(&self, programs: &Programs, _from: &[u8], to: &[u8], _file_with_to: &Path) -> Result<(), Cause> {
-        self.git(programs)?
-            .bytes(&["read-tree", "-i", "-m", &String::from_utf8_lossy(to)])
-            .map(|_| ())
+        let git = self.git(programs)?;
+        for name in git.files_with_the_intent_to_add()? {
+            git.bytes(&["update-index", "--force-remove", "--", &name])?;
+        }
+        git.bytes(&["read-tree", "-i", "-m", &String::from_utf8_lossy(to)]).map(|_| ())
     }
 }
 

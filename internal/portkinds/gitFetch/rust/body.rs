@@ -45,16 +45,21 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
     if newest.is_some() {
         states.extend(git.commits_of_the_remotes(address, branch)?);
     }
+    let mut kept = own.clone();
+    let mut first_loss = None;
     for state in states {
         let lost = git.commits_without(&state, newest.as_deref())?;
-        let own_commits = own.iter().filter(|commit| !lost.contains(commit)).count();
-        if own_commits < own.len() {
-            git.remember(&state, address, branch)?;
-            return Ok(Fetched::Rewritten {
-                is_gone: newest.is_none(),
-                own_commits,
-            });
+        kept.retain(|commit| !lost.contains(commit));
+        if kept.len() < own.len() {
+            first_loss.get_or_insert(state);
         }
+    }
+    if let Some(state) = first_loss {
+        git.remember(&state, address, branch)?;
+        return Ok(Fetched::Rewritten {
+            is_gone: newest.is_none(),
+            own_commits: kept.len(),
+        });
     }
     if let Some(signers) = &request.allowed_signers {
         let here = format!("the checked out branch in {}", quoted_path(&repository));
@@ -115,7 +120,7 @@ fn refuse_a_commit_without_a_known_signature(git: &Git, commits: &[String], plac
             .during(format!("no allowed key signed the commit {commit} of {place}")));
     }
     Err(reason.during(format!(
-        "no allowed key signed these commits of {place}:\n{}\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit",
+        "no allowed key signed these commits of {place}:\n{}\nSign the commits, or switch off the check of signatures. The reason for the first commit",
         titles.join("\n")
     )))
 }

@@ -242,7 +242,7 @@ func (i temporaryIndex) remove() {
 }
 
 func (i temporaryIndex) run(ctx context.Context, arguments ...string) ([]byte, error) {
-	command := i.git.command(ctx, arguments)
+	command := i.git.command(ctx, append([]string{"-c", "core.splitIndex=false"}, arguments...))
 	command.Env = append(command.Env, "GIT_INDEX_FILE="+i.path)
 
 	return i.git.answer(inItsOwnGroup(command), arguments)

@@ -277,6 +277,64 @@
           prints: "h assumed\nH back\nS skipped"
         - run: "cd directory/repository && cat assumed back local skipped"
           prints: editedoldoldedited
+- name: an empty file with the intent to add is a normal file of the index after the commit
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf old > assumed
+          git add .
+          git commit --quiet --message one
+          git update-index --assume-unchanged assumed
+          : > empty
+          git add empty
+          git branch next "$(git commit-tree -p HEAD -m two "$(git write-tree)")"
+          git rm --quiet --cached empty
+          git add --intent-to-add empty
+      takes:
+        path: repository
+        from: next
+        to: next
+        message: move
+      shows:
+        - commit new file repository/empty
+      then:
+        - run: "git -C directory/repository status --short"
+          prints: ""
+        - run: "git -C directory/repository ls-files -v"
+          prints: "h assumed\nH empty"
+        - run: "git -C directory/repository commit --quiet --allow-empty --message three && git -C directory/repository ls-tree --name-only HEAD"
+          prints: "assumed\nempty"
+- name: a merged change of a file whose edits git hides is refused with the mark of the file
+  calls:
+    - given: *built
+      takes:
+        path: repository
+        from: HEAD
+        to: HEAD
+        message: nothing
+      shows: []
+    - given:
+        - git -C directory/repository update-index --assume-unchanged file
+        - printf mine > directory/repository/file
+      takes:
+        path: repository
+        from: HEAD
+        to: next
+        message: move
+      refuses: "refusing the changes: git hides your changes of SANDBOX/directory/repository/file because of the mark assume-unchanged, and a merged commit changes the file too, save a copy of your file, remove the mark or give the file the content of the last commit, and start the command again"
+    - given:
+        - git -C directory/repository update-index --no-assume-unchanged file
+        - git -C directory/repository update-index --skip-worktree file
+        - rm directory/repository/file
+      takes:
+        path: repository
+        from: HEAD
+        to: next
+        message: move
+      refuses: "SANDBOX/directory/repository/file because of the mark skip-worktree, and a merged commit"
 - name: an index without a new commit stays as it is
   calls:
     - given:

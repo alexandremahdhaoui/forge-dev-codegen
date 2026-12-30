@@ -437,8 +437,23 @@ impl<'a> Git<'a> {
         Ok(!ignored.is_empty())
     }
 
+    pub fn mark_of_the_user(&self, name: &str) -> Result<Option<&'static str>, Cause> {
+        let shown = self.text(&["ls-files", "-v", "-z", "--", name])?;
+        Ok(match shown.chars().next() {
+            Some('S') => Some("skip-worktree"),
+            Some(letter) if letter.is_ascii_lowercase() => Some("assume-unchanged"),
+            _ => None,
+        })
+    }
+
+    pub fn files_with_the_intent_to_add(&self) -> Result<Vec<String>, Cause> {
+        let names = self.text(&["diff-files", "--name-only", "--diff-filter=A", "-z"])?;
+        Ok(names.split('\0').filter(|name| !name.is_empty()).map(String::from).collect())
+    }
+
     fn bytes_with_index(&self, index: &TemporaryIndex, arguments: &[&str]) -> Result<Vec<u8>, Cause> {
-        let mut command = run_programs::in_its_own_group(self.command(arguments)?);
+        let in_one_file = [&["-c", "core.splitIndex=false"], arguments].concat();
+        let mut command = run_programs::in_its_own_group(self.command(&in_one_file)?);
         command.env("GIT_INDEX_FILE", &index.path);
         run_programs::answer(command).map_err(|source| self.failed(arguments, source))
     }

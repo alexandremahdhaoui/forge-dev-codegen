@@ -138,19 +138,25 @@ func withoutTheLostCommits(ctx context.Context, g git, request runtypes.GitFetch
 		states = append(states, ofTheRemotes...)
 	}
 
+	kept, firstLoss := slices.Clone(own), ""
+
 	for _, state := range states {
 		lost, err := g.commitsWithout(ctx, state, newest)
 		if err != nil {
 			return nil, err
 		}
 
-		kept := slices.DeleteFunc(slices.Clone(own), func(commit string) bool { return slices.Contains(lost, commit) })
-		if len(kept) < len(own) {
-			return kept, g.remember(ctx, state, request.Address, request.Branch)
+		kept = slices.DeleteFunc(kept, func(commit string) bool { return slices.Contains(lost, commit) })
+		if len(kept) < len(own) && firstLoss == "" {
+			firstLoss = state
 		}
 	}
 
-	return own, nil
+	if firstLoss == "" {
+		return own, nil
+	}
+
+	return kept, g.remember(ctx, firstLoss, request.Address, request.Branch)
 }
 
 func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []string, place, signers string) error {
@@ -202,7 +208,7 @@ func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []s
 		return fmt.Errorf("no allowed key signed the commit %s of %s: %w, sign the commit with git commit --amend --only --allow-empty --no-edit -S", newest, place, reason)
 	}
 
-	return fmt.Errorf("no allowed key signed these commits of %s:\n%s\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: %w",
+	return fmt.Errorf("no allowed key signed these commits of %s:\n%s\nSign the commits, or switch off the check of signatures. The reason for the first commit: %w",
 		place, strings.Join(titles, "\n"), reason)
 }
 

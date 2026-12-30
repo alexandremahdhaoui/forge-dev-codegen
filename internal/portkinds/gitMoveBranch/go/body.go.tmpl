@@ -218,11 +218,36 @@ func replaceTheFiles(ctx context.Context, g git, p *plan, from, to string) error
 		}
 
 		if err := p.replace(target, known[i], wanted[i]); err != nil {
-			return err
+			return g.nameTheMarkOfTheUser(ctx, target, changed.name, err)
 		}
 	}
 
 	return nil
+}
+
+func (g git) nameTheMarkOfTheUser(ctx context.Context, target place, name string, refused error) error {
+	if refused.Error() != editedSinceTheRead(target.String()).Error() {
+		return refused
+	}
+
+	shown, err := g.text(ctx, "ls-files", "-v", "-z", "--", name)
+	if err != nil {
+		return err
+	}
+
+	mark := ""
+
+	switch {
+	case strings.HasPrefix(shown, "S"):
+		mark = "skip-worktree"
+	case shown != "" && shown[0] >= 'a' && shown[0] <= 'z':
+		mark = "assume-unchanged"
+	default:
+		return refused
+	}
+
+	return fmt.Errorf("git hides your changes of %s because of the mark %s, and a merged commit changes the file too, "+
+		"save a copy of your file, remove the mark or give the file the content of the last commit, and start the command again", target, mark)
 }
 
 func (g git) refuseAnIgnoredFile(ctx context.Context, target place, name string) error {
@@ -434,6 +459,17 @@ func (i *gitIndex) write(ctx context.Context, lock *os.File, _ string, _, to []b
 	g, err := newGit(lock, i.Program, i.Repository)
 	if err != nil {
 		return err
+	}
+
+	intended, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=A", "-z")
+	if err != nil {
+		return err
+	}
+
+	for _, name := range wordsBetweenZeros(intended) {
+		if _, err := g.bytes(ctx, "update-index", "--force-remove", "--", name); err != nil {
+			return err
+		}
 	}
 
 	_, err = g.bytes(ctx, "read-tree", "-i", "-m", string(to))

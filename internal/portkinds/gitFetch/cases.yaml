@@ -345,6 +345,24 @@
         - git -C directory/repository pack-refs --all
       takes: *main
       answers: rewritten with 0 own commits
+- name: commits that left the remote in two known states never count as own commits
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository
+        - git -C remote commit --quiet --allow-empty --message two
+        - git -C directory/repository pull --quiet
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C remote commit --quiet --allow-empty --message three
+        - git -C directory/repository pull --quiet
+        - git -C directory/repository commit --quiet --allow-empty --message mine
+        - git -C remote switch --quiet --force-create main HEAD~2
+      takes: *main
+      answers: rewritten with 1 own commits
 - name: a commit that this computer pushed by hand and that left the remote is rewritten
   calls:
     - given:
@@ -484,7 +502,7 @@
         address: SANDBOX/other
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH one\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: the commit carries no signature"
+      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH one\nSign the commits, or switch off the check of signatures. The reason for the first commit: the commit carries no signature"
     - given:
         - git -C directory/repository commit --quiet --allow-empty --message three
         - git -C directory/repository commit --quiet --allow-empty --message four
@@ -493,7 +511,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH four\nHASH three\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: the commit carries no signature"
+      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH four\nHASH three\nSign the commits, or switch off the check of signatures. The reason for the first commit: the commit carries no signature"
 - name: the command that signs the last commit keeps an ignored file and an edit and a staged file and a merge
   calls:
     - given:
@@ -648,7 +666,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
+      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two\nSign the commits, or switch off the check of signatures. The reason for the first commit: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
     - given:
         - git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message three
         - git -C directory/repository fetch --quiet
