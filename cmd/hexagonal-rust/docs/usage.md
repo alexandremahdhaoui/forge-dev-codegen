@@ -622,6 +622,20 @@ of an event still read the value.
 
 A field of an event needs `personalData: true` when the field of the row has the mark.
 
+Keep the personal data of a guest in its own store, for example `GuestDetailsStore`,
+and write only the UUID of the guest into every other row. An operator can then delete
+the names of all guests without a loss of any other row. Delete the rows and not the
+table, while the program does not run:
+
+```sh
+sqlite3 hotel.db "PRAGMA secure_delete = ON; DELETE FROM guest_details; VACUUM;"
+```
+
+The program starts and works without these rows. A read of a deleted guest answers
+`None` in Rust and `nil` in Go. A program refuses to start when the whole table
+`guest_details` is missing, and the same rule counts for every table. In this case,
+start the program once with `--hotel-storage-sqlite-create-missing-tables`.
+
 Never put personal data into the `message` of an entry below `errors`. A UDP server
 prints the message to stderr, and a program that calls the server can write the
 message into its own log. A message such as `no guest has the email "{email}"`

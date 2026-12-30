@@ -19,6 +19,7 @@ import (
 	"context"
 	"database/sql"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -618,6 +619,34 @@ func TestTwoRequestsOfOneProgramNeverBothGetTheLastRoom(t *testing.T) {
 func TestTwoProgramsWithOneSqliteFileNeverBothGiveAwayTheLastRoom(t *testing.T) {
 	path := freePath(t)
 	twoPeopleWantTheLastRoom(t, hotelInSqlite(t, path), hotelInSqlite(t, path))
+}
+
+func TestTheHotelWorksAfterAPersonDeletedTheRowsOfEveryGuest(t *testing.T) {
+	path := freePath(t)
+	before := hotelInSqlite(t, path)
+	booked := must[storestypes.Stay](t)
+
+	stay := booked(before.frontDesk.Book(t.Context(), booking("ada", "101")))
+	booked(before.frontDesk.Book(t.Context(), booking("bob", "102")))
+
+	otherProgram(t, path, "PRAGMA secure_delete = ON", "DELETE FROM guest", "VACUUM")
+
+	bytes := must[[]byte](t)(os.ReadFile(path))
+	for _, name := range []string{"guest ada", "guest bob"} {
+		if strings.Contains(string(bytes), name) {
+			t.Errorf("the file still holds %q", name)
+		}
+	}
+
+	hotel, found := hotelInSqlite(t, path), must[*storestypes.Guest](t)
+	same(t, found(hotel.guests.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
+	same(t, staysIn(t, hotel, "101"), []storestypes.Stay{stay})
+
+	_, err := hotel.frontDesk.Book(t.Context(), booking("eve", "101"))
+	fails(t, err, `the room "101" is taken`)
+
+	booked(hotel.frontDesk.Book(t.Context(), booking("ada", "103")))
+	same(t, found(hotel.guests.Get(t.Context(), "ada")), &storestypes.Guest{Id: "ada", Name: "guest ada"})
 }
 
 func waitingEvents(t *testing.T, path string) []string {

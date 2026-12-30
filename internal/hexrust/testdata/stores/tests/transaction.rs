@@ -473,6 +473,36 @@ fn two_programs_with_one_sqlite_file_never_both_give_away_the_last_room() {
 }
 
 #[test]
+fn the_hotel_works_after_a_person_deleted_the_rows_of_every_guest() {
+    let path = free_path("without_guests");
+    let before = hotel_in_sqlite(&path);
+    before.front_desk.book(booking("ada", "101")).unwrap();
+    before.front_desk.book(booking("bob", "102")).unwrap();
+    drop(before);
+
+    let person = rusqlite::Connection::open(&path).unwrap();
+    person
+        .execute_batch("PRAGMA secure_delete = ON; DELETE FROM guest; VACUUM;")
+        .unwrap();
+    drop(person);
+
+    let bytes = std::fs::read(&path).unwrap();
+    for name in ["guest ada", "guest bob"] {
+        assert!(!bytes.windows(name.len()).any(|part| part == name.as_bytes()), "the file still holds {name:?}");
+    }
+
+    let hotel = hotel_in_sqlite(&path);
+    assert_eq!(hotel.guests.get("ada").unwrap(), None);
+    assert_eq!(stays_in(&hotel, "101"), [stay("ada", "101")]);
+    assert_eq!(
+        hotel.front_desk.book(booking("eve", "101")).unwrap_err().to_string(),
+        r#"the room "101" is taken"#
+    );
+    assert_eq!(hotel.front_desk.book(booking("ada", "103")).unwrap(), stay("ada", "103"));
+    assert_eq!(hotel.guests.get("ada").unwrap(), Some(guest("ada", "guest ada".to_string())));
+}
+
+#[test]
 fn an_event_in_the_outbox_names_the_method_and_the_user_of_the_change() {
     let path = free_path("origin");
     let hotel = hotel_in_sqlite(&path);
