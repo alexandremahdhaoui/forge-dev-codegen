@@ -162,7 +162,19 @@ use serde_json::{json, Map, Number, Value};
 use super::zz_generated_program::Program;
 
 pub type Answer = Result<Value, String>;
-pub type Call = fn(&[String]) -> Answer;
+pub type Ended = Result<Value, Failed>;
+pub type Call = fn(&[String]) -> Ended;
+
+pub struct Failed {
+    pub text: String,
+    pub answer: Option<Value>,
+}
+
+impl From<String> for Failed {
+    fn from(text: String) -> Self {
+        Self { text, answer: None }
+    }
+}
 
 const NEW_VERSION: &str = "2026-07-28";
 const OLD_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -216,7 +228,7 @@ enum Message {
     Ignored,
 }
 
-struct Server<'a, Run: Fn(Call, &[String]) -> Answer + Sync> {
+struct Server<'a, Run: Fn(Call, &[String]) -> Ended + Sync> {
     program: &'static Program,
     tools: &'a [Tool],
     general: &'a [String],
@@ -239,7 +251,7 @@ pub fn serve(
     program: &'static Program,
     tools: &[Tool],
     general: &[String],
-    run: impl Fn(Call, &[String]) -> Answer + Sync,
+    run: impl Fn(Call, &[String]) -> Ended + Sync,
 ) -> std::io::Result<()> {
     let server = Server {
         program,
@@ -337,7 +349,7 @@ impl Drop for Answers<'_> {
     }
 }
 
-impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
+impl<Run: Fn(Call, &[String]) -> Ended + Sync> Server<'_, Run> {
     fn receive<'scope, 'env>(
         &'env self,
         scope: &'scope Scope<'scope, 'env>,
@@ -470,7 +482,15 @@ impl<Run: Fn(Call, &[String]) -> Answer + Sync> Server<'_, Run> {
                 let result = json!({"content": text(answer.to_string()), "structuredContent": answer});
                 self.reply(answers, &question.id, result, is_new);
             }
-            Ok(Err(reason)) => self.reply(answers, &question.id, json!({"content": text(reason), "isError": true}), is_new),
+            Ok(Err(failed)) => {
+                let mut result = json!({"content": text(failed.text), "isError": true});
+
+                if let Some(answer) = failed.answer {
+                    result["structuredContent"] = answer;
+                }
+
+                self.reply(answers, &question.id, result, is_new);
+            }
             Err(_) => answers.refuse(&question.id, refusal(INTERNAL_ERROR, format!("the tool {} stopped with a panic", tool.name))),
         }
     }

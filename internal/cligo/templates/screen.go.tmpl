@@ -3,9 +3,11 @@
 package clidriver
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"unicode"
 
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
@@ -69,3 +71,35 @@ func (s *Screen) warn(text string) {
 }
 
 func (s *Screen) Explain(err error) error { return s.secrets.InError(err) }
+
+func (s *Screen) failure(texts []string) error {
+	if len(texts) == 0 {
+		return nil
+	}
+
+	return errors.New(s.textOf(texts))
+}
+
+func (s *Screen) textOf(failures []string) string {
+	lines := strings.Split(s.hide(strings.Join(failures, "\n")), "\n")
+	for i, line := range lines {
+		lines[i] = printable(line)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func printable(text string) string {
+	var shown strings.Builder
+
+	for _, letter := range text {
+		if letter != '\t' && unicode.IsControl(letter) {
+			shown.WriteString(texts.Escape(string(letter)))
+			continue
+		}
+
+		shown.WriteRune(letter)
+	}
+
+	return shown.String()
+}

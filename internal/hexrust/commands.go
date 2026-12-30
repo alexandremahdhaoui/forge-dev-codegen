@@ -443,7 +443,7 @@ fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if
 {{ template "run_the_driver" . }}
 }
 
-fn answer_{{ .Snake }}(arguments: &[String]) -> tool::tools::Answer {
+fn answer_{{ .Snake }}(arguments: &[String]) -> tool::tools::Ended {
 {{- if .HidesSecrets }}
     let {{ if .Secrets }}mut {{ end }}secrets = {{ .Crate }}::controller::HiddenSecrets::default();
 {{- end }}

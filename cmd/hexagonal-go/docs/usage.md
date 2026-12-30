@@ -115,6 +115,12 @@ A controller calls `changes.FailAfter(TEXT)` when a part of the work is not
 possible and the rest is still useful. The command performs every change and then
 ends with the exit code 1 and the text. A preview ends in the same way after its list.
 
+A method that only reads gets the same function through the key `failAfter: true`.
+The method gets the last argument `failures *failuretypes.Failures` and calls
+`failures.FailAfter(TEXT)`. The command prints the answer and then ends with the
+exit code 1 and the text. The guide of `hexagonal-rust` shows the key in
+`controllers.yaml`.
+
 ### Methods that only read
 
 A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets

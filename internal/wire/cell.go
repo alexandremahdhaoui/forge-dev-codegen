@@ -30,6 +30,9 @@ const (
 	ModuleOfEvents = "event_stream"
 	PathOfEvents   = "types::" + ModuleOfEvents + "::Events"
 
+	ModuleOfFailures = "failures"
+	PathOfFailures   = "types::" + ModuleOfFailures + "::Failures"
+
 	ModuleOfRequestIDs = "request_ids"
 	PathOfRequestIDs   = "crate::types::" + ModuleOfRequestIDs
 

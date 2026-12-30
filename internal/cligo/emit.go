@@ -102,6 +102,7 @@ type commandView struct {
 	Conversion string
 	Data       string
 	SelectedBy *selection
+	FailsAfter bool
 }
 
 type selection struct {
@@ -229,9 +230,13 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 
 		command := commandView{
 			Name: c.Name, Pascal: goname.Exported(c.Name), Package: goname.Word(c.Controller.Name) + "controller",
-			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: c.IsTool(),
+			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: c.IsTool(), FailsAfter: c.Method.FailsAfter,
 		}
 		imports[module+"/internal/controller/"+command.Package] = true
+
+		if command.FailsAfter {
+			imports[module+"/internal/types/failuretypes"] = true
+		}
 
 		if c.Method.Input != "" {
 			command.Input = v.Types + "." + c.Method.Input

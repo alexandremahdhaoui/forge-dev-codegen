@@ -598,6 +598,25 @@ possible and the rest is still useful. The command performs every change and the
 ends with the exit code 1 and the text. A preview ends in the same way after its
 list.
 
+The key `failAfter: true` gives the same function to a method that only reads:
+
+```yaml
+methods:
+  list:
+    input: Selection
+    answer:
+      list: Resource
+    failAfter: true
+```
+
+The method gets the last argument `failures: &mut Failures` from
+`crate::types::failures` and calls `failures.fail_after(TEXT)`. The command prints
+the answer and then ends with the exit code 1 and the text. A command with
+`selectedBy` prints only the text when one value selects one item and the answer
+holds no item. An error of the method still prints no answer. Only a command can
+call a method with `failAfter: true`, and the generator refuses the key together
+with `changes: true`, `subject: true` or `stream`.
+
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.

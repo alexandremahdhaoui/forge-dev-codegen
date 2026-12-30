@@ -364,6 +364,10 @@ func (p program) signatureOf(c controllers.Controller, m controllers.Method) str
 		arguments += ", changes: &mut " + p.crate + "::types::" + c.Snake + "_ports::" + c.Name + "Changes"
 	}
 
+	if m.FailsAfter {
+		arguments += ", failures: &mut " + p.crate + "::" + wire.PathOfFailures
+	}
+
 	if m.Answer != nil {
 		answer = m.Answer.Rust(p.typePath)
 	}

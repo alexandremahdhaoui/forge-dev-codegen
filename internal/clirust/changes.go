@@ -92,11 +92,11 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
 
 {{- if .Tools }}
 
-    pub fn answer(&self, input: &Input) -> super::tools::Answer {
+    pub fn answer(&self, input: &Input) -> super::tools::Ended {
         self.screen.recorded(self.perform(input, true))
     }
 
-    pub fn answer_preview(&self, input: &Input) -> super::tools::Answer {
+    pub fn answer_preview(&self, input: &Input) -> super::tools::Ended {
         self.screen.recorded(self.preview(input))
     }
 {{- end }}

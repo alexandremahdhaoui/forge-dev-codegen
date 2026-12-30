@@ -154,6 +154,12 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 			imports["crate::types::"+c.Snake+"_ports::"+c.Name+"Changes"] = true
 		}
 
+		if m.FailsAfter {
+			arguments += ", failures: &mut Failures"
+			passes = append(passes, "failures")
+			imports["crate::"+wire.PathOfFailures] = true
+		}
+
 		if m.Answer != nil {
 			answer = m.Answer.Rust(named)
 		}
@@ -218,6 +224,12 @@ func (w *writer) addControllers() error {
 	}
 
 	shared := map[string]any{"Header": header}
+
+	if w.spec.FailsAfter() {
+		if err := w.render(controllerTemplates, "types", wire.ModuleOfFailures, "failures", shared); err != nil {
+			return err
+		}
+	}
 
 	if w.spec.Changes() {
 		if err := w.renderController("changes", "changes_controller", shared, false); err != nil {
@@ -358,6 +370,23 @@ pub trait {{ .Name }}Controller: Send + Sync {
 {{- end }}
 }
 {{ end }}{{ end -}}
+
+{{- define "failures" -}}
+{{ .Header }}
+
+#[derive(Debug, Default)]
+pub struct Failures(Vec<String>);
+
+impl Failures {
+    pub fn fail_after(&mut self, text: impl Into<String>) {
+        self.0.push(text.into());
+    }
+
+    pub fn texts(&self) -> &[String] {
+        &self.0
+    }
+}
+{{ end -}}
 
 {{- define "controller_impl" -}}
 {{ .Header }}

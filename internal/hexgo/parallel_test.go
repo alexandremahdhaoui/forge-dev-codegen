@@ -152,6 +152,9 @@ func TestAListOfChangesIsRefusedInTheCallerAndInTheCalledMethod(t *testing.T) {
 			{"controllers/Keeper/ports/2", writes},
 			{"controllers/Keeper/methods/open/changes", "true"},
 		},
+		`callInParallel port "Openings": calls: Keeper.open carries failAfter: true, and only a command gives an answer together with a failure`: {
+			{"controllers/Keeper/methods/open/failAfter", "true"},
+		},
 	} {
 		documents := map[string]string{}
 		for _, file := range []string{"api/inn.v1.yaml", "cli.yaml", "controllers.yaml", "wiring.yaml"} {

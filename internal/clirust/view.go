@@ -41,6 +41,7 @@ type commandView struct {
 	Formats    bool
 	SelectedBy *controllers.Field
 	Tool       *toolView
+	FailsAfter bool
 }
 
 type cellView struct {
@@ -76,6 +77,7 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 			List:       c.Method.Answer != nil && c.Method.Answer.Kind == controllers.List,
 			ExitCode:   c.ExitCode,
 			Formats:    c.Formatting != nil,
+			FailsAfter: c.Method.FailsAfter,
 		}
 
 		if c.IsTool() {

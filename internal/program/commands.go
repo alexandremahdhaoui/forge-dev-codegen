@@ -191,6 +191,10 @@ func (p *planner) addLanguageServer(server cellmanifest.Driver) error {
 		return err
 	}
 
+	if err := p.Spec.RefuseAFailureAfterTheAnswer(server.Calls); err != nil {
+		return err
+	}
+
 	needed := map[string]bool{}
 	for _, trait := range traits {
 		needed[trait] = false

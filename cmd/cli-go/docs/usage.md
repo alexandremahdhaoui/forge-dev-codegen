@@ -118,6 +118,10 @@ writes a row into a store, the row is gone after the preview, and no event is se
   `Stopped: all changes were undone` holds no list. A controller that called
   `FailAfter` gives an error with its text, the line `The command made these changes:`
   and the list.
+- A method with `failAfter: true` can give an answer together with a failure. The
+  result of the tool is then an error with the text of the failure, the line
+  `The command gave this answer:` and the answer. The answer also stands in
+  `structuredContent`.
 - Two changes at the same time do not wait long for each other. The second one can
   answer `Nothing changed: another run is active`, and the agent can call the tool
   again.

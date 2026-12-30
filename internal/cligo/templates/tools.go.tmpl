@@ -85,9 +85,9 @@ func (s *Screen) recorded(run func() error) (any, error) {
 {{- end }}
 
 func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	answer, err := t.answerOf(ctx, request.Params.Arguments)
-	if err != nil {
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+	answer, failure := t.answerOf(ctx, request.Params.Arguments)
+	if failure != nil && answer == nil {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: failure.Error()}}}, nil
 	}
 
 	text, err := json.Marshal(answer)
@@ -95,7 +95,12 @@ func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.Ca
 		return nil, fmt.Errorf("writing the answer of %s: %w", t.name, err)
 	}
 
-	return &mcp.CallToolResult{StructuredContent: json.RawMessage(text), Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, nil
+	shown := string(text)
+	if failure != nil {
+		shown = failure.Error() + "\nThe command gave this answer:\n" + shown
+	}
+
+	return &mcp.CallToolResult{IsError: failure != nil, StructuredContent: json.RawMessage(text), Content: []mcp.Content{&mcp.TextContent{Text: shown}}}, nil
 }
 
 func (s *Screen) explainToAnAgent(err error) error {

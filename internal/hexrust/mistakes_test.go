@@ -155,6 +155,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a call of an unknown controller":     {linesFile, calls + " 0", "Friends.accept", "controllers.yaml has no controller Friends, the controllers are Friend, Note"},
 		"a call of an unknown method":         {linesFile, calls + " 0", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, forget, list, watch"},
 		"a server that changes files":         {linesFile, calls + " 5", "Note.write", `wiring driver "lines": it calls Note.write, which changes something, and only a command can show the changes and ask`},
+		"a server with half of an answer":     {specFile, "controllers Friend methods list failAfter", "true", `wiring driver "lines": it calls Friend.list, which carries failAfter: true, and only a command gives an answer together with a failure`},
 		"two adapters with one name":          {clientFile, adapter + " name", "chat_sqlite", `"identity_client" and "controllers.yaml" both provide the adapter "chat_sqlite", rename one of them`},
 		"a required number of an adapter":     {clientFile, endpoint + " type", "integer", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is required and of type "integer"`},
 		"a secret with a default":             {clientFile, endpoint, "type: string\nsecret: true\ndefault: open", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is marked secret and carries a default`},
