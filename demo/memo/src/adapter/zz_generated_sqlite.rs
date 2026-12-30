@@ -18,12 +18,15 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags};
 
-use crate::port::transaction::{locked, Busy, Cause, Held, Lock, Part, Transaction, TransactionError};
+use crate::port::transaction::{locked, Busy, Cause, Held, Lock, Part, Transaction, TransactionError, LONGEST_WAIT};
 
 const IN_MEMORY: &str = ":memory:";
+const TIME_BETWEEN_TRIES: Duration = Duration::from_millis(1);
+const TIME_FOR_OTHERS: Duration = TIME_BETWEEN_TRIES.saturating_mul(2);
 const START_OF_A_DATABASE: &[u8] = b"SQLite format 3\0";
 const START_READING: &str = "BEGIN; SELECT 1 FROM sqlite_schema;";
 const START_WRITING: &str = "BEGIN IMMEDIATE";
@@ -37,9 +40,9 @@ pub struct Domain {
 }
 
 pub const DOMAIN_MEMOS: Domain = Domain {
-    tables: &["memo", "audit", ],
+    tables: &["memo", "outbox", ],
     schema: r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#,
+CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"#,
     flag_that_creates_the_tables: "--memos-storage-sqlite-create-missing-tables",
 };
 
@@ -84,6 +87,7 @@ struct Shared {
     lock: Arc<Lock>,
     connection: Mutex<Connection>,
     is_new: bool,
+    last_commit: Mutex<Instant>,
 }
 
 struct Contents {
@@ -143,6 +147,7 @@ impl SqliteDatabases {
                     lock: Arc::default(),
                     connection: Mutex::new(overwriting_connection(path).map_err(opening)?),
                     is_new: contents.is_new,
+                    last_commit: Mutex::new(Instant::now()),
                 }));
                 databases.insert(file, database.clone());
 
@@ -185,7 +190,7 @@ fn contents_before_the_start(path: &str, domain: &Domain) -> rusqlite::Result<Co
         });
     }
 
-    let look = |flags| contents_of(&Connection::open_with_flags(path, flags)?, domain);
+    let look = |flags| contents_of(&waiting(Connection::open_with_flags(path, flags)?)?, domain);
 
     look(OpenFlags::SQLITE_OPEN_READ_ONLY).or_else(|_| look(OpenFlags::SQLITE_OPEN_READ_WRITE))
 }
@@ -220,8 +225,24 @@ fn holds_a_database(path: &str) -> std::io::Result<bool> {
     Ok(start == START_OF_A_DATABASE)
 }
 
+fn waiting(mut connection: Connection) -> rusqlite::Result<Connection> {
+    let mut start = Instant::now();
+
+    connection.busy_handler(Some(move |tries| {
+        if tries == 0 {
+            start = Instant::now();
+        }
+
+        std::thread::sleep(TIME_BETWEEN_TRIES);
+
+        start.elapsed() < LONGEST_WAIT
+    }))?;
+
+    Ok(connection)
+}
+
 fn overwriting_connection(path: &str) -> rusqlite::Result<Connection> {
-    let connection = Connection::open(path)?;
+    let connection = waiting(Connection::open(path)?)?;
     connection.execute_batch("PRAGMA secure_delete = ON")?;
 
     let journal_mode = |statement| connection.query_row(statement, [], |row| row.get::<_, String>(0));
@@ -264,7 +285,13 @@ impl SqliteDatabase {
                     shared: self.0.clone(),
                     _held: self.0.lock.hold()?,
                 };
-                let start = if transaction.only_reads() { START_READING } else { START_WRITING };
+                let start = if transaction.only_reads() {
+                    START_READING
+                } else {
+                    std::thread::sleep(TIME_FOR_OTHERS.saturating_sub(locked(&self.0.last_commit).elapsed()));
+
+                    START_WRITING
+                };
                 locked(&self.0.connection).execute_batch(start).map_err(cause_of)?;
 
                 Ok(begun)
@@ -285,7 +312,10 @@ impl SqliteDatabase {
 
 impl Part for Begun {
     fn commit(&mut self) -> Result<(), Cause> {
-        locked(&self.shared.connection).execute_batch("COMMIT").map_err(cause_of)
+        let answer = locked(&self.shared.connection).execute_batch("COMMIT").map_err(cause_of);
+        *locked(&self.shared.last_commit) = Instant::now();
+
+        answer
     }
 }
 

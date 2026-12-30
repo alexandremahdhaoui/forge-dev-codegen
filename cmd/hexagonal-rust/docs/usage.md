@@ -281,12 +281,12 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `audit` in a new file and in
+The program creates the tables, the indexes and the table `outbox` in a new file and in
 a file without any table. The program refuses to start with a file that holds other
 tables and lacks a table of the domain:
 
 ```text
-the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "audit". Check the path of the file. If the file is the right one, start the program once with --hotel-storage-sqlite-create-missing-tables, and the program creates the tables without rows
+the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "outbox". Check the path of the file. If the file is the right one, start the program once with --hotel-storage-sqlite-create-missing-tables, and the program creates the tables without rows
 ```
 
 The missing rows can be in another file, and a hotel without its stays would show a
@@ -322,6 +322,47 @@ no row on its own. A test starts with rows through testenv-sqlite.
 Give each domain its own file. Several domains and several programs can write to the
 same sqlite file, but then the first start of the second one needs the setting.
 
+Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
+table `outbox` in the same transaction. The event says which fields changed and
+never holds a value of a field, except the key of the row:
+
+```json
+{"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}
+```
+
+`action` is the method of the controller that made the change. `userId` is the `id`
+of the `Subject`, and only a method with `subject: true` has one. An event has no
+`action` when code outside of a controller method calls the store.
+
+`objectId` is the key of the row in plain text. Use a UUID as the key when a row
+belongs to a person, and never a name or an email address. The generator refuses a
+key with `personalData: true`. A key without this mark is not checked.
+
+`change` is `created`, `updated` or `deleted`. A write that changes no field adds
+no event. No program sends or deletes the events yet, so the table grows.
+
+The table `outbox` has the columns `position`, `id` and `event`. `position` is a number
+that grows with each event of the file, and no number comes a second time after an event
+was deleted. Two events of one method can have the same `time`, so read and send the
+events in the order of `position`, and send the number with each event:
+
+```sh
+sqlite3 hotel.db "SELECT json_set(event, '$.position', position) FROM outbox ORDER BY position"
+```
+
+A file of an older version has no table `outbox`, so the first start needs the setting
+`create-missing-tables`. The file keeps its table `audit` with the complete old rows.
+An operator deletes that table once by hand. Stop every program that uses the file
+before, also a program of the older version:
+
+```sh
+sqlite3 hotel.db "PRAGMA secure_delete = ON; DROP TABLE audit; VACUUM;"
+```
+
+Delete the old table `audit` before a new version of the program gets a store with the
+name `AuditStore`. The program would otherwise use the old table for this store, and
+every write would fail.
+
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
 and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A
@@ -337,7 +378,7 @@ domain. When each store has its own file, start the new program once with the pa
 a new file, stop the program, and copy the rows of each old file:
 
 ```sh
-sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay; INSERT INTO main.audit SELECT * FROM old.audit;"
+sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay;"
 ```
 
 A changed or deleted row gets overwritten with zeros in the file, because the
@@ -346,7 +387,7 @@ Copies of deleted text can still stay in five cases:
 
 | Place | Reason | What removes the text |
 |---|---|---|
-| the table `audit` | each change writes the old row and the new row into the table, with every field that has no `personalData: true` | mark the field with `personalData: true`, so that new rows of `audit` miss the field. An operator must delete the older rows of `audit` and run `VACUUM` afterwards |
+| the table `audit` of an older version | an older version of the program wrote the old row and the new row of each change into this table | an operator deletes the table and runs `VACUUM` afterwards |
 | a database file from before this setting | a program without this setting deleted the text and did not overwrite it, for example an older version of your program or another program. The adapter never overwrites this old text later | run `VACUUM` once, for example `sqlite3 hotel.db VACUUM` while the program does not run |
 | every database file | SQLite moves rows between pages when a table grows or shrinks, and leaves old copies in the unused part of a page. A measurement found 1 of 840 changed or deleted texts in tables with 60 rows, and 30 of 8400 in tables with 600 rows | `VACUUM`, which writes the whole file again |
 | the file with the ending `-wal` | another program switched the file to the journal mode WAL. At the start, the adapter switches the file back and writes one line to stderr. When another program has the file open, the file stays in WAL, and the line says so | the next start of the program while no other program has the file open |
@@ -378,6 +419,12 @@ then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
 `the database is busy, try again` and nothing has changed. The error has the type
 `unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+
+A program that waits for another program tries again every millisecond. A program that
+writes without a pause starts its next write at least 2 milliseconds after its last
+commit, so a waiting program finds a free moment after each write. In a measurement,
+four programs wrote 2000 rows to one file without a pause, and no write failed. The
+write-ahead log stays off, because this log keeps deleted text.
 
 Read a file, call a server or compute a long result before the first store call,
 because other methods wait during the transaction.
@@ -550,7 +597,7 @@ in its `Debug` text, and an error of the store never shows the text.
 
 A row whose secret is not a digest is never found, so an old database opens and
 every old ticket is unknown. The old rows and their plain texts stay in the file
-and in the table `audit` until an operator deletes them. An old row still holds
+and in the old table `audit` until an operator deletes them. An old row still holds
 its other values in a unique index, so a `put` with the same values and another
 key answers `Duplicate`. An operator stops the program and then deletes the old
 rows, or deletes the file and the files with the endings `-wal` and `-shm`.
@@ -563,7 +610,7 @@ a field that no lookup reads.
 Personal data is information about a person, such as a name, an email address or a
 street. `personalData: true` marks a field with personal data. The generated code
 then leaves the value of the field out of the errors of a store, which a server
-writes into its log, and out of the table `audit`.
+writes into its log.
 
 ```yaml
 types:
@@ -582,22 +629,36 @@ types:
 | the `Debug` text of a message of a client | the value, because the API document has no mark for personal data. Never print such a message |
 | an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
 | an error for a saved row that does not fit its type | no part of the row |
-| the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
+| the table `outbox` | the name of the changed field and never its value |
 | the answer of a command | the value, because the person at the terminal asked for the answer |
 
 The store itself still keeps the value, and a controller, a client and a subscriber
-of an event still read the value. The table `audit` keeps the old rows that a
-program wrote before the field had the mark, so delete these rows yourself.
+of an event still read the value.
 
 A field of an event needs `personalData: true` when the field of the row has the mark.
+
+Keep the personal data of a guest in its own store, for example `GuestDetailsStore`,
+and write only the UUID of the guest into every other row. An operator can then delete
+the names of all guests without a loss of any other row. Delete the rows and not the
+table, while the program does not run:
+
+```sh
+sqlite3 hotel.db "PRAGMA secure_delete = ON; DELETE FROM guest_details; VACUUM;"
+```
+
+The program starts and works without these rows. A read of a deleted guest answers
+`None` in Rust and `nil` in Go. A program refuses to start when the whole table
+`guest_details` is missing, and the same rule counts for every table. In this case,
+start the program once with `--hotel-storage-sqlite-create-missing-tables`.
 
 Never put personal data into the `message` of an entry below `errors`. A UDP server
 prints the message to stderr, and a program that calls the server can write the
 message into its own log. A message such as `no guest has the email "{email}"`
 shows the value there.
 
-The generator refuses a store whose `key` is personal data, because an audit event
-holds the key as plain text. Use a UUID as the key, and add a lookup by the field.
+The generator refuses a store whose `key` is personal data, because each event in the
+table `outbox` holds the key as plain text. Use a UUID as the key, and add a lookup by
+the field.
 The key of `publishes` and the answer of a tool of the kind `callTool` cannot be
 personal data either, because their errors show the value.
 
@@ -1547,6 +1608,8 @@ line goes to stderr.
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
 | 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
+| 1 millisecond | sqlite databases | a program that waits for another program pauses for this time between two attempts | nothing is dropped, no log line |
+| 2 milliseconds | sqlite databases | the shortest time between a commit and the next write of the same program, so that other programs can write | nothing is dropped, no log line |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
 | 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |

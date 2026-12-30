@@ -110,10 +110,10 @@ func TestAChangedAndADeletedTextLeaveTheFilesOfASmallDatabase(t *testing.T) {
 	inAnOwnProgram(t, "delete", path)
 	same(t, filesWith(t, path, shortEmail), "")
 
-	var audited int
+	var waiting int
 
-	done(t, otherProgram(t, path).QueryRow("SELECT count(*) FROM audit WHERE key = 'visitor-1'").Scan(&audited))
-	same(t, audited, 3)
+	done(t, otherProgram(t, path).QueryRow("SELECT count(*) FROM outbox WHERE event ->> 'objectId' = 'visitor-1'").Scan(&waiting))
+	same(t, waiting, 3)
 }
 
 func TestAFileInWALModeGoesBackToTheRollbackJournalWhenNoOtherProgramHasItOpen(t *testing.T) {

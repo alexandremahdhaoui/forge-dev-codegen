@@ -15,8 +15,8 @@
 package contractadapter_test
 
 import (
-	"database/sql"
 	"errors"
+	"strconv"
 	"testing"
 
 	"example.org/stores/internal/adapter/storeadapter"
@@ -71,43 +71,60 @@ func TestBothStoresRefuseToDeleteAKeyThatHoldsNoRow(t *testing.T) {
 	})
 }
 
-func TestTheSqliteStoreWritesOneAuditRowForEachChange(t *testing.T) {
+func TestEachChangeWaitsInTheOutboxWithTheNamesOfTheChangedFields(t *testing.T) {
 	path := freePath(t)
 	store := profilesAt(t, path)
 
 	done(t, store.Put(t.Context(), kayOne))
+	done(t, store.Put(t.Context(), kayOne))
 	done(t, store.Put(t.Context(), storestypes.Profile{AccountId: "account-1", Alias: "kay", Tag: "0002"}))
 	done(t, store.Delete(t.Context(), "account-1"))
 
-	rows, err := otherProgram(t, path).Query("SELECT table_name, key, op, before, after FROM audit ORDER BY rowid")
+	rows, err := otherProgram(t, path).Query("SELECT json_remove(event, '$.time') FROM outbox ORDER BY position")
 	done(t, err)
 
 	defer func() { _ = rows.Close() }()
 
-	type entry struct {
-		table, key, op string
-		before, after  sql.NullString
-	}
-
-	got := []entry{}
+	got := []string{}
 
 	for rows.Next() {
-		var one entry
+		var event string
 
-		done(t, rows.Scan(&one.table, &one.key, &one.op, &one.before, &one.after))
-		got = append(got, one)
+		done(t, rows.Scan(&event))
+		got = append(got, event)
 	}
 
 	done(t, rows.Err())
 
-	text := func(value string) sql.NullString { return sql.NullString{String: value, Valid: true} }
-	first, second := text(`{"accountId":"account-1","alias":"kay","tag":"0001"}`), text(`{"accountId":"account-1","alias":"kay","tag":"0002"}`)
-
-	same(t, got, []entry{
-		{"profile", "account-1", "put", sql.NullString{}, first},
-		{"profile", "account-1", "put", first, second},
-		{"profile", "account-1", "delete", second, sql.NullString{}},
+	same(t, got, []string{
+		`{"object":"Profile","objectId":"account-1","change":"created","changedFields":["accountId","alias","tag"]}`,
+		`{"object":"Profile","objectId":"account-1","change":"updated","changedFields":["tag"]}`,
+		`{"object":"Profile","objectId":"account-1","change":"deleted","changedFields":["accountId","alias","tag"]}`,
 	})
+}
+
+func TestAChangeOfTheLastDigitOfANumberIsAnEvent(t *testing.T) {
+	path := freePath(t)
+	store := must[storeadapter.SampleStore](t)(storeadapter.NewSampleStoreSqlite(t.Context(), storeadapter.SampleStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases()))
+	numbers := [][2]float64{
+		{-9.537606526623301e156, -9.5376065266233e156},
+		{-2.3738950689163862e-11, -2.373895068916386e-11},
+		{1.75410082946472e-137, 1.7541008294647201e-137},
+		{-7.7168672790033304e-177, -7.71686727900333e-177},
+		{1.953134219866258e-220, 1.9531342198662582e-220},
+		{-5.69381408450711e163, -5.6938140845071097e163},
+	}
+
+	for index, pair := range numbers {
+		for _, value := range pair {
+			done(t, store.Put(t.Context(), storestypes.Sample{Id: strconv.Itoa(index), Value: value}))
+		}
+	}
+
+	var updated int
+
+	done(t, otherProgram(t, path).QueryRow(`SELECT count(*) FROM outbox WHERE event ->> 'change' = 'updated' AND event -> 'changedFields' = '["value"]'`).Scan(&updated))
+	same(t, updated, len(numbers))
 }
 
 func TestBothStoresFindARowByEveryFieldOfACompositeLookup(t *testing.T) {

@@ -118,10 +118,10 @@ fn a_changed_and_a_deleted_text_leave_the_files_of_a_small_database() {
     assert!(files_with(&path, SHORT_EMAIL).is_empty());
 
     let other = rusqlite::Connection::open(&path).unwrap();
-    let audited: i64 = other
-        .query_row("SELECT count(*) FROM audit WHERE key = 'visitor-1'", [], |row| row.get(0))
+    let waiting: i64 = other
+        .query_row("SELECT count(*) FROM outbox WHERE event ->> 'objectId' = 'visitor-1'", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(audited, 3);
+    assert_eq!(waiting, 3);
 }
 
 #[test]

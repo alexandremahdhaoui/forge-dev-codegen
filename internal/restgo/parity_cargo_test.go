@@ -278,6 +278,45 @@ func (p *program) unsaved(t *testing.T, waiting []string, limit time.Duration) [
 	return waiting
 }
 
+func printerOfTheOutbox(t *testing.T) string {
+	t.Helper()
+
+	root, bin := t.TempDir(), filepath.Join(t.TempDir(), "outbox")
+	for _, file := range []string{"go/go.mod", "go/go.sum", "outbox/main.go"} {
+		goprogramtest.Write(t, root, filepath.Base(file), goprogramtest.Read(t, "testdata", file))
+	}
+
+	goprogramtest.Go(t, root, "build", "-o", bin, ".")
+
+	return bin
+}
+
+func theUserOfTheTicketReachesTheOutbox(t *testing.T, p *program, printer string) {
+	t.Helper()
+
+	database := filepath.Join(t.TempDir(), "notes.db")
+	p.start(t, "--notes-storage=sqlite", "--notes-storage-sqlite-path="+database)
+
+	for _, step := range []struct{ request, status string }{
+		{request("POST", "/notes", `{"links":{},"text":"bread","tone":"calm"}`), "201 "},
+		{request("DELETE", "/notes/guest-bread", ""), "204 "},
+		{request("POST", "/notes", `{"links":{},"text":"milk","tone":"calm"}`, "Authorization: Bearer wrong"), "401 "},
+	} {
+		if answer := send(t, p.notes, step.request); !strings.HasPrefix(answer, step.status) {
+			t.Fatalf("%s answers %s, want %s", p.language, answer, step.status)
+		}
+	}
+
+	events, err := exec.Command(printer, database).CombinedOutput()
+
+	const want = `{"object":"Note","objectId":"guest-bread","change":"created","action":"Note.write","userId":"guest"}
+{"object":"Note","objectId":"guest-bread","change":"deleted","action":"Note.remove","userId":"guest"}
+`
+	if err != nil || string(events) != want {
+		t.Errorf("the outbox of the %s program holds, with the error %v\n%s\nwant\n%s", p.language, err, events, want)
+	}
+}
+
 type comparison struct{ differences int }
 
 func (c *comparison) check(t *testing.T, what, fromGo, fromRust string) {
@@ -351,4 +390,12 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 	t.Run("concurrent calls of a client", func(t *testing.T) { bothLanguagesLimitTheConcurrentCalls(t, inGo, inRust) })
 	t.Run("a wrong limit of concurrent calls", func(t *testing.T) { aWrongLimitOfConcurrentCallsIsFound(t, inGo, inRust) })
+
+	t.Run("outbox", func(t *testing.T) {
+		printer := printerOfTheOutbox(t)
+
+		for _, p := range []*program{inGo, inRust} {
+			theUserOfTheTicketReachesTheOutbox(t, p, printer)
+		}
+	})
 }

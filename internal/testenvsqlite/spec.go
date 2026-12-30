@@ -33,8 +33,6 @@ type Store struct {
 	Pages    [][]string
 	Required []string
 	Secrets  []string
-
-	PathsOfPersonalData []string
 }
 
 func Stores(doc []byte, domains []string) ([]Store, error) {
@@ -64,9 +62,7 @@ func Stores(doc []byte, domains []string) ([]Store, error) {
 		for _, table := range declared[at].Stores {
 			found, _ := spec.Store(table)
 			row, _ := spec.Type(found.Row)
-			store := storeFrom(found, row)
-			store.PathsOfPersonalData = spec.PathsOfPersonalData(row)
-			stores = append(stores, store)
+			stores = append(stores, storeFrom(found, row))
 		}
 	}
 
