@@ -305,9 +305,9 @@ func (p *plan) replacesAnEditedFile(target place, current *runtypes.FileContent,
 		reason = fmt.Sprintf("%s did not write %s", tool, target)
 	case recorded.checksum == fingerprintOf(current):
 		return false, nil
-	case p.overwritesEditedFiles != nil && *p.overwritesEditedFiles:
+	case p.isForced != nil && *p.isForced:
 		return true, nil
-	case p.overwritesEditedFiles != nil:
+	case p.isForced != nil:
 		force = fmt.Sprintf(", or %s your file with --force", verb)
 	}
 

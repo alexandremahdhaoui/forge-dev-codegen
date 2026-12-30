@@ -282,8 +282,8 @@ func goCases(kind portkinds.Kind) string {
 			default:
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n"
 
-				if call.OverwriteEditedFiles != nil {
-					out += fmt.Sprintf("\t\tchanges.OverwriteEditedFiles(%t)\n", *call.OverwriteEditedFiles)
+				if call.Force != nil {
+					out += fmt.Sprintf("\t\tchanges.Force(%t)\n", *call.Force)
 				}
 
 				out += "\t\tanswer, err := performed(s, changes.List())\n"

@@ -368,9 +368,9 @@ method ends with an error, the command prints only this error.
 
 The command stops before every change when somebody edited a file that the tool
 wrote. The error names a command such as `mv -n FILE FILE.backup`, which moves the
-file and never replaces another file. A controller can call
-`overwrite_edited_files` in Rust or `OverwriteEditedFiles` in Go with the value of
-the parameter `force`. The error then also names `--force`. With `--force` the
+file and never replaces another file. A controller can call `changes.force` in Rust
+or `changes.Force` in Go with the value of the parameter `force`. The error then
+also names `--force`. With `--force` the
 command overwrites or removes the edited file, and the list of changes shows
 `change edited managed FILE` or `remove edited managed FILE` with each changed
 line. The tool never replaces a file that it did not write, also with `--force`.

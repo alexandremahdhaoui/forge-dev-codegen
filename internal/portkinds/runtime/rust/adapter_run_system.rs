@@ -143,8 +143,8 @@ impl Run for RunSystem {
 {{- end }}
 {{- if .ReplacesEditedFiles }}
         for change in &changes {
-            if let Change::OverwriteEditedFiles(overwrites) = change {
-                plan.overwrite_edited_files(*overwrites);
+            if let Change::Force(is_forced) = change {
+                plan.force(*is_forced);
             }
         }
 {{- end }}
@@ -158,7 +158,7 @@ impl Run for RunSystem {
                 Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
                 Change::FailAfter(text) => failures.push(text),
 {{- if .ReplacesEditedFiles }}
-                Change::OverwriteEditedFiles(_) => {}
+                Change::Force(_) => {}
 {{- end }}
 {{- range .Keeps }}
                 Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,

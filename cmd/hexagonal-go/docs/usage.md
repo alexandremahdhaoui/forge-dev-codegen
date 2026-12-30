@@ -506,8 +506,7 @@ The error ends with the sentence in `UnchangedOwnersHint`, for example
 `UnchangedOwners`.
 
 The command also stops when somebody edited a managed file, and the error names the
-command that moves the file away. Call `changes.OverwriteEditedFiles(input.Force)`
-in a command with the parameter `force`. The user can then overwrite the edited file
+command that moves the file away. Call `changes.Force(input.Force)` in a command with the parameter `force`. The user can then overwrite the edited file
 with `--force`, and the list shows `change edited managed FILE` with each changed line.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a

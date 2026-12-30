@@ -38,8 +38,8 @@ impl {{ .Command.Name }}Changes {
     }
 {{- if .Command.ReplacesEditedFiles }}
 
-    pub fn overwrite_edited_files(&mut self, overwrites: bool) {
-        self.changes.push(Change::OverwriteEditedFiles(overwrites));
+    pub fn force(&mut self, is_forced: bool) {
+        self.changes.push(Change::Force(is_forced));
     }
 {{- end }}
 {{- range .Command.Changes }}

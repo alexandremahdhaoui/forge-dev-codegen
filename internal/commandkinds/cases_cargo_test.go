@@ -295,8 +295,8 @@ func changeCall(module string, kind portkinds.Kind, call portkinds.FunctionCall)
 	out += "    let mut changes = " + module + "::types::sample_ports::SampleChanges::new(&settings);\n"
 	out += "    changes." + functionName(kind) + "(" + requestOf(module, kind, call.Takes) + ");\n"
 
-	if call.OverwriteEditedFiles != nil {
-		out += fmt.Sprintf("    changes.overwrite_edited_files(%t);\n", *call.OverwriteEditedFiles)
+	if call.Force != nil {
+		out += fmt.Sprintf("    changes.force(%t);\n", *call.Force)
 	}
 
 	if call.Refuses != "" {

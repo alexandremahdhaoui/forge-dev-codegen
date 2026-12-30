@@ -55,7 +55,7 @@
         owner: first list
         mode: "0644"
         content: new
-      overwriteEditedFiles: true
+      force: true
       refuses: sample-tool did not write SANDBOX/directory/file. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup and start the command again
       then:
         - run: "cat directory/file"
@@ -140,7 +140,7 @@
         owner: first list
         mode: "0644"
         content: first
-      overwriteEditedFiles: false
+      force: false
       shows:
         - "create managed SANDBOX/directory/file: nothing becomes first"
     - given:
@@ -152,26 +152,26 @@
         owner: first list
         mode: "0644"
         content: second
-      overwriteEditedFiles: false
+      force: false
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup-3 and start the command again, or overwrite your file with --force
       then:
         - run: "cat directory/file"
           prints: edited
     - takes: *first
-      overwriteEditedFiles: true
+      force: true
       shows: []
       then:
         - run: "cat directory/file"
           prints: edited
     - takes: *second
-      overwriteEditedFiles: true
+      force: true
       shows:
         - "change edited managed SANDBOX/directory/file: edited becomes second"
       then:
         - run: "cat directory/file"
           prints: second
     - takes: *second
-      overwriteEditedFiles: false
+      force: false
       shows: []
 - name: the command that moves a file away works in a shell for every name
   calls:

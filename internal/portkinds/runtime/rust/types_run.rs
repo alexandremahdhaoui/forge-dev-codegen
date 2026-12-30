@@ -32,7 +32,7 @@ pub enum Change {
     Announcement(String),
     FailAfter(String),
 {{- if .ReplacesEditedFiles }}
-    OverwriteEditedFiles(bool),
+    Force(bool),
 {{- end }}
 {{- range .Changes }}
     {{ . }}({{ . }}Change),

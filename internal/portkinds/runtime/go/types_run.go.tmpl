@@ -106,9 +106,9 @@ type FailAfter struct{ Text string }
 
 func (FailAfter) isAChange() {}
 {{ if .ReplacesEditedFiles }}
-type OverwriteEditedFiles struct{ Overwrites bool }
+type Force struct{ IsForced bool }
 
-func (OverwriteEditedFiles) isAChange() {}
+func (Force) isAChange() {}
 {{ end }}
 type ShownChange struct {
 	Action string

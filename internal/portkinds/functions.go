@@ -113,12 +113,11 @@ type FunctionCase struct {
 type FunctionCall struct {
 	Given   []string               `json:"given"`
 	Takes   map[string]interface{} `json:"takes"`
+	Force   *bool                  `json:"force"`
 	Answers *string                `json:"answers"`
 	Shows   []string               `json:"shows"`
 	Refuses string                 `json:"refuses"`
 	Then    []Check                `json:"then"`
-
-	OverwriteEditedFiles *bool `json:"overwriteEditedFiles"`
 }
 
 type Check struct {

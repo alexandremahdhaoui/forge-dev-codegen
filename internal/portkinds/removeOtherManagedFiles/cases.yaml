@@ -138,7 +138,7 @@
         unchanged_owners: []
         unchanged_owners_hint: ""
         keep: []
-      overwriteEditedFiles: true
+      force: true
       shows:
         - "remove edited unused SANDBOX/directory/file: edited becomes nothing"
       then:

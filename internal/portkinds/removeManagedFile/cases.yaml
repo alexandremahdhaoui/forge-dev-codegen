@@ -42,14 +42,14 @@
           printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other","owner":"first list"}]}' "$PWD/directory" > state/written.json
       takes:
         path: file
-      overwriteEditedFiles: false
+      force: false
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup and start the command again, or remove your file with --force
       then:
         - run: "cat directory/file"
           prints: edited
     - takes:
         path: file
-      overwriteEditedFiles: true
+      force: true
       shows:
         - "remove edited managed SANDBOX/directory/file: edited becomes nothing"
       then:

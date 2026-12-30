@@ -93,7 +93,7 @@ pub struct Plan {
     recorded: BTreeMap<Place, Recorded>,
     record: Option<FileVersion>,
     unchanged_owners: BTreeMap<String, String>,
-    overwrites_edited_files: Option<bool>,
+    is_forced: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -118,12 +118,12 @@ impl Plan {
             recorded,
             record,
             unchanged_owners: BTreeMap::new(),
-            overwrites_edited_files: None,
+            is_forced: None,
         })
     }
 
-    pub fn overwrite_edited_files(&mut self, overwrites: bool) {
-        self.overwrites_edited_files = Some(overwrites);
+    pub fn force(&mut self, is_forced: bool) {
+        self.is_forced = Some(is_forced);
     }
 
     pub fn keep(&mut self, keep: Box<dyn Keep>) -> Result<(), Cause> {
@@ -170,7 +170,7 @@ impl Plan {
     }
 
     fn replaces_an_edited_file(&self, place: &Place, current: &str, verb: &str) -> Result<bool, Cause> {
-        let (reason, force) = match (self.recorded.get(place), self.overwrites_edited_files) {
+        let (reason, force) = match (self.recorded.get(place), self.is_forced) {
             (Some(recorded), _) if recorded.checksum == current => return Ok(false),
             (Some(_), Some(true)) => return Ok(true),
             (Some(_), Some(false)) => (
