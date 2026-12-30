@@ -22,11 +22,24 @@ import (
 	"log/slog"
 	"os"
 	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"example.org/desk/internal/util/texts"
 )
 
-const timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
+const (
+	timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
+	longestLine          = 16_384
+	longestBody          = longestLine - 1_024
+)
 
-var asJSON atomic.Pointer[slog.Logger]
+var (
+	asJSON  atomic.Pointer[slog.Logger]
+	secrets atomic.Pointer[texts.Secrets]
+)
+
+func HideSecrets(all texts.Secrets) { secrets.Store(&all) }
 
 func WriteJSON(service, version string) {
 	handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: named})
@@ -34,7 +47,7 @@ func WriteJSON(service, version string) {
 
 	asJSON.Store(logger)
 	slog.SetDefault(logger)
-	slog.SetLogLoggerLevel(slog.LevelWarn)
+	slog.SetLogLoggerLevel(slog.LevelError)
 }
 
 func Infof(ctx context.Context, format string, values ...any) {
@@ -72,18 +85,69 @@ func write(ctx context.Context, severity slog.Level, body string) {
 func idsOf(context.Context) []slog.Attr { return nil }
 
 func named(groups []string, a slog.Attr) slog.Attr {
+	a.Value = shown(a.Value)
+
 	if len(groups) > 0 {
 		return a
 	}
 
-	switch a.Key {
-	case slog.TimeKey:
-		return slog.String("time", a.Value.Time().UTC().Format(timeWithMilliseconds))
-	case slog.LevelKey:
-		a.Key = "severityText"
-	case slog.MessageKey:
-		a.Key = "body"
+	switch held := a.Value.Any().(type) {
+	case time.Time:
+		if a.Key == slog.TimeKey {
+			a.Value = slog.StringValue(held.UTC().Format(timeWithMilliseconds))
+		}
+	case slog.Level:
+		if a.Key == slog.LevelKey {
+			a.Key = "severityText"
+		}
+	case string:
+		if a.Key == slog.MessageKey {
+			a.Key = "body"
+		}
 	}
 
 	return a
+}
+
+func shown(value slog.Value) slog.Value {
+	text := ""
+
+	switch held := value.Any().(type) {
+	case string:
+		text = held
+	case error:
+		text = fmt.Sprint(held)
+	default:
+		return value
+	}
+
+	if hidden := secrets.Load(); hidden != nil {
+		text = hidden.Hide(text)
+	}
+
+	return slog.StringValue(shortened(text))
+}
+
+func shortened(body string) string {
+	start, isCut := texts.StartOf(body, longestBody, sizeInJSON)
+	if !isCut {
+		return body
+	}
+
+	return fmt.Sprintf("%s... cut, the whole text has %d bytes", start, len(body))
+}
+
+func sizeInJSON(letter rune) int {
+	switch letter {
+	case '"', '\\', '\n', '\r', '\t':
+		return 2
+	case '\u007F', '\u2028', '\u2029', utf8.RuneError:
+		return 6
+	}
+
+	if letter < ' ' {
+		return 6
+	}
+
+	return utf8.RuneLen(letter)
 }
