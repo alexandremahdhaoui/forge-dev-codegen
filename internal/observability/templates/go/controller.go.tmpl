@@ -5,14 +5,10 @@ package observabilitycontroller
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strconv"
 
 	"{{ .Module }}/internal/adapter/observabilityadapter"
 	"{{ .Module }}/internal/types/observabilitytypes"
 )
-
-const firstStatusOfAServerError = 500
 
 type Controller interface {
 	Begin(ctx context.Context, request observabilitytypes.ActiveRequest) error
@@ -45,7 +41,7 @@ func (c *controller) count(ctx context.Context, request observabilitytypes.Activ
 		Instrument: observabilitytypes.UpDownCounter,
 		Unit:       "{request}",
 		Value:      value,
-		Attributes: attributesOf(request.Operation, request.Method),
+		Attributes: request.Attributes(),
 	}); err != nil {
 		return fmt.Errorf("counting the active requests: %w", err)
 	}
@@ -54,7 +50,7 @@ func (c *controller) count(ctx context.Context, request observabilitytypes.Activ
 }
 
 func (c *controller) Record(ctx context.Context, request observabilitytypes.Request) error {
-	attributes := attributesOfTheAnswer(request)
+	attributes := request.Attributes()
 
 	measured := c.observability.Measure(ctx, observabilitytypes.Measurement{
 		Time:       request.StartedAt,
@@ -87,48 +83,9 @@ func (c *controller) Record(ctx context.Context, request observabilitytypes.Requ
 	}
 }
 
-func attributesOf(operation, method string) observabilitytypes.Attributes {
-	if !isKnown(method) {
-		method = "_OTHER"
-	}
-
-	return observabilitytypes.Attributes{
-		"operation":           observabilitytypes.Text(operation),
-		"http.request.method": observabilitytypes.Text(method),
-		"url.scheme":          observabilitytypes.Text("http"),
-	}
-}
-
-func attributesOfTheAnswer(request observabilitytypes.Request) observabilitytypes.Attributes {
-	operation := request.Operation
-	if operation == "" {
-		operation = "unknown"
-	}
-
-	attributes := attributesOf(operation, request.Method)
-
-	if request.Route != "" {
-		attributes["http.route"] = observabilitytypes.Text(request.Route)
-	}
-
-	if request.Status == 0 {
-		attributes["error.type"] = observabilitytypes.Text("_OTHER")
-
-		return attributes
-	}
-
-	attributes["http.response.status_code"] = observabilitytypes.Integer(request.Status)
-
-	if request.Status >= firstStatusOfAServerError {
-		attributes["error.type"] = observabilitytypes.Text(strconv.Itoa(request.Status))
-	}
-
-	return attributes
-}
-
 func nameOfTheSpan(request observabilitytypes.Request) string {
 	name := "HTTP"
-	if isKnown(request.Method) {
+	if request.HasKnownMethod() {
 		name = request.Method
 	}
 
@@ -137,8 +94,4 @@ func nameOfTheSpan(request observabilitytypes.Request) string {
 	}
 
 	return name
-}
-
-func isKnown(method string) bool {
-	return slices.Contains([]string{"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}, method)
 }

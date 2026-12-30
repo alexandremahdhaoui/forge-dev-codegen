@@ -31,10 +31,11 @@ type view struct {
 	Header        string
 	Module        string
 	HasRequestIDs bool
+	HasServer     bool
 }
 
-func RustLogs(header string, hasRequestIDs bool) (string, error) {
-	files, err := render(view{Header: header, HasRequestIDs: hasRequestIDs}, map[string]string{"logs": "logs.rs.tmpl"})
+func RustLogs(header string, hasRequestIDs, hasServer bool) (string, error) {
+	files, err := render(view{Header: header, HasRequestIDs: hasRequestIDs, HasServer: hasServer}, map[string]string{"logs": "logs.rs.tmpl"})
 
 	return files["logs"], err
 }

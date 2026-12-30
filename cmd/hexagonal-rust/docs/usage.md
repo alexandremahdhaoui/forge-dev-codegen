@@ -1522,6 +1522,43 @@ The names `severityText`, `body`, `traceId` and `spanId` come from the log forma
 belongs to no request has no `traceId`, no `spanId` and no `attributes`, for example a
 line about the start of the program.
 
+A REST or gRPC server also writes one line at the end of each request. An event stream
+gives its line when the stream ends. The line has the attributes of the span in
+`traces.jsonl`, and `durationMs` is the time from the start of the request to its end:
+
+```json
+{
+  "time": "2026-12-30T13:20:00.135Z",
+  "service": "hello",
+  "version": "0.1.0",
+  "severityText": "INFO",
+  "body": "request ended",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7",
+  "durationMs": 12.4,
+  "attributes": {
+    "http.request.method": "POST",
+    "http.response.status_code": 201,
+    "http.route": "/greetings",
+    "operation": "saveGreeting",
+    "request.id": "f04dcf40d0894f61",
+    "url.scheme": "http",
+    "user.id": "0193f0a2-6f0e-7c55-9a3b-1f2e3d4c5b6a"
+  }
+}
+```
+
+`user.id` is the field `id` of the type `Subject`. The attribute exists only after a
+login, and only when the id is a UUID, because another id can be a name. The line never
+contains a value of a parameter, a query, a header or a body. A health check gives no
+line.
+
+A UDP server writes `session started` and `session ended`, and no line for a single
+message. The line about the end has `durationMs` and the attribute `messages`, the number
+of messages that the client sent without its heartbeats. Both lines have the ids and the
+operation of the message that opened the session. A session that ends because the client
+is silent has the body `session ended: no valid datagram for 60000 ms`.
+
 This command shows every line of one request:
 
 ```sh

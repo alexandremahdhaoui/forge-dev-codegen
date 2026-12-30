@@ -143,8 +143,14 @@ func checkTheLogLineOfALongMessage(t *testing.T, s *server) {
 
 	lines := programtest.LogLines(t, s.stderr.String())
 	if len(lines) != 1 || lines[0].Body != "refusing List: the message is longer than the limit of 4194304 bytes" || lines[0].SeverityText != "WARN" ||
-		lines[0].TraceID != traceOfTheCall || lines[0].Attributes["operation"] != "List" || lines[0].Attributes["request.id"] != answer.Header.Get("X-Request-Id") {
+		lines[0].TraceID != traceOfTheCall || lines[0].Text("operation") != "List" || lines[0].Text("request.id") != answer.Header.Get("X-Request-Id") {
 		t.Errorf("the call with the request id %q gives not exactly one line with its ids\n%s", answer.Header.Get("X-Request-Id"), s.stderr.String())
+	}
+
+	ends := programtest.LinesAboutTheUse(t, s.stderr.String())
+	if len(ends) != 1 || ends[0].Body != "request ended" || ends[0].SeverityText != "INFO" || ends[0].DurationMs == nil || ends[0].TraceID != traceOfTheCall ||
+		ends[0].Text("operation") != "List" || ends[0].Text("rpc.status_code") != "OUT_OF_RANGE" || ends[0].Text("request.id") != answer.Header.Get("X-Request-Id") {
+		t.Errorf("the call gives not exactly one line about its end\n%s", s.stderr.String())
 	}
 }
 

@@ -351,6 +351,7 @@ impl Drop for RecordedCall {
 
         let _kept = keep(Some(self.ids.clone()));
         log_a_loss(call.operation.unwrap_or("an unknown rpc"), self.observability_controller.record_call(&call));
+        eprintln!("{}", logs::ended(format_args!("request ended"), call.duration, call.attributes()));
     }
 }
 

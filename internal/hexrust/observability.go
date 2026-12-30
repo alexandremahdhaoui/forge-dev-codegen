@@ -38,7 +38,7 @@ func (w *writer) traces() bool {
 }
 
 func (w *writer) addLogs() error {
-	content, err := observability.RustLogs(header, w.hasRequestIDs())
+	content, err := observability.RustLogs(header, w.hasRequestIDs(), w.traces())
 	if err != nil {
 		return err
 	}

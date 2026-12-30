@@ -68,6 +68,7 @@ func recordedBy(t *testing.T, p *program) []string {
 	}
 
 	p.end(t)
+	checkTheEndOfEachRequest(t, p)
 
 	recorded := []string{}
 

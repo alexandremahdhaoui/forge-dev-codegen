@@ -500,7 +500,7 @@ fn the_end_of_a_silent_session_goes_to_stderr() {
         .unwrap();
     let said = String::from_utf8(run.stderr).unwrap();
 
-    assert!(said.contains("ending the session of 127.0.0.1:") && said.contains(": no valid datagram for 60000 ms\n"), "{said}");
+    assert!(said.contains("session started\nsession ended: no valid datagram for 60000 ms\n"), "{said}");
 }
 
 #[tokio::test(start_paused = true)]

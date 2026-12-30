@@ -28,17 +28,40 @@ var (
 )
 
 type LogLine struct {
-	Time         string            `json:"time"`
-	Service      string            `json:"service"`
-	Version      string            `json:"version"`
-	SeverityText string            `json:"severityText"`
-	Body         string            `json:"body"`
-	TraceID      string            `json:"traceId"`
-	SpanID       string            `json:"spanId"`
-	Attributes   map[string]string `json:"attributes"`
+	Time         string         `json:"time"`
+	Service      string         `json:"service"`
+	Version      string         `json:"version"`
+	SeverityText string         `json:"severityText"`
+	Body         string         `json:"body"`
+	TraceID      string         `json:"traceId"`
+	SpanID       string         `json:"spanId"`
+	DurationMs   *float64       `json:"durationMs"`
+	Attributes   map[string]any `json:"attributes"`
+}
+
+func (l LogLine) isAboutTheUse() bool {
+	return l.Body == "request ended" || l.Body == "session started" || strings.HasPrefix(l.Body, "session ended")
+}
+
+func (l LogLine) Text(attribute string) string {
+	text, _ := l.Attributes[attribute].(string)
+
+	return text
 }
 
 func LogLines(t *testing.T, stderr string) []LogLine {
+	t.Helper()
+
+	return slices.DeleteFunc(allLines(t, stderr), LogLine.isAboutTheUse)
+}
+
+func LinesAboutTheUse(t *testing.T, stderr string) []LogLine {
+	t.Helper()
+
+	return slices.DeleteFunc(allLines(t, stderr), func(l LogLine) bool { return !l.isAboutTheUse() })
+}
+
+func allLines(t *testing.T, stderr string) []LogLine {
 	t.Helper()
 
 	all := []LogLine{}

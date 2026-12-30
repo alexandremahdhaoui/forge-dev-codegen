@@ -6,9 +6,16 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+{{- if .RequestIDs }}
+	"maps"
+{{- end }}
 	"os"
+{{- if .RequestIDs }}
+	"slices"
+{{- end }}
 	"sync/atomic"
 {{- with .RequestIDs }}
+	"time"
 
 	{{ quote . }}
 {{- end }}
@@ -47,7 +54,45 @@ func ErrorOfTheProgram(name string, err error) {
 
 	write(context.Background(), slog.LevelError, body)
 }
+{{ if .RequestIDs }}
+func Ended[V any](ctx context.Context, body string, duration time.Duration, attributes map[string]V) {
+	all := map[string]any{}
+	for name, value := range attributes {
+		all[name] = value
+	}
 
+	writeWith(ctx, slog.LevelInfo, body, all, slog.Float64("durationMs", float64(duration.Nanoseconds())/1e6))
+}
+
+func write(ctx context.Context, severity slog.Level, body string) {
+	writeWith(ctx, severity, body, map[string]any{})
+}
+
+func writeWith(ctx context.Context, severity slog.Level, body string, attributes map[string]any, more ...slog.Attr) {
+	logger := asJSON.Load()
+	if logger == nil {
+		_, _ = fmt.Fprintln(os.Stderr, body)
+
+		return
+	}
+
+	if ids, isInARequest := requestids.Of(ctx); isInARequest {
+		more = append(more, slog.String("traceId", ids.TraceID), slog.String("spanId", ids.SpanID))
+		attributes["request.id"] = ids.RequestID
+
+		if ids.Operation != "" {
+			attributes["operation"] = ids.Operation
+		}
+	}
+
+	all := []any{}
+	for _, name := range slices.Sorted(maps.Keys(attributes)) {
+		all = append(all, slog.Any(name, attributes[name]))
+	}
+
+	logger.LogAttrs(ctx, severity, body, append(more, slog.Group("attributes", all...))...)
+}
+{{ else }}
 func write(ctx context.Context, severity slog.Level, body string) {
 	logger := asJSON.Load()
 	if logger == nil {
@@ -56,24 +101,8 @@ func write(ctx context.Context, severity slog.Level, body string) {
 		return
 	}
 
-	logger.LogAttrs(ctx, severity, body, idsOf(ctx)...)
+	logger.LogAttrs(ctx, severity, body)
 }
-{{ if .RequestIDs }}
-func idsOf(ctx context.Context) []slog.Attr {
-	ids, isInARequest := requestids.Of(ctx)
-	if !isInARequest {
-		return nil
-	}
-
-	attributes := []any{slog.String("request.id", ids.RequestID)}
-	if ids.Operation != "" {
-		attributes = append(attributes, slog.String("operation", ids.Operation))
-	}
-
-	return []slog.Attr{slog.String("traceId", ids.TraceID), slog.String("spanId", ids.SpanID), slog.Group("attributes", attributes...)}
-}
-{{ else }}
-func idsOf(context.Context) []slog.Attr { return nil }
 {{ end }}
 func named(groups []string, a slog.Attr) slog.Attr {
 	if len(groups) > 0 {

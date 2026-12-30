@@ -327,7 +327,7 @@ use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}Control
 use crate::types::event_stream::Events;
 {{- end }}
 use crate::types::logs;
-use crate::types::observability::{Message, OpenedTrace{{ if .Hello }}, SessionsChanged{{ end }}};
+use crate::types::observability::{ {{- if .Hello }}AttributeValue, Attributes, {{ end }}Message, OpenedTrace{{ if .Hello }}, SessionsChanged{{ end }}};
 use ` + wire.PathOfRequestIDs + `::{keep, with_ids, RequestIds};
 
 mod zz_generated_wire;
@@ -427,6 +427,45 @@ struct Peer {
 {{- if .Events }}
     streams: JoinSet<()>,
 {{- end }}
+    logged: LoggedSession,
+}
+
+struct LoggedSession {
+    ids: Arc<RequestIds>,
+    now: fn() -> (SystemTime, Instant),
+    started: Instant,
+    messages: i64,
+    silence: Option<i64>,
+}
+
+impl LoggedSession {
+    fn start(ids: Arc<RequestIds>, now: fn() -> (SystemTime, Instant)) -> Self {
+        let _kept = keep(Some(ids.clone()));
+        eprintln!("{}", logs::info(format_args!("session started")));
+
+        Self {
+            ids,
+            now,
+            started: now().1,
+            messages: 1,
+            silence: None,
+        }
+    }
+}
+
+impl Drop for LoggedSession {
+    fn drop(&mut self) {
+        let _kept = keep(Some(self.ids.clone()));
+        let duration = (self.now)().1.saturating_duration_since(self.started);
+        let attributes = Attributes::from([("messages", AttributeValue::Integer(self.messages))]);
+
+        let line = match self.silence {
+            Some(limit) => logs::ended(format_args!("session ended: no valid datagram for {limit} ms"), duration, attributes),
+            None => logs::ended(format_args!("session ended"), duration, attributes),
+        };
+
+        eprintln!("{line}");
+    }
 }
 
 #[derive(Default)]
@@ -445,10 +484,30 @@ impl Sessions {
         peers.len() < limit || peers.contains_key(session_id)
     }
 
-    fn open(&self, session_id: SessionId, address: SocketAddr) -> bool {
-        let earlier = self.peers().insert(session_id, Peer { address, silent_ticks: 0{{ if .Events }}, streams: JoinSet::new(){{ end }} });
+    fn open(&self, session_id: SessionId, address: SocketAddr, ids: Arc<RequestIds>, now: fn() -> (SystemTime, Instant)) -> bool {
+        let mut peers = self.peers();
 
-        earlier.is_none()
+        if let Some(peer) = peers.get_mut(&session_id) {
+            peer.address = address;
+            peer.silent_ticks = 0;
+            peer.logged.messages += 1;
+{{- if .Events }}
+            peer.streams = JoinSet::new();
+{{- end }}
+
+            return false;
+        }
+
+        let logged = LoggedSession::start(ids, now);
+        peers.insert(session_id, Peer { address, silent_ticks: 0{{ if .Events }}, streams: JoinSet::new(){{ end }}, logged });
+
+        true
+    }
+
+    fn count_a_message(&self, session_id: &SessionId) {
+        if let Some(peer) = self.peers().get_mut(session_id) {
+            peer.logged.messages += 1;
+        }
     }
 {{- if .Events }}
 
@@ -465,6 +524,8 @@ impl Sessions {
 {{- if .Goodbye }}
 
     fn close(&self, session_id: &SessionId) -> bool {
+        self.count_a_message(session_id);
+
         self.peers().remove(session_id).is_some()
     }
 {{- end }}
@@ -475,7 +536,7 @@ impl Sessions {
         }
     }
 
-    fn ended_by_a_tick(&self, max_silent_ticks: u64) -> Vec<(SessionId, SocketAddr)> {
+    fn ended_by_a_tick(&self, max_silent_ticks: u64, max_idle_ms: i64) -> Vec<SessionId> {
         let mut ended = vec![];
 
         self.peers().retain(|session_id, peer| {
@@ -484,7 +545,8 @@ impl Sessions {
             let is_silent = peer.silent_ticks >= max_silent_ticks;
 
             if is_silent {
-                ended.push((*session_id, peer.address));
+                peer.logged.silence = Some(max_idle_ms);
+                ended.push(*session_id);
             }
 
             !is_silent
@@ -668,8 +730,7 @@ impl UdpDriver {
     }
 
     fn end_silent_sessions(&self, max_silent_ticks: u64) {
-        for ({{ if not .Goodbye }}_{{ end }}session_id, address) in self.sessions.ended_by_a_tick(max_silent_ticks) {
-            eprintln!("{}", logs::info(format_args!("ending the session of {address}: no valid datagram for {} ms", self.config.max_idle_ms)));
+        for {{ if not .Goodbye }}_{{ end }}session_id in self.sessions.ended_by_a_tick(max_silent_ticks, self.config.max_idle_ms) {
             self.count_sessions(-1);
 {{- if .Goodbye }}
             self.tell_the_end_of(&session_id);
@@ -829,6 +890,10 @@ impl UdpDriver {
 
                 continue;
             }
+
+            if !opens {
+                self.sessions.count_a_message(&frame.session_id);
+            }
 {{- end }}
 
             let start = (self.now)();
@@ -847,7 +912,7 @@ impl UdpDriver {
                 }
 {{- if .Hello }}
                 Ok(answer) if opens => {
-                    if self.sessions.open(frame.session_id, peer) {
+                    if self.sessions.open(frame.session_id, peer, ids.clone(), self.now) {
                         self.count_sessions(1);
                     }
 

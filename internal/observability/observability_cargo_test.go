@@ -204,7 +204,7 @@ func rustProgram(t *testing.T) string {
 		write(t, root, file, withShortPause(t, file, content, "Duration::from_secs(60)", "Duration::from_secs(1)"))
 	}
 
-	logs, err := observability.RustLogs(header, true)
+	logs, err := observability.RustLogs(header, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

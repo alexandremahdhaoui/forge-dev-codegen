@@ -39,6 +39,8 @@ const (
 	longestAnswer      = time.Minute
 	longestLargeAnswer = 5 * time.Minute
 	mostDifferences    = 40
+
+	idOfTheUser = "--ticket-verifier-secret-id="
 )
 
 var (
@@ -65,7 +67,11 @@ type program struct {
 func (p *program) command(t *testing.T, more ...string) *exec.Cmd {
 	t.Helper()
 
-	settings := []string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}
+	settings := []string{"--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}
+	if !slices.ContainsFunc(more, func(word string) bool { return strings.HasPrefix(word, idOfTheUser) }) {
+		settings = append(settings, idOfTheUser+"guest")
+	}
+
 	command := exec.Command(p.bin, append(settings, more...)...)
 	command.Dir = t.TempDir()
 
@@ -336,6 +342,8 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
 	t.Run("answers to texts that nobody reads", func(t *testing.T) { compareTheAnswersToUnreadTexts(t, inGo, inRust) })
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
+	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })
+	t.Run("the end of a stream", func(t *testing.T) { checkTheEndOfAStream(t, inGo, inRust) })
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the log of missing headers", func(t *testing.T) { checkTheLineOfMissingHeaders(t, inGo) })
 	t.Run("the log of drops", func(t *testing.T) { checkTheLinesOfDrops(t, inGo, inRust) })

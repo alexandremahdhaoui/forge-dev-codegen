@@ -2,7 +2,13 @@
 
 package observabilitytypes
 
-import "time"
+import (
+	"slices"
+	"strconv"
+	"time"
+)
+
+const firstStatusOfAServerError = 500
 
 type Attributes map[string]AttributeValue
 
@@ -58,4 +64,47 @@ type ActiveRequest struct {
 	Time      time.Time
 	Operation string
 	Method    string
+}
+
+func (r ActiveRequest) Attributes() Attributes { return attributesOf(r.Operation, r.Method) }
+
+func (r Request) HasKnownMethod() bool { return isKnown(r.Method) }
+
+func (r Request) Attributes() Attributes {
+	operation := r.Operation
+	if operation == "" {
+		operation = "unknown"
+	}
+
+	attributes := attributesOf(operation, r.Method)
+
+	if r.Route != "" {
+		attributes["http.route"] = Text(r.Route)
+	}
+
+	if r.Status == 0 {
+		attributes["error.type"] = Text("_OTHER")
+
+		return attributes
+	}
+
+	attributes["http.response.status_code"] = Integer(r.Status)
+
+	if r.Status >= firstStatusOfAServerError {
+		attributes["error.type"] = Text(strconv.Itoa(r.Status))
+	}
+
+	return attributes
+}
+
+func attributesOf(operation, method string) Attributes {
+	if !isKnown(method) {
+		method = "_OTHER"
+	}
+
+	return Attributes{"operation": Text(operation), "http.request.method": Text(method), "url.scheme": Text("http")}
+}
+
+func isKnown(method string) bool {
+	return slices.Contains([]string{"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}, method)
 }

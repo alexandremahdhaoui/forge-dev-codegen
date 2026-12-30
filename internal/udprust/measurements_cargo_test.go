@@ -103,8 +103,14 @@ func checkTheMeasurements(t *testing.T, root, binary string) {
 
 	lines := programtest.LogLines(t, stderr.String())
 	if len(lines) != 1 || !strings.HasPrefix(lines[0].Body, "dropping datagrams from 127.0.0.1:") || lines[0].SeverityText != "WARN" ||
-		len(lines[0].TraceID) != 32 || lines[0].Attributes["operation"] != "Hello" || len(lines[0].Attributes["request.id"]) != 16 {
+		len(lines[0].TraceID) != 32 || lines[0].Text("operation") != "Hello" || len(lines[0].Text("request.id")) != 16 {
 		t.Errorf("a broken hello gives not exactly one line with its ids\n%s", stderr.String())
+	}
+
+	session := programtest.LinesAboutTheUse(t, stderr.String())
+	if len(session) != 2 || session[0].Body != "session started" || session[1].Body != "session ended" || session[0].TraceID != session[1].TraceID ||
+		len(session[0].TraceID) != 32 || session[1].DurationMs == nil || session[1].Attributes["messages"] != 1.0 {
+		t.Errorf("a session gives not one line at its start and one at its end\n%s", stderr.String())
 	}
 
 	for _, fault := range weaver.Faults(t, "udp.server.message.duration", "udp.server.sessions") {

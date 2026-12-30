@@ -71,7 +71,7 @@ func writeSampleCrate(t *testing.T, table Table) (string, int) {
 	}
 
 	writeFile(t, filepath.Join(root, "Cargo.toml"), manifest+"\n[dev-dependencies]\nmockall = \"0.15.0\"\n")
-	logs, err := observability.RustLogs(sampleHeader, false)
+	logs, err := observability.RustLogs(sampleHeader, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

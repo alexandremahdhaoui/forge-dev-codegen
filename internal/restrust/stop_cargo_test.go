@@ -613,7 +613,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 		lines := programtest.LogLines(t, r.stderr.String())
 		if len(lines) != 1 || lines[0].SeverityText != "ERROR" || !strings.Contains(lines[0].Body, "the controller crashes") ||
-			len(lines[0].TraceID) != 32 || len(lines[0].Attributes["request.id"]) != 16 || lines[0].Attributes["operation"] == "" {
+			len(lines[0].TraceID) != 32 || len(lines[0].Text("request.id")) != 16 || lines[0].Text("operation") == "" {
 			t.Errorf("the crash prints\n%s", r.stderr.String())
 		}
 	})

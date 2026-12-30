@@ -1,10 +1,9 @@
 {{ .Header }}
 
-use std::collections::BTreeMap;
 use std::time::SystemTime;
 
 use crate::types::logs::{Line, Severity};
-use crate::types::observability::text_of_time;
+use crate::types::observability::{milliseconds_of, text_of_time, AttributeValue, Attributes};
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,20 +17,22 @@ struct LogLine<'a> {
     trace_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     span_id: Option<&'a str>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    attributes: BTreeMap<&'static str, &'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Attributes::is_empty")]
+    attributes: Attributes,
 }
 
 pub fn json_of(service: &str, version: &str, line: &Line) -> String {
     let ids = line.ids.as_deref();
-    let mut attributes = BTreeMap::new();
+    let mut attributes = line.attributes.clone();
 
     if let Some(ids) = ids {
-        attributes.insert("request.id", ids.request_id.as_str());
+        attributes.insert("request.id", AttributeValue::Text(ids.request_id.clone()));
     }
 
     if let Some(operation) = ids.and_then(|ids| ids.operation.get()) {
-        attributes.insert("operation", *operation);
+        attributes.insert("operation", AttributeValue::Text((*operation).to_string()));
     }
 
     let written = serde_json::to_string(&LogLine {
@@ -46,6 +47,7 @@ pub fn json_of(service: &str, version: &str, line: &Line) -> String {
         body: &line.body,
         trace_id: ids.map(|ids| ids.trace_id.as_str()),
         span_id: ids.map(|ids| ids.span_id.as_str()),
+        duration_ms: line.duration.map(milliseconds_of),
         attributes,
     });
 
