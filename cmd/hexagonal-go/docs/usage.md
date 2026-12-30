@@ -853,8 +853,8 @@ storage:
     default: sqlite
 ```
 
-The guide of `hexagonal-rust` describes the settings of a domain, the message for a
-missing table and the move of an older file. The rules are the same in Go. A method
+The guide of `hexagonal-rust` describes the settings of a domain, the refusal of a
+file that lacks a table and the move of an older file. The rules are the same in Go. A method
 can change the tables of only one domain.
 
 All stores of a program are in the package `storeadapter`. The package gets the

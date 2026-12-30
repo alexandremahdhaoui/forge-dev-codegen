@@ -125,17 +125,18 @@ func TestAnUnknownLanguageIsRefusedByName(t *testing.T) {
 func TestTheRustLoaderResolvesAChoiceBeforeTheKeyThatWaitsOnIt(t *testing.T) {
 	body := emitted(t, configgen.LangRust, specOf(waitingKey))
 
-	choice := strings.Index(body, "let raw_store: Option<String>")
-	waiting := strings.Index(body, "let raw_path: Option<String>")
+	choice := strings.Index(body, "let value_store = gather(")
+	waiting := strings.Index(body, "let value_path = gather(")
 
 	if choice == -1 || waiting < choice {
 		t.Fatalf("the choice sits at %d and the waiting key at %d\n%s", choice, waiting, body)
 	}
 
-	want := `            Some(v) => v,
-            None if raw_store == "sqlite" => return Err(ConfigError::MissingRequired("path when store is sqlite: set it with --path or DEMO_PATH".to_string())),
-            None => "".to_string(),
-        };`
+	want := `                Some(v) => v,
+                None if value_store.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("path when store is sqlite: set it with --path or DEMO_PATH".to_string())),
+                None if value_store.is_none() => return Ok(None),
+                None => "".to_string(),
+            };`
 	if !strings.Contains(body, want) {
 		t.Fatalf("the output misses\n%s\n%s", want, body)
 	}
@@ -174,9 +175,9 @@ func TestALoaderImportsAYAMLReaderOnlyWhileTheSpecNamesAConfigFile(t *testing.T)
 
 func TestEveryLoaderRefusesAnEmptySecretAndOnlyASecret(t *testing.T) {
 	for language, want := range map[string]string{
-		configgen.LangGo:         `return c, fmt.Errorf("resolving token: the secret is empty")`,
+		configgen.LangGo:         `return fmt.Errorf("resolving token: the secret is empty")`,
 		configgen.LangPython:     `raise ConfigError("resolving token: the secret is empty")`,
-		configgen.LangRust:       `from_token.read_filled(&flags)?`,
+		configgen.LangRust:       `from.read_filled(&flags)?`,
 		configgen.LangTypeScript: `throw new ConfigError("resolving token: the secret is empty");`,
 	} {
 		t.Run(language, func(t *testing.T) {

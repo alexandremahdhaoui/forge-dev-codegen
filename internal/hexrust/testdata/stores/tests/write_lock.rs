@@ -20,6 +20,7 @@ fn free_path(name: &str) -> PathBuf {
 fn profiles_at(path: &Path) -> ProfileSqliteStore {
     ProfileSqliteStore::new(ProfileSqliteStoreConfig {
         path: path.display().to_string(),
+        create_missing_tables: false,
     }, &Default::default())
     .unwrap()
 }
@@ -27,6 +28,7 @@ fn profiles_at(path: &Path) -> ProfileSqliteStore {
 fn vouchers_at(path: &Path) -> VoucherSqliteStore {
     VoucherSqliteStore::new(VoucherSqliteStoreConfig {
         path: path.display().to_string(),
+        create_missing_tables: false,
     }, &Default::default())
     .unwrap()
 }

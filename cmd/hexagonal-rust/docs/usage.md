@@ -264,12 +264,13 @@ storage:
     default: sqlite
 ```
 
-The program has three settings for the domain `hotel`:
+The program has four settings for the domain `hotel`:
 
 | Setting | Default | Effect |
 |---|---|---|
 | `--hotel-storage` | the default in `wiring.yaml` | `sqlite` or `memory` for every store of the domain |
 | `--hotel-storage-sqlite-path` | none | the file with all tables of the domain |
+| `--hotel-storage-sqlite-create-missing-tables` | false | allows this start to create the tables that a file with other tables lacks |
 | `--hotel-storage-memory-capacity` | 100 | the most rows of each table in memory. A new row above this number answers `Full` |
 
 ```sh
@@ -280,20 +281,46 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `audit` in a new file. When
-an existing file lacks a table of the domain, the program creates the table and writes
-one line to stderr:
+The program creates the tables, the indexes and the table `audit` in a new file and in
+a file without any table. The program refuses to start with a file that holds other
+tables and lacks a table of the domain:
+
+```text
+the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "audit". Check the path of the file. If the file is the right one, start the program once with --hotel-storage-sqlite-create-missing-tables, and the program creates the tables without rows
+```
+
+The missing rows can be in another file, and a hotel without its stays would show a
+guest a bill of 0. The refused start changes no table and no row of the file. The right
+file lacks a table for one of three usual reasons:
+
+- A new version of your program has a new table.
+- Two domains of your program share the file. A start creates only the tables of the
+  domains that its command uses.
+- A second program shares the file.
+
+In each of these cases, start the program once with the setting:
+
+```sh
+hotel serve --hotel-storage-sqlite-path hotel.db --hotel-storage-sqlite-create-missing-tables
+```
+
+The program then creates the missing tables without rows and writes one line to stderr
+for each new table:
 
 ```text
 created the table "stay" in the sqlite file "hotel.db", because the file existed without this table
 ```
 
-The rows of this table can then be in another file. A file that already holds two
-rows with the values of one `one` lookup is refused at the start, and the message
-names the store and the index. The generated program changes no row on its own. A
-test starts with rows through testenv-sqlite.
+A file with a view in place of a table of the domain is always refused, because SQLite
+does not create a table when a view has the same name. The message names each such
+table.
 
-Several domains and several programs can write to the same sqlite file.
+A file that already holds two rows with the values of one `one` lookup is refused at
+the start, and the message names the store and the index. The generated program changes
+no row on its own. A test starts with rows through testenv-sqlite.
+
+Give each domain its own file. Several domains and several programs can write to the
+same sqlite file, but then the first start of the second one needs the setting.
 
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
@@ -1670,6 +1697,7 @@ writes the loader from this file.
 | `<setting>` | one setting of `controllers.yaml` |
 | `<domain>_storage` | the storage of all stores of this domain, `sqlite` or `memory` |
 | `<domain>_storage_sqlite_path` | the sqlite file of this domain, required with the storage `sqlite` |
+| `<domain>_storage_sqlite_create_missing_tables` | whether a start creates the tables that a sqlite file with other tables lacks, with the default `false` |
 | `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |

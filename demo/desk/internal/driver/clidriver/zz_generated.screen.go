@@ -25,10 +25,10 @@ import (
 )
 
 type Screen struct {
-	secrets      texts.Secrets
-	readsASecret bool
-	isUnfinished bool
-	record       *record
+	secrets         texts.Secrets
+	readsASecret    bool
+	wordsForAnAgent string
+	record          *record
 }
 
 type record struct {

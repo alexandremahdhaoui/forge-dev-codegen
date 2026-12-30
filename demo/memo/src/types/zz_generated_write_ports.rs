@@ -45,6 +45,10 @@ impl WriteChanges {
         self.changes.push(Change::Announcement(text.into()));
     }
 
+    pub fn fail_after(&mut self, text: impl Into<String>) {
+        self.changes.push(Change::FailAfter(text.into()));
+    }
+
     pub fn write_file_in_memo_dir(&mut self, request: WriteFile) {
         let change = WriteFileChange {
             directory: self.settings.memo_dir.clone(),

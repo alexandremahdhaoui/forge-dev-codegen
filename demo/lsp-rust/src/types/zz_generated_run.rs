@@ -20,6 +20,13 @@ pub struct FileContent {
     pub content: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedFile {
+    pub path: String,
+    pub mode: u32,
+    pub content: Vec<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedDocument<T> {
     pub path: String,

@@ -30,13 +30,13 @@ import (
 
 type sendRunProgram struct{ runtypes.RunProgramChange }
 
-func (s sendRunProgram) check(context.Context, *os.File) error {
-	return refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment))
-}
-
 func (sendRunProgram) isIndependent() bool { return false }
 
-func (s sendRunProgram) show() runtypes.ShownChange {
+func (s sendRunProgram) check(context.Context, *os.File) (*runtypes.ShownChange, error) {
+	if err := refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment)); err != nil {
+		return nil, err
+	}
+
 	words := []string{texts.Quoted(s.Program)}
 	for _, argument := range s.Request.Arguments {
 		words = append(words, texts.Quoted(argument))
@@ -53,7 +53,7 @@ func (s sendRunProgram) show() runtypes.ShownChange {
 		target += ", with the variables " + strings.Join(names, ", ")
 	}
 
-	return runtypes.ShownChange{Action: "start", Target: target}
+	return &runtypes.ShownChange{Action: "start", Target: target}, nil
 }
 
 func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {

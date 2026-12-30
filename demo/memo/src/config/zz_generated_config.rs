@@ -31,6 +31,7 @@ pub enum ConfigError {
     UnknownFlag(String),
     Parse(String),
     File(String),
+    Several(Vec<ConfigError>),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -42,6 +43,9 @@ impl std::fmt::Display for ConfigError {
             }
             ConfigError::Parse(m) => m.clone(),
             ConfigError::File(m) => format!("reading config file {m}"),
+            ConfigError::Several(all) => {
+                all.iter().map(Self::to_string).collect::<Vec<_>>().join("\n")
+            }
         };
 
         f.write_str(&without_logins(&text))
@@ -87,6 +91,24 @@ fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
 
 fn hidden(name: &str, kind: &str) -> ConfigError {
     ConfigError::Parse(format!("parsing {name} hidden as {kind}"))
+}
+
+fn gather<T>(
+    refused: &mut Vec<ConfigError>,
+    read: impl FnOnce() -> Result<Option<T>, ConfigError>,
+) -> Option<T> {
+    read().unwrap_or_else(|error| {
+        refused.push(error);
+
+        None
+    })
+}
+
+fn together(refused: Vec<ConfigError>) -> ConfigError {
+    match <[ConfigError; 1]>::try_from(refused) {
+        Ok([only]) => only,
+        Err(all) => ConfigError::Several(all),
+    }
 }
 
 type Flags = HashMap<String, Vec<String>>;
@@ -327,6 +349,8 @@ struct MemoFile {
     memos_storage: Option<String>,
     #[serde(rename = "memosStorageMemoryCapacity", deserialize_with = "present")]
     memos_storage_memory_capacity: Option<String>,
+    #[serde(rename = "memosStorageSqliteCreateMissingTables", deserialize_with = "present")]
+    memos_storage_sqlite_create_missing_tables: Option<String>,
     #[serde(rename = "memosStorageSqlitePath", deserialize_with = "present")]
     memos_storage_sqlite_path: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
@@ -431,7 +455,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqliteCreateMissingTables", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -477,6 +501,11 @@ impl MemoFile {
             raw.trim()
                 .parse::<i64>()
                 .map_err(|_| refuse(format!("entry \"memosStorageMemoryCapacity\": {}", hidden("memos_storage_memory_capacity", "int"))))?;
+        }
+
+        if let Some(raw) = &file.memos_storage_sqlite_create_missing_tables {
+            parse_bool(raw).map_err(|_| hidden("memos_storage_sqlite_create_missing_tables", "bool"))
+                .map_err(|error| refuse(format!("entry \"memosStorageSqliteCreateMissingTables\": {error}")))?;
         }
 
         if let Some(raw) = &file.mood {
@@ -555,126 +584,200 @@ impl MemoPreviewConfig {
         known.insert("title", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MEMO_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let place = if named {
+                format!("from {}", from.place(&flags))
+            } else {
+                "{homeDir}/.config/memo/config.yaml".to_string()
+            };
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
+
+            Ok(Some((raw, named, place)))
+        });
+
+        let Some((path, named, place)) = value_config_file else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MEMO_CONFIG_FILE",
-            argument: false,
+
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
         };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let place = if named {
-            format!("from {}", from_config_file.place(&flags))
-        } else {
-            "{homeDir}/.config/memo/config.yaml".to_string()
-        };
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
-        let file = MemoFile::read(&raw_config_file, named, &place)?;
-        let from_api_token = Source {
-            key: "apiToken",
-            flag: "api-token",
-            variable: "MEMO_API_TOKEN",
-            argument: false,
-        };
-        let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
-            .map(|text| long_enough(text, 8))
-            .transpose()
-            .map_err(|cause| from_api_token.refuse(&flags, cause))?
-            .or_else(|| file.api_token.clone());
-        let raw_api_token = match raw_api_token {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("apiToken: set it with --api-token, MEMO_API_TOKEN or the config file".to_string())),
-        };
-        let from_memo_dir = Source {
-            key: "memoDir",
-            flag: "memo-dir",
-            variable: "MEMO_MEMO_DIR",
-            argument: false,
-        };
-        let raw_memo_dir: Option<String> = from_memo_dir.read_filled(&flags)?
-            .or_else(|| file.memo_dir.clone());
-        let raw_memo_dir = match raw_memo_dir {
-            Some(v) => v,
-            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
-            None => [raw_home_dir.as_str(), "/memos"].concat(),
-        };
-        let from_mood = Source {
-            key: "mood",
-            flag: "mood",
-            variable: "MEMO_MOOD",
-            argument: false,
-        };
-        let raw_mood: Option<String> = from_mood.read(&flags)?
-            .or_else(|| file.mood.clone());
-        let raw_mood = match raw_mood {
-            Some(v) => v,
-            None => "calm".to_string(),
-        };
-        let from_state_dir = Source {
-            key: "stateDir",
-            flag: "state-dir",
-            variable: "MEMO_STATE_DIR",
-            argument: false,
-        };
-        let raw_state_dir: Option<String> = from_state_dir.read_filled(&flags)?
-            .or_else(|| file.state_dir.clone());
-        let raw_state_dir = match raw_state_dir {
-            Some(v) => v,
-            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
-            None => [raw_home_dir.as_str(), "/.local/state/memo"].concat(),
-        };
-        let from_tags = Source {
-            key: "tags",
-            flag: "tags",
-            variable: "MEMO_TAGS",
-            argument: false,
-        };
-        let raw_tags = from_tags.read_entries(&flags)?
-            .or_else(|| file.tags.clone());
-        let raw_tags = raw_tags.unwrap_or_default();
-        let from_text = Source {
-            key: "text",
-            flag: "text",
-            variable: "MEMO_TEXT",
-            argument: false,
-        };
-        let raw_text: Option<String> = from_text.read(&flags)?
-            .or_else(|| file.text.clone());
-        let raw_text = match raw_text {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("text: set it with --text, MEMO_TEXT or the config file".to_string())),
-        };
-        let from_title = Source {
-            key: "title",
-            flag: "title",
-            variable: "MEMO_TITLE",
-            argument: false,
-        };
-        let raw_title: Option<String> = from_title.read(&flags)?
-            .or_else(|| file.title.clone());
-        let raw_title = match raw_title {
-            Some(v) => v,
-            None => "today".to_string(),
+
+        let value_api_token = gather(&mut refused, || {
+            let from = Source {
+                key: "apiToken",
+                flag: "api-token",
+                variable: "MEMO_API_TOKEN",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .map(|text| long_enough(text, 8))
+                .transpose()
+                .map_err(|cause| from.refuse(&flags, cause))?
+                .or_else(|| file.api_token.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("apiToken: set it with --api-token, MEMO_API_TOKEN or the config file".to_string())),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_memo_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "memoDir",
+                flag: "memo-dir",
+                variable: "MEMO_MEMO_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.memo_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/memos"].concat(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_mood = gather(&mut refused, || {
+            let from = Source {
+                key: "mood",
+                flag: "mood",
+                variable: "MEMO_MOOD",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.mood.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "calm".to_string(),
+            };
+
+            MoodChoice::parse(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
+        });
+        let value_state_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "stateDir",
+                flag: "state-dir",
+                variable: "MEMO_STATE_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.state_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/memo"].concat(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_tags = gather(&mut refused, || {
+            let from = Source {
+                key: "tags",
+                flag: "tags",
+                variable: "MEMO_TAGS",
+                argument: false,
+            };
+            let raw = from.read_entries(&flags)?
+                .or_else(|| file.tags.clone());
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
+        let value_text = gather(&mut refused, || {
+            let from = Source {
+                key: "text",
+                flag: "text",
+                variable: "MEMO_TEXT",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.text.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("text: set it with --text, MEMO_TEXT or the config file".to_string())),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_title = gather(&mut refused, || {
+            let from = Source {
+                key: "title",
+                flag: "title",
+                variable: "MEMO_TITLE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.title.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "today".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+
+        let (
+            true,
+            Some(api_token),
+            Some(memo_dir),
+            Some(mood),
+            Some(state_dir),
+            Some(tags),
+            Some(text),
+            Some(title),
+        ) = (
+            refused.is_empty(),
+            value_api_token,
+            value_memo_dir,
+            value_mood,
+            value_state_dir,
+            value_tags,
+            value_text,
+            value_title,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            api_token: raw_api_token,
-            memo_dir: raw_memo_dir,
-            mood: MoodChoice::parse(&raw_mood)
-                .map_err(|error| from_mood.refuse(&flags, error))?,
-            state_dir: raw_state_dir,
-            tags: raw_tags,
-            text: raw_text,
-            title: raw_title,
+            api_token,
+            memo_dir,
+            mood,
+            state_dir,
+            tags,
+            text,
+            title,
         })
     }
 
@@ -712,6 +815,8 @@ pub struct MemoShowConfig {
     pub memos_storage: String,
     /// How many rows each table of the domain memos holds in memory before it refuses a new one
     pub memos_storage_memory_capacity: i64,
+    /// Whether this start creates the tables of the domain memos that a sqlite file with other tables lacks. A start without this setting refuses such a file
+    pub memos_storage_sqlite_create_missing_tables: bool,
     /// The sqlite file of the domain memos
     pub memos_storage_sqlite_path: String,
     /// Directory that holds the lock, the log and the list of written files
@@ -727,6 +832,7 @@ impl std::fmt::Debug for MemoShowConfig {
             .field("memo_dir", &self.memo_dir)
             .field("memos_storage", &self.memos_storage)
             .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
+            .field("memos_storage_sqlite_create_missing_tables", &self.memos_storage_sqlite_create_missing_tables)
             .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
             .field("state_dir", &self.state_dir)
             .field("title", &self.title)
@@ -744,144 +850,241 @@ impl MemoShowConfig {
         known.insert("memo-dir", false);
         known.insert("memos-storage", false);
         known.insert("memos-storage-memory-capacity", false);
+        known.insert("memos-storage-sqlite-create-missing-tables", true);
         known.insert("memos-storage-sqlite-path", false);
         known.insert("state-dir", false);
         known.insert("title", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MEMO_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let place = if named {
+                format!("from {}", from.place(&flags))
+            } else {
+                "{homeDir}/.config/memo/config.yaml".to_string()
+            };
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
+
+            Ok(Some((raw, named, place)))
+        });
+
+        let Some((path, named, place)) = value_config_file else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MEMO_CONFIG_FILE",
-            argument: false,
+
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
         };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let place = if named {
-            format!("from {}", from_config_file.place(&flags))
-        } else {
-            "{homeDir}/.config/memo/config.yaml".to_string()
-        };
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
-        let file = MemoFile::read(&raw_config_file, named, &place)?;
-        let from_inject_errors = Source {
-            key: "inject_errors",
-            flag: "inject-errors",
-            variable: "MEMO_INJECT_ERRORS",
-            argument: false,
-        };
-        let raw_inject_errors: Option<String> = from_inject_errors.read(&flags)?
-            .or_else(|| file.inject_errors.clone());
-        let raw_inject_errors = match raw_inject_errors {
-            Some(v) => v,
-            None => "false".to_string(),
-        };
-        let from_memo_dir = Source {
-            key: "memoDir",
-            flag: "memo-dir",
-            variable: "MEMO_MEMO_DIR",
-            argument: false,
-        };
-        let raw_memo_dir: Option<String> = from_memo_dir.read_filled(&flags)?
-            .or_else(|| file.memo_dir.clone());
-        let raw_memo_dir = match raw_memo_dir {
-            Some(v) => v,
-            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
-            None => [raw_home_dir.as_str(), "/memos"].concat(),
-        };
-        let from_memos_storage = Source {
-            key: "memos_storage",
-            flag: "memos-storage",
-            variable: "MEMO_MEMOS_STORAGE",
-            argument: false,
-        };
-        let raw_memos_storage: Option<String> = from_memos_storage.read(&flags)?
-            .or_else(|| file.memos_storage.clone());
-        let raw_memos_storage = match raw_memos_storage {
-            Some(v) => v,
-            None => "sqlite".to_string(),
-        };
-        let from_memos_storage_memory_capacity = Source {
-            key: "memos_storage_memory_capacity",
-            flag: "memos-storage-memory-capacity",
-            variable: "MEMO_MEMOS_STORAGE_MEMORY_CAPACITY",
-            argument: false,
-        };
-        let raw_memos_storage_memory_capacity: Option<String> = from_memos_storage_memory_capacity.read(&flags)?
-            .or_else(|| file.memos_storage_memory_capacity.clone());
-        let raw_memos_storage_memory_capacity = match raw_memos_storage_memory_capacity {
-            Some(v) => v,
-            None => "100".to_string(),
-        };
-        let from_state_dir = Source {
-            key: "stateDir",
-            flag: "state-dir",
-            variable: "MEMO_STATE_DIR",
-            argument: false,
-        };
-        let raw_state_dir: Option<String> = from_state_dir.read_filled(&flags)?
-            .or_else(|| file.state_dir.clone());
-        let raw_state_dir = match raw_state_dir {
-            Some(v) => v,
-            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
-            None => [raw_home_dir.as_str(), "/.local/state/memo"].concat(),
-        };
-        let from_title = Source {
-            key: "title",
-            flag: "title",
-            variable: "MEMO_TITLE",
-            argument: true,
-        };
-        let raw_title: Option<String> = from_title.read(&flags)?
-            .or_else(|| file.title.clone());
-        let raw_title = match raw_title {
-            Some(v) => v,
-            None => "today".to_string(),
-        };
-        let from_memos_storage_sqlite_path = Source {
-            key: "memos_storage_sqlite_path",
-            flag: "memos-storage-sqlite-path",
-            variable: "MEMO_MEMOS_STORAGE_SQLITE_PATH",
-            argument: false,
-        };
-        let raw_memos_storage_sqlite_path: Option<String> = from_memos_storage_sqlite_path.read(&flags)?
-            .or_else(|| file.memos_storage_sqlite_path.clone());
-        let raw_memos_storage_sqlite_path = match raw_memos_storage_sqlite_path {
-            Some(v) => v,
-            None if raw_memos_storage == "sqlite" => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
-            None => "".to_string(),
+
+        let value_inject_errors = gather(&mut refused, || {
+            let from = Source {
+                key: "inject_errors",
+                flag: "inject-errors",
+                variable: "MEMO_INJECT_ERRORS",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.inject_errors.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "false".to_string(),
+            };
+
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("inject_errors", "bool")))
+        });
+        let value_memo_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "memoDir",
+                flag: "memo-dir",
+                variable: "MEMO_MEMO_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.memo_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/memos"].concat(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_memos_storage = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage",
+                flag: "memos-storage",
+                variable: "MEMO_MEMOS_STORAGE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "sqlite".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_memos_storage_memory_capacity = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage_memory_capacity",
+                flag: "memos-storage-memory-capacity",
+                variable: "MEMO_MEMOS_STORAGE_MEMORY_CAPACITY",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage_memory_capacity.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "100".to_string(),
+            };
+
+            raw.trim()
+                .parse::<i64>()
+                .map(Some)
+                .map_err(|_| from.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))
+        });
+        let value_memos_storage_sqlite_create_missing_tables = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage_sqlite_create_missing_tables",
+                flag: "memos-storage-sqlite-create-missing-tables",
+                variable: "MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage_sqlite_create_missing_tables.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "false".to_string(),
+            };
+
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("memos_storage_sqlite_create_missing_tables", "bool")))
+        });
+        let value_state_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "stateDir",
+                flag: "state-dir",
+                variable: "MEMO_STATE_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.state_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/memo"].concat(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_title = gather(&mut refused, || {
+            let from = Source {
+                key: "title",
+                flag: "title",
+                variable: "MEMO_TITLE",
+                argument: true,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.title.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "today".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_memos_storage_sqlite_path = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage_sqlite_path",
+                flag: "memos-storage-sqlite-path",
+                variable: "MEMO_MEMOS_STORAGE_SQLITE_PATH",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage_sqlite_path.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_memos_storage.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
+                None if value_memos_storage.is_none() => return Ok(None),
+                None => "".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+
+        let (
+            true,
+            Some(inject_errors),
+            Some(memo_dir),
+            Some(memos_storage),
+            Some(memos_storage_memory_capacity),
+            Some(memos_storage_sqlite_create_missing_tables),
+            Some(memos_storage_sqlite_path),
+            Some(state_dir),
+            Some(title),
+        ) = (
+            refused.is_empty(),
+            value_inject_errors,
+            value_memo_dir,
+            value_memos_storage,
+            value_memos_storage_memory_capacity,
+            value_memos_storage_sqlite_create_missing_tables,
+            value_memos_storage_sqlite_path,
+            value_state_dir,
+            value_title,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            inject_errors: parse_bool(&raw_inject_errors).map_err(|_| from_inject_errors.refuse(&flags, hidden("inject_errors", "bool")))?,
-            memo_dir: raw_memo_dir,
-            memos_storage: raw_memos_storage,
-            memos_storage_memory_capacity: raw_memos_storage_memory_capacity
-                .trim()
-                .parse::<i64>()
-                .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
-            memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
-            state_dir: raw_state_dir,
-            title: raw_title,
+            inject_errors,
+            memo_dir,
+            memos_storage,
+            memos_storage_memory_capacity,
+            memos_storage_sqlite_create_missing_tables,
+            memos_storage_sqlite_path,
+            state_dir,
+            title,
         })
     }
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 7] = [
+        let mut pairs: [String; 8] = [
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
             format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
             format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
+            format!("{}:{}", "\"memos_storage_sqlite_create_missing_tables\"", self.memos_storage_sqlite_create_missing_tables),
             format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
             format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
             format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
@@ -946,126 +1149,200 @@ impl MemoWriteConfig {
         known.insert("title", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MEMO_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let place = if named {
+                format!("from {}", from.place(&flags))
+            } else {
+                "{homeDir}/.config/memo/config.yaml".to_string()
+            };
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
+
+            Ok(Some((raw, named, place)))
+        });
+
+        let Some((path, named, place)) = value_config_file else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MEMO_CONFIG_FILE",
-            argument: false,
+
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
         };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let place = if named {
-            format!("from {}", from_config_file.place(&flags))
-        } else {
-            "{homeDir}/.config/memo/config.yaml".to_string()
-        };
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
-        let file = MemoFile::read(&raw_config_file, named, &place)?;
-        let from_api_token = Source {
-            key: "apiToken",
-            flag: "api-token",
-            variable: "MEMO_API_TOKEN",
-            argument: false,
-        };
-        let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
-            .map(|text| long_enough(text, 8))
-            .transpose()
-            .map_err(|cause| from_api_token.refuse(&flags, cause))?
-            .or_else(|| file.api_token.clone());
-        let raw_api_token = match raw_api_token {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("apiToken: set it with --api-token, MEMO_API_TOKEN or the config file".to_string())),
-        };
-        let from_memo_dir = Source {
-            key: "memoDir",
-            flag: "memo-dir",
-            variable: "MEMO_MEMO_DIR",
-            argument: false,
-        };
-        let raw_memo_dir: Option<String> = from_memo_dir.read_filled(&flags)?
-            .or_else(|| file.memo_dir.clone());
-        let raw_memo_dir = match raw_memo_dir {
-            Some(v) => v,
-            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
-            None => [raw_home_dir.as_str(), "/memos"].concat(),
-        };
-        let from_mood = Source {
-            key: "mood",
-            flag: "mood",
-            variable: "MEMO_MOOD",
-            argument: false,
-        };
-        let raw_mood: Option<String> = from_mood.read(&flags)?
-            .or_else(|| file.mood.clone());
-        let raw_mood = match raw_mood {
-            Some(v) => v,
-            None => "calm".to_string(),
-        };
-        let from_state_dir = Source {
-            key: "stateDir",
-            flag: "state-dir",
-            variable: "MEMO_STATE_DIR",
-            argument: false,
-        };
-        let raw_state_dir: Option<String> = from_state_dir.read_filled(&flags)?
-            .or_else(|| file.state_dir.clone());
-        let raw_state_dir = match raw_state_dir {
-            Some(v) => v,
-            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
-            None => [raw_home_dir.as_str(), "/.local/state/memo"].concat(),
-        };
-        let from_tags = Source {
-            key: "tags",
-            flag: "tags",
-            variable: "MEMO_TAGS",
-            argument: false,
-        };
-        let raw_tags = from_tags.read_entries(&flags)?
-            .or_else(|| file.tags.clone());
-        let raw_tags = raw_tags.unwrap_or_default();
-        let from_text = Source {
-            key: "text",
-            flag: "text",
-            variable: "MEMO_TEXT",
-            argument: false,
-        };
-        let raw_text: Option<String> = from_text.read(&flags)?
-            .or_else(|| file.text.clone());
-        let raw_text = match raw_text {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("text: set it with --text, MEMO_TEXT or the config file".to_string())),
-        };
-        let from_title = Source {
-            key: "title",
-            flag: "title",
-            variable: "MEMO_TITLE",
-            argument: false,
-        };
-        let raw_title: Option<String> = from_title.read(&flags)?
-            .or_else(|| file.title.clone());
-        let raw_title = match raw_title {
-            Some(v) => v,
-            None => "today".to_string(),
+
+        let value_api_token = gather(&mut refused, || {
+            let from = Source {
+                key: "apiToken",
+                flag: "api-token",
+                variable: "MEMO_API_TOKEN",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .map(|text| long_enough(text, 8))
+                .transpose()
+                .map_err(|cause| from.refuse(&flags, cause))?
+                .or_else(|| file.api_token.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("apiToken: set it with --api-token, MEMO_API_TOKEN or the config file".to_string())),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_memo_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "memoDir",
+                flag: "memo-dir",
+                variable: "MEMO_MEMO_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.memo_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/memos"].concat(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_mood = gather(&mut refused, || {
+            let from = Source {
+                key: "mood",
+                flag: "mood",
+                variable: "MEMO_MOOD",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.mood.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "calm".to_string(),
+            };
+
+            MoodChoice::parse(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
+        });
+        let value_state_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "stateDir",
+                flag: "state-dir",
+                variable: "MEMO_STATE_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.state_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/memo"].concat(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_tags = gather(&mut refused, || {
+            let from = Source {
+                key: "tags",
+                flag: "tags",
+                variable: "MEMO_TAGS",
+                argument: false,
+            };
+            let raw = from.read_entries(&flags)?
+                .or_else(|| file.tags.clone());
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
+        let value_text = gather(&mut refused, || {
+            let from = Source {
+                key: "text",
+                flag: "text",
+                variable: "MEMO_TEXT",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.text.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("text: set it with --text, MEMO_TEXT or the config file".to_string())),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_title = gather(&mut refused, || {
+            let from = Source {
+                key: "title",
+                flag: "title",
+                variable: "MEMO_TITLE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.title.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "today".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+
+        let (
+            true,
+            Some(api_token),
+            Some(memo_dir),
+            Some(mood),
+            Some(state_dir),
+            Some(tags),
+            Some(text),
+            Some(title),
+        ) = (
+            refused.is_empty(),
+            value_api_token,
+            value_memo_dir,
+            value_mood,
+            value_state_dir,
+            value_tags,
+            value_text,
+            value_title,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            api_token: raw_api_token,
-            memo_dir: raw_memo_dir,
-            mood: MoodChoice::parse(&raw_mood)
-                .map_err(|error| from_mood.refuse(&flags, error))?,
-            state_dir: raw_state_dir,
-            tags: raw_tags,
-            text: raw_text,
-            title: raw_title,
+            api_token,
+            memo_dir,
+            mood,
+            state_dir,
+            tags,
+            text,
+            title,
         })
     }
 
@@ -1105,6 +1382,8 @@ pub struct MemoServeConfig {
     pub memos_storage: String,
     /// How many rows each table of the domain memos holds in memory before it refuses a new one
     pub memos_storage_memory_capacity: i64,
+    /// Whether this start creates the tables of the domain memos that a sqlite file with other tables lacks. A start without this setting refuses such a file
+    pub memos_storage_sqlite_create_missing_tables: bool,
     /// The sqlite file of the domain memos
     pub memos_storage_sqlite_path: String,
     /// Which Observability adapter to build, one of observability_collector, observability_directory
@@ -1129,6 +1408,7 @@ impl std::fmt::Debug for MemoServeConfig {
             .field("inject_errors", &self.inject_errors)
             .field("memos_storage", &self.memos_storage)
             .field("memos_storage_memory_capacity", &self.memos_storage_memory_capacity)
+            .field("memos_storage_sqlite_create_missing_tables", &self.memos_storage_sqlite_create_missing_tables)
             .field("memos_storage_sqlite_path", &self.memos_storage_sqlite_path)
             .field("observability", &self.observability)
             .field("observability_collector_time_limit", &self.observability_collector_time_limit)
@@ -1152,6 +1432,7 @@ impl MemoServeConfig {
         known.insert("memo-dir", false);
         known.insert("memos-storage", false);
         known.insert("memos-storage-memory-capacity", false);
+        known.insert("memos-storage-sqlite-create-missing-tables", true);
         known.insert("memos-storage-sqlite-path", false);
         known.insert("observability", false);
         known.insert("observability-collector-time-limit", false);
@@ -1162,221 +1443,354 @@ impl MemoServeConfig {
         known.insert("state-dir", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MEMO_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let place = if named {
+                format!("from {}", from.place(&flags))
+            } else {
+                "{homeDir}/.config/memo/config.yaml".to_string()
+            };
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
+
+            Ok(Some((raw, named, place)))
+        });
+
+        let Some((path, named, place)) = value_config_file else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MEMO_CONFIG_FILE",
-            argument: false,
+
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
         };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let place = if named {
-            format!("from {}", from_config_file.place(&flags))
-        } else {
-            "{homeDir}/.config/memo/config.yaml".to_string()
-        };
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
-        let file = MemoFile::read(&raw_config_file, named, &place)?;
-        let from_driver_rest = Source {
-            key: "driver_rest",
-            flag: "driver-rest",
-            variable: "MEMO_DRIVER_REST",
-            argument: false,
-        };
-        let raw_driver_rest: Option<String> = from_driver_rest.read(&flags)?
-            .or_else(|| file.driver_rest.clone());
-        let raw_driver_rest = match raw_driver_rest {
-            Some(v) => v,
-            None => "true".to_string(),
-        };
-        let from_health_addr = Source {
-            key: "healthAddr",
-            flag: "health-addr",
-            variable: "MEMO_HEALTH_ADDR",
-            argument: false,
-        };
-        let raw_health_addr: Option<String> = from_health_addr.read(&flags)?
-            .or_else(|| file.health_addr.clone());
-        let raw_health_addr = match raw_health_addr {
-            Some(v) => v,
-            None => "0.0.0.0:8081".to_string(),
-        };
-        let from_inject_errors = Source {
-            key: "inject_errors",
-            flag: "inject-errors",
-            variable: "MEMO_INJECT_ERRORS",
-            argument: false,
-        };
-        let raw_inject_errors: Option<String> = from_inject_errors.read(&flags)?
-            .or_else(|| file.inject_errors.clone());
-        let raw_inject_errors = match raw_inject_errors {
-            Some(v) => v,
-            None => "false".to_string(),
-        };
-        let from_memo_dir = Source {
-            key: "memoDir",
-            flag: "memo-dir",
-            variable: "MEMO_MEMO_DIR",
-            argument: false,
-        };
-        from_memo_dir.read(&flags)?;
-        let from_memos_storage = Source {
-            key: "memos_storage",
-            flag: "memos-storage",
-            variable: "MEMO_MEMOS_STORAGE",
-            argument: false,
-        };
-        let raw_memos_storage: Option<String> = from_memos_storage.read(&flags)?
-            .or_else(|| file.memos_storage.clone());
-        let raw_memos_storage = match raw_memos_storage {
-            Some(v) => v,
-            None => "sqlite".to_string(),
-        };
-        let from_memos_storage_memory_capacity = Source {
-            key: "memos_storage_memory_capacity",
-            flag: "memos-storage-memory-capacity",
-            variable: "MEMO_MEMOS_STORAGE_MEMORY_CAPACITY",
-            argument: false,
-        };
-        let raw_memos_storage_memory_capacity: Option<String> = from_memos_storage_memory_capacity.read(&flags)?
-            .or_else(|| file.memos_storage_memory_capacity.clone());
-        let raw_memos_storage_memory_capacity = match raw_memos_storage_memory_capacity {
-            Some(v) => v,
-            None => "100".to_string(),
-        };
-        let from_observability = Source {
-            key: "observability",
-            flag: "observability",
-            variable: "MEMO_OBSERVABILITY",
-            argument: false,
-        };
-        let raw_observability: Option<String> = from_observability.read(&flags)?
-            .or_else(|| file.observability.clone());
-        let raw_observability = match raw_observability {
-            Some(v) => v,
-            None => "observability_directory".to_string(),
-        };
-        let from_observability_collector_time_limit = Source {
-            key: "observability_collector_time_limit",
-            flag: "observability-collector-time-limit",
-            variable: "MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT",
-            argument: false,
-        };
-        let raw_observability_collector_time_limit: Option<String> = from_observability_collector_time_limit.read(&flags)?
-            .or_else(|| file.observability_collector_time_limit.clone());
-        let raw_observability_collector_time_limit = match raw_observability_collector_time_limit {
-            Some(v) => v,
-            None => "5s".to_string(),
-        };
-        let from_observability_directory_path = Source {
-            key: "observability_directory_path",
-            flag: "observability-directory-path",
-            variable: "MEMO_OBSERVABILITY_DIRECTORY_PATH",
-            argument: false,
-        };
-        let raw_observability_directory_path: Option<String> = from_observability_directory_path.read_filled(&flags)?
-            .or_else(|| file.observability_directory_path.clone());
-        let raw_observability_directory_path = match raw_observability_directory_path {
-            Some(v) => v,
-            None => "observability".to_string(),
-        };
-        let from_rest_addr = Source {
-            key: "rest_addr",
-            flag: "rest-addr",
-            variable: "MEMO_REST_ADDR",
-            argument: false,
-        };
-        let raw_rest_addr: Option<String> = from_rest_addr.read(&flags)?
-            .or_else(|| file.rest_addr.clone());
-        let raw_rest_addr = match raw_rest_addr {
-            Some(v) => v,
-            None => "127.0.0.1:0".to_string(),
-        };
-        let from_rest_open_requests = Source {
-            key: "rest_open_requests",
-            flag: "rest-open-requests",
-            variable: "MEMO_REST_OPEN_REQUESTS",
-            argument: false,
-        };
-        let raw_rest_open_requests: Option<String> = from_rest_open_requests.read(&flags)?
-            .or_else(|| file.rest_open_requests.clone());
-        let raw_rest_open_requests = match raw_rest_open_requests {
-            Some(v) => v,
-            None => "256".to_string(),
-        };
-        let from_state_dir = Source {
-            key: "stateDir",
-            flag: "state-dir",
-            variable: "MEMO_STATE_DIR",
-            argument: false,
-        };
-        from_state_dir.read(&flags)?;
-        let from_memos_storage_sqlite_path = Source {
-            key: "memos_storage_sqlite_path",
-            flag: "memos-storage-sqlite-path",
-            variable: "MEMO_MEMOS_STORAGE_SQLITE_PATH",
-            argument: false,
-        };
-        let raw_memos_storage_sqlite_path: Option<String> = from_memos_storage_sqlite_path.read(&flags)?
-            .or_else(|| file.memos_storage_sqlite_path.clone());
-        let raw_memos_storage_sqlite_path = match raw_memos_storage_sqlite_path {
-            Some(v) => v,
-            None if raw_memos_storage == "sqlite" => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
-            None => "".to_string(),
-        };
-        let from_observability_collector_url = Source {
-            key: "observability_collector_url",
-            flag: "observability-collector-url",
-            variable: "MEMO_OBSERVABILITY_COLLECTOR_URL",
-            argument: false,
-        };
-        let raw_observability_collector_url: Option<String> = from_observability_collector_url.read(&flags)?
-            .or_else(|| file.observability_collector_url.clone());
-        let raw_observability_collector_url = match raw_observability_collector_url {
-            Some(v) => v,
-            None if raw_observability == "observability_collector" => return Err(ConfigError::MissingRequired("observability_collector_url when observability is observability_collector: set it with --observability-collector-url, MEMO_OBSERVABILITY_COLLECTOR_URL or the config file".to_string())),
-            None => "".to_string(),
+
+        let value_driver_rest = gather(&mut refused, || {
+            let from = Source {
+                key: "driver_rest",
+                flag: "driver-rest",
+                variable: "MEMO_DRIVER_REST",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.driver_rest.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "true".to_string(),
+            };
+
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("driver_rest", "bool")))
+        });
+        let value_health_addr = gather(&mut refused, || {
+            let from = Source {
+                key: "healthAddr",
+                flag: "health-addr",
+                variable: "MEMO_HEALTH_ADDR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.health_addr.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "0.0.0.0:8081".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_inject_errors = gather(&mut refused, || {
+            let from = Source {
+                key: "inject_errors",
+                flag: "inject-errors",
+                variable: "MEMO_INJECT_ERRORS",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.inject_errors.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "false".to_string(),
+            };
+
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("inject_errors", "bool")))
+        });
+        gather(&mut refused, || {
+            let from = Source {
+                key: "memoDir",
+                flag: "memo-dir",
+                variable: "MEMO_MEMO_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(Some(()))
+        });
+        let value_memos_storage = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage",
+                flag: "memos-storage",
+                variable: "MEMO_MEMOS_STORAGE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "sqlite".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_memos_storage_memory_capacity = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage_memory_capacity",
+                flag: "memos-storage-memory-capacity",
+                variable: "MEMO_MEMOS_STORAGE_MEMORY_CAPACITY",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage_memory_capacity.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "100".to_string(),
+            };
+
+            raw.trim()
+                .parse::<i64>()
+                .map(Some)
+                .map_err(|_| from.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))
+        });
+        let value_memos_storage_sqlite_create_missing_tables = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage_sqlite_create_missing_tables",
+                flag: "memos-storage-sqlite-create-missing-tables",
+                variable: "MEMO_MEMOS_STORAGE_SQLITE_CREATE_MISSING_TABLES",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage_sqlite_create_missing_tables.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "false".to_string(),
+            };
+
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("memos_storage_sqlite_create_missing_tables", "bool")))
+        });
+        let value_observability = gather(&mut refused, || {
+            let from = Source {
+                key: "observability",
+                flag: "observability",
+                variable: "MEMO_OBSERVABILITY",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.observability.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "observability_directory".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_observability_collector_time_limit = gather(&mut refused, || {
+            let from = Source {
+                key: "observability_collector_time_limit",
+                flag: "observability-collector-time-limit",
+                variable: "MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.observability_collector_time_limit.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "5s".to_string(),
+            };
+
+            parse_duration_ms(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("observability_collector_time_limit", "duration")))
+        });
+        let value_observability_directory_path = gather(&mut refused, || {
+            let from = Source {
+                key: "observability_directory_path",
+                flag: "observability-directory-path",
+                variable: "MEMO_OBSERVABILITY_DIRECTORY_PATH",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.observability_directory_path.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "observability".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_rest_addr = gather(&mut refused, || {
+            let from = Source {
+                key: "rest_addr",
+                flag: "rest-addr",
+                variable: "MEMO_REST_ADDR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.rest_addr.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "127.0.0.1:0".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_rest_open_requests = gather(&mut refused, || {
+            let from = Source {
+                key: "rest_open_requests",
+                flag: "rest-open-requests",
+                variable: "MEMO_REST_OPEN_REQUESTS",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.rest_open_requests.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "256".to_string(),
+            };
+
+            raw.trim()
+                .parse::<i64>()
+                .map(Some)
+                .map_err(|_| from.refuse(&flags, hidden("rest_open_requests", "int")))
+        });
+        gather(&mut refused, || {
+            let from = Source {
+                key: "stateDir",
+                flag: "state-dir",
+                variable: "MEMO_STATE_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(Some(()))
+        });
+        let value_memos_storage_sqlite_path = gather(&mut refused, || {
+            let from = Source {
+                key: "memos_storage_sqlite_path",
+                flag: "memos-storage-sqlite-path",
+                variable: "MEMO_MEMOS_STORAGE_SQLITE_PATH",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.memos_storage_sqlite_path.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_memos_storage.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
+                None if value_memos_storage.is_none() => return Ok(None),
+                None => "".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+        let value_observability_collector_url = gather(&mut refused, || {
+            let from = Source {
+                key: "observability_collector_url",
+                flag: "observability-collector-url",
+                variable: "MEMO_OBSERVABILITY_COLLECTOR_URL",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.observability_collector_url.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None if value_observability.as_deref() == Some("observability_collector") => return Err(ConfigError::MissingRequired("observability_collector_url when observability is observability_collector: set it with --observability-collector-url, MEMO_OBSERVABILITY_COLLECTOR_URL or the config file".to_string())),
+                None if value_observability.is_none() => return Ok(None),
+                None => "".to_string(),
+            };
+
+            Ok(Some(raw))
+        });
+
+        let (
+            true,
+            Some(driver_rest),
+            Some(health_addr),
+            Some(inject_errors),
+            Some(memos_storage),
+            Some(memos_storage_memory_capacity),
+            Some(memos_storage_sqlite_create_missing_tables),
+            Some(memos_storage_sqlite_path),
+            Some(observability),
+            Some(observability_collector_time_limit),
+            Some(observability_collector_url),
+            Some(observability_directory_path),
+            Some(rest_addr),
+            Some(rest_open_requests),
+        ) = (
+            refused.is_empty(),
+            value_driver_rest,
+            value_health_addr,
+            value_inject_errors,
+            value_memos_storage,
+            value_memos_storage_memory_capacity,
+            value_memos_storage_sqlite_create_missing_tables,
+            value_memos_storage_sqlite_path,
+            value_observability,
+            value_observability_collector_time_limit,
+            value_observability_collector_url,
+            value_observability_directory_path,
+            value_rest_addr,
+            value_rest_open_requests,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
-            health_addr: raw_health_addr,
-            inject_errors: parse_bool(&raw_inject_errors).map_err(|_| from_inject_errors.refuse(&flags, hidden("inject_errors", "bool")))?,
-            memos_storage: raw_memos_storage,
-            memos_storage_memory_capacity: raw_memos_storage_memory_capacity
-                .trim()
-                .parse::<i64>()
-                .map_err(|_| from_memos_storage_memory_capacity.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))?,
-            memos_storage_sqlite_path: raw_memos_storage_sqlite_path,
-            observability: raw_observability,
-            observability_collector_time_limit: parse_duration_ms(&raw_observability_collector_time_limit).map_err(|_| from_observability_collector_time_limit.refuse(&flags, hidden("observability_collector_time_limit", "duration")))?,
-            observability_collector_url: raw_observability_collector_url,
-            observability_directory_path: raw_observability_directory_path,
-            rest_addr: raw_rest_addr,
-            rest_open_requests: raw_rest_open_requests
-                .trim()
-                .parse::<i64>()
-                .map_err(|_| from_rest_open_requests.refuse(&flags, hidden("rest_open_requests", "int")))?,
+            driver_rest,
+            health_addr,
+            inject_errors,
+            memos_storage,
+            memos_storage_memory_capacity,
+            memos_storage_sqlite_create_missing_tables,
+            memos_storage_sqlite_path,
+            observability,
+            observability_collector_time_limit,
+            observability_collector_url,
+            observability_directory_path,
+            rest_addr,
+            rest_open_requests,
         })
     }
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 12] = [
+        let mut pairs: [String; 13] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memos_storage\"", json_escape(&self.memos_storage)),
             format!("{}:{}", "\"memos_storage_memory_capacity\"", self.memos_storage_memory_capacity),
+            format!("{}:{}", "\"memos_storage_sqlite_create_missing_tables\"", self.memos_storage_sqlite_create_missing_tables),
             format!("{}:\"{}\"", "\"memos_storage_sqlite_path\"", json_escape(&self.memos_storage_sqlite_path)),
             format!("{}:\"{}\"", "\"observability\"", json_escape(&self.observability)),
             format!("{}:{}", "\"observability_collector_time_limit\"", self.observability_collector_time_limit),

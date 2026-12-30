@@ -229,7 +229,12 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 		t.Errorf("two domains in one new file end with %v and print\n%s", err, out)
 	}
 
-	missing := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
-	expect(fmt.Sprintf(missing+missing, "order", "sample"), 0, "file", "--records-storage-sqlite-path="+old)
-	expect("", 0, "file", "--records-storage-sqlite-path="+old)
+	inTheOldFile := "--records-storage-sqlite-path=" + old
+	created := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
+
+	expect("stores: building BadgeStore: the sqlite file "+strconv.Quote(old)+` is not empty and lacks these tables of the program: "order", "sample", "audit". `+
+		"Check the path of the file. If the file is the right one, "+
+		"start the program once with --records-storage-sqlite-create-missing-tables, and the program creates the tables without rows\n", 1, "file", inTheOldFile)
+	expect(fmt.Sprintf(created+created+created, "order", "sample", "audit"), 0, "file", inTheOldFile, "--records-storage-sqlite-create-missing-tables")
+	expect("", 0, "file", inTheOldFile)
 }
