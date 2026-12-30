@@ -77,8 +77,9 @@ impl CheckedChanges for Fixed {
 
     fn failures(&self) -> Vec<String> {
         match self.case.as_str() {
-            "failure" | "only a failure" => vec!["cannot fetch\n\u{1b}[31mthe disk".to_string(), "cannot push".to_string()],
-            "failed" => vec!["cannot fetch".to_string()],
+            "failure" | "only a failure" | "failed" => {
+                vec!["cannot fetch\n\u{1b}[31mthe disk".to_string(), "cannot push".to_string()]
+            }
             _ => Vec::new(),
         }
     }
@@ -146,7 +147,7 @@ fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
             .run(Title { title: String::new() })
             .map(|_| ()),
         "preview" => ChangesDriver::new(Arc::new(fixed), state, screen).preview(&input),
-        _ => ChangesDriver::new(Arc::new(fixed), state, screen).perform(&input, true),
+        _ => ChangesDriver::new(Arc::new(fixed), state, screen).perform(&input, command != "ask"),
     }
 }
 
