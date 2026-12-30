@@ -23,7 +23,7 @@ enum Reason {
     #[error("{message}")]
     Refused {
         error_type: &'static str,
-        http_status: u16,
+        answer: ErrorAnswer,
         message: String,
     },
     #[error(transparent)]
@@ -37,20 +37,39 @@ enum Reason {
     },
 }
 
+#[derive(Clone, Debug)]
+pub struct ErrorAnswer {
+    pub http_status: u16,
+    pub title: &'static str,
+    pub is_standard: bool,
+    pub retry_after: Option<u32>,
+    pub values: Vec<(&'static str, String)>,
+}
+
+fn standard(http_status: u16, title: &'static str) -> ErrorAnswer {
+    ErrorAnswer {
+        http_status,
+        title,
+        is_standard: true,
+        retry_after: None,
+        values: Vec::new(),
+    }
+}
+
 impl ControllerError {
     pub fn error_type(&self) -> &'static str {
         match self.0 {
             Reason::Refused { error_type, .. } => error_type,
-            Reason::Port(_) => "internalError",
-            Reason::Unavailable { .. } => "unavailable",
+            Reason::Port(_) => "internalServerError",
+            Reason::Unavailable { .. } => "serviceUnavailable",
         }
     }
 
-    pub fn http_status(&self) -> u16 {
+    pub fn answer(&self) -> ErrorAnswer {
         match self.0 {
-            Reason::Refused { http_status, .. } => http_status,
-            Reason::Port(_) => 500,
-            Reason::Unavailable { .. } => 503,
+            Reason::Refused { ref answer, .. } => answer.clone(),
+            Reason::Port(_) => standard(500, "Internal Server Error"),
+            Reason::Unavailable { .. } => standard(503, "Service Unavailable"),
         }
     }
 
@@ -58,11 +77,17 @@ impl ControllerError {
         match self.0 {
             Reason::Refused {
                 error_type,
-                http_status,
+                mut answer,
                 message,
             } => Self(Reason::Refused {
                 error_type,
-                http_status,
+                answer: {
+                    for (_, value) in &mut answer.values {
+                        *value = secrets.in_text(value);
+                    }
+
+                    answer
+                },
                 message: secrets.in_text(&message),
             }),
             Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
@@ -73,19 +98,31 @@ impl ControllerError {
         }
     }
 
-    pub fn memo_has_no_text(title: impl std::fmt::Display) -> Self {
+    pub fn memo_has_no_text(memo_title: impl std::fmt::Display) -> Self {
         Self(Reason::Refused {
             error_type: "memoHasNoText",
-            http_status: 400,
-            message: format!("the memo \"{}\" has no text", escaped(&title)),
+            answer: ErrorAnswer {
+                http_status: 400,
+                title: "Memo has no text",
+                is_standard: false,
+                retry_after: None,
+                values: vec![("memoTitle", memo_title.to_string())],
+            },
+            message: format!("the memo \"{}\" has no text", escaped(&memo_title)),
         })
     }
 
-    pub fn memo_is_unknown(title: impl std::fmt::Display) -> Self {
+    pub fn memo_is_unknown(memo_title: impl std::fmt::Display) -> Self {
         Self(Reason::Refused {
             error_type: "memoIsUnknown",
-            http_status: 404,
-            message: format!("no memo has the title \"{}\"", escaped(&title)),
+            answer: ErrorAnswer {
+                http_status: 404,
+                title: "Memo is unknown",
+                is_standard: false,
+                retry_after: None,
+                values: vec![("memoTitle", memo_title.to_string())],
+            },
+            message: format!("no memo has the title \"{}\"", escaped(&memo_title)),
         })
     }
 }

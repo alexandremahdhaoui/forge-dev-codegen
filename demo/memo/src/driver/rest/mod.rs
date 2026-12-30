@@ -30,51 +30,163 @@ use crate::types::request_ids::{with_ids, RequestIds};
 mod zz_generated_connection;
 mod zz_generated_wire;
 
-use zz_generated_wire::{MemoWire, RejectionWire};
+use zz_generated_wire::{MemoWire};
 
-type Rejection = (StatusCode, Json<RejectionWire>);
-
-fn reject(status: StatusCode, error_type: &str, message: String) -> Rejection {
-    (
-        status,
-        Json(RejectionWire {
-            r#type: error_type.to_string(),
-            status: status.as_u16(),
-            message,
-        }),
-    )
+struct Rejection {
+    status: StatusCode,
+    challenge: &'static str,
+    retry_after: Option<u32>,
+    fields: serde_json::Map<String, serde_json::Value>,
 }
 
-fn internal_error(cause: &impl std::fmt::Debug) -> Rejection {
-    eprintln!("{cause:?}");
+impl axum::response::IntoResponse for Rejection {
+    fn into_response(self) -> axum::response::Response {
+        let content_type = [(axum::http::header::CONTENT_TYPE, "application/problem+json")];
+        let text = serde_json::Value::Object(self.fields).to_string();
+        let mut response = (self.status, content_type, text).into_response();
 
-    reject(StatusCode::INTERNAL_SERVER_ERROR, "internalError", "internal error".to_string())
+        if self.status == StatusCode::UNAUTHORIZED {
+            let challenge = axum::http::HeaderValue::from_static(self.challenge);
+            response.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, challenge);
+        }
+
+        if let Some(seconds) = self.retry_after {
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, seconds.into());
+        }
+
+        response
+    }
+}
+
+fn answer_of(status: StatusCode, error_type: String, title: &str) -> Rejection {
+    Rejection {
+        status,
+        challenge: "Bearer",
+        retry_after: None,
+        fields: serde_json::Map::from_iter([
+            ("type".to_string(), error_type.into()),
+            ("title".to_string(), title.into()),
+            ("status".to_string(), status.as_u16().into()),
+        ]),
+    }
+}
+
+fn standard_error(status: StatusCode, title: &str) -> Rejection {
+    answer_of(status, "about:blank".to_string(), title)
+}
+
+fn own_error(status: StatusCode, name: &str, title: &str, detail: String) -> Rejection {
+    let mut rejection = answer_of(status, format!("/errors/{name}"), title);
+    rejection.fields.insert("detail".to_string(), detail.into());
+
+    rejection
 }
 
 fn rejection_of(error: ControllerError) -> Rejection {
-    let status = StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let answer = error.answer();
+    let status = StatusCode::from_u16(answer.http_status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
 
-    if error.error_type() == "internalError" {
-        return internal_error(&error);
+    if !answer.is_standard {
+        let mut rejection = own_error(status, error.error_type(), answer.title, error.to_string());
+        rejection.retry_after = answer.retry_after;
+        rejection
+            .fields
+            .extend(answer.values.into_iter().map(|(name, value)| (name.to_string(), value.into())));
+
+        return rejection;
     }
 
-    if std::error::Error::source(&error).is_some() {
+    if status == StatusCode::UNAUTHORIZED {
+        eprintln!("{:?}", error.to_string());
+    } else {
         eprintln!("{error:?}");
     }
 
-    reject(status, error.error_type(), error.to_string())
+    Rejection {
+        challenge: r#"Bearer error="invalid_token""#,
+        ..standard_error(status, answer.title)
+    }
 }
 
 async fn path_not_found() -> Rejection {
-    reject(StatusCode::NOT_FOUND, "pathNotFound", "no operation has this path".to_string())
+    standard_error(StatusCode::NOT_FOUND, "Not Found")
 }
 
 async fn method_not_allowed() -> Rejection {
-    reject(StatusCode::METHOD_NOT_ALLOWED, "methodNotAllowed", "no operation of this path has this method".to_string())
+    standard_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
 }
 
-fn not_valid(message: String) -> Rejection {
-    reject(StatusCode::BAD_REQUEST, "requestNotValid", message)
+const MOST_LISTED_MISTAKES: usize = 100;
+
+const MUST_BE_PRESENT: &str = "is required";
+
+#[allow(dead_code)]
+enum PlaceOfAValue {
+    Body(String),
+    Parameter(String),
+}
+
+impl std::fmt::Display for PlaceOfAValue {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Parameter(name) => write!(formatter, "value {name}"),
+            Self::Body(pointer) => match pointer.strip_prefix('/') {
+                Some(path) => write!(formatter, "value {path}"),
+                None => formatter.write_str("body"),
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct Mistakes {
+    count: usize,
+    listed: Vec<serde_json::Value>,
+}
+
+impl Mistakes {
+    fn add(&mut self, place: &PlaceOfAValue, must: &str) {
+        self.count += 1;
+
+        if self.count > MOST_LISTED_MISTAKES {
+            return;
+        }
+
+        let error_type = match must {
+            MUST_BE_PRESENT => "/errors/valueIsMissing",
+            _ => "/errors/valueHasWrongForm",
+        };
+        let detail = format!("The {place} {must}.");
+
+        self.listed.push(match place {
+            PlaceOfAValue::Body(pointer) => serde_json::json!({"type": error_type, "detail": detail, "pointer": format!("#{pointer}")}),
+            PlaceOfAValue::Parameter(name) => serde_json::json!({"type": error_type, "detail": detail, "parameter": name}),
+        });
+    }
+}
+
+impl Mistakes {
+    fn rejection(self) -> Rejection {
+        let detail = match self.count {
+            1 => "1 value of the request is wrong.".to_string(),
+            count if count > self.listed.len() => {
+                format!("{count} values of the request are wrong. The list errors holds the first {}.", self.listed.len())
+            }
+            count => format!("{count} values of the request are wrong."),
+        };
+        let mut rejection = own_error(StatusCode::BAD_REQUEST, "requestNotValid", "Request not valid", detail);
+        rejection.fields.insert("errors".to_string(), self.listed.into());
+
+        rejection
+    }
+
+    fn end(self) -> Result<(), Rejection> {
+        if self.count == 0 {
+            return Ok(());
+        }
+
+        Err(self.rejection())
+    }
 }
 
 
@@ -82,28 +194,29 @@ static MEMO_BODY: &[Property] = &[
     Property {
         name: "id",
         required: true,
-        shape: Shape::Text,
+        shape: Shape::Text(&[]),
     },
     Property {
         name: "text",
         required: true,
-        shape: Shape::Text,
+        shape: Shape::Text(&[]),
     },
 ];
+
+type Rule = (&'static str, fn(&str) -> bool);
 
 #[allow(dead_code)]
 enum Shape {
     Any,
     Between(f64, f64, &'static str),
     Flag,
-    Format(&'static str, fn(&str) -> bool),
     Integer,
     List(&'static Shape),
     Map(&'static Shape),
     Number,
     Object(&'static &'static [Property]),
     OrNull(&'static Shape),
-    Text,
+    Text(&'static [Rule]),
     Within(i64, i64, &'static str),
 }
 
@@ -115,108 +228,126 @@ struct Property {
 }
 
 impl Shape {
-    fn fault(&self, value: &serde_json::Value, place: &str) -> Option<(String, &'static str)> {
+    fn check(&self, value: &serde_json::Value, place: &PlaceOfAValue, found: &mut Mistakes) {
         use serde_json::Value;
 
-        let fault = match (self, value) {
-            (Self::Any, _)
-            | (Self::Flag, Value::Bool(_))
-            | (Self::Number, Value::Number(_))
-            | (Self::OrNull(_), Value::Null)
-            | (Self::Text, Value::String(_)) => return None,
-            (Self::Integer, Value::Number(number)) if number.is_i64() => return None,
-            (Self::Format(fault, is_right), Value::String(text)) => {
-                if is_right(text) {
-                    return None;
-                }
-
-                fault
-            }
-            (Self::Within(floor, ceiling, fault), Value::Number(number)) if number.is_i64() => {
+        let must = match (self, value) {
+            (Self::Any, _) | (Self::Flag, Value::Bool(_)) | (Self::Number, Value::Number(_)) | (Self::OrNull(_), Value::Null) => return,
+            (Self::Integer, Value::Number(number)) if number.is_i64() => return,
+            (Self::Text(rules), Value::String(text)) => match rules.iter().find(|(_, holds)| !holds(text)) {
+                Some((must, _)) => must,
+                None => return,
+            },
+            (Self::Within(floor, ceiling, must), Value::Number(number)) if number.is_i64() => {
                 if number.as_i64().is_some_and(|number| (*floor..=*ceiling).contains(&number)) {
-                    return None;
+                    return;
                 }
 
-                fault
+                must
             }
-            (Self::Between(lowest, highest, fault), Value::Number(number)) => {
+            (Self::Between(lowest, highest, must), Value::Number(number)) => {
                 if number.as_f64().is_some_and(|number| (*lowest..=*highest).contains(&number)) {
-                    return None;
+                    return;
                 }
 
-                fault
+                must
             }
-            (Self::OrNull(shape), _) => return shape.fault(value, place),
+            (Self::OrNull(shape), _) => return shape.check(value, place, found),
             (Self::List(item), Value::Array(held)) => {
-                return held.iter().find_map(|value| item.fault(value, &format!("{place}[]")));
+                for (at, value) in held.iter().enumerate() {
+                    item.check(value, &place.inside(&at.to_string()), found);
+                }
+
+                return;
             }
             (Self::Map(item), Value::Object(held)) => {
-                return held.values().find_map(|value| item.fault(value, &format!("{place}.*")));
+                for (name, value) in held {
+                    item.check(value, &place.inside(name), found);
+                }
+
+                return;
             }
             (Self::Object(properties), Value::Object(held)) => {
-                return properties.iter().find_map(|property| property.fault(held.get(property.name), place));
+                for property in properties.iter() {
+                    match held.get(property.name) {
+                        Some(value) => property.shape.check(value, &place.inside(property.name), found),
+                        None if property.required => found.add(&place.inside(property.name), MUST_BE_PRESENT),
+                        None => {}
+                    }
+                }
+
+                return;
             }
-            (Self::Flag, _) => "the value is not a boolean",
-            (Self::Integer | Self::Within(..), _) => "the value is not an integer",
-            (Self::List(_), _) => "the value is not a list",
-            (Self::Map(_) | Self::Object(_), _) => "the value is not an object",
-            (Self::Number | Self::Between(..), _) => "the value is not a number",
-            (Self::Format(..) | Self::Text, _) => "the value is not a text",
+            (Self::Flag, _) => "must be true or false",
+            (Self::Integer | Self::Within(..), _) => "must be an integer",
+            (Self::List(_), _) => "must be a list",
+            (Self::Map(_) | Self::Object(_), _) => "must be an object",
+            (Self::Number | Self::Between(..), _) => "must be a number",
+            (Self::Text(_), _) => "must be a text",
         };
 
-        Some((if place.is_empty() { "body" } else { place }.to_string(), fault))
+        found.add(place, must);
     }
 }
 
-impl Property {
-    fn fault(&self, value: Option<&serde_json::Value>, object: &str) -> Option<(String, &'static str)> {
-        let place = if object.is_empty() {
-            self.name.to_string()
-        } else {
-            format!("{object}.{}", self.name)
-        };
+impl PlaceOfAValue {
+    fn inside(&self, name: &str) -> Self {
+        let mut place = self.pointer().to_string();
+        place.push('/');
 
-        match value {
-            Some(value) => self.shape.fault(value, &place),
-            None if self.required => Some((place, "the property is required")),
-            None => None,
+        for letter in name.bytes() {
+            match letter {
+                b'~' => place.push_str("~0"),
+                b'/' => place.push_str("~1"),
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => place.push(char::from(letter)),
+                _ if b"-._!$&'()*+,;=:@?".contains(&letter) => place.push(char::from(letter)),
+                _ => place.push_str(&format!("%{letter:02X}")),
+            }
+        }
+
+        Self::Body(place)
+    }
+
+    fn pointer(&self) -> &str {
+        match self {
+            Self::Body(pointer) | Self::Parameter(pointer) => pointer,
         }
     }
 }
 
-fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &Shape) -> Result<W, String> {
-    if let Some((place, fault)) = shape.fault(&value, "") {
-        return Err(format!("validating {place:?}: {fault}"));
-    }
-
-    serde_json::from_value(value).map_err(|_| "validating \"body\": the value does not fit its schema".to_string())
-}
-
 const LONGEST_TEXT: usize = 2_097_152;
 
-fn read_body<W: serde::de::DeserializeOwned>(
-    operation: &str,
-    body: Result<Json<serde_json::Value>, JsonRejection>,
-    shape: &Shape,
-) -> Result<W, Rejection> {
-    let Json(value) = body.map_err(|rejection| {
-        let (status, error_type, fault) = match rejection {
-            JsonRejection::MissingJsonContentType(_) => {
-                (StatusCode::UNSUPPORTED_MEDIA_TYPE, "contentTypeNotJson", "the header content-type is not application/json")
+impl Mistakes {
+    fn body(&mut self, operation: &str, body: Result<Json<serde_json::Value>, JsonRejection>, shape: &Shape) -> Result<serde_json::Value, Rejection> {
+        let must = match body {
+            Ok(Json(value)) => {
+                shape.check(&value, &PlaceOfAValue::Body(String::new()), self);
+
+                return Ok(value);
             }
-            JsonRejection::JsonSyntaxError(_) => (StatusCode::BAD_REQUEST, "requestNotValid", "the text is no JSON"),
-            other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            Err(JsonRejection::MissingJsonContentType(_)) => return Err(standard_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type")),
+            Err(other) if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
                 eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
 
-                (StatusCode::PAYLOAD_TOO_LARGE, "bodyTooLarge", "the text cannot be read")
+                return Err(standard_error(StatusCode::PAYLOAD_TOO_LARGE, "Content Too Large"));
             }
-            _ => (StatusCode::BAD_REQUEST, "requestNotValid", "the text cannot be read"),
+            Err(JsonRejection::JsonSyntaxError(_)) => "must be valid JSON",
+            Err(_) => "must arrive completely",
         };
 
-        reject(status, error_type, format!("validating \"body\": {fault}"))
-    })?;
+        self.add(&PlaceOfAValue::Body(String::new()), must);
 
-    read_value(value, shape).map_err(not_valid)
+        Ok(serde_json::Value::Null)
+    }
+}
+
+fn fitting<W: serde::de::DeserializeOwned>(body: serde_json::Value) -> Result<W, Rejection> {
+    serde_json::from_value(body).map_err(|_| {
+        let mut found = Mistakes::default();
+        found.add(&PlaceOfAValue::Body(String::new()), "must fit its schema");
+
+        found.rejection()
+    })
 }
 
 pub struct HttpDriverConfig {
@@ -370,7 +501,7 @@ impl HttpState {
         self.free.try_acquire().map_err(|_| {
             eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
 
-            reject(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "too many open requests, try again".to_string())
+            standard_error(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable")
         })
     }
 }
@@ -632,7 +763,10 @@ impl HttpDriver {
 async fn create_memo(Started(running): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection, running.unanswered.clone());
     let _open = state.open(running.operation)?;
-    let body: MemoWire = read_body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
+    let mut found = Mistakes::default();
+    let body = found.body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
+    found.end()?;
+    let body: MemoWire = fitting(body)?;
     let input = crate::types::memo::Memo { id: body.id, text: body.text };
     let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(rejection_of)?;
 
