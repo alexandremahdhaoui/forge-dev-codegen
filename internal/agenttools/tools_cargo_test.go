@@ -260,10 +260,11 @@ func TestAToolInRustAsksAnotherServerAndAnswersEachShapeOfAValue(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/books/lost" {
+			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusNotFound)
 		}
 
-		_, _ = io.WriteString(w, `{"type":"bookIsUnknown","message":"no book is lost","price":1.5}`)
+		_, _ = io.WriteString(w, `{"type":"/errors/bookIsUnknown","detail":"no book is lost","price":1.5}`)
 	}))
 	defer server.Close()
 

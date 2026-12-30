@@ -79,7 +79,7 @@ func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
 		"a kind of an error":           {"    httpStatus: 400\n", "    kind: invalid\n", `81: unknown key "kind", the keys are httpStatus, message`},
 		"an error without a status":    {"    httpStatus: 400\n", "", `80: error "memoHasNoText": it has no httpStatus`},
 		"a status that is no error":    {"    httpStatus: 400\n", "    httpStatus: 200\n", `81: httpStatus is 200, and the status of an error is a number from 400 to 599`},
-		"an error without a message":   {"    message: 'no memo has the title \"{title}\"'\n", "", `83: error "memoIsUnknown": it has no message`},
+		"an error without a message":   {"    message: 'no memo has the title \"{memoTitle}\"'\n", "", `83: error "memoIsUnknown": it has no message`},
 		"a login that nobody needs":    {"errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n", `79: login: no method carries subject: true`},
 		"a setting that nobody uses": {
 			"settings:\n", "settings:\n  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: Cache\n",
@@ -90,7 +90,7 @@ func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
 			`64: no driver calls Show.search, remove the method`,
 		},
 		"an empty block": {
-			"errors:\n  memoHasNoText:\n    httpStatus: 400\n    message: 'the memo \"{title}\" has no text'\n  memoIsUnknown:\n    httpStatus: 404\n    message: 'no memo has the title \"{title}\"'\n",
+			"errors:\n  memoHasNoText:\n    httpStatus: 400\n    message: 'the memo \"{memoTitle}\" has no text'\n  memoIsUnknown:\n    httpStatus: 404\n    message: 'no memo has the title \"{memoTitle}\"'\n",
 			"errors: {}\n", `79: errors is empty, leave the key out`,
 		},
 	} {
