@@ -79,9 +79,13 @@ fn without_logins(text: &str) -> String {
 
 fn gather<T>(
     refused: &mut Vec<ConfigError>,
-    read: impl FnOnce() -> Result<T, ConfigError>,
+    read: impl FnOnce() -> Result<Option<T>, ConfigError>,
 ) -> Option<T> {
-    read().map_err(|error| refused.push(error)).ok()
+    read().unwrap_or_else(|error| {
+        refused.push(error);
+
+        None
+    })
 }
 
 fn together(refused: Vec<ConfigError>) -> ConfigError {
@@ -386,7 +390,7 @@ impl MenuDishesConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -397,16 +401,24 @@ impl MenuDishesConfig {
             };
             let raw: Option<String> = from.read_filled(&flags)?;
             let named = raw.is_some();
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() },
+            };
 
-            Ok((raw, named))
+            Ok(Some((raw, named)))
         });
 
-        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MenuFile::read(&path, named)?;
+        let Some(file) = gather(&mut refused, || {
+            MenuFile::read(&path, named).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         let value_archive_dir = gather(&mut refused, || {
             let from = Source {
@@ -422,7 +434,7 @@ impl MenuDishesConfig {
                 None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         gather(&mut refused, || {
             let from = Source {
@@ -433,7 +445,7 @@ impl MenuDishesConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
 
         let (
@@ -497,7 +509,7 @@ impl MenuGuestsConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -508,16 +520,24 @@ impl MenuGuestsConfig {
             };
             let raw: Option<String> = from.read_filled(&flags)?;
             let named = raw.is_some();
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() },
+            };
 
-            Ok((raw, named))
+            Ok(Some((raw, named)))
         });
 
-        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MenuFile::read(&path, named)?;
+        let Some(file) = gather(&mut refused, || {
+            MenuFile::read(&path, named).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         gather(&mut refused, || {
             let from = Source {
@@ -528,7 +548,7 @@ impl MenuGuestsConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
         let value_menu_dir = gather(&mut refused, || {
             let from = Source {
@@ -544,7 +564,7 @@ impl MenuGuestsConfig {
                 None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (
@@ -608,7 +628,7 @@ impl MenuMenusConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -619,16 +639,24 @@ impl MenuMenusConfig {
             };
             let raw: Option<String> = from.read_filled(&flags)?;
             let named = raw.is_some();
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() },
+            };
 
-            Ok((raw, named))
+            Ok(Some((raw, named)))
         });
 
-        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MenuFile::read(&path, named)?;
+        let Some(file) = gather(&mut refused, || {
+            MenuFile::read(&path, named).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         let value_archive_dir = gather(&mut refused, || {
             let from = Source {
@@ -644,7 +672,7 @@ impl MenuMenusConfig {
                 None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         gather(&mut refused, || {
             let from = Source {
@@ -655,7 +683,7 @@ impl MenuMenusConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
 
         let (
@@ -722,7 +750,7 @@ impl MenuLspConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -733,16 +761,24 @@ impl MenuLspConfig {
             };
             let raw: Option<String> = from.read_filled(&flags)?;
             let named = raw.is_some();
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() },
+            };
 
-            Ok((raw, named))
+            Ok(Some((raw, named)))
         });
 
-        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MenuFile::read(&path, named)?;
+        let Some(file) = gather(&mut refused, || {
+            MenuFile::read(&path, named).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         gather(&mut refused, || {
             let from = Source {
@@ -753,7 +789,7 @@ impl MenuLspConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
         let value_handles = gather(&mut refused, || {
             let from = Source {
@@ -769,7 +805,7 @@ impl MenuLspConfig {
                 None => "".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_menu_dir = gather(&mut refused, || {
             let from = Source {
@@ -785,7 +821,7 @@ impl MenuLspConfig {
                 None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (
@@ -856,7 +892,7 @@ impl MenuLintConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -867,16 +903,24 @@ impl MenuLintConfig {
             };
             let raw: Option<String> = from.read_filled(&flags)?;
             let named = raw.is_some();
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() },
+            };
 
-            Ok((raw, named))
+            Ok(Some((raw, named)))
         });
 
-        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MenuFile::read(&path, named)?;
+        let Some(file) = gather(&mut refused, || {
+            MenuFile::read(&path, named).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         gather(&mut refused, || {
             let from = Source {
@@ -887,7 +931,7 @@ impl MenuLintConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
         let value_menu_dir = gather(&mut refused, || {
             let from = Source {
@@ -903,7 +947,7 @@ impl MenuLintConfig {
                 None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_project_dir = gather(&mut refused, || {
             let from = Source {
@@ -919,7 +963,7 @@ impl MenuLintConfig {
                 None => return Err(ConfigError::MissingRequired("projectDir: set it with the argument projectDir, MENU_PROJECT_DIR or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (

@@ -49,6 +49,22 @@ func (e configError) Error() string {
 
 func (e configError) Unwrap() error { return e.cause }
 
+var errUnknownDefault = errors.New("the default names a refused value")
+
+type configMistakes struct {
+	found   error
+	unknown map[string]bool
+}
+
+func (m *configMistakes) gather(name string, read func() error) {
+	err := read()
+	m.unknown[name] = err != nil
+
+	if !errors.Is(err, errUnknownDefault) {
+		m.found = errors.Join(m.found, err)
+	}
+}
+
 // DemoCliConfiggenConfig is the config for demo-cli-configgen.
 type DemoCliConfiggenConfig struct {
 	// Count How many times to greet.
@@ -86,8 +102,10 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// count
-	refused = errors.Join(refused, func() error {
+	mistakes.gather("count", func() error {
 		raw, ok := "", false
 		if v, found := flags["count"]; found {
 			raw, ok = v, true
@@ -107,10 +125,10 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		c.Count = n
 
 		return nil
-	}())
+	})
 
 	// greeting
-	refused = errors.Join(refused, func() error {
+	mistakes.gather("greeting", func() error {
 		raw, ok := "", false
 		if v, found := flags["greeting"]; found {
 			raw, ok = v, true
@@ -126,10 +144,10 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		c.Greeting = raw
 
 		return nil
-	}())
+	})
 
 	// shutdownTimeout
-	refused = errors.Join(refused, func() error {
+	mistakes.gather("shutdownTimeout", func() error {
 		raw, ok := "", false
 		if v, found := flags["shutdown-timeout"]; found {
 			raw, ok = v, true
@@ -149,10 +167,10 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		c.ShutdownTimeout = d
 
 		return nil
-	}())
+	})
 
 	// token
-	refused = errors.Join(refused, func() error {
+	mistakes.gather("token", func() error {
 		raw, ok := "", false
 		if v, found := flags["token"]; found {
 			raw, ok = v, true
@@ -168,10 +186,10 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		c.Token = raw
 
 		return nil
-	}())
+	})
 
 	// verbose
-	refused = errors.Join(refused, func() error {
+	mistakes.gather("verbose", func() error {
 		raw, ok := "", false
 		if v, found := flags["verbose"]; found {
 			raw, ok = v, true
@@ -191,9 +209,9 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		c.Verbose = b
 
 		return nil
-	}())
+	})
 
-	return c, refused
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.

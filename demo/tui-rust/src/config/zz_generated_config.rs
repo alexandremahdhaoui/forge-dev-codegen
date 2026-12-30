@@ -79,9 +79,13 @@ fn without_logins(text: &str) -> String {
 
 fn gather<T>(
     refused: &mut Vec<ConfigError>,
-    read: impl FnOnce() -> Result<T, ConfigError>,
+    read: impl FnOnce() -> Result<Option<T>, ConfigError>,
 ) -> Option<T> {
-    read().map_err(|error| refused.push(error)).ok()
+    read().unwrap_or_else(|error| {
+        refused.push(error);
+
+        None
+    })
 }
 
 fn together(refused: Vec<ConfigError>) -> ConfigError {
@@ -385,7 +389,7 @@ impl DemoTuiRustConfig {
                 None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -397,17 +401,22 @@ impl DemoTuiRustConfig {
             let named = raw.is_some();
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/.config/demo-tui-rust/config.yaml"].concat(),
             };
 
-            Ok((raw, named))
+            Ok(Some((raw, named)))
         });
 
-        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = DemoTuiRustFile::read(&path, named)?;
+        let Some(file) = gather(&mut refused, || {
+            DemoTuiRustFile::read(&path, named).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
         let value_config_file = Some(path);
 
         let value_board_dir = gather(&mut refused, || {
@@ -420,10 +429,11 @@ impl DemoTuiRustConfig {
                 .or_else(|| file.board_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/boards"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_driver_tui = gather(&mut refused, || {
             let from = Source {
@@ -438,7 +448,7 @@ impl DemoTuiRustConfig {
                 None => "true".to_string(),
             };
 
-            parse_bool(&raw).map_err(|error| from.refuse(&flags, error))
+            parse_bool(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
         });
         let value_tui_tick_ms = gather(&mut refused, || {
             let from = Source {
@@ -455,6 +465,7 @@ impl DemoTuiRustConfig {
 
             raw.trim()
                 .parse::<i64>()
+                .map(Some)
                 .map_err(|_| from.refuse(&flags, format!("parsing tui_tick_ms {raw:?} as int")))
         });
 

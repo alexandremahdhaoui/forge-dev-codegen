@@ -95,9 +95,13 @@ fn hidden(name: &str, kind: &str) -> ConfigError {
 
 fn gather<T>(
     refused: &mut Vec<ConfigError>,
-    read: impl FnOnce() -> Result<T, ConfigError>,
+    read: impl FnOnce() -> Result<Option<T>, ConfigError>,
 ) -> Option<T> {
-    read().map_err(|error| refused.push(error)).ok()
+    read().unwrap_or_else(|error| {
+        refused.push(error);
+
+        None
+    })
 }
 
 fn together(refused: Vec<ConfigError>) -> ConfigError {
@@ -585,7 +589,7 @@ impl MemoPreviewConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -601,16 +605,24 @@ impl MemoPreviewConfig {
             } else {
                 "{homeDir}/.config/memo/config.yaml".to_string()
             };
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
 
-            Ok((raw, named, place))
+            Ok(Some((raw, named, place)))
         });
 
-        let (true, Some((path, named, place))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named, place)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MemoFile::read(&path, named, &place)?;
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         let value_api_token = gather(&mut refused, || {
             let from = Source {
@@ -629,7 +641,7 @@ impl MemoPreviewConfig {
                 None => return Err(ConfigError::MissingRequired("apiToken: set it with --api-token, MEMO_API_TOKEN or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_memo_dir = gather(&mut refused, || {
             let from = Source {
@@ -642,11 +654,12 @@ impl MemoPreviewConfig {
                 .or_else(|| file.memo_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/memos"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_mood = gather(&mut refused, || {
             let from = Source {
@@ -662,7 +675,7 @@ impl MemoPreviewConfig {
                 None => "calm".to_string(),
             };
 
-            MoodChoice::parse(&raw).map_err(|error| from.refuse(&flags, error))
+            MoodChoice::parse(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
         });
         let value_state_dir = gather(&mut refused, || {
             let from = Source {
@@ -675,11 +688,12 @@ impl MemoPreviewConfig {
                 .or_else(|| file.state_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/memo"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_tags = gather(&mut refused, || {
             let from = Source {
@@ -692,7 +706,7 @@ impl MemoPreviewConfig {
                 .or_else(|| file.tags.clone());
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_text = gather(&mut refused, || {
             let from = Source {
@@ -708,7 +722,7 @@ impl MemoPreviewConfig {
                 None => return Err(ConfigError::MissingRequired("text: set it with --text, MEMO_TEXT or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_title = gather(&mut refused, || {
             let from = Source {
@@ -724,7 +738,7 @@ impl MemoPreviewConfig {
                 None => "today".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (
@@ -843,7 +857,7 @@ impl MemoShowConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -859,16 +873,24 @@ impl MemoShowConfig {
             } else {
                 "{homeDir}/.config/memo/config.yaml".to_string()
             };
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
 
-            Ok((raw, named, place))
+            Ok(Some((raw, named, place)))
         });
 
-        let (true, Some((path, named, place))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named, place)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MemoFile::read(&path, named, &place)?;
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         let value_inject_errors = gather(&mut refused, || {
             let from = Source {
@@ -884,7 +906,7 @@ impl MemoShowConfig {
                 None => "false".to_string(),
             };
 
-            parse_bool(&raw).map_err(|_| from.refuse(&flags, hidden("inject_errors", "bool")))
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("inject_errors", "bool")))
         });
         let value_memo_dir = gather(&mut refused, || {
             let from = Source {
@@ -897,11 +919,12 @@ impl MemoShowConfig {
                 .or_else(|| file.memo_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/memos"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_memos_storage = gather(&mut refused, || {
             let from = Source {
@@ -917,7 +940,7 @@ impl MemoShowConfig {
                 None => "sqlite".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_memos_storage_memory_capacity = gather(&mut refused, || {
             let from = Source {
@@ -935,6 +958,7 @@ impl MemoShowConfig {
 
             raw.trim()
                 .parse::<i64>()
+                .map(Some)
                 .map_err(|_| from.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))
         });
         let value_state_dir = gather(&mut refused, || {
@@ -948,11 +972,12 @@ impl MemoShowConfig {
                 .or_else(|| file.state_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/memo"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_title = gather(&mut refused, || {
             let from = Source {
@@ -968,7 +993,7 @@ impl MemoShowConfig {
                 None => "today".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_memos_storage_sqlite_path = gather(&mut refused, || {
             let from = Source {
@@ -981,11 +1006,12 @@ impl MemoShowConfig {
                 .or_else(|| file.memos_storage_sqlite_path.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_memos_storage.is_none() => return Ok(None),
                 None if value_memos_storage.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
                 None => "".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (
@@ -1104,7 +1130,7 @@ impl MemoWriteConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -1120,16 +1146,24 @@ impl MemoWriteConfig {
             } else {
                 "{homeDir}/.config/memo/config.yaml".to_string()
             };
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
 
-            Ok((raw, named, place))
+            Ok(Some((raw, named, place)))
         });
 
-        let (true, Some((path, named, place))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named, place)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MemoFile::read(&path, named, &place)?;
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         let value_api_token = gather(&mut refused, || {
             let from = Source {
@@ -1148,7 +1182,7 @@ impl MemoWriteConfig {
                 None => return Err(ConfigError::MissingRequired("apiToken: set it with --api-token, MEMO_API_TOKEN or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_memo_dir = gather(&mut refused, || {
             let from = Source {
@@ -1161,11 +1195,12 @@ impl MemoWriteConfig {
                 .or_else(|| file.memo_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/memos"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_mood = gather(&mut refused, || {
             let from = Source {
@@ -1181,7 +1216,7 @@ impl MemoWriteConfig {
                 None => "calm".to_string(),
             };
 
-            MoodChoice::parse(&raw).map_err(|error| from.refuse(&flags, error))
+            MoodChoice::parse(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
         });
         let value_state_dir = gather(&mut refused, || {
             let from = Source {
@@ -1194,11 +1229,12 @@ impl MemoWriteConfig {
                 .or_else(|| file.state_dir.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
                 None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/memo"].concat(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_tags = gather(&mut refused, || {
             let from = Source {
@@ -1211,7 +1247,7 @@ impl MemoWriteConfig {
                 .or_else(|| file.tags.clone());
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_text = gather(&mut refused, || {
             let from = Source {
@@ -1227,7 +1263,7 @@ impl MemoWriteConfig {
                 None => return Err(ConfigError::MissingRequired("text: set it with --text, MEMO_TEXT or the config file".to_string())),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_title = gather(&mut refused, || {
             let from = Source {
@@ -1243,7 +1279,7 @@ impl MemoWriteConfig {
                 None => "today".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (
@@ -1384,7 +1420,7 @@ impl MemoServeConfig {
             let raw: Option<String> = from.read(&flags)?;
             let raw = raw.unwrap_or_default();
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_config_file = gather(&mut refused, || {
             let from = Source {
@@ -1400,16 +1436,24 @@ impl MemoServeConfig {
             } else {
                 "{homeDir}/.config/memo/config.yaml".to_string()
             };
-            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() });
+            let raw = match raw {
+                Some(v) => v,
+                None if value_home_dir.is_none() => return Ok(None),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/memo/config.yaml"].concat() },
+            };
 
-            Ok((raw, named, place))
+            Ok(Some((raw, named, place)))
         });
 
-        let (true, Some((path, named, place))) = (refused.is_empty(), value_config_file) else {
+        let Some((path, named, place)) = value_config_file else {
             return Err(together(refused));
         };
 
-        let file = MemoFile::read(&path, named, &place)?;
+        let Some(file) = gather(&mut refused, || {
+            MemoFile::read(&path, named, &place).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 
         let value_driver_rest = gather(&mut refused, || {
             let from = Source {
@@ -1425,7 +1469,7 @@ impl MemoServeConfig {
                 None => "true".to_string(),
             };
 
-            parse_bool(&raw).map_err(|_| from.refuse(&flags, hidden("driver_rest", "bool")))
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("driver_rest", "bool")))
         });
         let value_health_addr = gather(&mut refused, || {
             let from = Source {
@@ -1441,7 +1485,7 @@ impl MemoServeConfig {
                 None => "0.0.0.0:8081".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_inject_errors = gather(&mut refused, || {
             let from = Source {
@@ -1457,7 +1501,7 @@ impl MemoServeConfig {
                 None => "false".to_string(),
             };
 
-            parse_bool(&raw).map_err(|_| from.refuse(&flags, hidden("inject_errors", "bool")))
+            parse_bool(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("inject_errors", "bool")))
         });
         gather(&mut refused, || {
             let from = Source {
@@ -1468,7 +1512,7 @@ impl MemoServeConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
         let value_memos_storage = gather(&mut refused, || {
             let from = Source {
@@ -1484,7 +1528,7 @@ impl MemoServeConfig {
                 None => "sqlite".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_memos_storage_memory_capacity = gather(&mut refused, || {
             let from = Source {
@@ -1502,6 +1546,7 @@ impl MemoServeConfig {
 
             raw.trim()
                 .parse::<i64>()
+                .map(Some)
                 .map_err(|_| from.refuse(&flags, hidden("memos_storage_memory_capacity", "int")))
         });
         let value_observability = gather(&mut refused, || {
@@ -1518,7 +1563,7 @@ impl MemoServeConfig {
                 None => "observability_directory".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_observability_collector_time_limit = gather(&mut refused, || {
             let from = Source {
@@ -1534,7 +1579,7 @@ impl MemoServeConfig {
                 None => "5s".to_string(),
             };
 
-            parse_duration_ms(&raw).map_err(|_| from.refuse(&flags, hidden("observability_collector_time_limit", "duration")))
+            parse_duration_ms(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("observability_collector_time_limit", "duration")))
         });
         let value_observability_directory_path = gather(&mut refused, || {
             let from = Source {
@@ -1550,7 +1595,7 @@ impl MemoServeConfig {
                 None => "observability".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_rest_addr = gather(&mut refused, || {
             let from = Source {
@@ -1566,7 +1611,7 @@ impl MemoServeConfig {
                 None => "127.0.0.1:0".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_rest_open_requests = gather(&mut refused, || {
             let from = Source {
@@ -1584,6 +1629,7 @@ impl MemoServeConfig {
 
             raw.trim()
                 .parse::<i64>()
+                .map(Some)
                 .map_err(|_| from.refuse(&flags, hidden("rest_open_requests", "int")))
         });
         gather(&mut refused, || {
@@ -1595,7 +1641,7 @@ impl MemoServeConfig {
             };
             from.read(&flags)?;
 
-            Ok(())
+            Ok(Some(()))
         });
         let value_memos_storage_sqlite_path = gather(&mut refused, || {
             let from = Source {
@@ -1608,11 +1654,12 @@ impl MemoServeConfig {
                 .or_else(|| file.memos_storage_sqlite_path.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_memos_storage.is_none() => return Ok(None),
                 None if value_memos_storage.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
                 None => "".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
         let value_observability_collector_url = gather(&mut refused, || {
             let from = Source {
@@ -1625,11 +1672,12 @@ impl MemoServeConfig {
                 .or_else(|| file.observability_collector_url.clone());
             let raw = match raw {
                 Some(v) => v,
+                None if value_observability.is_none() => return Ok(None),
                 None if value_observability.as_deref() == Some("observability_collector") => return Err(ConfigError::MissingRequired("observability_collector_url when observability is observability_collector: set it with --observability-collector-url, MEMO_OBSERVABILITY_COLLECTOR_URL or the config file".to_string())),
                 None => "".to_string(),
             };
 
-            Ok(raw)
+            Ok(Some(raw))
         });
 
         let (
