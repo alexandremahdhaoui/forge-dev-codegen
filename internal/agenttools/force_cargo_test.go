@@ -54,13 +54,13 @@ const (
   Draft:
     force: boolean
 `
-	linesAndPick = `      lines:
-        input: Lookup
-        failAfter: true
-      pick:
+	pickAndLines = `      pick:
         input: Choice
         answer:
           list: Line
+        failAfter: true
+      lines:
+        input: Lookup
         failAfter: true
 `
 
@@ -130,7 +130,7 @@ func desksWithForce(t *testing.T) []program {
 	return buildDesks(t, func(inGo, inRust string) {
 		for root, cli := range map[string]string{inGo: "internal/driver/clidriver/cli.yaml", inRust: "src/driver/cli/cli.yaml"} {
 			programtest.Change(t, root, "controllers.yaml", "  Draft:\n", typesWithForce)
-			programtest.Change(t, root, "controllers.yaml", "      lines:\n        input: Title\n", linesAndPick)
+			programtest.Change(t, root, "controllers.yaml", "      lines:\n        input: Title\n", pickAndLines)
 			programtest.Change(t, root, cli, "parameters:\n", withForce)
 			programtest.Change(t, root, cli, linesCommand, linesCommand+"    parameters:\n      - force\n")
 			programtest.Change(t, root, cli, writeCommand, writeCommand+"      - force\n")
