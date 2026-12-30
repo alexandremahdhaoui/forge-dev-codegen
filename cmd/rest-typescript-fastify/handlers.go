@@ -84,7 +84,9 @@ var fastifyTmpl = template.Must(template.New("fastify").Parse(`// Code generated
 // and prints LISTENING <port> once bound. Answers /healthz and /readyz on
 // {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { inspect } from "node:util";
 
 import Fastify from "fastify";
 
@@ -107,6 +109,104 @@ export interface RESTHandlers {
 
 const stopLimit = 5000;
 const longestWait = 1000;
+const longestBody = 16_384 - 1_024;
+const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
+
+type Attributes = Record<string, number | string>;
+
+interface LoggedRequest {
+  operation: string;
+  requestId: string;
+  route: string;
+  spanId: string;
+  traceId: string;
+}
+
+function loggedRequestAfter(traceParent: unknown): LoggedRequest {
+  const sent = /^00-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/.exec(String(traceParent));
+
+  return {
+    operation: "",
+    requestId: randomBytes(8).toString("hex"),
+    route: "",
+    spanId: randomBytes(8).toString("hex"),
+    traceId: sent?.[1] ?? randomBytes(16).toString("hex"),
+  };
+}
+
+function sizeInJSON(letter: string): number {
+  if (/["\\\n\r\t]/.test(letter)) {
+    return 2;
+  }
+
+  return /[\x00-\x1f\x7f\u2028\u2029\ufffd]|^[\ud800-\udfff]$/.test(letter) ? 6 : Buffer.byteLength(letter);
+}
+
+function shortened(body: string): string {
+  let at = 0;
+  let size = 0;
+
+  for (const letter of body) {
+    size += sizeInJSON(letter);
+
+    if (size > longestBody) {
+      return body.slice(0, at) + "... cut, the whole text has " + String(Buffer.byteLength(body)) + " bytes";
+    }
+
+    at += letter.length;
+  }
+
+  return body;
+}
+
+function log(severityText: "ERROR" | "INFO", body: string, request?: LoggedRequest, durationMs?: number, attributes: Attributes = {}): void {
+  const all: Attributes = { ...attributes };
+
+  if (request !== undefined) {
+    all["request.id"] = request.requestId;
+  }
+
+  if (request !== undefined && request.operation !== "") {
+    all["operation"] = request.operation;
+  }
+
+  const sorted = Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1));
+  const line = {
+    time: new Date().toISOString(),
+    service: "{{ .Name }}",
+    version: "{{ .Version }}",
+    severityText,
+    body: shortened(body),
+    traceId: request?.traceId,
+    spanId: request?.spanId,
+    durationMs,
+    attributes: sorted.length > 0 ? Object.fromEntries(sorted) : undefined,
+  };
+
+  process.stderr.write(JSON.stringify(line) + "\n");
+}
+
+function attributesOf(method: string, route: string, status: number): Attributes {
+  const attributes: Attributes = {
+    "http.request.method": knownMethods.includes(method) ? method : "_OTHER",
+    "operation": "unknown",
+    "url.scheme": "http",
+  };
+
+  if (route !== "") {
+    attributes["http.route"] = route;
+  }
+
+  if (status > 0) {
+    attributes["http.response.status_code"] = status;
+  }
+
+  if (status === 0 || status >= 500) {
+    attributes["error.type"] = status === 0 ? "_OTHER" : String(status);
+  }
+
+  return attributes;
+}
 
 async function startHealthChecks(isReady: () => boolean): Promise<void> {
   const answerOf = (path: string): [number, string] => {
@@ -137,7 +237,7 @@ async function startHealthChecks(isReady: () => boolean): Promise<void> {
     checks.once("error", reject);
     checks.listen(Number(addr.slice(at + 1)), addr.slice(0, at), resolve);
   }).catch((cause: unknown) => {
-    throw new Error("{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR", { cause });
+    throw new Error("starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR", { cause });
   });
 }
 
@@ -147,11 +247,36 @@ async function main(): Promise<void> {
 
   const handlers = newRESTHandlers();
   const app = Fastify({ logger: false });
+  const requests = new WeakMap<object, LoggedRequest>();
+
+  app.addHook("onRequest", (request, reply, done) => {
+    const startedAt = performance.now();
+    const logged = loggedRequestAfter(request.headers.traceparent);
+
+    requests.set(request, logged);
+    reply.header("x-request-id", logged.requestId);
+    reply.raw.once("close", () => {
+      const status = reply.raw.headersSent ? reply.raw.statusCode : 0;
+
+      log("INFO", "request ended", logged, performance.now() - startedAt, attributesOf(request.method, logged.route, status));
+    });
+    done();
+  });
+
+  app.addHook("onError", (request, _reply, error, done) => {
+    if ((error.statusCode ?? 500) >= 500) {
+      log("ERROR", inspect(error), requests.get(request));
+    }
+
+    done();
+  });
 {{ range .Operations }}
   app.route({
     method: "{{ .Method }}",
     url: "{{ .ColonPath }}",
     handler: async (request, reply) => {
+      Object.assign(requests.get(request) ?? {}, { operation: "{{ .CamelName }}", route: "{{ .Path }}" });
+
       const out = handlers.{{ .GoName }}(request.params as Record<string, string>);
       await reply.status(out.status).type("text/plain").send(out.body);
     },
@@ -176,6 +301,11 @@ async function main(): Promise<void> {
   process.once("SIGTERM", stop);
   ready = true;
 }
+
+process.on("uncaughtException", (error) => {
+  log("ERROR", inspect(error));
+  process.exit(1);
+});
 
 void main();
 `))

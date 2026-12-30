@@ -41,11 +41,10 @@ func holdHalfARequestForever(t *testing.T, address string) func(t *testing.T) {
 	return func(*testing.T) {}
 }
 
-func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
-	out, err := generate(GenerateInput{
-		Kind: "rest-api", Language: "typescript", Name: "words",
-		OpenapiSpec: "paths:\n  /words:\n    get:\n      operationId: words\n",
-	})
+func serverOfWords(t *testing.T, operations string) programtest.Server {
+	t.Helper()
+
+	out, err := generate(GenerateInput{Kind: "rest-api", Language: "typescript", Name: "words", Version: "0.1.0", OpenapiSpec: operations})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +56,7 @@ func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *
 	programtest.Write(t, root, "handlers.ts", programtest.Read(t, "testdata", "handlers.ts"))
 	programtest.Write(t, root, "server.ts", strings.Replace(out.Files[0].Content, `"./handlers"`, `"./handlers.ts"`, 1))
 
-	programtest.Server{
+	return programtest.Server{
 		Command: func() *exec.Cmd {
 			return exec.Command("node", "--experimental-strip-types", filepath.Join(root, "server.ts"))
 		},
@@ -65,5 +64,13 @@ func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *
 		Hold:   holdHalfARequestForever,
 
 		StartsSlowly: true,
-	}.Check(t)
+	}
+}
+
+func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
+	serverOfWords(t, "paths:\n  /words:\n    get:\n      operationId: words\n").Check(t)
+}
+
+func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
+	serverOfWords(t, programtest.OperationsOfTheLog).CheckTheLog(t)
 }

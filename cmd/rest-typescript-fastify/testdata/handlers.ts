@@ -8,5 +8,10 @@ require("node:net").connect(Number(port), host).on("connect", () => process.exit
 export const newRESTHandlers = () => {
   execFileSync(process.execPath, ["-e", connect]);
 
-  return { Words: () => ({ status: 200, body: "words" }) };
+  return {
+    Crash: () => {
+      throw new Error("the first line\n" + '"é'.repeat(20_000));
+    },
+    Words: () => ({ status: 200, body: "words" }),
+  };
 };
