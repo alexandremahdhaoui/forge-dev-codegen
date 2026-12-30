@@ -1006,8 +1006,8 @@ impl MemoShowConfig {
                 .or_else(|| file.memos_storage_sqlite_path.clone());
             let raw = match raw {
                 Some(v) => v,
-                None if value_memos_storage.is_none() => return Ok(None),
                 None if value_memos_storage.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
+                None if value_memos_storage.is_none() => return Ok(None),
                 None => "".to_string(),
             };
 
@@ -1654,8 +1654,8 @@ impl MemoServeConfig {
                 .or_else(|| file.memos_storage_sqlite_path.clone());
             let raw = match raw {
                 Some(v) => v,
-                None if value_memos_storage.is_none() => return Ok(None),
                 None if value_memos_storage.as_deref() == Some("sqlite") => return Err(ConfigError::MissingRequired("memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file".to_string())),
+                None if value_memos_storage.is_none() => return Ok(None),
                 None => "".to_string(),
             };
 
@@ -1672,8 +1672,8 @@ impl MemoServeConfig {
                 .or_else(|| file.observability_collector_url.clone());
             let raw = match raw {
                 Some(v) => v,
-                None if value_observability.is_none() => return Ok(None),
                 None if value_observability.as_deref() == Some("observability_collector") => return Err(ConfigError::MissingRequired("observability_collector_url when observability is observability_collector: set it with --observability-collector-url, MEMO_OBSERVABILITY_COLLECTOR_URL or the config file".to_string())),
+                None if value_observability.is_none() => return Ok(None),
                 None => "".to_string(),
             };
 
