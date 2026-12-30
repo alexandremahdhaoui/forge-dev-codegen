@@ -87,6 +87,7 @@ type plan struct {
 	recorded, written map[place]recordedFile
 	unchangedOwners   map[string]string
 	isForced          *bool
+	left              map[string]string
 }
 
 type journalLog struct {
@@ -298,7 +299,7 @@ func (p *plan) changeFile(kind string, target place, current, wanted *runtypes.F
 }
 
 func (p *plan) finish() error {
-	if err := p.refuseAChangeOfAnUnchangedOwner(); err != nil {
+	if err := p.leaveTheFilesOfUnchangedOwners(); err != nil {
 		return err
 	}
 

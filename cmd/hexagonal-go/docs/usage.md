@@ -506,8 +506,15 @@ The error ends with the sentence in `UnchangedOwnersHint`, for example
 `UnchangedOwners`.
 
 The command also stops when somebody edited a managed file, and the error names the
-command that moves the file away. Call `changes.Force(input.Force)` in a command with the parameter `force`. The user can then overwrite the edited file
-with `--force`, and the list shows `change edited managed FILE` with each changed line.
+command that moves the file away.
+
+Call `changes.Force(input.Force)` in a command with the parameter `force`. `--force`
+then decides two things. The command overwrites an edited file, and the list shows
+`change edited managed FILE` with each changed line. The command leaves a file of an
+unchanged owner as it is, performs every other change and ends with the exit code 1.
+The list then shows `error: FILE stays as it is, because it belongs to OWNER. HINT`.
+`gitClone` and `gitMoveBranch` stop also with `--force`, because a repository without
+one of its files looks like an edit of the user.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the

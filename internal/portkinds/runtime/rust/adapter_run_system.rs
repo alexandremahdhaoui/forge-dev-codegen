@@ -175,12 +175,19 @@ impl Run for RunSystem {
 {{- end }}
             }
         }
+{{- if .Journal }}
+        let plan = plan.finish().map_err(refused)?;
+        for (file, reason) in plan.left() {
+            announcements.push(ShownChange::announcement(format!("error: {file} stays as it is, {reason}")));
+            failures.push(format!("{file} was not changed"));
+        }
+{{- end }}
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
             announcements,
             failures,
 {{- if .Journal }}
-            plan: plan.finish().map_err(refused)?,
+            plan,
 {{- end }}
 {{- if .Impossibles }}
             sends,

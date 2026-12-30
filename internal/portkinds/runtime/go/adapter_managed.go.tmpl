@@ -233,22 +233,48 @@ func (p *plan) leaveUnchanged(owners []string, hint string) error {
 	return nil
 }
 
-func (p *plan) refuseAChangeOfAnUnchangedOwner() error {
+func (p *plan) leaveTheFilesOfUnchangedOwners() error {
 	changed := map[string]bool{}
 	for _, target := range p.places() {
-		changed[target.path()] = true
+		changed[target.String()] = true
 	}
+
+	p.left = map[string]string{}
 
 	for _, target := range sortedPlaces(p.recorded) {
 		owner := p.recorded[target].owner
 		_, isStillWritten := p.written[target]
 
-		if hint := p.unchangedOwners[owner]; hint != "" && (changed[target.path()] || !isStillWritten) {
-			return fmt.Errorf("cannot change %s, because it belongs to %s. %s", target, owner, hint)
+		hint := p.unchangedOwners[owner]
+		if hint == "" || !changed[target.String()] && isStillWritten {
+			continue
+		}
+
+		reason := fmt.Sprintf("because it belongs to %s. %s", owner, hint)
+		if p.isForced == nil || !*p.isForced || p.isPartOfARepository(target.String()) {
+			return fmt.Errorf("cannot change %s, %s", target, reason)
+		}
+
+		p.left[target.String()] = reason
+	}
+
+	isLeft := func(target string) bool { return p.left[target] != "" }
+	p.files = slices.DeleteFunc(p.files, func(change fileChange) bool { return isLeft(change.place.String()) })
+	p.shown = slices.DeleteFunc(p.shown, func(change runtypes.ShownChange) bool { return isLeft(change.Target) })
+	maps.DeleteFunc(p.written, func(target place, _ recordedFile) bool { return isLeft(target.String()) })
+
+	for target, recorded := range p.recorded {
+		if isLeft(target.String()) {
+			p.written[target] = recorded
 		}
 	}
 
 	return nil
+}
+
+func (p *plan) isPartOfARepository(target string) bool {
+	return slices.ContainsFunc(p.keeps, func(kept keptDirectory) bool { return kept.place.String() == target }) ||
+		slices.ContainsFunc(p.shown, func(change runtypes.ShownChange) bool { return change.FromHistory && change.Target == target })
 }
 
 func (p *plan) removeOtherManaged(directory string, kept []place, owners []string) error {

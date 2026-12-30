@@ -94,6 +94,7 @@ pub struct Plan {
     record: Option<FileVersion>,
     unchanged_owners: BTreeMap<String, String>,
     is_forced: Option<bool>,
+    left: BTreeMap<String, String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -119,6 +120,7 @@ impl Plan {
             record,
             unchanged_owners: BTreeMap::new(),
             is_forced: None,
+            left: BTreeMap::new(),
         })
     }
 
@@ -209,15 +211,39 @@ impl Plan {
         Ok(())
     }
 
-    fn refuse_a_change_of_an_unchanged_owner(&self) -> Result<(), Cause> {
-        let changed: BTreeSet<PathBuf> = self.places().map(Place::path).collect();
+    fn leave_the_files_of_unchanged_owners(&mut self) -> Result<(), Cause> {
+        let changed: BTreeSet<String> = self.places().map(Place::to_string).collect();
+        let mut left = BTreeMap::new();
         for (place, Recorded { owner, .. }) in &self.recorded {
-            let is_changed = changed.contains(&place.path()) || !self.written.contains_key(place);
-            if let (true, Some(hint)) = (is_changed, self.unchanged_owners.get(owner)) {
-                return Err(Cause::new(format!("cannot change {place}, because it belongs to {owner}. {hint}")));
+            let target = place.to_string();
+            let is_changed = changed.contains(&target) || !self.written.contains_key(place);
+            let (true, Some(hint)) = (is_changed, self.unchanged_owners.get(owner)) else {
+                continue;
+            };
+            let reason = format!("because it belongs to {owner}. {hint}");
+            if self.is_forced != Some(true) || self.is_part_of_a_repository(&target) {
+                return Err(Cause::new(format!("cannot change {target}, {reason}")));
             }
+            left.insert(target, reason);
         }
+        let is_left = |place: &Place| left.contains_key(&place.to_string());
+        self.files.retain(|change| !is_left(&change.place));
+        self.shown.retain(|shown| !left.contains_key(&shown.target));
+        self.written.retain(|place, _| !is_left(place));
+        let recorded = self.recorded.iter().filter(|(place, _)| is_left(place));
+        self.written
+            .extend(recorded.map(|(place, recorded)| (place.clone(), recorded.clone())));
+        self.left = left;
         Ok(())
+    }
+
+    fn is_part_of_a_repository(&self, target: &str) -> bool {
+        self.keeps.iter().any(|(place, _)| place.to_string() == target)
+            || self.shown.iter().any(|shown| shown.from_history && shown.target == target)
+    }
+
+    pub fn left(&self) -> &BTreeMap<String, String> {
+        &self.left
     }
 
     pub fn remove_other_managed(&mut self, directory: &Path, kept: &[Place], owners: &[String]) -> Result<(), Cause> {
@@ -283,7 +309,7 @@ impl Plan {
     }
 
     pub fn finish(mut self) -> Result<Self, Cause> {
-        self.refuse_a_change_of_an_unchanged_owner()?;
+        self.leave_the_files_of_unchanged_owners()?;
         self.places().try_for_each(refuse_a_name_without_room_for_its_hidden_copy)?;
         self.show_missing_directories()?;
         if self.written != self.recorded {

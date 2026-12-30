@@ -234,7 +234,7 @@ refuses two ports of one command whose lines start with the same words.
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote |
-| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
+| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops without `--force` when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
 | `gitReadBranch` | none | answers the name of the checked out branch, for example `main` |
@@ -370,14 +370,28 @@ The command stops before every change when somebody edited a file that the tool
 wrote. The error names a command such as `mv -n FILE FILE.backup`, which moves the
 file and never replaces another file. A controller can call `changes.force` in Rust
 or `changes.Force` in Go with the value of the parameter `force`. The error then
-also names `--force`. With `--force` the
-command overwrites or removes the edited file, and the list of changes shows
-`change edited managed FILE` or `remove edited managed FILE` with each changed
-line. The tool never replaces a file that it did not write, also with `--force`.
+also names `--force`.
 
-The request of `removeOtherManagedFiles` holds `unchanged_owners_hint`. The hint is
-a sentence that tells the user how to change a file of an unchanged owner. The
-command prints the hint after the name of the file and the name of the owner.
+`--force` decides two things. The command overwrites or removes an edited file, and
+the list of changes shows `change edited managed FILE` or `remove edited managed FILE`
+with each changed line. The command leaves a file of an unchanged owner as it is,
+performs every other change and ends with the exit code 1.
+
+The tool never replaces a file that it did not write, also with `--force`.
+
+The request of `removeOtherManagedFiles` holds `unchanged_owners`, the owners whose
+files must stay, and `unchanged_owners_hint`, a sentence that tells the user how to
+change such a file. The command stops before every change when another change of the
+same run would change one of these files. With `--force` the file keeps its content,
+its mode and its owner in the record, and the list shows this line:
+
+```text
+error: FILE stays as it is, because it belongs to OWNER. HINT
+```
+
+`gitClone` and `gitMoveBranch` stop also with `--force`, because a repository without
+one of its files looks like an edit of the user. A file can get another owner when its
+content does not change.
 
 A new file from git follows the umask of the user, and an existing file
 keeps its permission bits. A stopped run can leave a file with a hidden
