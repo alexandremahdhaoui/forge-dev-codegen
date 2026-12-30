@@ -198,6 +198,7 @@ fn an_unsent_edit_of_the_same_file_on_the_other_machine_conflicts_and_a_person_s
     assert!(two.refused("sync", &[]).contains("the merge has a conflict in files/.bashrc"));
     two.git(&["add", "--all"]);
     two.git(&["commit", "--quiet", "-m", "By hand"]);
+    two.git(&["fetch", "--quiet", "origin"]);
     assert!(!two.sandbox.try_git(&two.repository, &["merge", "origin/main"]).status.success());
     two.write("files/.bashrc", "solved by hand\n");
     two.git(&["add", "--all"]);

@@ -504,7 +504,8 @@ with a password, because the list of changes shows the address. After Ctrl-C or
 SIGTERM git gets 10 seconds to end.
 
 `gitBuildCommit` returns the hash of the new commit and all its files. `Content` is
-either the working directory or some paths of an old commit. The port answers the
+either the working directory or some paths of an old commit. The commit of the working
+directory holds exactly what `git add --all` and `git commit` would commit. The port answers the
 parent when the content does not change. The port refuses a repository with an open
 merge, rebase, cherry-pick, revert or `git am`, and a changed file with the marks
 `<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
@@ -534,7 +535,9 @@ person made in the meantime always stays.
 A run tries each `gitPush`, also after another push failed, and the error names each
 failure. A `runProgram` after a failed push does not start and stops the run. A failed
 `runProgram` stops the run too. The error lists each change that did not start. A push
-without a new commit shows no line in the list and does not start.
+without a new commit shows no line in the list and does not start. `gitPush` takes the
+complete hash of a commit, and the branch must still have the commit that the last
+`gitFetch` or `gitPush` saw. Call `gitFetch` before each push.
 
 `gitFetch` changes no file in the working directory and returns one of these types:
 
@@ -542,12 +545,17 @@ without a new commit shows no line in the list and does not start.
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the branch at the address no longer contains the commit that this repository fetched or pushed last, for example after `git push --force` |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
-With `AllowedSigners`, the path of a file with allowed SSH keys,
-every new commit needs a signature of one of these keys. The error names the first
-commit without an allowed signature. Pass the returned hash to the next call, because the
+A person who takes the new history of the server ends the answer
+`runtypes.FetchedRewritten`. The README of forge-dev-codegen names the removed
+commits that `gitFetch` does not notice.
+
+With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
+the address and every commit that only the checked out branch has needs a signature of
+one of these keys, also when the server is empty. The error names each commit
+without an allowed signature. Pass the returned hash to the next call, because the
 branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
 seconds to end.
 

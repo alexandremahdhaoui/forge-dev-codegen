@@ -22,6 +22,9 @@ pub fn read(directory: &Path, program: &Path, request: &GitBuildMerge) -> Result
     if git.holds(&ours, &theirs)? {
         return built(&git, theirs);
     }
+    if git.shared_commits(&ours, &theirs)?.is_empty() {
+        return Err(Cause::new("the two branches have no common history".to_string()));
+    }
     let tree = merged_tree(&git, program, &ours, &theirs)?;
     let commit = git.commit_tree(&tree, &[&ours, &theirs], &request.message, request.sign)?;
     built(&git, commit)

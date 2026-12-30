@@ -107,11 +107,16 @@ func modulesOf(ports portkinds.CommandPorts, module string) (map[string]string, 
 		return nil, err
 	}
 
-	byPath := map[string]string{"mod.rs": "pub mod adapter;\npub mod port;\npub mod types;\n"}
+	byPath := map[string]string{}
 
 	for _, file := range files {
+		mounted := path.Join(file.Layer, "mod.rs")
+		if byPath[mounted] == "" {
+			byPath["mod.rs"] += "pub mod " + file.Layer + ";\n"
+		}
+
 		byPath[path.Join(file.Layer, file.Alias+".rs")] = file.Content
-		byPath[path.Join(file.Layer, "mod.rs")] += "pub mod " + file.Alias + ";\n"
+		byPath[mounted] += "pub mod " + file.Alias + ";\n"
 	}
 
 	if _, held := byPath["adapter/mod.rs"]; !held {
@@ -200,7 +205,7 @@ var shownAnswers = map[string]string{
 	"fetched": `match answer {
         sample_crate::git_fetch::types::run::Fetched::Fetched { commit } => format!("fetched {commit}"),
         sample_crate::git_fetch::types::run::Fetched::Empty => "empty".to_string(),
-        sample_crate::git_fetch::types::run::Fetched::Rewritten => "rewritten".to_string(),
+        sample_crate::git_fetch::types::run::Fetched::Rewritten { is_gone, own_commits } => format!("rewritten{} with {own_commits} own commits", if is_gone { " and gone" } else { "" }),
         sample_crate::git_fetch::types::run::Fetched::Unreachable { reason } => format!("unreachable: {reason}"),
     }`,
 	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,

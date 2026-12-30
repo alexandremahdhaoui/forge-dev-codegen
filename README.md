@@ -293,8 +293,14 @@ Each kind of git takes the argument `path`, the path of the repository below
 the setting `directory`. One command can work on many repositories, because
 the controller passes another `path` with each call. `gitFetch` and `gitPush`
 take the argument `address`, for example `git@example.org:me/setup.git`, and
-use no remote of the repository. An address with a password is refused,
-because messages show the address.
+use no remote of the repository. An address with a password or a token is
+refused, because messages show the address. An address with `http` or `https`
+holds no `@`, no `?` and no `#`, so write `%40` for an `@` in a path. The generated
+function `has_a_user_or_a_password` in Rust and `HasAUserOrAPassword` in Go
+gives a controller the same rule. An error shows an address with `http` or `https`
+without its path, because a path can hold a token. `without_a_secret_path` in Rust
+and `WithoutASecretPath` in Go shorten an address in the same way. An address that
+git changes with its setting `insteadOf` stays complete in the text of git.
 
 `gitFetch` gives one of four answers:
 
@@ -302,12 +308,34 @@ because messages show the address.
 |---|---|
 | `Fetched` with the commit | the branch exists at the address |
 | `Empty` | the address answers and has no such branch |
-| `Rewritten` | the branch at the address no longer contains the commit that this repository fetched or pushed last. Somebody replaced the history, for example with `git push --force` |
+| `Rewritten` with `is_gone` and `own_commits` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more. `own_commits` counts the commits of the checked out branch that this computer never saw on the server |
 | `Unreachable` with the reason | the address does not answer or refuses the login |
 
+`rewritten` means that the checked out branch holds a commit which this computer
+once saw on this address, and the branch on the server no longer holds this
+commit. The answer changes when the checked out branch takes the new history of
+the server. A branch that is gone on the server comes back when a person pushes
+the branch by hand. `gitFetch` compares the server with the
+state of the last `gitFetch` or `gitPush`. When the server has the branch,
+`gitFetch` also compares the server with `refs/remotes` of each remote whose `url`
+is exactly the address. A new address for a remote, set with `git remote set-url`,
+can give `rewritten` when the new server lacks the last commits of the old one,
+and a push by hand brings the new server up to date.
+
+`gitFetch` does not notice a removed commit when git forgot the old state of the
+server before the next `gitFetch`, for example after a `git fetch` by hand or
+after a clone from a server that lost the whole branch. `gitFetch` also does not
+notice a removed commit that comes back by hand from another branch, from a copy
+or from a remote with another spelling of the address.
+
+A fetch that breaks in the middle of the transfer is an error and none of the
+four answers, because git also ends so after a mistake on this computer.
+
 `gitFetch` accepts only signatures of SSH keys from its list of allowed
-signers. A signature of any other format is refused by name. A commit without
-an allowed signature is an error and none of the four answers.
+signers. A signature of any other format is refused by name. The rule counts for
+the new commits of the address and for the commits that only the checked out
+branch has. A commit without an allowed signature is an error and none of the
+four answers.
 
 The list of changes names the work of git with these lines:
 
@@ -319,9 +347,17 @@ merge 3 commits into private, branch main
 push 2 commits of private, branch main
 ```
 
-A push shows the number of commits since the last fetch or push of the same
-address and branch. A push without a new commit shows no line and does not
-start.
+`gitPush` takes the complete hash of a commit and no name such as `HEAD`,
+because a name can lead to another commit during the run. Call `gitFetch` before
+each push. A push arrives only when the branch at the address still has the
+commit that the last `gitFetch` or `gitPush` saw, and only a commit that contains
+this commit is accepted. Git writes `stale info` when the branch has changed in
+the meantime. A push shows the number of commits since the last fetch or push of
+the same address and branch. A push without a new commit shows no line and does
+not start.
+
+One clone moves its branch only once in a run. Two paths that lead to one clone
+are refused, for example a directory and a symbolic link to this directory.
 
 A controller can call `fail_after` in Rust or `FailAfter` in Go with a text.
 The command performs every change first and then ends with the exit code 1 and
@@ -333,6 +369,12 @@ keeps its permission bits. A stopped run can leave a file with a hidden
 name such as `.file.TOOL-1798069249955111041`. `gitBuildCommit` leaves
 this file out of the commit, and the list of `gitMoveBranch` names it. A
 file that the parent commit already holds always stays in the commit.
+
+`gitBuildCommit` with the working directory commits exactly what `git add --all`
+and `git commit` would commit from the index of the user. The index is the list of
+files that git prepares for the next commit. A file that git ignores enters the
+commit after `git add --force`, and leaves the commit after `git rm --cached`.
+The index of the user changes only when `gitMoveBranch` moves the branch.
 
 `gitBuildCommit` and `gitMoveBranch` refuse a repository with an open merge,
 rebase, cherry-pick, revert or `git am`, or with an unsolved conflict. `gitBuildCommit`

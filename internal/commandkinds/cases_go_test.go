@@ -88,7 +88,9 @@ func shownFetched(answer runtypes.Fetched) string {
 	case runtypes.FetchedEmpty:
 		return "empty"
 	case runtypes.FetchedRewritten:
-		return "rewritten"
+		gone := map[bool]string{true: " and gone"}[held.IsGone]
+
+		return fmt.Sprintf("rewritten%s with %d own commits", gone, held.OwnCommits)
 	case runtypes.FetchedUnreachable:
 		return "unreachable: " + held.Reason
 	default:

@@ -54,7 +54,10 @@ type FetchedCommit struct{ Commit string }
 
 type FetchedEmpty struct{}
 
-type FetchedRewritten struct{}
+type FetchedRewritten struct {
+	IsGone     bool
+	OwnCommits int
+}
 
 type FetchedUnreachable struct{ Reason string }
 

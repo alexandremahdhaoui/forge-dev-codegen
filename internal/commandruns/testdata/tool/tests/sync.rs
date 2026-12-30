@@ -264,11 +264,10 @@ fn every_push_gets_its_try_and_a_program_stops_the_run() {
     assert!(branch("first").status.success() && branch("second").status.success(), "{}", text(&output));
     let text_of_the_run = text(&output);
     let first = "the files are written and 2 changes failed, start the command again:";
-    let (repository, remote) = (machines.repository.display(), machines.remote.display());
-    let failed = |branch: &str| format!("\n  push from {repository}: HEAD to {branch} on {remote}: ");
+    let failed = |branch: &str| format!("\n  push 1 commit of repository, branch {branch}: running git push in ");
     assert!(text_of_the_run.contains(first), "{text_of_the_run}");
     assert!(text_of_the_run.contains(&failed("main")) && text_of_the_run.contains(&failed("taken")), "{text_of_the_run}");
-    assert_eq!(text_of_the_run.matches("(fetch first)").count(), 2, "{text_of_the_run}");
+    assert_eq!(text_of_the_run.matches("(stale info)").count(), 2, "{text_of_the_run}");
 
     let marker = machines.sandbox.root.join("started");
     let start = format!("run\ttouch {}\tvalue", marker.display());
@@ -280,7 +279,7 @@ fn every_push_gets_its_try_and_a_program_stops_the_run() {
     assert!(text_of_the_run.contains(&failed("main")), "{text_of_the_run}");
     let skipped = format!("\n  not started: start sh -c \"touch {}\", with the variables SECRET", marker.display());
     assert!(text_of_the_run.contains(&skipped), "{text_of_the_run}");
-    assert!(text_of_the_run.contains("\n  not started: push from ") && text_of_the_run.contains("HEAD to fourth on "), "{text_of_the_run}");
+    assert!(text_of_the_run.contains("\n  not started: push 1 commit of repository, branch fourth"), "{text_of_the_run}");
     assert!(branch("third").status.success(), "{}", text(&output));
     assert!(!marker.exists() && !branch("fourth").status.success(), "{}", text(&output));
 

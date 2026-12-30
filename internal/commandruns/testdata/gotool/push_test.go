@@ -37,7 +37,7 @@ func newPushes(t *testing.T) pushes {
 
 func (p pushes) push(branches ...string) {
 	for _, branch := range branches {
-		p.changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: "HEAD", Address: p.remote(), Branch: branch})
+		p.changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: hashOfHead(p.path), Address: p.remote(), Branch: branch})
 	}
 }
 
@@ -81,8 +81,8 @@ func TestEveryPushGetsItsTryAndTheErrorNamesEachFailure(t *testing.T) {
 
 	text := p.perform()
 	p.contains(text,
-		"the files are written and 2 changes failed, start the command again: \n  push from REPOSITORY: HEAD to main on REMOTE: running git push in REPOSITORY: git ended with exit status: 1: ",
-		"\n  push from REPOSITORY: HEAD to taken on REMOTE: ")
+		"the files are written and 2 changes failed, start the command again: \n  push 1 commit of repository, branch main: running git push in REPOSITORY: git ended with exit status: 1: ",
+		"\n  push 1 commit of repository, branch taken: ")
 
 	if strings.Count(text, "[rejected]") != 2 || strings.Contains(text, "not started") {
 		t.Errorf("the error is\n%s", text)
@@ -102,8 +102,8 @@ func TestAProgramAfterAFailedPushStopsTheRun(t *testing.T) {
 
 	text := p.perform()
 	p.contains(text,
-		"the files are written and 1 change failed, start the command again: \n  push from REPOSITORY: HEAD to main on REMOTE: ",
-		"\n  not started: start sh -c \"touch "+started+"\"\n  not started: push from REPOSITORY: HEAD to fourth on REMOTE")
+		"the files are written and 1 change failed, start the command again: \n  push 1 commit of repository, branch main: ",
+		"\n  not started: start sh -c \"touch "+started+"\"\n  not started: push 1 commit of repository, branch fourth")
 
 	if _, isStarted := snapshot(t, p.home)["/started"]; isStarted || !p.hasPushed("third") || p.hasPushed("fourth") {
 		t.Errorf("the run did not stop at the program\n%s", text)
@@ -133,7 +133,7 @@ func TestAPushAfterAFailedProgramDoesNotStart(t *testing.T) {
 	p.push("fifth")
 
 	text := p.perform()
-	p.contains(text, "\n  not started: push from REPOSITORY: HEAD to fifth on REMOTE")
+	p.contains(text, "\n  not started: push 1 commit of repository, branch fifth")
 
 	if p.hasPushed("fifth") {
 		t.Errorf("a push started after the failed program\n%s", text)

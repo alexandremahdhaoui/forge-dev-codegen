@@ -74,7 +74,7 @@ func treeOfTheWorkingDirectory(ctx context.Context, g git, parent string) (strin
 		return "", err
 	}
 
-	return g.withTemporaryIndex(ctx, parent, func(index temporaryIndex) error {
+	return g.withACopyOfTheIndex(ctx, func(index temporaryIndex) error {
 		if _, err := index.run(ctx, "add", "--all"); err != nil {
 			return err
 		}

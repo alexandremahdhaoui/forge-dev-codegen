@@ -7,10 +7,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
+
+var lettersOfAHash = []int{40, 64}
 
 type sendGitPush struct{ runtypes.GitPushChange }
 
@@ -24,17 +29,24 @@ func (s sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownC
 		return nil, err
 	}
 
-	commit, _, err := s.commitAndReference(ctx, g)
+	if err := s.refuseAName(); err != nil {
+		return nil, err
+	}
+
+	if _, err := g.commit(ctx, s.Request.Commit); err != nil {
+		return nil, err
+	}
+
+	if _, err := g.branch(ctx, s.Request.Branch); err != nil {
+		return nil, err
+	}
+
+	known, err := s.knownCommit(ctx, g)
 	if err != nil {
 		return nil, err
 	}
 
-	known, err := g.knownCommit(ctx, s.Request.Address, s.Request.Branch)
-	if err != nil {
-		return nil, err
-	}
-
-	count, err := g.countCommits(ctx, commit, known)
+	count, err := g.countCommits(ctx, s.Request.Commit, known)
 	if count == 0 || err != nil {
 		return nil, err
 	}
@@ -52,28 +64,52 @@ func (s sendGitPush) send(ctx context.Context, lock *os.File) error {
 		return err
 	}
 
-	commit, reference, err := s.commitAndReference(ctx, g)
+	known, err := s.knownCommit(ctx, g)
 	if err != nil {
 		return err
 	}
+
+	reference, err := g.branch(ctx, s.Request.Branch)
+	if err != nil {
+		return err
+	}
+
+	onlyAfterTheKnownCommit := "--force-with-lease=" + reference + ":" + known
 
 	@step "push"
 
-	if err := g.inTheTerminal(ctx, "push", "--quiet", s.Request.Address, commit+":"+reference); err != nil {
+	if err := g.withTheRemote(ctx, s.Request.Address, "push", "--quiet", onlyAfterTheKnownCommit, s.Request.Address, s.Request.Commit+":"+reference); err != nil {
 		return err
 	}
 
-	return g.remember(ctx, commit, s.Request.Address, s.Request.Branch)
+	return g.remember(ctx, s.Request.Commit, s.Request.Address, s.Request.Branch)
 }
 
-func (s sendGitPush) commitAndReference(ctx context.Context, g git) (commit, reference string, err error) {
-	commit, err = g.commit(ctx, s.Request.Commit)
-	if err != nil {
-		return "", "", err
+func (s sendGitPush) refuseAName() error {
+	isAHash := slices.Contains(lettersOfAHash, len(s.Request.Commit)) && strings.Trim(s.Request.Commit, "0123456789abcdefABCDEF") == ""
+	if isAHash {
+		return nil
 	}
 
-	reference, err = g.branch(ctx, s.Request.Branch)
+	return fmt.Errorf("%s is no complete hash of a commit, and a name can lead to another commit during the run", texts.Quoted(s.Request.Commit))
+}
 
-	return commit, reference, err
+func (s sendGitPush) knownCommit(ctx context.Context, g git) (string, error) {
+	known, err := g.knownCommit(ctx, s.Request.Address, s.Request.Branch)
+	if known == "" || err != nil {
+		return "", err
+	}
+
+	isPart, err := g.holds(ctx, known, s.Request.Commit)
+	if err != nil {
+		return "", err
+	}
+
+	if !isPart {
+		return "", fmt.Errorf("%s does not hold the commit %s, the last known commit of %s at %s",
+			s.Request.Commit, known, texts.Quoted(s.Request.Branch), texts.Quoted(addresses.WithoutASecretPath(s.Request.Address)))
+	}
+
+	return known, nil
 }
 {{ end -}}

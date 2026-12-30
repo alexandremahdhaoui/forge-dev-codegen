@@ -188,8 +188,9 @@ func TestEveryKindOfAChangeShowsItsOwnWordsAndNamesItsTarget(t *testing.T) {
 
 			owners[words] = port.Kind
 
-			if !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
-				t.Errorf("the words %q of %s name no target", words, port.Kind)
+			isBeforeATarget := strings.HasSuffix(words, " ")
+			if !isBeforeATarget && !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
+				t.Errorf("the words %q of %s name no target and have no space for one", words, port.Kind)
 			}
 		}
 	}

@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use {{ $.CratePath }}adapter::{{ . }};
 {{ end -}}
 use {{ .CratePath }}adapter::run_files::{self, Found, Place};
-use {{ .CratePath }}adapter::run_names::quoted_path;
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}port::run::RunError;
@@ -88,6 +88,7 @@ pub struct Plan {
     states: Vec<StateChange>,
     shown: Vec<ShownChange>,
     named: BTreeSet<String>,
+    moved: BTreeMap<String, String>,
     written: BTreeMap<Place, Recorded>,
     recorded: BTreeMap<Place, Recorded>,
     record: Option<FileVersion>,
@@ -111,6 +112,7 @@ impl Plan {
             states: Vec::new(),
             shown: Vec::new(),
             named: BTreeSet::new(),
+            moved: BTreeMap::new(),
             written: recorded.clone(),
             recorded,
             record,
@@ -317,6 +319,15 @@ impl Plan {
             return Err(Cause::new(format!("two changes name {name}")));
         }
         self.named.insert(name);
+        Ok(())
+    }
+
+    pub fn refuse_a_second_move(&mut self, clone: String, path: &str) -> Result<(), Cause> {
+        if let Some(earlier) = self.moved.get(&clone) {
+            let (earlier, path) = (quoted(earlier), quoted(path));
+            return Err(Cause::new(format!("{earlier} and {path} are the same clone, and a run moves a branch only once")));
+        }
+        self.moved.insert(clone, path.to_string());
         Ok(())
     }
 
@@ -708,7 +719,7 @@ fn edited(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited during the run"))
 }
 
-fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
+pub fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited in the meantime, start the command again"))
 }
 

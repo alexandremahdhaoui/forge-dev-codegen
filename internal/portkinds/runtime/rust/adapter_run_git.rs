@@ -1,5 +1,6 @@
 {{ .Header }}
 
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -8,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use {{ .CratePath }}adapter::run_names::{has_the_name_of_a_run, quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
+use {{ .CratePath }}util::addresses::{has_a_user_or_a_password, without_a_secret_path};
 
 const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
     "GIT_COMMON_DIR",
@@ -19,6 +21,8 @@ const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
 ];
 
 static NUMBER_OF_INDEXES: AtomicUsize = AtomicUsize::new(0);
+
+const LETTERS_OF_A_DIRECTORY: usize = 80;
 
 const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
     ("rebase-apply/applying", "am"),
@@ -62,7 +66,7 @@ pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
 
 pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Cause> {
     refuse_an_option(address)?;
-    if holds_a_secret(address) {
+    if has_a_user_or_a_password(address) {
         return Err(Cause::new(format!(
             "the address for {} holds a user name or a password, use a credential helper of git",
             quoted_path(repository)
@@ -71,12 +75,11 @@ pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Caus
     Ok(())
 }
 
-fn holds_a_secret(address: &str) -> bool {
-    let Some((scheme, rest)) = address.split_once("://") else {
-        return false;
-    };
-    let host = rest.split('/').next().unwrap_or_default();
-    host.rsplit_once('@').is_some_and(|(user, _)| scheme != "ssh" || user.contains(':'))
+pub fn finish_with_a_remote(command: Command, address: &str) -> Result<Output, Cause> {
+    let mut output = run_programs::finish(command)?;
+    let text = String::from_utf8_lossy(&output.stderr).replace(address, without_a_secret_path(address));
+    output.stderr = text.into_bytes();
+    Ok(output)
 }
 
 pub fn number_of_commits(count: usize) -> String {
@@ -96,12 +99,14 @@ fn known_reference(address: &str, branch: &str) -> String {
 
 fn reference_of_a_remote(state: &str, address: &str, branch: &str) -> String {
     let in_a_reference = |text: &str| -> String {
-        text.bytes()
+        let letters: Vec<String> = text
+            .bytes()
             .map(|byte| match byte.is_ascii_alphanumeric() {
                 true => char::from(byte).to_string(),
                 false => format!("_{byte:02X}"),
             })
-            .collect()
+            .collect();
+        letters.chunks(LETTERS_OF_A_DIRECTORY).map(<[String]>::concat).collect::<Vec<_>>().join("_/")
     };
     format!("refs/{{ .Tool }}/{state}/{}/{}", in_a_reference(address), in_a_reference(branch))
 }
@@ -140,14 +145,16 @@ impl<'a> Git<'a> {
         match (output.status.code(), unknown_name) {
             (Some(0), _) => Ok(output.stdout),
             (Some(1 | 2), Some(refusal)) => Err(Cause::new(refusal)),
-            _ => Err(self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), &output))),
+            _ => Err(self.refusal(arguments, &output)),
         }
     }
 
-    pub fn in_the_terminal(&self, arguments: &[&str]) -> Result<(), Cause> {
-        run_programs::answer(self.command(arguments)?)
-            .map(|_| ())
-            .map_err(|source| self.failed(arguments, source))
+    pub fn with_the_remote(&self, address: &str, arguments: &[&str]) -> Result<Output, Cause> {
+        finish_with_a_remote(self.command(arguments)?, address).map_err(|source| self.failed(arguments, source))
+    }
+
+    pub fn refusal(&self, arguments: &[&str], output: &Output) -> Cause {
+        self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), output))
     }
 
     pub fn failed(&self, arguments: &[&str], source: Cause) -> Cause {
@@ -162,7 +169,11 @@ impl<'a> Git<'a> {
         refuse_an_option(name)?;
         let commit = format!("{name}^{{ "{{commit}}" }}");
         let arguments = ["rev-parse", "--verify", "--quiet", &commit];
-        let refusal = format!("{} names no commit in {}", quoted(name), quoted_path(self.repository));
+        let repository = quoted_path(self.repository);
+        let refusal = match name {
+            "HEAD" => format!("the repository {repository} has no commit yet, create the first commit"),
+            _ => format!("{} names no commit in {repository}", quoted(name)),
+        };
         self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal))?)
     }
 
@@ -181,13 +192,50 @@ impl<'a> Git<'a> {
     }
 
     pub fn known_commit(&self, address: &str, branch: &str) -> Result<Option<String>, Cause> {
-        let reference = known_reference(address, branch);
-        let commit = self.text(&["for-each-ref", "--format=%(objectname)", &reference])?;
-        Ok(Some(commit).filter(|commit| !commit.is_empty()))
+        self.commit_at(&known_reference(address, branch))
+    }
+
+    pub fn commit_at(&self, reference: &str) -> Result<Option<String>, Cause> {
+        let arguments = ["rev-parse", "--verify", "--quiet", reference];
+        let output = self.finish(&arguments)?;
+        match output.status.code() {
+            Some(0) => self.read(&arguments, output.stdout).map(Some),
+            Some(1) => Ok(None),
+            _ => Err(self.refusal(&arguments, &output)),
+        }
+    }
+
+    pub fn commits_of_the_remotes(&self, address: &str, branch: &str) -> Result<Vec<String>, Cause> {
+        let mut commits = Vec::new();
+        let arguments = ["config", "--null", "--get-regexp", r"^remote\..*\.url$"];
+        let output = self.finish(&arguments)?;
+        if !matches!(output.status.code(), Some(0 | 1)) {
+            return Err(self.refusal(&arguments, &output));
+        }
+        for entry in String::from_utf8_lossy(&output.stdout).split('\0') {
+            let (key, of_the_remote) = entry.split_once('\n').unwrap_or_default();
+            let name = key.strip_prefix("remote.").and_then(|key| key.strip_suffix(".url"));
+            if let Some(name) = name.filter(|_| of_the_remote == address) {
+                commits.extend(self.commit_at(&format!("refs/remotes/{name}/{branch}"))?);
+            }
+        }
+        Ok(commits)
+    }
+
+    pub fn commits_without(&self, commit: &str, other: Option<&str>) -> Result<Vec<String>, Cause> {
+        let mut arguments = vec!["rev-list", "--ignore-missing", commit];
+        if let Some(other) = other {
+            arguments.extend(["--not", other]);
+        }
+        Ok(self.text(&arguments)?.lines().map(String::from).collect())
     }
 
     pub fn remember(&self, commit: &str, address: &str, branch: &str) -> Result<(), Cause> {
         self.bytes(&["update-ref", &known_reference(address, branch), commit]).map(|_| ())
+    }
+
+    pub fn forget(&self, address: &str, branch: &str) -> Result<(), Cause> {
+        self.bytes(&["update-ref", "-d", &known_reference(address, branch)]).map(|_| ())
     }
 
     pub fn refuse_a_commit_that_git_refuses(&self, commit: &str) -> Result<(), Cause> {
@@ -209,7 +257,7 @@ impl<'a> Git<'a> {
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
-            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+            _ => Err(self.refusal(&arguments, &output)),
         }
     }
 
@@ -219,7 +267,7 @@ impl<'a> Git<'a> {
         match output.status.code() {
             Some(0) => Ok(self.read(&arguments, output.stdout)?.lines().map(String::from).collect()),
             Some(1) => Ok(Vec::new()),
-            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+            _ => Err(self.refusal(&arguments, &output)),
         }
     }
 
@@ -278,7 +326,7 @@ impl<'a> Git<'a> {
         let repository = quoted_path(self.repository);
         if let Some(command) = self.open_command()? {
             return Err(Cause::new(format!(
-                "cannot commit in {repository} during git {command}, run git {command} --continue or git {command} --abort first"
+                "cannot commit in {repository} during git {command}, end git {command} first"
             )));
         }
         let unmerged = self.text(&["diff-files", "--name-only", "--diff-filter=U", "-z"])?;
@@ -366,17 +414,46 @@ impl<'a> Git<'a> {
     }
 
     pub fn tree_of_the_index(&self) -> Result<String, Cause> {
+        self.with_a_copy_of_the_index(|_| Ok(()))
+    }
+
+    pub fn with_a_copy_of_the_index(
+        &self,
+        change: impl FnOnce(&dyn Fn(&[&str]) -> Result<Vec<u8>, Cause>) -> Result<(), Cause>,
+    ) -> Result<String, Cause> {
         let directory = self.directory_of_git()?;
         let (present, copy) = (directory.join("index"), TemporaryIndex::in_directory(&directory));
         if present.exists() {
-            std::fs::copy(&present, &copy.path)
+            copy_with_its_time(&present, &copy.path)
                 .map_err(|error| Cause::of(format!("copying {}", quoted_path(&present)), error))?;
         }
-        self.read(&["write-tree"], self.bytes_with_index(&copy, &["write-tree"])?)
+        let run = |arguments: &[&str]| self.bytes_with_index(&copy, arguments);
+        change(&run)?;
+        self.read(&["write-tree"], run(&["write-tree"])?)
+    }
+
+    pub fn has_the_ignored_file(&self, name: &str) -> Result<bool, Cause> {
+        let ignored = self.bytes(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", name])?;
+        Ok(!ignored.is_empty())
+    }
+
+    pub fn mark_of_the_user(&self, name: &str) -> Result<Option<&'static str>, Cause> {
+        let shown = self.text(&["ls-files", "-v", "-z", "--", name])?;
+        Ok(match shown.chars().next() {
+            Some('S') => Some("skip-worktree"),
+            Some(letter) if letter.is_ascii_lowercase() => Some("assume-unchanged"),
+            _ => None,
+        })
+    }
+
+    pub fn files_with_the_intent_to_add(&self) -> Result<Vec<String>, Cause> {
+        let names = self.text(&["diff-files", "--name-only", "--diff-filter=A", "-z"])?;
+        Ok(names.split('\0').filter(|name| !name.is_empty()).map(String::from).collect())
     }
 
     fn bytes_with_index(&self, index: &TemporaryIndex, arguments: &[&str]) -> Result<Vec<u8>, Cause> {
-        let mut command = run_programs::in_its_own_group(self.command(arguments)?);
+        let in_one_file = [&["-c", "core.splitIndex=false"], arguments].concat();
+        let mut command = run_programs::in_its_own_group(self.command(&in_one_file)?);
         command.env("GIT_INDEX_FILE", &index.path);
         run_programs::answer(command).map_err(|source| self.failed(arguments, source))
     }
@@ -416,6 +493,14 @@ impl Drop for TemporaryIndex {
     fn drop(&mut self) {
         self.remove();
     }
+}
+
+fn copy_with_its_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut from = File::open(from)?;
+    let time = from.metadata()?.modified()?;
+    let mut to = File::create(to)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_modified(time)
 }
 
 fn next_content(rest: &mut &[u8]) -> Option<Vec<u8>> {
