@@ -185,6 +185,24 @@ func (e configError) Error() string {
 }
 
 func (e configError) Unwrap() error { return e.cause }
+{{- if .Binary.Config}}
+
+var errUnknownDefault = errors.New("the default names a refused value")
+
+type configMistakes struct {
+	found   error
+	unknown map[string]bool
+}
+
+func (m *configMistakes) gather(name string, read func() error) {
+	err := read()
+	m.unknown[name] = err != nil
+
+	if !errors.Is(err, errUnknownDefault) {
+		m.found = errors.Join(m.found, err)
+	}
+}
+{{- end}}
 {{range .Binary.Config}}{{if .HoldsRecords}}
 // {{.Record}} is one entry of {{.Name}}.
 type {{.Record}} struct {
@@ -238,9 +256,19 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 	if err != nil {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
+{{- if .Config}}
+
+	mistakes := configMistakes{unknown: map[string]bool{}}
+{{- end}}
 {{range .Resolved}}{{if not (and .HoldsRecords .Spare)}}
+{{- if .ConfigFile}}
+	named := false
+{{- if .Hidden}}
+	place := {{quote .Default}}
+{{- end}}
+{{end}}
 	// {{.Name}}
-	refused = errors.Join(refused, func() error {
+	mistakes.gather({{quote .Name}}, func() error {
 {{- if .HoldsRecords}}
 		c.{{field .}} = file.{{field .}}
 		if c.{{field .}} == nil {
@@ -312,9 +340,8 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 		}
 {{- end}}
 {{- if .ConfigFile}}
-		named := ok
+		named = ok
 {{- if .Hidden}}
-		place := {{quote .Default}}
 		if named {
 			place = "from " + placeOf(flags, {{quote .Flag}}, {{quote .Env}})
 		}
@@ -329,6 +356,11 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 		}
 {{- else if .LocatesFile}}
 {{- if .Default}}
+{{- if .Needs}}
+		if !ok {
+{{- template "unknown" .}}
+		}
+{{- end}}
 		if !ok{{range .References}} && c.{{pascal .}} != ""{{end}} {
 			raw = {{default .}}
 		}
@@ -344,7 +376,7 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 		}
 {{- end}}
 {{- if .Secret}}
-		if {{if .References}}(ok || refused == nil) && {{end}}raw != "" && utf8.RuneCountInString(raw) < {{.Shortest}} {
+		if raw != "" && utf8.RuneCountInString(raw) < {{.Shortest}} {
 			return fmt.Errorf("resolving {{.Name}}: {{.TooShort}}")
 		}
 {{- end}}
@@ -378,28 +410,22 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 {{- if and .Spare (not .LocatesFile) (or (eq .Type "enum") (ne (gotype .Type) "string"))}}
 		}
 {{- end}}
-{{- if .ConfigFile}}
-
-		if refused != nil {
-			return nil
-		}
-
-		{{if $loader.ReadsFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(raw, named{{if .Hidden}}, place{{end}})
-		if err != nil {
-			return err
-		}
-{{- end}}
 {{- end}}
 
 		return nil
-	}())
+	})
 {{- if .ConfigFile}}
-	if refused != nil {
-		return c, refused
+	if mistakes.unknown[{{quote .Name}}] {
+		return c, mistakes.found
+	}
+
+	{{if $loader.ReadsFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(c.{{field .}}, named{{if .Hidden}}, place{{end}})
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 {{- end}}
 {{end}}{{end}}
-	return c, refused
+	return c, {{if .Config}}mistakes.found{{else}}nil{{end}}
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -541,10 +567,20 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 
 	return out, nil
 }
+{{- define "unknown"}}
+{{- if .Needs}}
+			if {{range $i, $name := .Needs}}{{if $i}} || {{end}}mistakes.unknown[{{quote $name}}]{{end}} {
+				return errUnknownDefault
+			}
+{{end}}
+{{- end}}
 {{- define "missing"}}
 {{- if .Required}}
 			return fmt.Errorf("resolving {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
-{{- else if .RequiredWhen}}
+{{- else}}
+{{- template "unknown" .}}
+{{- end}}
+{{- if .RequiredWhen}}
 			if {{holds .}} {
 				return fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
 			}

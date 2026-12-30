@@ -28,7 +28,10 @@ func emitTypeScript(b Binary) (File, error) {
 		return File{}, err
 	}
 
-	return render(tsTmpl, "zz_generated.config.ts", viewOf(b, "//"))
+	view := viewOf(b, "//")
+	view["Places"] = b.namesPlaces() || b.holds(Key.IsParsed)
+
+	return render(tsTmpl, "zz_generated.config.ts", view)
 }
 
 func tsRecord(k Key) string {
@@ -62,7 +65,7 @@ func tsDefault(k Key) string {
 
 	for _, part := range k.DefaultParts() {
 		if part.Key != "" {
-			parts = append(parts, "(value"+rustname.Pascal(part.Key)+` ?? "")`)
+			parts = append(parts, "value"+rustname.Pascal(part.Key))
 
 			continue
 		}
@@ -152,7 +155,7 @@ export class MissingRequiredError extends ConfigError {}
 export class UnknownFlagError extends ConfigError {}
 {{- if .Binary.Config}}
 
-function gather<T>(refused: ConfigError[], read: () => T): T | undefined {
+function gather<T>(refused: ConfigError[], read: () => T | undefined): T | undefined {
   try {
     return read();
   } catch (error) {
@@ -250,6 +253,16 @@ function parseHidden<T>(name: string, kind: string, parse: () => T): T {
     return parse();
   } catch {
     throw new ConfigError(` + "`parsing ${name} hidden as ${kind}`" + `);
+  }
+}
+{{- end}}
+{{- if .Parsed}}
+
+function parseFrom<T>(place: string, parse: () => T): T {
+  try {
+    return parse();
+  } catch (error) {
+    throw error instanceof ConfigError ? new ConfigError(` + "`${place}: ${error.message}`" + `) : error;
   }
 }
 {{- end}}
@@ -370,14 +383,14 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
 {{- if .ConfigFile}}
     const named = raw !== undefined;
 {{- end}}
-{{- if and .Secret .References}}
-    const given = raw !== undefined;
-{{- end}}
 {{- end}}
     if (raw === undefined) {
 {{- if .Required}}
       throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}});
 {{- else}}
+{{- if .Needs}}
+      if ({{range $i, $name := .Needs}}{{if $i}} || {{end}}value{{pascal $name}} === undefined{{end}}) return undefined;
+{{- end}}
 {{- if .RequiredWhen}}
       if ({{holds .}}) {
         throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
@@ -390,7 +403,7 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
     if (raw === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
 {{- end}}
 {{- if .Secret}}
-    if ({{if .References}}(given || refused.length === 0) && {{end}}raw !== "" && [...raw].length < {{.Shortest}}) {
+    if (raw !== "" && [...raw].length < {{.Shortest}}) {
       throw new ConfigError("resolving {{.Name}}: {{.TooShort}}");
     }
 {{- end}}
@@ -403,18 +416,20 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
     return parseChoice(
       ` + "`reading {{.Name}} from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}`" + `, {{quote .Name}}, raw, [{{quoted .Values ", "}}] as const,
     );
-{{- else if and .Hidden (ne .Type "string") (not .Repeats) (not .HoldsRecords)}}
+{{- else if .IsParsed}}
     const text = raw;
 
-    return parseHidden({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}});
+    return parseFrom(` + "`reading {{.Name}} from ${placeOf(flags, {{quote .Flag}}, {{quote .Env}})}`" + `, () => {{if .Hidden}}parseHidden({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}){{else}}{{template "parse" .}}{{end}});
 {{- else}}
-    return {{template "parse" .}};
+    return raw;
 {{- end}}
   });
 {{- if .ConfigFile}}
-  if (found{{pascal .Name}} === undefined || refused.length > 0) throw together(refused);
+  if (found{{pascal .Name}} === undefined) throw together(refused);
 
-  {{if $.InFile}}const file = {{end}}readConfigFile(found{{pascal .Name}}.path, found{{pascal .Name}}.named{{if .Hidden}}, found{{pascal .Name}}.place{{end}});
+  const file = gather(refused, () => readConfigFile(found{{pascal .Name}}.path, found{{pascal .Name}}.named{{if .Hidden}}, found{{pascal .Name}}.place{{end}}));
+  if (file === undefined) throw together(refused);
+
   const value{{pascal .Name}} = found{{pascal .Name}}.path;
 {{- end}}
 {{end}}
@@ -467,10 +482,9 @@ export function {{camel .Name}}ConfigJson(c: {{pascal .Name}}Config): string {
 }
 {{end}}
 {{- define "parse"}}
-{{- if eq (printf "%s" .Type) "duration"}}parseDurationMs({{if .Hidden}}text{{else}}raw{{end}})
-{{- else if eq (tstype .Type) "number"}}parseInt10({{quote .Name}}, {{if .Hidden}}text{{else}}raw{{end}})
-{{- else if eq (tstype .Type) "boolean"}}parseBool({{if .Hidden}}text{{else}}raw{{end}})
-{{- else}}raw
+{{- if eq (printf "%s" .Type) "duration"}}parseDurationMs(text)
+{{- else if eq (tstype .Type) "number"}}parseInt10({{quote .Name}}, text)
+{{- else}}parseBool(text)
 {{- end}}
 {{- end}}
 {{- define "file"}}

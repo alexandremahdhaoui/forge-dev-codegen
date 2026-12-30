@@ -340,9 +340,13 @@ fn hidden(name: &str, kind: &str) -> ConfigError {
 
 fn gather<T>(
     refused: &mut Vec<ConfigError>,
-    read: impl FnOnce() -> Result<T, ConfigError>,
+    read: impl FnOnce() -> Result<Option<T>, ConfigError>,
 ) -> Option<T> {
-    read().map_err(|error| refused.push(error)).ok()
+    read().unwrap_or_else(|error| {
+        refused.push(error);
+
+        None
+    })
 }
 
 fn together(refused: Vec<ConfigError>) -> ConfigError {
@@ -703,13 +707,14 @@ impl {{pascal .Name}}Config {
 {{- define "hide"}}{{if .Hidden}}.map_err(|_| hidden({{quote .Name}}, "{{.Type}}")){{end}}{{end}}
 {{- define "refuse"}}.map_err(|{{if .Hidden}}_{{else}}error{{end}}| from.refuse(&flags, {{if .Hidden}}hidden({{quote .Name}}, "{{.Type}}"){{else}}error{{end}})){{end}}
 {{- define "parsed"}}
-{{- if eq .Type "duration"}}parse_duration_ms(&raw){{template "refuse" .}}
+{{- if eq .Type "duration"}}parse_duration_ms(&raw).map(Some){{template "refuse" .}}
 {{- else if eq .Type "int"}}raw.trim()
                 .parse::<i64>()
+                .map(Some)
                 .map_err(|_| from.refuse(&flags, {{if .Hidden}}hidden({{quote .Name}}, "int"){{else}}format!("parsing {{.Name}} {raw:?} as int"){{end}}))
-{{- else if eq .Type "bool"}}parse_bool(&raw){{template "refuse" .}}
-{{- else if eq .Type "enum"}}{{enum .}}::parse(&raw).map_err(|error| from.refuse(&flags, error))
-{{- else}}Ok(raw)
+{{- else if eq .Type "bool"}}parse_bool(&raw).map(Some){{template "refuse" .}}
+{{- else if eq .Type "enum"}}{{enum .}}::parse(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
+{{- else}}Ok(Some(raw))
 {{- end}}
 {{- end}}
 {{- define "entries"}}from.read_entries(&flags)?
@@ -725,6 +730,11 @@ impl {{pascal .Name}}Config {
                 .map_err(|cause| from.refuse(&flags, cause))?
 {{- end}}
 {{- end}}
+{{- define "unknown"}}
+{{- if .Needs}}
+                None if {{range $i, $name := .Needs}}{{if $i}} || {{end}}value_{{snake $name}}.is_none(){{end}} => return Ok(None),
+{{- end}}
+{{- end}}
 {{- define "resolve"}}
 {{- $root := .Root}}
 {{- with .Key}}
@@ -732,7 +742,7 @@ impl {{pascal .Name}}Config {
 {{- if .Spare}}
 {{- else if .Required}}
         let value_{{snake .Name}} = gather(&mut refused, || {
-            file.{{field .Name}}.clone().ok_or_else(|| ConfigError::MissingRequired({{quote (printf "%s: set it with %s" .Name (sources .))}}.to_string()))
+            file.{{field .Name}}.clone().map(Some).ok_or_else(|| ConfigError::MissingRequired({{quote (printf "%s: set it with %s" .Name (sources .))}}.to_string()))
         });
 {{- else}}
         let value_{{snake .Name}} = Some(file.{{field .Name}}.clone().unwrap_or_default());
@@ -760,7 +770,7 @@ impl {{pascal .Name}}Config {
             }
 {{- end}}
 
-            Ok(())
+            Ok(Some(()))
         });
 {{- else}}
             let raw{{if $entries}} = {{template "entries" .}}{{else}}: Option<String> = {{template "text" .}}{{end}}
@@ -780,7 +790,11 @@ impl {{pascal .Name}}Config {
 {{- if emptied .}}
             let raw = raw.unwrap_or_default();
 {{- else if .Spare}}
-            let raw = raw.unwrap_or_else(|| {{fallback .}});
+            let raw = match raw {
+                Some(v) => v,
+{{- template "unknown" .}}
+                None => {{fallback .}},
+            };
 {{- else}}
             let raw = match raw {
 {{- if .Secret}}
@@ -792,6 +806,7 @@ impl {{pascal .Name}}Config {
 {{- if .Required}}
                 None => return Err(ConfigError::MissingRequired({{quote (printf "%s: set it with %s" .Name (sources .))}}.to_string())),
 {{- else}}
+{{- template "unknown" .}}
 {{- with .RequiredWhen}}
                 None if {{holds $root.Binary .}} => return Err(ConfigError::MissingRequired({{quote (printf "%s when %s is %s: set it with %s" $.Key.Name .Key .Equals (sources $.Key))}}.to_string())),
 {{- end}}
@@ -803,15 +818,19 @@ impl {{pascal .Name}}Config {
             };
 {{- end}}
 
-            {{if .ConfigFile}}Ok((raw, named{{if .Hidden}}, place{{end}})){{else}}{{template "parsed" .}}{{end}}
+            {{if .ConfigFile}}Ok(Some((raw, named{{if .Hidden}}, place{{end}}))){{else}}{{template "parsed" .}}{{end}}
         });
 {{- if .ConfigFile}}
 
-        let (true, Some((path, named{{if .Hidden}}, place{{end}}))) = (refused.is_empty(), value_{{snake .Name}}) else {
+        let Some((path, named{{if .Hidden}}, place{{end}})) = value_{{snake .Name}} else {
             return Err(together(refused));
         };
 
-        {{if $.ReadsFile}}let file = {{end}}{{pascal $root.Binary.Name}}File::read(&path, named{{if .Hidden}}, &place{{end}})?;
+        let Some({{if $.ReadsFile}}file{{else}}_{{end}}) = gather(&mut refused, || {
+            {{pascal $root.Binary.Name}}File::read(&path, named{{if .Hidden}}, &place{{end}}).map(Some)
+        }) else {
+            return Err(together(refused));
+        };
 {{- if not .Spare}}
         let value_{{snake .Name}} = Some(path);
 {{- end}}

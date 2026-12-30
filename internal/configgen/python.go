@@ -26,7 +26,10 @@ func emitPython(b Binary) (File, error) {
 		return File{}, err
 	}
 
-	return render(pyTmpl, "zz_generated_config.py", viewOf(b, "#"))
+	view := viewOf(b, "#")
+	view["Places"] = b.namesPlaces() || b.holds(Key.IsParsed)
+
+	return render(pyTmpl, "zz_generated_config.py", view)
 }
 
 func pyDefault(k Key) string {
@@ -148,10 +151,16 @@ class UnknownFlagError(ConfigError):
 {{- if .Binary.Config}}
 
 
+class _UnknownDefault(Exception):
+    """Raised when a default names a refused value."""
+
+
 @contextmanager
 def _gather(refused: list[ConfigError]) -> Iterator[None]:
     try:
         yield
+    except _UnknownDefault:
+        pass
     except ConfigError as error:
         refused.append(error)
 
@@ -492,7 +501,7 @@ class {{pascal .Name}}Config:
 
         values: dict[str, object] = {
 {{- range .Config}}
-            {{quote .Name}}: "",
+            {{quote .Name}}: None,
 {{- end}}
         }
 {{- if .Config}}
@@ -553,9 +562,6 @@ class {{pascal .Name}}Config:
             place = "from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) if named else {{quote .Default}}
 {{- end}}
 {{- end}}
-{{- if and .Secret .References}}
-            given = raw is not None
-{{- end}}
             if raw is None:
 {{- template "missing" .}}
 {{- if not .Required}}
@@ -566,36 +572,28 @@ class {{pascal .Name}}Config:
                 raise ConfigError("resolving {{.Name}}: the secret is empty")
 {{- end}}
 {{- if .Secret}}
-            if {{if .References}}(given or not refused) and {{end}}0 < len(raw) < {{.Shortest}}:
+            if 0 < len(raw) < {{.Shortest}}:
                 raise ConfigError("resolving {{.Name}}: {{.TooShort}}")
 {{- end}}
 {{- if eq .Type "enum"}}
             values[{{quote .Name}}] = _parse_choice("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, raw, ({{range .Values}}{{quote .}}, {{end}}))
-{{- else if and .Hidden (ne .Type "string")}}
+{{- else if .IsParsed}}
             try:
                 values[{{quote .Name}}] = {{if eq .Type "duration"}}_parse_duration_ms{{else if eq .Type "bool"}}_parse_bool{{else}}int{{end}}(raw)
             except (ConfigError, ValueError):
-                raise ConfigError("parsing {{.Name}} hidden as {{.Type}}") from None
-{{- else if eq (pytype .Type) "int"}}
-{{- if eq (printf "%s" .Type) "duration"}}
-            values[{{quote .Name}}] = _parse_duration_ms(raw)
-{{- else}}
-            try:
-                values[{{quote .Name}}] = int(raw)
-            except ValueError:
-                raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from None
-{{- end}}
-{{- else if eq (pytype .Type) "bool"}}
-            values[{{quote .Name}}] = _parse_bool(raw)
+                raise ConfigError("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) + ": parsing {{if .Hidden}}{{.Name}} hidden as {{.Type}}"{{else if eq .Type "int"}}{{.Name}} " + _shown(raw) + " as int"{{else}}{{.Type}} " + _shown(raw){{end}}) from None
 {{- else}}
             values[{{quote .Name}}] = raw
 {{- end}}
 {{- if .ConfigFile}}
 
-        if refused:
+        if values[{{quote .Name}}] is None:
             raise _together(refused)
 
-        {{if $.InFile}}file = {{end}}_read_file(raw, named{{if .Hidden}}, place{{end}})
+        try:
+            {{if $.InFile}}file = {{end}}_read_file(raw, named{{if .Hidden}}, place{{end}})
+        except ConfigError as error:
+            raise _together([*refused, error]) from None
 {{- end}}
 {{end}}{{end}}
 {{- if .Config}}
@@ -626,8 +624,14 @@ class {{pascal .Name}}Config:
 {{- define "missing"}}
 {{- if .Required}}
                 raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}})
-{{- else if .RequiredWhen}}
+{{- else}}
+{{- if .Needs}}
+                if None in ({{range .Needs}}values[{{quote .}}], {{end}}):
+                    raise _UnknownDefault
+{{- end}}
+{{- if .RequiredWhen}}
                 if {{holds .}}:
                     raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}})
+{{- end}}
 {{- end}}
 {{- end}}`))
