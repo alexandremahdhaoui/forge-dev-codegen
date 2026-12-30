@@ -25,6 +25,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+const AddressesOfGit = "addresses"
+
 type rustType struct {
 	Spelled  string
 	Declares string
@@ -210,7 +212,7 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 	}
 
 	if slices.Contains(helpers, "run_git") {
-		files = append(files, File{Layer: "util", Alias: "addresses"})
+		files = append(files, File{Layer: "util", Alias: AddressesOfGit})
 	}
 
 	for i := range files {

@@ -348,7 +348,7 @@ func (w *writer) addRoot(p plan, cells cells) error {
 
 	helpers := []mountedDirectory{}
 
-	names, err := modulesOf(w.srcDir, utilDirectory)
+	names, err := modulesOf(w.srcDir, utilDirectory, generatedPrefix+"_"+portkinds.AddressesOfGit)
 	if err != nil {
 		return err
 	}
@@ -439,7 +439,7 @@ func (w *writer) addRoot(p plan, cells cells) error {
 	return err
 }
 
-func modulesOf(srcDir, directory string) ([]string, error) {
+func modulesOf(srcDir, directory string, generated ...string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(srcDir, directory))
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -453,7 +453,7 @@ func modulesOf(srcDir, directory string) ([]string, error) {
 
 	for _, entry := range entries {
 		module, isRust := strings.CutSuffix(entry.Name(), ".rs")
-		if !isRust || module == "mod" {
+		if !isRust || module == "mod" || slices.Contains(generated, module) {
 			continue
 		}
 
