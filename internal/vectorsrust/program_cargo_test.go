@@ -84,7 +84,7 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":     {"src/driver/rest/mod.rs", "authenticate(state, &parts.headers).map(Self)", "authenticate(state, &parts.headers).map(Self).map_err(|rejection| Rejection { status: StatusCode::BAD_REQUEST, ..rejection })"},
 		"a_call_with_an_unknown_ticket_is_refused":                     {"src/driver/rest/mod.rs", "if !answer.is_standard {", "if answer.is_standard {"},
 		"a_call_without_a_ticket_is_refused":                           {"src/driver/rest/mod.rs", `standard_error(StatusCode::UNAUTHORIZED, "Unauthorized")`, `own_error(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized", String::new())`},
-		"a_page_holds_each_greeting":                                   {"src/driver/rest/mod.rs", `query_text(&query, "after")`, `query_text(&query, "before")`},
+		"a_page_holds_each_greeting":                                   {"src/driver/rest/mod.rs", `found.text_in(&query, "after"`, `found.text_in(&query, "before"`},
 		"a_ticket_gives_its_subject_to_the_controller":                 {"src/driver/rest/mod.rs", "Some(token)", `Some("other")`},
 		"a_greeting_with_the_smallest_input_reaches_the_controller":    {"tests/zz_generated_vectors.rs", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f4g"},
 		"grpc_every_scalar_comes_back":                                 {"src/driver/grpc/mod.rs", "flag: message.flag", "flag: !message.flag"},
