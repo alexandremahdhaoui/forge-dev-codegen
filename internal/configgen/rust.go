@@ -174,6 +174,14 @@ func rustDefault(k Key) string {
 	return "[" + strings.Join(parts, ", ") + "].concat()"
 }
 
+func rustLongEnough(k Key, text string) string {
+	if !k.Secret || len(k.References()) == 0 {
+		return text
+	}
+
+	return fmt.Sprintf("long_enough(%s, %d).map_err(|cause| ConfigError::Parse(format!(%s)))?", text, k.Shortest, Quote("resolving "+k.Name+": {cause}"))
+}
+
 func rustText(key string) string {
 	return "value_" + fieldName(key) + ".as_deref().unwrap_or_default()"
 }
@@ -221,7 +229,7 @@ var rsFuncs = template.FuncMap{
 	"type":    rustType,
 	"rawtype": rustRawType,
 	"enum":    rustStruct,
-	"default": rustDefault,
+	"default": func(k Key) string { return rustLongEnough(k, rustDefault(k)) },
 	"text":    rustText,
 	"holds":   rustChoiceHolds,
 	"field":   rustname.RustIdent,
@@ -235,7 +243,7 @@ var rsFuncs = template.FuncMap{
 
 		return repeats && !k.Required && k.RequiredWhen == nil && len(k.DefaultList)+len(k.DefaultMap) == 0
 	},
-	"fallback": rustFallback,
+	"fallback": func(k Key) string { return rustLongEnough(k, rustFallback(k)) },
 	"scope": func(root map[string]any, l Loader, k Key) map[string]any {
 		readsFile := slices.ContainsFunc(l.Fields(), func(k Key) bool { return k.InFile })
 

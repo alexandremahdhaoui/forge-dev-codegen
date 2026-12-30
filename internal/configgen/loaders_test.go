@@ -370,6 +370,7 @@ user:
 `) + "      required:\n        - other\n"
 
 	commands := otherLoaders(t, spec, plainMains)
+	commands[configgen.LangRust] = []string{buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
 
 	mistakesRun{lines: []string{missing, "resolving token: " + short}}.check(t, commands)
 	mistakesRun{args: []string{"--other=1"}, lines: []string{"resolving token: " + short}}.check(t, commands)
