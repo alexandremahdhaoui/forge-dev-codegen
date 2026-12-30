@@ -104,7 +104,7 @@ func Cases() []Case {
 			list + "Perform this change? [y/N] ",
 			"cannot fetch\n\\u{1b}[31mthe disk\ncannot push\nCanceled, the question got no answer. Use --force to apply the changes without a question\n",
 		},
-		{"a run without a change that fails after",[]string{"write", "only a failure", "old", "new"}, 1, "Nothing to do\n", "cannot fetch\n\\u{1b}[31mthe disk\ncannot push\n"},
+		{"a run without a change that fails after", []string{"write", "only a failure", "old", "new"}, 1, "Nothing to do\n", "cannot fetch\n\\u{1b}[31mthe disk\ncannot push\n"},
 		{"a preview of a run that fails after", []string{"preview", "failure", "old", "new"}, 1, list, "cannot fetch\n\\u{1b}[31mthe disk\ncannot push\n"},
 		{"a run that saves only its record", []string{"write", "only the record", "old", "new"}, 0, "Nothing to do\n", "Kept: record\n"},
 		{"a preview saves no record", []string{"preview", "only the record", "old", "new"}, 0, "Nothing to do\n", ""},
