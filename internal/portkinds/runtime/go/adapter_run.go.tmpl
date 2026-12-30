@@ -189,8 +189,19 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 	checked := &checkedRun{run: r{{ if .Journal }}, plan: empty{{ end }}}
 {{ if .ReplacesEditedFiles }}
 	for _, change := range changes {
-		if held, isThere := change.(runtypes.Force); isThere {
+		switch held := change.(type) {
+		case runtypes.Force:
 			checked.plan.isForced = &held.IsForced
+		case runtypes.LeaveFilesOf:
+			if err := checked.plan.leaveFilesOf(held.Owner, held.Hint); err != nil {
+				return nil, refused(err)
+			}
+{{- range .Planned }}{{ if eq . "RemoveOtherManagedFiles" }}
+		case runtypes.RemoveOtherManagedFilesChange:
+			if err := checked.plan.addReadOwners(held.Request.Owners); err != nil {
+				return nil, refused(err)
+			}
+{{- end }}{{ end }}
 		}
 	}
 {{ end }}
@@ -203,7 +214,7 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		case runtypes.FailAfter:
 			checked.failures = append(checked.failures, held.Text)
 {{- if .ReplacesEditedFiles }}
-		case runtypes.Force:
+		case runtypes.Force, runtypes.LeaveFilesOf:
 {{- end }}
 {{- range .Planned }}
 		case runtypes.{{ . }}Change:
@@ -222,6 +233,11 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 {{ if .Journal }}
 	if err := checked.plan.finish(); err != nil {
 		return nil, refused(err)
+	}
+
+	for _, directory := range slices.Sorted(maps.Keys(checked.plan.replacedDirectories)) {
+		line := runtypes.Announcement{Text: directory + " leads to another directory now, so each installed file below it counts as edited by the user"}
+		checked.announcements = append(checked.announcements, line.Shown())
 	}
 
 	for _, file := range slices.Sorted(maps.Keys(checked.plan.left)) {

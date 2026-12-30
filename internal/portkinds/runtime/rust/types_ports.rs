@@ -41,6 +41,13 @@ impl {{ .Command.Name }}Changes {
     pub fn force(&mut self, is_forced: bool) {
         self.changes.push(Change::Force(is_forced));
     }
+
+    pub fn leave_files_of(&mut self, owner: impl Into<String>, hint: impl Into<String>) {
+        self.changes.push(Change::LeaveFilesOf {
+            owner: owner.into(),
+            hint: hint.into(),
+        });
+    }
 {{- end }}
 {{- range .Command.Changes }}
 

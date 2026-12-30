@@ -364,8 +364,8 @@ A port kind is an adapter that the generator writes completely.
 | `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
-| `removeManagedFile` | `directory` | removes one file that the program wrote |
-| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of the owners in the list `UnchangedOwners` |
+| `removeManagedFile` | `directory` | removes one file that the program wrote for the `Owner` in the request |
+| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of each owner in a call of `LeaveFilesOf` |
 | `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
 | `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
@@ -489,30 +489,34 @@ entry when the directory contains no file.
 `editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`, in
 the same way as git. The key `program` is a shell such as `sh`, because these
 variables can contain arguments, for example `code --wait`. The editor needs the
-terminal of the user, so give the command no key `mcp`.
+terminal of the user, so give the command no key `mcp`. The user can also open a managed
+file with `editFile`, and the next run then treats this file as edited by the user.
 
 A managed file is a file that the program wrote with `writeManagedFile`. The file
 `written.json` in the state directory lists each managed file with its checksum and
 its `Owner`. The owner is a name that the controller chooses, for example the
 repository from which the file comes. `removeOtherManagedFiles` gets the known
-owners in `Owners`. The command stops when an installed file has another owner, and
-the error lists the files of this owner.
+owners in `Owners`. The command stops when an installed file has an owner that nobody
+named, and the error lists the files of this owner.
 
-`removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
-stay as they are. Use this list for a command that works on one repository only. The
-command stops when another change of the same run would change a file of these owners.
-The error ends with the sentence in `UnchangedOwnersHint`, for example
-`Run notes sync without --only to move the file`. The hint is required beside
-`UnchangedOwners`.
+Call `changes.LeaveFilesOf(owner, hint)` for each owner whose files must stay as they
+are, for example in a command that works on one repository only. The command stops when
+another change of the same run would change a file of this owner. The error ends with the
+hint, for example `Run notes sync without --only to move the file`. An empty hint is
+refused. An owner in this call and in `Owners` is refused too.
 
 The command also stops when somebody edited a managed file, and the error names the
-command that moves the file away.
+command that moves the file away. When the user replaced an installed directory by a
+symlink to another directory, the next command says so once and treats each installed
+file below it as edited. An installed file on a disk that is not mounted counts as a
+missing file, so the program can forget its owner.
 
 Call `changes.Force(input.Force)` in a command with the parameter `force`. `--force`
 then decides two things. The command overwrites an edited file, and the list shows
-`change edited managed FILE` with each changed line. The command leaves a file of an
-unchanged owner as it is, performs every other change and ends with the exit code 1.
-The list then shows `error: FILE stays as it is, because it belongs to OWNER. HINT`.
+`change edited managed FILE` with each changed line. The command leaves a file as it is
+when the file belongs to an owner of `LeaveFilesOf` or to an owner that nobody named. The
+command then performs every other change and ends with the exit code 1. The list shows
+`error: FILE stays as it is, because it belongs to OWNER. HINT`.
 `gitClone` and `gitMoveBranch` stop also with `--force`, because a repository without
 one of its files looks like an edit of the user.
 

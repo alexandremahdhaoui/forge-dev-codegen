@@ -33,6 +33,10 @@ pub enum Change {
     FailAfter(String),
 {{- if .ReplacesEditedFiles }}
     Force(bool),
+    LeaveFilesOf {
+        owner: String,
+        hint: String,
+    },
 {{- end }}
 {{- range .Changes }}
     {{ . }}({{ . }}Change),

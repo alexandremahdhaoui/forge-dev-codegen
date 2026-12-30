@@ -233,8 +233,8 @@ refuses two ports of one command whose lines start with the same words.
 | `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
-| `removeManagedFile` | `restore` | removes one file that the tool wrote |
-| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops without `--force` when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
+| `removeManagedFile` | `restore` | removes one file that the tool wrote for the `owner` in the request |
+| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. The files of an owner stay as they are after a call of `leave_files_of`. The command stops without `--force` when a file belongs to an owner that nobody named |
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
 | `gitReadBranch` | none | answers the name of the checked out branch, for example `main` |
@@ -258,7 +258,8 @@ to another process group, for example with `setsid`, keeps running.
 in the same way as git. The key `program` is a shell such as `sh`, because these
 variables can contain arguments, for example `code --wait`. The editor needs the
 terminal of the user. An agent has no terminal, so the generator refuses
-`enabled: true` below the key `mcp` of such a command.
+`enabled: true` below the key `mcp` of such a command. The user can also open a managed
+file with `editFile`, and the next run then treats this file as edited by the user.
 
 A kind has code for a language when its directory in `internal/portkinds`
 holds a directory with the name of the language, `rust` or `go`.
@@ -374,24 +375,47 @@ also names `--force`.
 
 `--force` decides two things. The command overwrites or removes an edited file, and
 the list of changes shows `change edited managed FILE` or `remove edited managed FILE`
-with each changed line. The command leaves a file of an unchanged owner as it is,
+with each changed line. The command leaves a file that the run may not touch as it is,
 performs every other change and ends with the exit code 1.
 
 The tool never replaces a file that it did not write, also with `--force`.
 
-The request of `removeOtherManagedFiles` holds `unchanged_owners`, the owners whose
-files must stay, and `unchanged_owners_hint`, a sentence that tells the user how to
-change such a file. The command stops before every change when another change of the
-same run would change one of these files. With `--force` the file keeps its content,
-its mode and its owner in the record, and the list shows this line:
+A run may not touch the files of some owners, for example of a repository that nobody
+could read. A controller calls `changes.leave_files_of(owner, hint)` in Rust or
+`changes.LeaveFilesOf(owner, hint)` in Go for each of these owners. The hint is a
+sentence that tells the user how to change such a file. The command stops before every
+change when another change of the same run would change one of these files or its owner.
+With `--force` the file keeps its content, its mode and its owner in the record, and the
+list shows this line:
 
 ```text
 error: FILE stays as it is, because it belongs to OWNER. HINT
 ```
 
 `gitClone` and `gitMoveBranch` stop also with `--force`, because a repository without
-one of its files looks like an edit of the user. A file can get another owner when its
-content does not change.
+one of its files looks like an edit of the user.
+
+The same rule protects an installed file whose present owner nobody named. A run names
+an owner in the list `owners` of `removeOtherManagedFiles`, or in the key `owner` of
+`writeManagedFile` and `removeManagedFile` for this one file. `writeFile`, `gitClone`
+and `gitMoveBranch` name no owner. The command stops and names the files that the user
+can delete. For a file of `gitMoveBranch` the error tells the user to add the owner again
+or to remove the file from the repository with a commit. When the branch at the address
+still changes this file, the next merge has a conflict, and the user solves it with git.
+With `--force` the file stays, and the line of the list names the unknown owner. An owner
+in `leave_files_of` and in `owners` is a mistake of the program, and the command always
+stops. An owner without a name is refused too.
+
+The list of the installed files contains each file once, with the real path of its
+directory. A file that a run reaches through a symlink to the directory, or through a
+directory above, is the same file. The command refuses a list that names one file twice.
+
+A user can replace an installed directory by a symlink to another directory. The next run
+says once that the directory leads to another directory, and treats each installed file
+below it as edited by the user. An installed file below a symlink inside this directory
+stops the command. With `--force` only this file stays, and the line names its owner.
+An installed file on a disk that is not mounted counts as a missing file, so the tool can
+forget its owner and later treats the file as a file that somebody else wrote.
 
 A new file from git follows the umask of the user, and an existing file
 keeps its permission bits. A stopped run can leave a file with a hidden

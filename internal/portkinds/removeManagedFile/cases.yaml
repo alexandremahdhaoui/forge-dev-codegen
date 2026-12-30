@@ -22,6 +22,7 @@
           printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 %s","owner":"first list"}]}' "$PWD/directory" "$(sha256sum directory/file | cut -d ' ' -f 1)" > state/written.json
       takes:
         path: file
+        owner: first list
       shows:
         - "remove managed SANDBOX/directory/file: hello becomes nothing"
       then:
@@ -31,6 +32,7 @@
           prints: "0"
     - takes:
         path: file
+        owner: first list
       shows: []
 - name: an edited file is removed only after the user forces it
   calls:
@@ -42,6 +44,7 @@
           printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other","owner":"first list"}]}' "$PWD/directory" > state/written.json
       takes:
         path: file
+        owner: first list
       force: false
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup and start the command again, or remove your file with --force
       then:
@@ -49,6 +52,7 @@
           prints: edited
     - takes:
         path: file
+        owner: first list
       force: true
       shows:
         - "remove edited managed SANDBOX/directory/file: edited becomes nothing"
@@ -62,6 +66,7 @@
         - "printf mine > directory/file"
       takes:
         path: file
+        owner: first list
       refuses: sample-tool did not write SANDBOX/directory/file
       then:
         - run: "cat directory/file"

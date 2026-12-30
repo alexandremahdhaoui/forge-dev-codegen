@@ -285,7 +285,8 @@ func (g git) versions(ctx context.Context, files []*fileInGit) ([]*trackedVersio
 }
 
 func (p *plan) replace(target place, known, wanted *trackedVersion) error {
-	if err := p.refuseASecondChange(target.String()); err != nil {
+	changed, err := p.fileToChange(requestedChange{place: target, isPartOfRepository: true})
+	if changed == nil || err != nil {
 		return err
 	}
 
@@ -309,7 +310,7 @@ func (p *plan) replace(target place, known, wanted *trackedVersion) error {
 	}
 
 	shown := len(p.shown)
-	p.changeFile(" tracked", target, current, file)
+	p.changeFile(" tracked", *changed, current, file)
 
 	for i := range p.shown[shown:] {
 		p.shown[shown+i].FromHistory = true

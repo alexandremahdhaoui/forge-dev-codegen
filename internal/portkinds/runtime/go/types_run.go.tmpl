@@ -109,6 +109,10 @@ func (FailAfter) isAChange() {}
 type Force struct{ IsForced bool }
 
 func (Force) isAChange() {}
+
+type LeaveFilesOf struct{ Owner, Hint string }
+
+func (LeaveFilesOf) isAChange() {}
 {{ end }}
 type ShownChange struct {
 	Action string

@@ -208,17 +208,27 @@
         - |
           printf '{"version":1,"files":[' > state/written.json
       takes: *new
-      refuses: SANDBOX/state/written.json is damaged. Compare each file that the list names with your copy, then delete the list
+      refuses: SANDBOX/state/written.json is damaged. Correct the text and keep the list, because only the list says to whom each installed file belongs
     - given:
         - |
           printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other"}]}' "$PWD/directory" > state/written.json
       takes: *new
-      refuses: SANDBOX/state/written.json is damaged. Compare each file that the list names with your copy, then delete the list
+      refuses: SANDBOX/state/written.json is damaged. Correct the text and keep the list
     - given:
         - |
           printf '{"version":1,"files":[{"place":{"root":"%s","name":"../file"},"checksum":"0644 other","owner":"first list"}]}' "$PWD/directory" > state/written.json
       takes: *new
       refuses: "\"../file\" does not name a file below SANDBOX/directory"
+    - given:
+        - |
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"directory/file"},"checksum":"0644 other","owner":"first list"},{"place":{"root":"%s","name":"file"},"checksum":"0644 other","owner":"second list"}]}' "$PWD" "$PWD/directory" > state/written.json
+      takes: *new
+      refuses: "keep the list, because only the list says to whom each installed file belongs: the list names SANDBOX/directory/file twice, for first list and for second list. Delete one of the two entries"
+    - given:
+        - |
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other","owner":""}]}' "$PWD/directory" > state/written.json
+      takes: *new
+      refuses: "because only the list says to whom each installed file belongs: the name of an owner is empty"
       then:
         - run: "ls -A directory"
           prints: ""

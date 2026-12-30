@@ -30,6 +30,10 @@ func (c *{{ .Command.Name }}Changes) FailAfter(text string) {
 func (c *{{ .Command.Name }}Changes) Force(isForced bool) {
 	c.changes = append(c.changes, Force{IsForced: isForced})
 }
+
+func (c *{{ .Command.Name }}Changes) LeaveFilesOf(owner, hint string) {
+	c.changes = append(c.changes, LeaveFilesOf{Owner: owner, Hint: hint})
+}
 {{ end }}
 {{- $command := .Command.Name }}
 {{- range .Command.Changes }}
