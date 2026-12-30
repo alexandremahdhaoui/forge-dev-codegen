@@ -22,8 +22,10 @@ import (
 
 func WordsOfErrors(more template.FuncMap) template.FuncMap {
 	words := template.FuncMap{
-		"mostListedMistakes": func() int { return controllers.MostListedMistakes },
-		"standardErrors":     controllers.StandardErrors,
+		"longestListOfMistakes": func() int { return controllers.LongestListOfMistakes },
+		"longestNameInAMistake": func() int { return controllers.LongestNameInAMistake },
+		"mostListedMistakes":    func() int { return controllers.MostListedMistakes },
+		"standardErrors":        controllers.StandardErrors,
 	}
 
 	for name, word := range map[string]string{
@@ -51,6 +53,7 @@ func WordsOfErrors(more template.FuncMap) template.FuncMap {
 		"mustBeJSON":      MustBeJSON,
 		"mustBeReadable":  MustBeReadable,
 		"mustFit":         MustFit,
+		"placeIsTooLong":  PlaceIsTooLong,
 	} {
 		words[name] = func() string { return word }
 	}

@@ -37,6 +37,7 @@ const (
 	longestStop        = 5 * time.Second
 	toleranceOfTheStop = 5 * time.Second
 	longestSlowRequest = 5 * time.Second
+	mostMegabytes      = 300
 )
 
 type Server struct {
@@ -111,6 +112,10 @@ func (s Server) Check(t *testing.T) {
 	finish := s.Hold(t, "127.0.0.1:"+strings.TrimSpace(strings.TrimPrefix(line, "LISTENING ")))
 
 	time.Sleep(pauseOfThePerson)
+
+	if used := Megabytes(t, running.Process.Pid, HighestMemory); used > mostMegabytes {
+		t.Errorf("the server used %d megabytes", used)
+	}
 
 	signalled := time.Now()
 	if err := running.Process.Signal(syscall.SIGTERM); err != nil {

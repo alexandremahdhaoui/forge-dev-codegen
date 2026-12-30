@@ -125,7 +125,7 @@ func TestTheGoCodeNamesTheNumberTheMapAndTheParameterThatBreakARule(t *testing.T
 		{map[string]any{"page": -1}, []string{`query parameter "page"`}},
 		{map[string]any{"visitor": "x"}, []string{`query parameter "visitor"`}},
 		{map[string]any{"friends": []any{nil, "x"}}, []string{`body property "friends[]"`}},
-		{map[string]any{"badges": map[string]any{"a": "x"}}, []string{`body property "badges.*"`}},
+		{map[string]any{"badges": map[string]any{"a": []any{"x"}}}, []string{`body property "badges.*[]"`}},
 	} {
 		if broken := brokenBy(t, spec, tc.input); !slices.Equal(broken, tc.want) {
 			t.Errorf("%v breaks %v, want %v", tc.input, broken, tc.want)

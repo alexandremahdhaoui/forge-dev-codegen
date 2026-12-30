@@ -191,7 +191,8 @@ can show all of them at once:
 
 `pointer` is the place of a value in the body, in the form of a JSON Pointer. `#`
 is the whole body. `parameter` is the name of a parameter in the path or in the
-query. The list holds at most 100 values, and `detail` always counts all of them.
+query. The list holds at most 100 values and 16384 bytes, and `detail` always counts
+all wrong values. A name in a place that has more than 64 letters ends with `...`.
 
 The third kind is a standard error. The answer has only the standard name and the
 status, because the reason is nothing that a client can change:

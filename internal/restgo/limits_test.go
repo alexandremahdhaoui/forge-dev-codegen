@@ -411,22 +411,68 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	}
 }
 
-func (p *program) megabytes(t *testing.T) int {
+func compareTheCostOfAWrongRequest(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	status := string(must(os.ReadFile(fmt.Sprintf("/proc/%d/status", p.process.Pid))))
-	_, resident, _ := strings.Cut(status, "VmRSS:")
-	number, _, _ := strings.Cut(strings.TrimSpace(resident), " ")
+	const (
+		longestErrorAnswer = 20_000
+		longestLog         = 1_000
+		mostMegabytes      = 300
+		day                = `"2026-12-25"`
+	)
 
-	return must(strconv.Atoi(number)) / 1024
+	badges := func(name string, days ...string) string {
+		return `"` + name + `":[` + strings.Join(days, ",") + `]`
+	}
+
+	manyNames := make([]string, 0, 90)
+	for i := range 90 {
+		manyNames = append(manyNames, badges(strings.Repeat("a", 20_000)+strconv.Itoa(i), `"x"`))
+	}
+
+	for name, sent := range map[string]string{
+		"wrong texts below a long name":          badges(strings.Repeat("a", 1_900_000), slices.Repeat([]string{`"x"`}, 100)...),
+		"wrong texts below a long name in signs": badges(strings.Repeat("é", 950_000), slices.Repeat([]string{`"x"`}, 100)...),
+		"many right texts below a long name":     badges(strings.Repeat("a", 1_000_000), append(slices.Repeat([]string{day}, 70_000), `"x"`)...),
+		"many wrong texts below a long name":     badges(strings.Repeat("a", 1_000_000), slices.Repeat([]string{`"x"`}, 250_000)...),
+		"many long names":                        strings.Join(manyNames, ","),
+	} {
+		answers := map[*program]string{}
+
+		for _, p := range []*program{inGo, inRust} {
+			p.start(t)
+
+			answers[p] = send(t, p.players, request("PUT", player, `{"alias":"Linus","homes":[],"badges":{`+sent+`}}`))
+
+			used, log := p.megabytes(t, programtest.HighestMemory), len(must(os.ReadFile(p.stderr)))
+			if !strings.HasPrefix(answers[p], "400 ") || len(answers[p]) > 2*longestErrorAnswer || used > mostMegabytes || log > longestLog {
+				t.Errorf("%s answers %s with %d letters, %d megabytes and %d bytes in the log: %s", p.language, name, len(answers[p]), used, log, shorten(answers[p]))
+			}
+
+			t.Logf("%s answers %s with %d letters and %d megabytes", p.language, name, len(answers[p]), used)
+		}
+
+		if answers[inGo] != answers[inRust] {
+			t.Errorf("%s\nGo   %s\nRust %s", name, shorten(answers[inGo]), shorten(answers[inRust]))
+		}
+	}
+}
+
+func (p *program) megabytes(t *testing.T, kind string) int {
+	t.Helper()
+
+	return programtest.Megabytes(t, p.process.Pid, kind)
 }
 
 func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (before, most, after int) {
 	t.Helper()
 
-	const clients = 300
+	const (
+		clients = 300
+		now     = "VmRSS:"
+	)
 
-	before = p.megabytes(t)
+	before = p.megabytes(t, now)
 	answered, release := make(chan string, clients), make(chan struct{})
 
 	var running sync.WaitGroup
@@ -450,13 +496,13 @@ func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (be
 			t.Errorf("%s answers an unfinished text with %q, want %q", p.language, line, answer)
 		}
 
-		most = max(most, p.megabytes(t))
+		most = max(most, p.megabytes(t, now))
 	}
 
 	close(release)
 	running.Wait()
 
-	return before, most, p.megabytes(t)
+	return before, most, p.megabytes(t, now)
 }
 
 type unreadText struct {

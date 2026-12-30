@@ -406,7 +406,7 @@ func (d *Driver) answer(o operation, w *recordedAnswer, r *http.Request, asked [
 
 		inPath[name] = percentDecoded(asked[i])
 		if !utf8.ValidString(inPath[name]) {
-			found.add(place{parameter: name}, {{ quote mustBeUTF8 }})
+			found.add(&place{parameter: name}, {{ quote mustBeUTF8 }})
 		}
 	}
 
@@ -513,7 +513,7 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 
 	switch {
 	case unread != nil:
-		found.add(place{}, {{ quote mustBeReadable }})
+		found.add(&place{}, {{ quote mustBeReadable }})
 	case o.body != "":
 		given.body, _ = checkBody(raw, o.body, found).(map[string]any)
 	}
@@ -526,7 +526,7 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 }
 
 func (p parameter) read(text string, isPresent bool, found *mistakes) any {
-	at := place{parameter: p.name}
+	at := &place{parameter: p.name}
 
 	switch {
 	case !isPresent && p.isRequired:

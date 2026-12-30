@@ -34,6 +34,8 @@ const (
 	MustBeJSON      = "must be valid JSON"
 	MustBeReadable  = "must arrive completely"
 	MustFit         = "must fit its schema"
+
+	PlaceIsTooLong = "A value has a wrong form, and its place is too long to show."
 )
 
 type RuleOfAText struct {

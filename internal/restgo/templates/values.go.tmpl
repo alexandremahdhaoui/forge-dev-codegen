@@ -19,49 +19,68 @@ import (
 )
 
 const (
-	deepestValue       = 127
-	mostListedMistakes = {{ mostListedMistakes }}
+	deepestValue          = 127
+	longestListOfMistakes = {{ longestListOfMistakes }}
+	longestName           = {{ longestNameInAMistake }}
+	mostListedMistakes    = {{ mostListedMistakes }}
 
 	mustBePresent = {{ quote mustBePresent }}
 )
 
 type place struct {
 	parameter string
-	inBody    string
+	outside   *place
+	name      string
 }
 
-func (p place) in(name string) place {
-	return place{inBody: p.inBody + "/" + asPartOfAPointer(name)}
-}
+func (p *place) in(name string) *place { return &place{outside: p, name: name} }
 
-func (p place) String() string {
-	switch {
-	case p.parameter != "":
-		return "value " + p.parameter
-	case p.inBody == "":
-		return "body"
-	default:
-		return "value " + p.inBody[1:]
+func (p *place) pointer() string {
+	if p.parameter != "" {
+		return "/" + p.parameter
 	}
+
+	var pointer strings.Builder
+
+	p.writeTo(&pointer)
+
+	return pointer.String()
 }
 
-func asPartOfAPointer(name string) string {
-	var part strings.Builder
+func (p *place) writeTo(pointer *strings.Builder) {
+	if p.outside == nil {
+		return
+	}
 
-	for _, letter := range []byte(name) {
+	p.outside.writeTo(pointer)
+	pointer.WriteByte('/')
+
+	for _, letter := range []byte(shortened(p.name)) {
 		switch {
 		case letter == '~':
-			part.WriteString("~0")
+			pointer.WriteString("~0")
 		case letter == '/':
-			part.WriteString("~1")
+			pointer.WriteString("~1")
 		case letter >= 'a' && letter <= 'z', letter >= 'A' && letter <= 'Z', letter >= '0' && letter <= '9', strings.IndexByte("-._!$&'()*+,;=:@?", letter) >= 0:
-			part.WriteByte(letter)
+			pointer.WriteByte(letter)
 		default:
-			_, _ = fmt.Fprintf(&part, "%%%02X", letter)
+			_, _ = fmt.Fprintf(pointer, "%%%02X", letter)
 		}
 	}
+}
 
-	return part.String()
+func shortened(name string) string {
+	letters := 0
+
+	for end := range name {
+		if letters == longestName {
+			return name[:end] + "..."
+		}
+
+		letters++
+	}
+
+	return name
 }
 
 type mistake struct {
@@ -73,26 +92,37 @@ type mistake struct {
 
 type mistakes struct {
 	count  int
+	length int
 	listed []mistake
 }
 
-func (m *mistakes) add(at place, must string) {
+func (m *mistakes) add(at *place, must string) {
+	isCut := len(m.listed) < m.count || len(m.listed) == mostListedMistakes
 	m.count++
 
-	if len(m.listed) == mostListedMistakes {
+	if isCut {
 		return
 	}
 
-	found := mistake{Type: {{ quote valueHasWrongForm }}, Detail: "The " + at.String() + " " + must + ".", Parameter: at.parameter}
+	pointer := at.pointer()
+
+	found := mistake{Type: {{ quote valueHasWrongForm }}, Detail: "The body " + must + ".", Parameter: at.parameter}
 	if must == mustBePresent {
 		found.Type = {{ quote valueIsMissing }}
 	}
 
-	if at.parameter == "" {
-		found.Pointer = new("#" + at.inBody)
+	if pointer != "" {
+		found.Detail = "The value " + pointer[1:] + " " + must + "."
 	}
 
-	m.listed = append(m.listed, found)
+	if at.parameter == "" {
+		found.Pointer = new("#" + pointer)
+	}
+
+	text, _ := jsonvalues.Text(found)
+	if m.length += len(text); m.length <= longestListOfMistakes {
+		m.listed = append(m.listed, found)
+	}
 }
 
 func (m *mistakes) asError() error {
@@ -115,6 +145,10 @@ func (m *mistakes) summary() string {
 }
 
 func (m *mistakes) Error() string {
+	if len(m.listed) == 0 {
+		return {{ quote placeIsTooLong }}
+	}
+
 	sentences := make([]string, 0, len(m.listed))
 	for _, found := range m.listed {
 		sentences = append(sentences, found.Detail)
@@ -196,7 +230,7 @@ func hasLetters(shortest, longest int) func(string) bool {
 	}
 }
 
-func (s shape) check(value any, at place, found *mistakes) {
+func (s shape) check(value any, at *place, found *mistakes) {
 	if value == nil && s.orNull {
 		return
 	}
@@ -256,7 +290,7 @@ func (s shape) check(value any, at place, found *mistakes) {
 	}
 }
 
-func (s shape) checkInside(held map[string]any, at place, found *mistakes) {
+func (s shape) checkInside(held map[string]any, at *place, found *mistakes) {
 	if s.kind == isMap {
 		for _, name := range slices.Sorted(maps.Keys(held)) {
 			s.item.check(held[name], at.in(name), found)
@@ -280,12 +314,12 @@ func (s shape) checkInside(held map[string]any, at place, found *mistakes) {
 func checkBody(raw []byte, body string, found *mistakes) any {
 	value, isJSON := valueOf(raw)
 	if !isJSON {
-		found.add(place{}, {{ quote mustBeJSON }})
+		found.add(&place{}, {{ quote mustBeJSON }})
 
 		return nil
 	}
 
-	shape{kind: isObject, body: body}.check(value, place{}, found)
+	shape{kind: isObject, body: body}.check(value, &place{}, found)
 
 	return value
 }

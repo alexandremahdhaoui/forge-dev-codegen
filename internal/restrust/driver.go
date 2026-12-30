@@ -565,14 +565,14 @@ impl Mistakes {
 {{- if or .ChecksPath .UsesQuery }}
 
     fn text(&mut self, name: &str, text: &str, shape: &Shape) {
-        shape.check(&text.into(), &PlaceOfAValue::Parameter(name.to_string()), self);
+        shape.check(&text.into(), &PlaceOfAValue::Parameter(name), self);
     }
 {{- end }}
 {{- if .UsesInteger }}
 
     fn integer(&mut self, name: &str, text: &str, shape: &Shape) -> i64 {
         let value: serde_json::Value = text.parse::<i64>().map_or_else(|_| text.into(), Into::into);
-        shape.check(&value, &PlaceOfAValue::Parameter(name.to_string()), self);
+        shape.check(&value, &PlaceOfAValue::Parameter(name), self);
 
         value.as_i64().unwrap_or_default()
     }
@@ -591,7 +591,7 @@ impl Mistakes {
             None => return None,
         };
 
-        self.add(&PlaceOfAValue::Parameter(name.to_string()), must);
+        self.add(&PlaceOfAValue::Parameter(name), must);
 
         None
     }
@@ -882,7 +882,7 @@ fn rejection_of_path(cause: &PathRejection, route: &str, path: &str) -> Rejectio
 
     for (part, text) in route.split('/').zip(path.split('/')) {
         if let (Some(name), Err(_)) = (part.strip_prefix('{'), String::from_utf8(decoded_bytes(text))) {
-            found.add(&PlaceOfAValue::Parameter(name.trim_end_matches('}').to_string()), "{{ mustBeUTF8 }}");
+            found.add(&PlaceOfAValue::Parameter(name.trim_end_matches('}')), "{{ mustBeUTF8 }}");
         }
     }
 

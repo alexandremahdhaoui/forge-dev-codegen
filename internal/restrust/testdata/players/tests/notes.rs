@@ -367,6 +367,18 @@ async fn a_rejection_whose_body_cannot_be_read_fails_by_name_and_never_answers_a
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_shortens_a_long_name_of_a_wrong_answer() {
+    let note = serde_json::json!({ "id": "1", "author": "bob", "links": { "a".repeat(60_000): 1 }, "text": "hey", "pages": 1, "tone": "calm" }).to_string();
+    let answer = format!("HTTP/1.1 201 Created\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{note}", note.len());
+    let (url, _) = server_with(vec![Box::leak(answer.into_boxed_str())]);
+
+    let error = client(&url, "ticket").write_note(write("1")).unwrap_err();
+    let wanted = format!("reading the answer: The value links/{}... must be a text.", "a".repeat(64));
+
+    assert!(matches!(&error, NotesClientError::Runtime { message, .. } if *message == wanted), "{error:?}");
+}
+
 const BUSY: &str = "HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 4\r\n\r\nbusy";
 const TOO_MANY: &str = "HTTP/1.1 429 Too Many Requests\r\nconnection: close\r\ncontent-length: 4\r\n\r\nbusy";
 const MISSING: &str = "HTTP/1.1 404 Not Found\r\nconnection: close\r\ncontent-length: 4\r\n\r\ngone";

@@ -166,8 +166,8 @@ async fn a_format_is_checked_in_a_list_in_a_map_and_beside_null() {
 
     assert_eq!(put(&url, &[], "friends", json!([ID, null])).await.0, 200);
     assert_eq!(put(&url, &[], "friends", json!([ID, "x"])).await, refused("friends/1", "must be a UUID"));
-    assert_eq!(put(&url, &[], "badges", json!({ "a": "2026-12-25" })).await.0, 200);
-    assert_eq!(put(&url, &[], "badges", json!({ "a": "x" })).await, refused("badges/a", "must be a date such as 2026-12-30"));
+    assert_eq!(put(&url, &[], "badges", json!({ "a": ["2026-12-25"] })).await.0, 200);
+    assert_eq!(put(&url, &[], "badges", json!({ "a": ["x"] })).await, refused("badges/a/0", "must be a date such as 2026-12-30"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

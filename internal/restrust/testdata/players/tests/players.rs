@@ -238,6 +238,34 @@ async fn a_long_list_of_mistakes_is_cut_and_the_answer_says_so() {
     assert_eq!(answer["errors"][99]["pointer"], "#/labels/99");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_name_that_a_client_sends_stands_in_the_answer_only_with_its_start_and_a_mark() {
+    let url = format!("{}/players/0042", serve(Arc::default()).await);
+
+    for (name, shown) in [("ü".repeat(64), "%C3%BC".repeat(64)), ("a".repeat(65), "a".repeat(64) + "..."), ("a".repeat(1_900_000), "a".repeat(64) + "...")] {
+        let (_, answer) = put(&url, &[("cursor", "ab")], &player("scores", json!({ name: "x" }))).await;
+
+        assert_eq!(answer["errors"][0]["pointer"], format!("#/scores/{shown}"));
+        assert_eq!(answer["errors"][0]["detail"], format!("The value scores/{shown} must be a number."));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_of_mistakes_ends_before_it_is_longer_than_its_limit() {
+    let url = format!("{}/players/0042", serve(Arc::default()).await);
+    let (status, answer) = put(&url, &[("cursor", "ab")], &player("badges", json!({ "🎉".repeat(64): vec!["x"; 90] }))).await;
+
+    let listed = answer["errors"].as_array().unwrap();
+    let length = answer["errors"].to_string().len() - listed.len() - 1;
+
+    assert_eq!(status, 400);
+    assert!(length <= 16_384 && length > 16_384 * 9 / 10, "the list has {length} bytes");
+    assert_eq!(
+        answer["detail"],
+        format!("90 values of the request are wrong. The list errors holds the first {}.", listed.len())
+    );
+}
+
 fn slip(changes: &[(&str, Value)]) -> Value {
     let mut body = json!({ "text": "a", "pinned": null, "mood": null, "count": null, "tags": [null, "x"], "place": null });
     for (property, value) in changes {

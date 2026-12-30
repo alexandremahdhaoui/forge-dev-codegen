@@ -15,7 +15,10 @@
 package programtest
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"reflect"
@@ -38,58 +41,99 @@ const DocumentOfTheWords = `paths:
 func CheckTheErrorsOfTheWords(t *testing.T, address string) {
 	t.Helper()
 
-	standard := func(status int, title string) map[string]any {
-		return map[string]any{"type": "about:blank", "title": title, "status": float64(status)}
-	}
-
-	with := func(fields map[string]any, detail string) map[string]any {
-		fields["detail"] = detail
-
-		return fields
-	}
-
 	const text = "the status \"\\\n\u0001ü🎉"
 
 	for _, test := range []struct {
 		method, path string
 		status       int
-		want         map[string]any
+		title        string
+		detail       string
 		header, held string
 	}{
-		{"GET", "/words/404", 404, with(standard(404, "Not Found"), text), "", ""},
-		{"POST", "/words/404", 404, standard(404, "Not Found"), "", ""},
-		{"GET", "/words/401", 401, with(standard(401, "Unauthorized"), text), "Www-Authenticate", "Bearer"},
-		{"GET", "/words/413", 413, with(standard(413, "Content Too Large"), text), "", ""},
-		{"GET", "/words/503", 503, with(standard(503, "Service Unavailable"), text), "", ""},
-		{"GET", "/words/499", 500, standard(500, "Internal Server Error"), "", ""},
-		{"GET", "/words/700", 500, standard(500, "Internal Server Error"), "", ""},
-		{"GET", "/words/a-crash", 500, standard(500, "Internal Server Error"), "", ""},
-		{"GET", "/other", 404, standard(404, "Not Found"), "", ""},
-		{"DELETE", "/words/404", 405, standard(405, "Method Not Allowed"), "Allow", "GET"},
-		{"DELETE", "/words/404", 405, standard(405, "Method Not Allowed"), "Allow", "POST"},
+		{"GET", "/words/404", 404, "Not Found", text, "", ""},
+		{"POST", "/words/404", 404, "Not Found", "", "", ""},
+		{"GET", "/words/401", 401, "Unauthorized", text, "Www-Authenticate", "Bearer"},
+		{"GET", "/words/413", 413, "Content Too Large", text, "", ""},
+		{"GET", "/words/503", 503, "Service Unavailable", text, "", ""},
+		{"GET", "/words/499", 500, "Internal Server Error", "", "", ""},
+		{"GET", "/words/700", 500, "Internal Server Error", "", "", ""},
+		{"GET", "/words/a-crash", 500, "Internal Server Error", "", "", ""},
+		{"GET", "/other", 404, "Not Found", "", "", ""},
+		{"DELETE", "/words/404", 405, "Method Not Allowed", "", "Allow", "GET"},
+		{"DELETE", "/words/404", 405, "Method Not Allowed", "", "Allow", "POST"},
 	} {
-		request, err := http.NewRequestWithContext(t.Context(), test.method, "http://"+address+test.path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		answer, err := http.DefaultClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var fields map[string]any
-
-		err = json.NewDecoder(answer.Body).Decode(&fields)
-		_ = answer.Body.Close()
-
-		contentType, _, _ := mime.ParseMediaType(answer.Header.Get("Content-Type"))
-		if err != nil || answer.StatusCode != test.status || contentType != "application/problem+json" || !reflect.DeepEqual(fields, test.want) {
-			t.Errorf("%s %s answers %d with the type %q, %v and the error %v, want %d and %v", test.method, test.path, answer.StatusCode, contentType, fields, err, test.status, test.want)
-		}
+		answer := ask(t, test.method, address, test.path, "")
+		checkTheForm(t, test.method+" "+test.path, answer, test.status, test.title, test.detail)
 
 		if held := strings.Split(strings.ReplaceAll(answer.Header.Get(test.header), " ", ""), ","); test.header != "" && !slices.Contains(held, test.held) {
 			t.Errorf("%s %s answers the header %s with %q, want %s", test.method, test.path, test.header, held, test.held)
 		}
+	}
+
+	large := ask(t, http.MethodPost, address, "/words/404", `{"`+strings.Repeat("a", 1_900_000)+`":["x"]}`)
+	if large.StatusCode == http.StatusRequestEntityTooLarge {
+		checkTheForm(t, "a request with 1.9 MB", large, http.StatusRequestEntityTooLarge, "Content Too Large", "")
+	} else {
+		checkTheForm(t, "a request with 1.9 MB", large, http.StatusNotFound, "Not Found", "")
+	}
+}
+
+func ask(t *testing.T, method, address, path, body string) *http.Response {
+	t.Helper()
+
+	request, err := http.NewRequestWithContext(t.Context(), method, "http://"+address+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request.Header.Set("Content-Type", "application/json")
+
+	if body == "" {
+		request.Body, request.Header = nil, http.Header{}
+	}
+
+	answer, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = answer.Body.Close() })
+
+	return answer
+}
+
+func CheckTheRawAnswer(t *testing.T, address, raw string, status int, title string) {
+	t.Helper()
+
+	said, _ := rawAnswer(t, address, raw, 0)
+
+	answer, err := http.ReadResponse(bufio.NewReader(strings.NewReader(said)), nil)
+	if err != nil {
+		t.Errorf("%.40q gets no answer: %v\n%s", raw, err, said)
+
+		return
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	checkTheForm(t, fmt.Sprintf("%.40q", raw), answer, status, title, "")
+}
+
+func checkTheForm(t *testing.T, asked string, answer *http.Response, status int, title, detail string) {
+	t.Helper()
+
+	want := map[string]any{"type": "about:blank", "title": title, "status": float64(status)}
+	if detail != "" {
+		want["detail"] = detail
+	}
+
+	var fields map[string]any
+
+	text, _ := io.ReadAll(answer.Body)
+	err := json.Unmarshal(text, &fields)
+
+	contentType, _, _ := mime.ParseMediaType(answer.Header.Get("Content-Type"))
+	if err != nil || answer.StatusCode != status || contentType != "application/problem+json" || !reflect.DeepEqual(fields, want) {
+		t.Errorf("%s gets %d with the type %q, the text %.500q and the error %v, want %d and %v", asked, answer.StatusCode, contentType, text, err, status, want)
 	}
 }

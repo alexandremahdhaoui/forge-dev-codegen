@@ -29,7 +29,7 @@ type enums struct {
 	types    map[string]*TypeDef
 	messages map[string]wire.Message
 	given    map[*FieldType][]string
-	seen    map[[2]string]bool
+	seen     map[[2]string]bool
 }
 
 func (s *Spec) WithEnumsOf(program controllers.Spec, calls map[string]wire.BoundCall) (*Spec, error) {

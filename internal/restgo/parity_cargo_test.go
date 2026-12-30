@@ -331,6 +331,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("a collector that never answers", func(t *testing.T) { checkAServerWithASilentCollector(t, inGo, inRust) })
 	t.Run("the files of a server without an address", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
 	t.Run("the form of every error", func(t *testing.T) { checkTheFormOfEveryError(t, inGo, inRust) })
+	t.Run("the cost of a wrong request", func(t *testing.T) { compareTheCostOfAWrongRequest(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
