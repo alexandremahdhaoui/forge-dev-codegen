@@ -28,13 +28,13 @@ type enums struct {
 	program  controllers.Spec
 	types    map[string]*TypeDef
 	messages map[string]wire.Message
-	declared map[*FieldType]bool
-	seen     map[[2]string]bool
+	given    map[*FieldType][]string
+	seen    map[[2]string]bool
 }
 
 func (s *Spec) WithEnumsOf(program controllers.Spec, calls map[string]wire.BoundCall) (*Spec, error) {
 	checked := &Spec{Types: make([]TypeDef, 0, len(s.Types)), Operations: slices.Clone(s.Operations)}
-	e := enums{program: program, types: map[string]*TypeDef{}, messages: s.Messages(), declared: map[*FieldType]bool{}, seen: map[[2]string]bool{}}
+	e := enums{program: program, types: map[string]*TypeDef{}, messages: s.Messages(), given: map[*FieldType][]string{}, seen: map[[2]string]bool{}}
 
 	for _, t := range s.Types {
 		t.Fields = slices.Clone(t.Fields)
@@ -146,29 +146,31 @@ func (e enums) add(ft *FieldType, own controllers.Shape, place string) error {
 	case controllers.Named:
 		declared, _ := e.program.Type(own.Type)
 		if declared.IsEnum() {
-			return e.addValues(ft, declared, place)
+			return e.addValues(ft, declared.Values, place)
 		}
 
 		return e.addToASchema(ft.Ref, declared)
 	default:
-		return nil
+		return e.addValues(ft, nil, place)
 	}
 }
 
-func (e enums) addValues(ft *FieldType, declared controllers.Type, place string) error {
-	if ft.Kind != "string" || len(ft.Bounds.Enum) > 0 && !e.declared[ft] {
+func (e enums) addValues(ft *FieldType, values []string, place string) error {
+	earlier, isGiven := e.given[ft]
+	if ft.Kind != "string" || len(ft.Bounds.Enum) > 0 && !isGiven {
 		return nil
 	}
 
-	if e.declared[ft] && !slices.Equal(ft.Bounds.Enum, declared.Values) {
-		wrong := fmt.Errorf("the property %s is any text, and the operations give it to two enums of %s with different values, %s and %s. Declare the enum in the API document or use two schemas",
-			place, controllers.File, strings.Join(ft.Bounds.Enum, ", "), strings.Join(declared.Values, ", "))
+	if isGiven && !slices.Equal(earlier, values) {
+		both := fmt.Sprintf("the operations give it to two enums of %s with different values, %s and %s", controllers.File, strings.Join(earlier, ", "), strings.Join(values, ", "))
+		if len(earlier) == 0 || len(values) == 0 {
+			both = fmt.Sprintf("one operation gives it to an enum of %s with the values %s, and another operation gives it to a type without an enum", controllers.File, strings.Join(append(earlier, values...), ", "))
+		}
 
-		return refusal.In(refusal.OpenAPI, wrong, "components", "schemas")
+		return refusal.In(refusal.OpenAPI, fmt.Errorf("the property %s is any text, and %s. Declare the enum in the API document or use two schemas", place, both), "components", "schemas")
 	}
 
-	ft.Bounds.Enum = declared.Values
-	e.declared[ft] = true
+	ft.Bounds.Enum, e.given[ft] = values, values
 
 	return nil
 }
