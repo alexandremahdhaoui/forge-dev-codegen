@@ -27,6 +27,17 @@ A `//` or a `#` inside a text is no comment. The scan knows the rules of each la
 
 The scan does not know the text between two tags of a `.tsx` file. The address in `<a>https://example.com</a>` counts as a comment, and `<a>{"https://example.com"}</a>` does not.
 
+## Functions that Go exports to C
+
+The line `//export NAME` tells the Go compiler that C can call the function `NAME`. The
+line has the form of a comment, and the compiler needs it. The scan accepts the line only
+in a Go file, only in this exact form and only directly above the function `NAME`.
+
+```go
+//export search
+func search(path *C.char) *C.char {
+```
+
 ## License header
 
 The comments before the first empty line are a license header when no code stands in these lines.
