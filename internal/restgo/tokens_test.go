@@ -34,6 +34,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -478,7 +479,10 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		startWithKeys(t, set, inGo, inRust)
 
 		for _, p := range []*program{inGo, inRust} {
-			var running sync.WaitGroup
+			var (
+				running  sync.WaitGroup
+				answered atomic.Int32
+			)
 
 			release := set.hold()
 			defer release()
@@ -488,6 +492,8 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 					if answer := send(t, p.players, request("POST", "/tokens", `{"token":"`+good+`"}`)); !strings.HasPrefix(answer, accepted) {
 						t.Errorf("%s answers %s", p.language, answer)
 					}
+
+					answered.Add(1)
 				})
 			}
 
@@ -502,6 +508,10 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 			answer := send(t, p.notes, request("GET", "/notes/nobody", ""))
 			if !strings.HasPrefix(answer, "404 ") {
 				t.Errorf("the other server of the %s program answers %s while 200 logins wait for the keys", p.language, answer)
+			}
+
+			if count := answered.Load(); count > 0 {
+				t.Errorf("%s answers the other requests only after %d of 200 logins", p.language, count)
 			}
 
 			release()
