@@ -137,7 +137,7 @@ func (w *writer) addRequestIDs() error {
 }
 
 func (w *writer) addLogs() error {
-	names := map[string]string{"Header": header}
+	names := map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")}
 	if w.hasRequestIDs() {
 		names["RequestIDs"] = w.packageOf(requestIDsPlace)
 	}

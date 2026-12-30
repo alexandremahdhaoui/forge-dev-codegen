@@ -40,6 +40,38 @@ func requestIDOfTheAnswer(t *testing.T, method, url, body string) string {
 	return response.Header.Get("X-Request-Id")
 }
 
+func checkTheLogLineOfACrash(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	answers := map[string]string{}
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t)
+
+		answers[p.language] = send(t, p.notes, request("POST", "/refusals?reason=crash", "", "Traceparent: 00-"+sentTrace+"-"+parentOfTraces+"-01"))
+
+		_ = p.end(t)
+
+		lines := programtest.LogLines(t, string(must(os.ReadFile(p.stderr))))
+		if len(lines) != 1 {
+			t.Fatalf("a crash in %s prints %d lines, want 1\n%+v", p.language, len(lines), lines)
+		}
+
+		line := lines[0]
+		if line.SeverityText != "ERROR" || !strings.Contains(line.Body, "the first line\nthe second line") || strings.Contains(line.Body, "127.0.0.1") {
+			t.Errorf("a crash in %s prints\n%+v\nwant ERROR, the text of the crash and no address", p.language, line)
+		}
+
+		if line.TraceID != sentTrace || !requestID.MatchString(line.SpanID) || !requestID.MatchString(line.Attributes["request.id"]) || line.Attributes["operation"] != "refuse" {
+			t.Errorf("a crash in %s prints the ids\n%+v\nwant the trace %s and the operation refuse", p.language, line, sentTrace)
+		}
+	}
+
+	if want := "no answer: unexpected EOF"; answers["Go"] != want || answers["Rust"] != want {
+		t.Errorf("a client gets %v after a crash, want %q", answers, want)
+	}
+}
+
 func checkTheLogLinesOfRequests(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 

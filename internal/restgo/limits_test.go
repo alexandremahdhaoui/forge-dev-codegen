@@ -306,7 +306,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 			command := p.command(t, "--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
-			if printed, err := command.CombinedOutput(); err == nil || programtest.BodiesOf(t, string(printed)) != zero {
+			if printed, err := command.CombinedOutput(); err == nil || p.bodiesOf(t, string(printed)) != zero {
 				t.Errorf("a time limit of 0 ends with %v and prints %q, want %q", err, printed, zero)
 			}
 		})
@@ -403,7 +403,7 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			const want = "reading the parameter players_open_requests: the number is not from 1 to 4294967295\n"
-			if printed, err := command.CombinedOutput(); err == nil || programtest.BodiesOf(t, string(printed)) != want {
+			if printed, err := command.CombinedOutput(); err == nil || p.bodiesOf(t, string(printed)) != want {
 				t.Errorf("%s with %s open requests ends with %v and prints %q, want %q", p.language, number, err, printed, want)
 			}
 		}
