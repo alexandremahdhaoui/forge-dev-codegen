@@ -619,7 +619,8 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 			"memo: loading the configuration: reading apiToken from --api-token: the value is empty\n")
 
 		m.env = []string{"HOME="}
-		m.run(t, "", "show").check(t, 1, "", "memo: loading the configuration: "+memoDir)
+		m.run(t, "", "show").check(t, 1, "", "memo: loading the configuration: "+memoDir+stateDir)
+		m.run(t, "", "show", "--state-dir=state").check(t, 1, "", "memo: loading the configuration: "+memoDir)
 		m.run(t, "", "write", "--text=a", "--memo-dir=near").check(t, 1, "", "memo: loading the configuration: "+stateDir)
 		m.run(t, "", "write").check(t, 1, "", "memo: loading the configuration: "+memoDir+stateDir+text)
 		m.run(t, "", "write", "--force", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
