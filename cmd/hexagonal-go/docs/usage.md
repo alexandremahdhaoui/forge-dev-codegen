@@ -291,8 +291,8 @@ to `token`, and `reply` maps the field `id` of the `Subject` to a field of the
 answer. A program with both adapters chooses one of them with
 `ports.TicketVerifier.default` in `wiring.yaml`, for example
 `ticket_verifier_client`. The guide of `hexagonal-rust` describes how the errors of
-the other program become `loginRefused`, `unavailable` or `internalError`. The rules
-are the same in Go.
+the other program become `unauthorized`, `serviceUnavailable` or
+`internalServerError`. The rules are the same in Go.
 
 The port kind `verifyToken` checks the token of another service, for example of a
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
@@ -749,7 +749,7 @@ CallInParallel(ctx context.Context, inputs []inntypes.Visit) []GuestsResult
 
 A `GuestsResult` holds the `Answer` and the `Err` of one call. `Err` is the error of
 the method itself, so `TypeOf` gives the declared type. A call that panics gives the
-type `internalError`, and the place of the panic stands on stderr. A program that ends
+type `internalServerError`, and the place of the panic stands on stderr. A program that ends
 through `os.Exit` or `log.Fatal` ends all calls.
 
 ## Stores
@@ -849,8 +849,8 @@ no error, every write is saved, and then the events go out. A method that waits
 for its own event therefore waits forever.
 
 When the database is busy for more than 5 seconds, the method fails and nothing has
-changed. `ErrorOf` in the package of the types returns the type `unavailable` and
-the text `the database is busy, try again` for such an error, and a REST server
+changed. `ErrorOf` in the package of the types returns the type `serviceUnavailable`
+and the text `the database is busy, try again` for such an error, and a REST server
 answers 503. Wrap the error of a store with `%w`, because `ErrorOf` looks for the
 cause.
 

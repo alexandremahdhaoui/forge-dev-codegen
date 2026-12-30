@@ -68,9 +68,10 @@ fields of a message.
 | a message that may be missing | `optional` with the name of the type below | nothing |
 | `repeated` | `list` with the name of the type below | nothing |
 
-A refused value of a request answers `InvalidArgument` and names the field. A
-value of an answer that the message cannot hold answers `Internal` with the text
-`internal error`.
+A request with a refused value answers `InvalidArgument` with the type
+`requestNotValid`. The message of the status has one line for each wrong field, such
+as `owner: the field is missing`. A value of an answer that the message cannot hold
+answers `Internal` with the text `Internal Server Error`.
 
 A gRPC request carries no ticket, so a method with `subject: true` is refused. A
 method with `stream` and a method with `changes: true` are refused too.
@@ -100,13 +101,19 @@ gRPC code of the error:
 
 The generator refuses any other `httpStatus` in a program with a gRPC server.
 
-The status carries the message of the error. The metadata of the status carries
-the name of the error under the key `type`, for example `memoIsUnknown`. The server
-gives three errors itself. `requestNotValid` has the code `InvalidArgument`,
-`internalError` has the code `Internal`, and `unavailable` has the code
-`Unavailable`. The failure of an adapter is an `internalError` with the text
-`internal error`. The driver prints the whole cause of such a failure and
-of a busy database to stderr.
+The status carries the message of the error. The metadata of the status carries more
+facts about an error of your own:
+
+| Metadata | Content |
+|---|---|
+| `type` | the name of the entry, for example `memoIsUnknown` |
+| `memo-title-bin` | the value `{memoTitle}` of the message as UTF-8. gRPC allows any text only under a key that ends with `-bin` |
+| `grpc-retry-pushback-ms` | `retryAfter` in milliseconds, for an entry with this key |
+
+A standard error has only its code and its standard name as the text, and no `type`.
+The failure of an adapter has the code `Internal` and the text
+`Internal Server Error`. A busy database has the code `Unavailable` and the text
+`Service Unavailable`. The driver prints the whole cause of both to stderr.
 
 The key `openRequests` in `wiring.yaml` is required for each server. It is the
 largest number of calls that this server works on at the same time:
@@ -166,8 +173,9 @@ id of this request. A client of a command sends no `traceparent`.
 
 `IdentityClientError` has two variants, and both hold the name of the rpc and the
 message. `Refused` also holds the `error_type`, which the other server sends in the
-metadata key `type`. A failure of the network, the type `internalError` and an
-answer without this key are `Runtime`.
+metadata key `type`. A status without this key gives the standard name of its code,
+such as `notFound` for `NotFound` or `serviceUnavailable` for `Unavailable`. A failure
+of the network and every code outside the table above are `Runtime`.
 
 The client repeats a failed rpc only when the proto document marks the rpc as
 reading. `idempotency_level` is an official option of Protocol Buffers:

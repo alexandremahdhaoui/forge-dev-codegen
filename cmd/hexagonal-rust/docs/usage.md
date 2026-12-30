@@ -377,7 +377,7 @@ The first store call waits up to 5 seconds for another method of the program, an
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
 `the database is busy, try again` and nothing has changed. The error has the type
-`unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+`serviceUnavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
 
 Read a file, call a server or compute a long result before the first store call,
 because other methods wait during the transaction.
@@ -623,12 +623,14 @@ a preview. The text is no change, so a list with only such texts prints
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
-`httpStatus` is the status that a REST server answers, and a gRPC server turns the
-status into its code. A program without such a server has no `httpStatus`. The
-function `error_type` gives the name of the entry, here `chatIsUnknown`. The
-operator `?` turns the error of a port into a `ControllerError` with the type
-`internalError`, and the error keeps every cause. The guide of rest-rust lists the
-names that no entry can have, because a server gives these errors itself.
+Each value of `message`, such as `{reference}`, also stands in its own field of the
+error answer. `httpStatus` is the status that a REST server answers, and a gRPC
+server turns the status into its code. `retryAfter` is optional and tells a client
+when it can try again. A program without such a server has neither `httpStatus` nor
+`retryAfter`. The function `error_type` gives the name of the entry, here
+`chatIsUnknown`. The operator `?` turns the error of a port into a `ControllerError`
+with the type `internalServerError`, and the error keeps every cause. The guide of
+rest-rust describes the error answers and lists the names that no entry can have.
 
 ### Ports of a kind
 
@@ -728,8 +730,8 @@ unknown key id. A token that is signed with a new key is therefore refused until
 next load, and the program logs one line with the time until this load. After a
 failed load, the adapter waits 60 seconds before the next one. Until a load works
 again, each login fails with the text
-`the login server is not available, try again` and the type `unavailable`. A REST
-server answers 503 and never 401, because 401 tells a client that its token is
+`the login server is not available, try again` and the type `serviceUnavailable`. A
+REST server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
@@ -1203,8 +1205,8 @@ fn call_in_parallel(&self, inputs: Vec<Visit>) -> Vec<Result<Booking, GuestsErro
   entry gets lost. The flag of this example is `--guests-threads-max-concurrent-calls`.
 - All other calls go on after one call fails. `GuestsError` keeps the error of the
   method, so `?` and `ControllerError::from` give back the same `error_type()`.
-- A call that crashes undoes its rows and gives the type `internalError`. All other
-  calls go on, and the place of the crash stands on stderr. A program with
+- A call that crashes undoes its rows and gives the type `internalServerError`. All
+  other calls go on, and the place of the crash stands on stderr. A program with
   `panic = "abort"` in `Cargo.toml` ends at the first crash, so keep the default
   `panic = "unwind"`.
 - Two calls that change the same store run one after the other from their first use of
@@ -1225,13 +1227,14 @@ decisions with the generated mock, such as `MockGuests`.
 `secret` accepts one secret text from the configuration. The adapter `client`
 asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
-field of the reply. A refused ticket is an error with the type `loginRefused`.
+field of the reply. A refused ticket is an error with the type `unauthorized`.
 
 The adapter `client` refuses the ticket when the other program answers with one of
-its declared errors, with `requestNotValid` or with `loginRefused`. The answer
-`unavailable` of the other program gives the type `unavailable`. Every other error
-of the other program, such as `pathNotFound` for a wrong address, gives the type
-`internalError`, because the ticket is not the cause.
+its declared errors, with `requestNotValid` or with a standard error of the status
+400, 401 or 403. The answer `serviceUnavailable` of the other program gives the type
+`serviceUnavailable`. Every other standard error of the other program, such as
+`notFound` for a wrong address, gives the type `internalServerError`, because the
+ticket is not the cause.
 
 The adapter `secret` compares both values in constant time with the crate
 `aws-lc-rs`. The time of the comparison can still show the length of the secret,
@@ -1509,7 +1512,8 @@ line goes to stderr.
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
-| 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
+| 5 seconds | sqlite and memory databases | a method fails with the type `serviceUnavailable` when the database is busy for this time | the cause of the error |
+| 100 wrong values | REST server | the answer to a wrong request lists at most this number of wrong values in `errors` | nothing in the log, because `detail` of the answer counts all wrong values |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
 | 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |
@@ -1595,7 +1599,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | every `type` that the other server gives, such as `memoIsUnknown` or `unavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
+| client of another program | the name of every error that the other server gives, such as `memoIsUnknown` or `serviceUnavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names

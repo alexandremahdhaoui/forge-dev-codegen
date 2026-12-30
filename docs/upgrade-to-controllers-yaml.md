@@ -56,8 +56,11 @@ A UDP controller never sees a network address. The controller answers a type or 
 
 ## Behavior that changed
 
-- A REST driver never repeats a sent value in its answer. The answer to a wrong body has the type `requestNotValid` and names the place of the first wrong value.
-- An entry of `errors` has the keys `httpStatus` and `message`, and the key `kind` is gone. A server answers with the name of the entry in `type`. A wrong request always gets the status 400.
+- An error answer of a REST server has the form of RFC 9457 with the content type `application/problem+json`. `type` holds `/errors/` and the name of the entry, `detail` replaces `message`, and `title` and `status` stand beside them. Each value of the message has its own field. The guide of `rest-rust` shows the three kinds of answers.
+- A REST driver never repeats a sent value in its answer. The answer to a wrong request has the type `/errors/requestNotValid`, and the list `errors` names every wrong value.
+- A standard error has no name of its own any more. `loginMissing` and `loginRefused` are the standard error 401, `pathNotFound` is 404, `methodNotAllowed` is 405, `bodyTooLarge` is 413, `contentTypeNotJson` is 415, `internalError` is 500 and `unavailable` is 503. A program that compares `error_type` uses `unauthorized`, `notFound`, `internalServerError` or `serviceUnavailable`.
+- An entry of `errors` has the keys `httpStatus`, `message` and `retryAfter`, and the key `kind` is gone. A wrong request always gets the status 400. A value of a message has a name with at least three letters, such as `{memoTitle}`, and `{title}`, `{type}`, `{status}` and `{detail}` are refused.
+- `ControllerError` has the function `answer` in place of `http_status`. `answer` returns the status, the title and the values of the error.
 - A SQLite file of a store and its journal files have the mode 0600 on Unix. The program changes the mode of an existing file at the start. The start fails when the file belongs to another user and has another mode. A directory and a file that is no SQLite database keep their mode, and the program refuses them.
 - The path of a SQLite file is a plain path or `:memory:`. The program refuses a URI.
 - The program overwrites a deleted row in a SQLite file. Run `VACUUM` once on each existing file after the update, for example `sqlite3 hotel.db VACUUM`, because the program never overwrites text that an older version deleted. The program switches a file in the journal mode WAL back to the rollback journal at the start, because WAL keeps deleted text in a second file. The guide of `hexagonal-rust` lists the places where a copy can stay.
