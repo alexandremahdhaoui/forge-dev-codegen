@@ -9,7 +9,8 @@ ports:
     adapters:
       identity_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:

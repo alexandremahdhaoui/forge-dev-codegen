@@ -92,7 +92,7 @@ func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.La
 	}
 
 	v := clientView{
-		view: w.view(module, layout.Cell), Port: port, Calls: calls, HasLogin: plan.HasLogin(), Pauses: repeats.PausesInGo,
+		view: w.view(module, layout.Cell), Port: port, Calls: calls, HasLogin: plan.HasLogin(), Pauses: repeats.PausesInGo(),
 	}
 
 	provided, err := plan.Port(port, "adapter::"+layout.Cell)

@@ -33,7 +33,7 @@ import (
 
 const (
 	limitOfThePlaces = "--places-client-max-concurrent-calls="
-	timeOfThePlaces  = "--places-client-time-limit="
+	timeOfThePlaces  = "--places-client-default-operation-time-limit="
 )
 
 func declareTheLimitOfThePlaces(t *testing.T, root string) {

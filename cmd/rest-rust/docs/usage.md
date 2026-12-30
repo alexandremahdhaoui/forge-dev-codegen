@@ -537,14 +537,15 @@ ports:
     adapters:
       identity_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
 ```
 
 A call without an answer in this time is a `Runtime` error. The client also logs
 one line with the operation and the time limit. For a stream, the time limit ends
 when the server accepts the request, so an open stream has no time limit. An
-operator changes the time with `--identity-client-time-limit`.
+operator changes the time with `--identity-client-default-operation-time-limit`.
 
 The key `maxConcurrentCalls` is optional and limits the calls of the client that run at
 the same time. The next call waits until another call ends, and the waiting time counts as

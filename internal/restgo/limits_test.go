@@ -205,7 +205,7 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 func linesOfAStop(t *testing.T, p *program) string {
 	t.Helper()
 
-	startWithABlockedLogin(t, p, "--google-verifier-jwks-time-limit=10m")
+	startWithABlockedLogin(t, p, "--google-verifier-jwks-default-operation-time-limit=10m")
 
 	tooLong := request("PUT", player, bodyWith(longestBody+1))
 	if answer := send(t, p.players, tooLong); !strings.HasPrefix(answer, "413 ") {
@@ -264,7 +264,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 
 	const (
 		line = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
-		zero = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
+		zero = "players: reading the parameter google_verifier_jwks_default_operation_time_limit: the time is not above 0\n"
 	)
 
 	silent := programtest.SilentServer(t)
@@ -273,7 +273,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 		t.Run(p.language, func(t *testing.T) {
 			t.Parallel()
 
-			p.start(t, "--google-verifier-jwks-url=http://"+silent, fmt.Sprintf("--google-verifier-jwks-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+			p.start(t, "--google-verifier-jwks-url=http://"+silent, fmt.Sprintf("--google-verifier-jwks-default-operation-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
 
 			login := dial(t, p.players)
 			defer func() { _ = login.Close() }()
@@ -287,7 +287,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 			}
 
 			for scheme, limit := range map[string]time.Duration{"http": 500 * time.Millisecond, "https": 11 * time.Second} {
-				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-time-limit="+limit.String())
+				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-default-operation-time-limit="+limit.String())
 
 				asked := time.Now()
 				if got := askForALogin(t, p.players); !strings.HasPrefix(got, serviceUnavailable) {
@@ -304,7 +304,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 				}
 			}
 
-			command := p.command(t, "--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
+			command := p.command(t, "--google-verifier-jwks-default-operation-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {

@@ -192,7 +192,8 @@ ports:
     adapters:
       places_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
 ```
 
@@ -221,8 +222,8 @@ contains the name of the error, for example `placeIsUnknown` or `notFound`, and
 example a failure of the network or a wrong answer. The guide of `rest-rust` lists
 the cases.
 
-The settings `--places-client-base-url` and `--places-client-time-limit` have the
-same names as in Rust. The guide of `rest-rust` describes the names of the messages,
+The settings `--places-client-base-url` and
+`--places-client-default-operation-time-limit` have the same names as in Rust. The guide of `rest-rust` describes the names of the messages,
 the repeated calls, the time limit, the checks of an answer, the redirects and the
 texts of a path.
 The rules are the same in Go.

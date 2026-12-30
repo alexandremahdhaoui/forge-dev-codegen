@@ -111,7 +111,7 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
-	w.provideAdapter(declared.Name, adapter, port.concreteView)
+	w.provideAdapter(declared.Name, adapter, port.concreteView, declared.Operations()...)
 
 	return nil
 }

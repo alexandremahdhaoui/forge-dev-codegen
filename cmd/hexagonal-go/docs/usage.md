@@ -167,7 +167,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
 drivers:
   rest:
     enabled: true
@@ -241,8 +242,8 @@ layout:
 ```
 
 A controller lists the port, for example `PlacesClient`, below `ports`. The key
-`ports.PlacesClient.adapters.places_client.adapterPolicy.timeLimit` in `wiring.yaml` is
-required. A method of a command with `readOnly: true` gets only the methods of the client
+`ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation.timeLimit` in
+`wiring.yaml` is required. A method of a command with `readOnly: true` gets only the methods of the client
 that send a `GET`. The guide of `rest-go` describes the client.
 
 ## Login
@@ -300,8 +301,8 @@ Google account. The guide of `hexagonal-rust` describes the kind and its adapter
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
 set when the check itself failed. When the keys of the login server cannot be
 loaded, a REST server answers 503 with the text `the login server is not available,
-try again`. The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in
-`wiring.yaml`, as in Rust.
+try again`. The adapter `jwks` needs `defaultOperation` with a
+`timeLimit` in its `adapterPolicy` in `wiring.yaml`, as in Rust.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:
@@ -706,12 +707,15 @@ ports:
     adapters:
       other_desk_system:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 ```
 
-An operator changes the value with `--other-desk-system-time-limit`. When the time is
-over, the adapter ends the program, the call fails with `OtherDeskTooSlow`, and the
-program logs one line with the tool and the limit.
+An operator changes the value with
+`--other-desk-system-default-operation-time-limit`. When the time is over, the adapter ends
+the program, the call fails with `OtherDeskTooSlow`, and the program logs one line with the
+tool and the limit. `zz_generated.adapter_policies.yaml` lists the final numbers of each
+operation, and the guide of `hexagonal-rust` explains the file.
 
 The package `otherdeskadapter` gets the interface `OtherDesk`, the adapter and
 the type `OtherDeskError`. The field `Failure` of the error names the kind of the

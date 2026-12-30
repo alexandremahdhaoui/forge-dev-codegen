@@ -735,8 +735,8 @@ REST server answers 503 and never 401, because 401 tells a client that its token
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
-The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in `wiring.yaml`.
-`timeLimit` is the longest time of one load of the keys:
+The adapter `jwks` needs `defaultOperation` with a `timeLimit` in its `adapterPolicy` in
+`wiring.yaml`. `timeLimit` is the longest time of one load of the keys:
 
 ```yaml
 binary: notes
@@ -746,7 +746,8 @@ ports:
     adapters:
       google_verifier_jwks:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 ```
 
 The adapter `secret` waits for no answer, so `google_verifier_secret` has no entry below
@@ -754,7 +755,7 @@ The adapter `secret` waits for no answer, so `google_verifier_secret` has no ent
 `google_verifier_secret`, because an operator can change the choice.
 
 `timeLimit` has no default. An operator changes the value with
-`--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
+`--google-verifier-jwks-default-operation-time-limit`. When a load takes longer, the program logs one
 line with the name of the port and the limit.
 
 A key of the configuration is required only while the wiring picks its adapter.
@@ -1090,10 +1091,11 @@ ports:
     adapters:
       forge_program_system:
         adapterPolicy:
-          timeLimit: 20s
+          defaultOperation:
+            timeLimit: 20s
 ```
 
-An operator changes the value with `--forge-program-system-time-limit`. When the time is
+An operator changes the value with `--forge-program-system-default-operation-time-limit`. When the time is
 over, the adapter ends the program, and the call fails with `TooSlow`. The adapter also
 logs one line, such as
 `calling the tool lint of /usr/bin/forge: no answer came within the timeLimit of 20s`.
@@ -1253,14 +1255,16 @@ ports:
     adapters:
       identity_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
   Observability:
     default: observability_directory
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -1289,9 +1293,12 @@ name of the adapter. The client in the directory `identity_client` has the name
 `guests_threads` for the port `Guests` with the adapter `threads`. An adapter without
 rules has no entry.
 
-An `adapterPolicy` has two keys:
+An `adapterPolicy` has two keys. `defaultOperation` holds the numbers that count for each
+single operation of the adapter, and its only key is `timeLimit`. An operation is one
+function of the other program, for example `findBill` of a payment server.
+`maxConcurrentCalls` counts for all operations of the adapter together:
 
-| Adapter | `timeLimit` | `maxConcurrentCalls` |
+| Adapter | `defaultOperation` | `maxConcurrentCalls` |
 |---|---|---|
 | client for REST or gRPC | required | optional |
 | client for UDP with a method that waits for an answer | required | optional |
@@ -1305,7 +1312,7 @@ An `adapterPolicy` has two keys:
 is one number with a unit, such as `500ms`, `5s` or `2m`. There is no default, so the
 generator, the linter and the editor report a missing `timeLimit` with its line. A call
 that takes longer fails, and the program logs one line with the call and the limit. The
-adapter `threads` refuses `timeLimit`, because nothing can stop a call that already runs.
+adapter `threads` refuses `defaultOperation`, because nothing can stop a call that already runs.
 The clients of the called method have their own `timeLimit`.
 
 `maxConcurrentCalls` is the largest number of calls that run at the same time. In a
@@ -1319,8 +1326,43 @@ stream occupies no place, because the call ends when the server accepts the stre
 method of a UDP client without an answer occupies no place either.
 
 Every number in `wiring.yaml` is the default of a setting. An operator changes the two
-numbers of the example with `--identity-client-time-limit` and
+numbers of the example with `--identity-client-default-operation-time-limit` and
 `--identity-client-max-concurrent-calls`. A key that is not in `wiring.yaml` has no flag.
+
+The generator writes the final numbers of each operation into
+`zz_generated.adapter_policies.yaml` beside `wiring.yaml`. Commit the file, and a review
+shows each changed number. A program of your own can read the file too. A part of the file
+for the example:
+
+```yaml
+formatVersion: 1
+ports:
+  IdentityClient:
+    adapters:
+      identity_client:
+        maxConcurrentCalls: 20
+        operations:
+          VerifyTicket:
+            mayBeRepeated: true
+            retries:
+              exponentialBackoff:
+                initialDelay: 100ms
+                largestDelays:
+                - 100ms
+                - 200ms
+              maxRetries: 2
+            timeLimit: 5s
+program: hello
+```
+
+`formatVersion` is the version of the form of the file. `mayBeRepeated` is `true` when the
+client repeats a failed call of the operation. A client for REST repeats a `GET` with one
+answer, a client for gRPC repeats an rpc with `idempotency_level = NO_SIDE_EFFECTS`, and
+no other adapter repeats a call. `maxRetries` is the largest number of repeated calls after
+the first call, and `largestDelays` lists the pause before each repeated call. No setting
+changes `maxRetries` and the pauses. A method of a UDP client without an answer is not in
+the file, because such a method never waits. The file does not know the values that an
+operator sets on a running machine.
 
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the
@@ -1376,7 +1418,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
 ```
 
 | Adapter | Writes to | Setting |
@@ -1675,7 +1718,7 @@ writes the loader from this file.
 | `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
-| `<adapter>_time_limit` | the time limit of an adapter that waits for an answer, `timeLimit` in the `adapterPolicy` gives the default |
+| `<adapter>_default_operation_time_limit` | the time limit of each operation of an adapter that waits for an answer, `defaultOperation.timeLimit` in the `adapterPolicy` gives the default |
 | `<adapter>_max_concurrent_calls` | the limit of calls at the same time, `maxConcurrentCalls` in the `adapterPolicy` gives the default. The key exists only when the wiring has the number |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |

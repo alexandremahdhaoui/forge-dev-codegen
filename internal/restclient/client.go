@@ -254,6 +254,10 @@ func (c *Client) Adapter(name, typeName, module, port string) cellmanifest.Adapt
 		},
 	}
 
+	for _, call := range c.Calls {
+		adapter.Operations = append(adapter.Operations, cellmanifest.Operation{Name: call.ID, MayBeRepeated: call.IsARead()})
+	}
+
 	if c.HasLogin() {
 		adapter.Ports = []string{crateports.TokenSourcePort}
 	}

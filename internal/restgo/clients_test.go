@@ -502,7 +502,7 @@ func onlyTheTimeLimitEndsAConnectionOfAClient(t *testing.T, inGo, inRust *progra
 	silent := programtest.SilentServer(t)
 
 	for _, p := range []*program{inGo, inRust} {
-		p.start(t, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+		p.start(t, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-default-operation-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
 
 		client := dial(t, p.players)
 		if _, err := io.WriteString(client, request("GET", "/places/a", "")); err != nil {
@@ -546,7 +546,7 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 
 		for _, p := range []*program{inGo, inRust} {
 			server := startFake(t, pause, test.answer)
-			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, fmt.Sprintf("--places-client-time-limit=%dms", limit.Milliseconds()))
+			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, fmt.Sprintf("--places-client-default-operation-time-limit=%dms", limit.Milliseconds()))
 			told[p] = send(t, p.notes, remove) + server.requests()
 
 			if !strings.HasPrefix(told[p], test.want) || strings.Contains(told[p], "a text of the login server") {
@@ -590,7 +590,7 @@ func compareProgramsWithAClient(t *testing.T, inGo, inRust *program) {
 
 		for _, p := range []*program{inGo, inRust} {
 			server := startFake(t, time.Second, answers...)
-			p.start(t, "--places-client-base-url="+server.url+"/", fmt.Sprintf("--places-client-time-limit=%dms", limit.Milliseconds()))
+			p.start(t, "--places-client-base-url="+server.url+"/", fmt.Sprintf("--places-client-default-operation-time-limit=%dms", limit.Milliseconds()))
 			told[p] = send(t, p.players, request("GET", "/places/a%2Fb", "")) + server.requests()
 		}
 

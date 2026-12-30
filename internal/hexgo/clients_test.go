@@ -27,7 +27,7 @@ import (
 
 const (
 	cellOfRooms   = "internal/adapter/hotelroomsclientadapter"
-	policyOfRooms = "ports:\n  HotelRoomsClient:\n    adapters:\n      hotel_rooms_client:\n        adapterPolicy:\n          timeLimit: 5s\n"
+	policyOfRooms = "ports:\n  HotelRoomsClient:\n    adapters:\n      hotel_rooms_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n"
 
 	documentOfRooms = `openapi: 3.1.0
 paths:
@@ -126,7 +126,7 @@ func TestACommandThatOnlyReadsCallsAnotherProgramAndNeverChangesIt(t *testing.T)
 	}))
 	defer server.Close()
 
-	stdout, stderr, code := play(t, bin, home, "", "find", "--hotel-storage-sqlite-path="+home+"/hotel.db", "--hotel-rooms-client-base-url="+server.URL, "--hotel-rooms-client-time-limit=1m")
+	stdout, stderr, code := play(t, bin, home, "", "find", "--hotel-storage-sqlite-path="+home+"/hotel.db", "--hotel-rooms-client-base-url="+server.URL, "--hotel-rooms-client-default-operation-time-limit=1m")
 	if want := "GET /rooms/1%200%2F1 stays in 101\n"; code != 0 || stdout != want {
 		t.Errorf("the program ends with %d and prints %q, want %q\n%s", code, stdout, want, stderr)
 	}
@@ -145,7 +145,7 @@ func TestAClientThatNoProgramCanUseIsRefusedByName(t *testing.T) {
 		},
 		"a client without a time limit": {
 			"wiring.yaml", policyOfRooms, "",
-			`adapter "hotel_rooms_client" of port "HotelRoomsClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.HotelRoomsClient.adapters.hotel_rooms_client.adapterPolicy`,
+			`adapter "hotel_rooms_client" of port "HotelRoomsClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.HotelRoomsClient.adapters.hotel_rooms_client.adapterPolicy.defaultOperation`,
 		},
 		"a client that needs a token": {
 			"api/rooms.v1.yaml", "      operationId: findRoom\n", "      operationId: findRoom\n      x-auth: bearer\n",

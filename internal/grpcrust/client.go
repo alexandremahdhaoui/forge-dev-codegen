@@ -75,9 +75,14 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	files, err := c.filesOf("client", view, converter)
 
+	operations := make([]cellmanifest.Operation, 0, len(c.service.Rpcs))
+	for _, r := range c.service.Rpcs {
+		operations = append(operations, cellmanifest.Operation{Name: r.Name, MayBeRepeated: r.OnlyReads})
+	}
+
 	manifest.Provides.Ports = []cellmanifest.Port{port}
 	manifest.Provides.Adapters = []cellmanifest.Adapter{{
-		Name: c.name, Type: rustname.Pascal(base) + "GrpcClient", Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true,
+		Name: c.name, Type: rustname.Pascal(base) + "GrpcClient", Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true, Operations: operations,
 		Config: map[string]cellmanifest.ConfigField{
 			"endpoint":                  {Type: cellmanifest.FieldTypeString, Required: true, Description: "The grpc endpoint the " + c.name + " dials"},
 			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(c.name),
