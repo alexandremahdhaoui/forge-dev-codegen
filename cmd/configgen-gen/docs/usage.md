@@ -74,16 +74,36 @@ merges two sources. The loader refuses a required key with no value and a
 flag that the Spec schema does not declare. The Rust loader names the key and
 its source in every refusal, and refuses a variable that is not valid UTF-8.
 
+Every loader names all missing values and all wrong values of the flags and the
+variables in one message. Each mistake has its own line:
+
 ```
 reading timeout from --timeout: parsing duration "5"
 resolving token: set it with --token, DEMO_TOKEN or the config file
 ```
 
-The loaders of Go, Python and TypeScript name the flag or the variable in
-every refusal of a list, a map, an enum, an empty text with `minLength: 1` and
-a key that waits on a choice. Their refusal of a wrong number, boolean or
-duration, of a secret and of a missing required key does not name the flag or
-the variable.
+Three mistakes stop the loader before it reads the other values:
+
+- An unknown flag stops the loader, because the flag can be the misspelled name
+  of a missing value.
+- A mistake in the config file stops the loader, because the file can hold the
+  missing values.
+- A missing or wrong value stops the loader when the loader cannot know the path
+  of the config file without this value, because the file can hold the other
+  values.
+
+A key without a value gets no line of its own when the choice that it waits on
+has a line. The same rule holds for a key whose default names a value that has a
+line, unless a choice requires the key.
+
+A failed load gives one error. The type of the error is the type of the mistake
+when there is only one mistake. Several mistakes give `ConfigError::Several` in
+Rust and a plain `ConfigError` in Python and TypeScript. The Go error fulfills
+`errors.Is(err, ErrMissingRequired)` when at least one value is missing.
+
+Every refusal names the key and its source, with two exceptions. The loaders of
+Go, Python and TypeScript name only the key of an empty or short secret. The Go
+loader names only the key of a wrong number, boolean or duration.
 
 ## Lists and maps
 

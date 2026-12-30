@@ -1066,12 +1066,21 @@ func (k Key) References() []string {
 	return names
 }
 
-func (k Key) needs() []string {
-	if k.RequiredWhen == nil {
-		return k.References()
+func (k Key) Needs() []string {
+	named := k.References()
+	if k.RequiredWhen != nil {
+		named = append(named, k.RequiredWhen.Key)
 	}
 
-	return append(k.References(), k.RequiredWhen.Key)
+	needed := []string{}
+
+	for _, name := range named {
+		if !slices.Contains(needed, name) {
+			needed = append(needed, name)
+		}
+	}
+
+	return needed
 }
 
 func resolve(b Binary) (Binary, error) {
@@ -1090,7 +1099,7 @@ func resolve(b Binary) (Binary, error) {
 
 		key, _ := find(b.Config, name)
 
-		for _, needed := range key.needs() {
+		for _, needed := range key.Needs() {
 			if err := visit(needed, append(path, name)); err != nil {
 				return err
 			}

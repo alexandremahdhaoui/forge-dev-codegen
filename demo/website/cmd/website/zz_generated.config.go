@@ -19,6 +19,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -46,6 +47,22 @@ func (e configError) Error() string {
 }
 
 func (e configError) Unwrap() error { return e.cause }
+
+var errUnknownDefault = errors.New("the default names a refused value")
+
+type configMistakes struct {
+	found   error
+	unknown map[string]bool
+}
+
+func (m *configMistakes) gather(name string, read func() error) {
+	err := read()
+	m.unknown[name] = err != nil
+
+	if !errors.Is(err, errUnknownDefault) {
+		m.found = errors.Join(m.found, err)
+	}
+}
 
 // WebsiteConfig is the config for website.
 type WebsiteConfig struct {
@@ -81,8 +98,10 @@ func LoadWebsiteConfig(args []string) (_ WebsiteConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// healthAddr
-	{
+	mistakes.gather("healthAddr", func() error {
 		raw, ok := "", false
 		if v, found := flags["health-addr"]; found {
 			raw, ok = v, true
@@ -96,10 +115,12 @@ func LoadWebsiteConfig(args []string) (_ WebsiteConfig, refused error) {
 			raw = "0.0.0.0:8081"
 		}
 		c.HealthAddr = raw
-	}
+
+		return nil
+	})
 
 	// leaderElection
-	{
+	mistakes.gather("leaderElection", func() error {
 		raw, ok := "", false
 		if v, found := flags["leader-election"]; found {
 			raw, ok = v, true
@@ -114,13 +135,15 @@ func LoadWebsiteConfig(args []string) (_ WebsiteConfig, refused error) {
 		}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing leaderElection %q as bool: %w", raw, err)
+			return fmt.Errorf("parsing leaderElection %q as bool: %w", raw, err)
 		}
 		c.LeaderElection = b
-	}
+
+		return nil
+	})
 
 	// metricsAddr
-	{
+	mistakes.gather("metricsAddr", func() error {
 		raw, ok := "", false
 		if v, found := flags["metrics-addr"]; found {
 			raw, ok = v, true
@@ -134,10 +157,12 @@ func LoadWebsiteConfig(args []string) (_ WebsiteConfig, refused error) {
 			raw = "0.0.0.0:8080"
 		}
 		c.MetricsAddr = raw
-	}
+
+		return nil
+	})
 
 	// namespace
-	{
+	mistakes.gather("namespace", func() error {
 		raw, ok := "", false
 		if v, found := flags["namespace"]; found {
 			raw, ok = v, true
@@ -151,9 +176,11 @@ func LoadWebsiteConfig(args []string) (_ WebsiteConfig, refused error) {
 			raw = ""
 		}
 		c.Namespace = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
