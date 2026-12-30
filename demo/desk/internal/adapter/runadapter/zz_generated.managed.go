@@ -53,7 +53,7 @@ type recordEntry struct {
 }
 
 func newPlan(stateDir string) (*plan, error) {
-	p := &plan{stateDir: stateDir, named: map[string]bool{}, written: map[place]recordedFile{}}
+	p := &plan{stateDir: stateDir, named: map[string]bool{}, moved: map[string]string{}, written: map[place]recordedFile{}}
 
 	if facts, err := os.Stat(stateDir); err != nil || !facts.IsDir() {
 		return p, nil

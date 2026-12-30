@@ -51,20 +51,18 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 		return err
 	}
 
-	count := numberOfChanges(checked)
+	failures, count := d.textOf(checked.Failures()), numberOfChanges(checked)
 	if count > 0 && !isForced {
 		if err := d.screen.ask(ctx, count); err != nil {
+			d.screen.warn(failures)
+
 			return err
 		}
 	}
 
-	failures := checked.Failures()
-
 	done, err := checked.Perform(ctx)
 	if err != nil {
-		for _, failure := range failures {
-			d.screen.warn(failure)
-		}
+		d.screen.warn(failures)
 
 		return d.explain(err)
 	}
@@ -83,19 +81,23 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 	return d.fail(failures, "The command made these changes:")
 }
 
-func (d *DriverOfChanges[Input]) fail(failures []string, wordsForAnAgent string) error {
-	if len(failures) == 0 {
-		return nil
-	}
-
+func (d *DriverOfChanges[Input]) textOf(failures []string) string {
 	lines := strings.Split(d.screen.hide(strings.Join(failures, "\n")), "\n")
 	for i, line := range lines {
 		lines[i] = printable(line)
 	}
 
+	return strings.Join(lines, "\n")
+}
+
+func (d *DriverOfChanges[Input]) fail(failures, wordsForAnAgent string) error {
+	if failures == "" {
+		return nil
+	}
+
 	d.screen.wordsForAnAgent = wordsForAnAgent
 
-	return errors.New(strings.Join(lines, "\n"))
+	return errors.New(failures)
 }
 
 func numberOfChanges(checked changescontroller.Checked) int {
@@ -124,7 +126,7 @@ func (d *DriverOfChanges[Input]) Preview(ctx context.Context, input Input) error
 		}
 	}
 
-	return d.fail(checked.Failures(), "The command would make these changes:")
+	return d.fail(d.textOf(checked.Failures()), "The command would make these changes:")
 }
 
 func (d *DriverOfChanges[Input]) show(ctx context.Context, input Input) (changescontroller.Checked, error) {

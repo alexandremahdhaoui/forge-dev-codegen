@@ -46,13 +46,15 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
         let checked = self.show(input)?;
         let count = number_of_changes(checked.as_ref());
 
+        let failures = checked.failures();
+        let warn = || (!failures.is_empty()).then(|| self.screen.failure(&failures).to_string());
+
         if count > 0 && !force {
-            self.screen.ask(count)?;
+            self.screen.ask(count).inspect_err(|_| self.screen.warn(warn()))?;
         }
 
-        let failures = checked.failures();
         let done = checked.perform().map_err(|error| {
-            failures.iter().for_each(|failure| self.screen.warn(Some(failure.clone())));
+            self.screen.warn(warn());
             self.explain(error)
         })?;
         self.keep(&done.kept);
