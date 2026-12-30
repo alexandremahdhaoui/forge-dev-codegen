@@ -84,8 +84,8 @@ func (c commandPlan) Driver() string {
 
 func (t toolPlan) HasTools() bool { return slices.ContainsFunc(t.Commands, commandPlan.IsTool) }
 
-func (t toolPlan) Asks() bool {
-	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return c.Asks() })
+func (t toolPlan) TakesForce() bool {
+	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return c.TakesForce() })
 }
 
 func (t toolPlan) Formats() bool {
@@ -271,7 +271,7 @@ static PROGRAM: Program = Program {
 {{- template "flag" . }}
 {{- end }}
             ],
-            asks: {{ .Asks }},
+            force: {{ if .TakesForce }}Some({{ text .HelpOfForce }}){{ else }}None{{ end }},
 {{- if $.Tool.Formats }}
 {{- if .Formatting }}
             formats: &[{{ range $i, $format := .Formatting.Formats }}{{ if $i }}, {{ end }}{{ text $format }}{{ end }}],
@@ -293,7 +293,7 @@ static PROGRAM: Program = Program {
     };
 
 {{ if .HidesSecrets }}    let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
-{{ end }}    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}{{ if .HidesSecrets }}, &mut secrets{{ end }}){{ if .Drivers }}.await{{ end }};
+{{ end }}    let ended = run(&called.command, &called.arguments{{ if .Tool.TakesForce }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}{{ if .HidesSecrets }}, &mut secrets{{ end }}){{ if .Drivers }}.await{{ end }};
     let code = ended.unwrap_or_else(|error| {
         eprintln!("{{ .Binary }}: {}", {{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error));
         1
@@ -310,13 +310,13 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not valid UTF-8"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.TakesForce }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
     match command {
 {{- if .Tool.HasTools }}
         tool::command_line::SERVE_TOOLS => serve_tools(arguments),
 {{- end }}
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .IsServe }}.await{{ end }},
+        {{ text .Name }} => {{ .Fn }}(arguments{{ if .TakesForce }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .IsServe }}.await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }
@@ -325,9 +325,9 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{- if .Tool.HasTools }}{{ template "serve_tools" . }}{{ end }}
 {{- range .Tool.Commands }}
 {{- if .IsTool }}{{ template "tool" . }}
-fn build_{{ .Snake }}(arguments: &[String], is_for_an_agent: bool{{ template "secrets_parameter" . }}) -> anyhow::Result<({{ .Driver }}, {{ .InputType }})> {
+fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ end }}, is_for_an_agent: bool{{ template "secrets_parameter" . }}) -> anyhow::Result<({{ .Driver }}, {{ .InputType }})> {
 {{- else }}
-{{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+{{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
 {{- end }}
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{- if .Secrets }}
@@ -438,8 +438,8 @@ fn build_{{ .Snake }}(arguments: &[String], is_for_an_agent: bool{{ template "se
 {{- define "secrets_parameter" }}{{ if .Secrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}{{ end -}}
 
 {{- define "tool" }}
-fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
-    let (driver, {{ template "value_of_the_input" . }}) = build_{{ .Snake }}(arguments, false{{ if .Secrets }}, secrets{{ end }})?;
+fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+    let (driver, {{ template "value_of_the_input" . }}) = build_{{ .Snake }}(arguments{{ if .ReadsForce }}, force{{ end }}, false{{ if .Secrets }}, secrets{{ end }})?;
 {{ template "run_the_driver" . }}
 }
 
@@ -447,7 +447,10 @@ fn answer_{{ .Snake }}(arguments: &[String]) -> tool::tools::Answer {
 {{- if .HidesSecrets }}
     let {{ if .Secrets }}mut {{ end }}secrets = {{ .Crate }}::controller::HiddenSecrets::default();
 {{- end }}
-    let built = build_{{ .Snake }}(arguments, true{{ if .Secrets }}, &mut secrets{{ end }});
+{{- if .ReadsForce }}
+    let (arguments, force) = tool::tools::without_force(arguments);
+{{- end }}
+    let built = build_{{ .Snake }}({{ if .ReadsForce }}&arguments, force{{ else }}arguments{{ end }}, true{{ if .Secrets }}, &mut secrets{{ end }});
     let (driver, {{ template "value_of_the_input" . }}) = built.map_err(|error| {{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error))?;
 
     driver.answer{{ if .IsPreview }}_preview{{ end }}({{ if .Changes }}&{{ template "value_of_the_input" . }}{{ else if .Input }}input{{ end }})

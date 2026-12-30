@@ -26,7 +26,7 @@ var program = clidriver.Program{
 		{
 			Name:      {{ quote .Name }},
 			About:     {{ quote .About }},
-			Asks:      {{ .Asks }},
+			Force:     {{ quote .Force }},
 			Arguments: []clidriver.Argument{
 {{- range .Arguments }}
 				{Key: {{ quote .Key }}, Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsRequired: {{ .Required }}, Repeats: {{ .Repeats }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
@@ -92,7 +92,10 @@ func tools(general []string) []clidriver.Tool {
 	return []clidriver.Tool{
 {{- range .Commands }}{{ if .Tool }}
 		clidriver.ToolOf{{ .Pascal }}(func(ctx context.Context, arguments []string) (any, error) {
-			driver, input, err := build{{ .Pascal }}(ctx, append(general[:len(general):len(general)], arguments...))
+{{- if .ReadsForce }}
+			arguments, isForced := clidriver.WithoutForce(arguments)
+{{ end }}
+			driver, input, err := build{{ .Pascal }}(ctx, append(general[:len(general):len(general)], arguments...){{ if .ReadsForce }}, isForced{{ end }})
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +109,7 @@ func tools(general []string) []clidriver.Tool {
 {{- $view := . }}
 {{- range .Commands }}
 func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, error) {
-	driver, input, err := build{{ .Pascal }}(ctx, called.Arguments)
+	driver, input, err := build{{ .Pascal }}(ctx, called.Arguments{{ if .ReadsForce }}, called.IsForced{{ end }})
 	if err != nil {
 		return 1, err
 	}
@@ -119,7 +122,7 @@ func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, er
 {{- end }}
 }
 
-func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
+func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string{{ if .ReadsForce }}, isForced bool{{ end }}) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
 	var input {{ .InputType }}
 
 	{{ if .ReadsConfig }}config{{ else }}_{{ end }}, err := {{ .Loader }}(arguments)

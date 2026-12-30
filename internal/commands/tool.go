@@ -141,7 +141,7 @@ func toolOf(s spec, description string, keys []configgen.Key, general []string, 
 
 		entry := cellmanifest.Command{
 			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
-			MCP: c.MCP != nil && c.MCP.Enabled,
+			Force: shown.Force, MCP: c.MCP != nil && c.MCP.Enabled,
 		}
 
 		if c.Preview == "" {
@@ -184,6 +184,10 @@ func (s *spec) checkInput(c Command, keys []configgen.Key, program controllers.S
 		if slices.Contains(c.Listed, key.Name) {
 			given = append(given, wire.Parameter{Key: key, Directory: s.Properties[key.Name]["format"] == cellmanifest.FormatDirectory})
 		}
+	}
+
+	if c.Force != "" {
+		given = append(given, wire.Force())
 	}
 
 	_, err := wire.Parameters(program, "crate", c.Method.Input, given)

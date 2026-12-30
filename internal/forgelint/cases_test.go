@@ -196,6 +196,14 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			},
 			commands + ":22:3", "no case proves the parameter short of the command show\n",
 		},
+		"the flag --force of a command that only reads": {
+			[]edit{
+				{commands, parameterTitle, "  force:\n    type: boolean\n    default: false\n    description: Go on without a broken memo\n" + parameterTitle},
+				{commands, argumentTitle, argumentTitle + "    parameters:\n      - force\n"},
+				{program, typeTitle, typeTitle + "    force: boolean\n"},
+			},
+			commands + ":22:3", "no case proves the parameter force of the command show\n",
+		},
 		"a list of objects that only the config file can set": {
 			[]edit{
 				{commands, parameterTitle, "  rooms:\n    type: array\n    default: []\n    items:\n      type: object\n      required:\n        - door\n      properties:\n        door:\n          type: string\n    description: Rooms\n" + parameterTitle},

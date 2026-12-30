@@ -75,6 +75,8 @@ type view struct {
 
 	ReadsTypes bool
 	Imports    []string
+
+	AnAgentForces bool
 }
 
 type toolView struct {
@@ -211,7 +213,7 @@ func rootOf(srcDir string) (string, error) {
 }
 
 func viewOf(declared []commands.Command, tool cellmanifest.Tool, program controllers.Spec, module string) (view, error) {
-	v := view{Header: header, Module: module, Types: goname.Word(tool.Name) + "types", Changes: program.Changes()}
+	v := view{Header: header, Module: module, Types: goname.Word(tool.Name) + "types", Changes: program.Changes(), AnAgentForces: tool.AnAgentForces()}
 	answers := answerWriter{program: program, types: v.Types, names: map[string]bool{}}
 	data := dataWriter{program: program, types: v.Types}
 	imports := map[string]bool{}

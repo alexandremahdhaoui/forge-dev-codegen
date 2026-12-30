@@ -118,6 +118,10 @@ func (c Command) InputOfTheTool(declared []Command, tool cellmanifest.Tool) (str
 		properties[name] = property
 	}
 
+	if called.Force != "" {
+		properties[force] = map[string]any{"type": "boolean", "default": false, "description": called.Force, "x-flag": force}
+	}
+
 	slices.Sort(required)
 
 	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}

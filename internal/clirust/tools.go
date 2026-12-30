@@ -613,6 +613,15 @@ fn arguments_of(schema: &str, input: &Value) -> Result<Vec<String>, String> {
     Ok(arguments)
 }
 
+{{- if .AnAgentForces }}
+
+pub fn without_force(arguments: &[String]) -> (Vec<String>, bool) {
+    let (forces, others): (Vec<_>, Vec<_>) = arguments.iter().cloned().partition(|word| word.starts_with("--force="));
+
+    (others, forces.iter().any(|word| word == "--force=true"))
+}
+{{- end }}
+
 fn values_of(kind: &str, value: &Value) -> Option<Vec<String>> {
     let text = |value: &Value| value.as_str().map(str::to_string);
 

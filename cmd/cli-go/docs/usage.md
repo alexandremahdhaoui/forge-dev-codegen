@@ -146,7 +146,8 @@ writes a row into a store, the row is gone after the preview, and no event is se
 | `exitCodeWhenPrinted` | the command worked and printed at least one line |
 
 A command that changes something prints the list of changes and asks one
-question. The flag `--force` skips the question. A command with `preview` prints
+question. The flag `--force` skips the question, and a method can read the flag
+through the parameter `force`, as the guide of `cli-rust-clap` explains. A command with `preview` prints
 the list and changes nothing. A list that removes files ends with their number,
 for example `2 files will be removed`.
 

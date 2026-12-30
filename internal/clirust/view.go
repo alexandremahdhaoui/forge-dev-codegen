@@ -50,10 +50,12 @@ type cellView struct {
 	Formatted []controllers.Type
 	Tools     []toolView
 	Answers   []answerView
+
+	AnAgentForces bool
 }
 
 func viewOf(declared []commands.Command, tool cellmanifest.Tool, program controllers.Spec) (cellView, error) {
-	v := cellView{Header: header, Changes: program.Changes()}
+	v := cellView{Header: header, Changes: program.Changes(), AnAgentForces: tool.AnAgentForces()}
 	answers := answerWriter{program: program}
 
 	for _, c := range declared {

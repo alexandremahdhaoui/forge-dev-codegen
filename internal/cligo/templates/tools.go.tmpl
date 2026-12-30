@@ -218,6 +218,15 @@ func (t Tool) argumentsOf(input json.RawMessage) ([]string, error) {
 	return arguments, nil
 }
 
+{{- if .AnAgentForces }}
+
+func WithoutForce(arguments []string) ([]string, bool) {
+	isForced := slices.Contains(arguments, "--force=true")
+
+	return slices.DeleteFunc(slices.Clone(arguments), func(word string) bool { return strings.HasPrefix(word, "--force=") }), isForced
+}
+{{- end }}
+
 func holdsAnEqualSign(entries map[string]any) bool {
 	for name := range entries {
 		if strings.Contains(name, "=") {

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -46,7 +47,23 @@ type Command struct {
 
 func (c Command) IsPreview() bool { return c.Declared.Preview != "" }
 
-func (c Command) Asks() bool { return c.Changes && !c.IsPreview() }
+func (c Command) ReadsForce() bool { return c.Shown.Force != "" }
+
+func (c Command) HelpOfForce() string {
+	parts := []string{}
+
+	if c.Changes && !c.IsPreview() {
+		parts = append(parts, "Perform the changes without the question")
+	}
+
+	if c.ReadsForce() {
+		parts = append(parts, c.Shown.Force)
+	}
+
+	return withoutControls(strings.Join(parts, ". "))
+}
+
+func (c Command) TakesForce() bool { return c.HelpOfForce() != "" }
 
 func LanguageServers(merged cellmanifest.Merged) []cellmanifest.Driver {
 	servers := []cellmanifest.Driver{}
@@ -446,6 +463,10 @@ func (p *planner) addInput(c *Command) error {
 			isADirectory := p.Merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
 			c.Input = append(c.Input, wire.Parameter{Key: key, Directory: isADirectory})
 		}
+	}
+
+	if c.ReadsForce() {
+		c.Input = append(c.Input, wire.Force())
 	}
 
 	_, method, err := p.Spec.Call(c.Shown.Calls)
