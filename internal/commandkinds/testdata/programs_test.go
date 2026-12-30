@@ -2,6 +2,8 @@ package cases_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,6 +153,52 @@ func TestASignalWithoutANameIsShownWithItsNumberOnly(t *testing.T) {
 	if err == nil || !strings.HasSuffix(err.Error(), "/program ended with signal: 34") {
 		t.Errorf("a program that ends with signal 34 gives %+v with the error %v", answer, err)
 	}
+}
+
+const (
+	everyFile          = "cd repository && find . -name .git -prune -o -type f -print | cut -c 3- | LC_ALL=C sort"
+	filesOfARepository = `
+		cd repository
+		printf '*.key\nbuild/\n' > .gitignore
+		mkdir -p files/dots/.d build
+		printf one > files/dots/.d/tracked
+		git add .
+		git commit --quiet --message one
+		git init --quiet --initial-branch main files/dots/.d
+		printf one > files/dots/.d/new
+		printf one > files/dots/.d/new.key
+		printf one > build/file
+		printf one > file
+		printf one > .file.sample-tool-1798069249955111041`
+)
+
+func TestEveryFileOfARepositoryIsEitherInTheCommitOrInTheListOfTheFilesThatGitLeavesOut(t *testing.T) {
+	s := newSandbox(t)
+	s.run("git init --quiet --initial-branch main repository")
+	s.run(filesOfARepository)
+
+	reads := runadapter.NewSampleReads(runtypes.SampleSettings{Directory: s.path(""), Program: "git"})
+
+	left, err := reads.GitReadSkippedFilesInDirectory(context.Background(), runtypes.GitReadSkippedFiles{Path: "repository"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	built, err := reads.GitBuildCommitInDirectory(context.Background(), runtypes.GitBuildCommit{
+		Path: "repository", Parent: "HEAD", Content: runtypes.CommitContent{WorkingDirectory: true}, Message: "two",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{".file.sample-tool-1798069249955111041", "build/file", "files/dots/.d/new.key"}; !slices.Equal(left, want) {
+		t.Errorf("git leaves out %q, want %q", left, want)
+	}
+
+	files := slices.Sorted(maps.Keys(built.Files))
+	files = append(files, left...)
+	slices.Sort(files)
+	s.prints(everyFile, strings.Join(files, "\n"))
 }
 
 func TestTheProgramThatStartsIsTheProgramThatTheCheckFoundInThePathOfTheCaller(t *testing.T) {
