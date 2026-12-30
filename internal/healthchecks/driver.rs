@@ -6,8 +6,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch::Receiver;
 
-use crate::types::logs;
-
 const END_OF_HEAD: &[u8] = b"\r\n\r\n";
 const LONGEST_REQUEST: usize = 8192;
 const LONGEST_WAIT: Duration = Duration::from_secs(1);

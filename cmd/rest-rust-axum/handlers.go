@@ -104,7 +104,19 @@ fn answer(pair: (u16, String)) -> (axum::http::StatusCode, String) {
     (status, pair.1)
 }
 
+mod logs {
+    pub fn error(body: std::fmt::Arguments<'_>) -> String {
+        body.to_string()
+    }
+
+    pub fn warn(body: std::fmt::Arguments<'_>) -> String {
+        body.to_string()
+    }
+}
+
 mod health {
+use super::logs;
+
 {{ .Health }}}
 
 {{ .Stop }}

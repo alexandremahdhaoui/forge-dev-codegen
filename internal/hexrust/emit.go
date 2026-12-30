@@ -295,7 +295,7 @@ func generate(opts Options, wiring program.Wiring) ([]File, error) {
 	}
 
 	if p.Listens() {
-		w.addDriver(program.HealthDriver, header+"\n\n"+healthchecks.RustDriver)
+		w.addDriver(program.HealthDriver, header+"\n\nuse crate::types::logs;\n\n"+healthchecks.RustDriver)
 	}
 
 	if err := w.renderControllerError(p.HidesSecrets()); err != nil {
