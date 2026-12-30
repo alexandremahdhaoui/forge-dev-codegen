@@ -23,6 +23,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
 const permissionBits = 0o7777
@@ -30,9 +32,10 @@ const permissionBits = 0o7777
 type kind string
 
 const (
-	aDirectory kind = "directory"
-	aFile      kind = "file"
-	another    kind = "another kind"
+	aDirectory  kind = "directory"
+	aFile       kind = "file"
+	aRepository kind = "git repository"
+	another     kind = "another kind"
 )
 
 type entry struct {
@@ -56,10 +59,26 @@ func snapshotOf(root string) (snapshot, error) {
 			return err
 		}
 
+		if held.IsDir() && held.Name() == vectorcase.DirectoryOfGit {
+			found[name] = entry{kind: aRepository}
+
+			return fs.SkipDir
+		}
+
 		found[name], err = entryAt(path, held)
 
 		return err
 	})
+}
+
+func (s snapshot) holdsARepositoryBelow(directory string) bool {
+	for path, held := range s {
+		if held.kind == aRepository && strings.HasPrefix(path, directory+"/") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func entryAt(path string, held fs.DirEntry) (entry, error) {
@@ -102,9 +121,13 @@ func (p player) belongsToTheGeneratedCode(path string) bool {
 }
 
 func (p player) compareFiles(r run, before, after snapshot) []string {
-	paths := slices.Concat(slices.Collect(maps.Keys(before)), slices.Collect(maps.Keys(after)), slices.Collect(maps.Keys(r.Modes)))
+	paths := slices.Collect(maps.Keys(r.Modes))
 	for _, expected := range r.Changed {
 		paths = append(paths, expected.Path)
+	}
+
+	if !r.isOfAnotherProgram() {
+		paths = slices.Concat(paths, slices.Collect(maps.Keys(before)), slices.Collect(maps.Keys(after)))
 	}
 
 	slices.Sort(paths)
@@ -113,14 +136,15 @@ func (p player) compareFiles(r run, before, after snapshot) []string {
 
 	for _, path := range slices.Compact(paths) {
 		if !p.belongsToTheGeneratedCode(path) {
-			differences = append(differences, p.compareFile(r, path, before.at(path), after.at(path))...)
+			differences = append(differences, p.compareFile(r, path, before, after)...)
 		}
 	}
 
 	return differences
 }
 
-func (p player) compareFile(r run, path string, was, is *entry) []string {
+func (p player) compareFile(r run, path string, before, after snapshot) []string {
+	was, is := before.at(path), after.at(path)
 	mode, hasMode := r.Modes[path]
 	at := slices.IndexFunc(r.Changed, func(c change) bool { return c.Path == path })
 
@@ -133,8 +157,10 @@ func (p player) compareFile(r run, path string, was, is *entry) []string {
 		return p.compareContent(r, r.Changed[at], p.ModeOfANewFile, was, is)
 	case hasMode:
 		return compareMode(path, mode, was, is)
+	case is == nil && was.kind == aRepository, is != nil && is.kind == aRepository:
+		return nil
 	default:
-		return compareUnlisted(r, path, was, is)
+		return compareUnlisted(r, path, was, is, before.holdsARepositoryBelow(path) || after.holdsARepositoryBelow(path))
 	}
 }
 
@@ -193,8 +219,8 @@ func compareMode(path string, mode uint32, was, is *entry) []string {
 	return differences
 }
 
-func compareUnlisted(r run, path string, was, is *entry) []string {
-	holdsAListedFile := slices.ContainsFunc(r.Changed, func(c change) bool { return strings.HasPrefix(c.Path, path+"/") })
+func compareUnlisted(r run, path string, was, is *entry, holdsARepository bool) []string {
+	holdsAListedFile := holdsARepository || slices.ContainsFunc(r.Changed, func(c change) bool { return strings.HasPrefix(c.Path, path+"/") })
 
 	switch {
 	case was != nil && is != nil && *was == *is:

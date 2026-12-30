@@ -125,6 +125,32 @@ Each step has exactly one action.
 `steps` replaces `run`, `files`, `stdin`, `expect`, `after` and `editor` of the
 case. No other case can name a story in `after`.
 
+A step with `run` fails when a file changes and the case does not list the file.
+A step with `program` prepares files for the next step, so the runner compares
+only the files that this step lists.
+
+The runner never compares the content of a directory `.git`, because git chooses
+the names and the texts of these files. A step with git checks a repository:
+
+```yaml
+sync_pushes_a_commit:
+  steps:
+    - program:
+        - sh
+        - -e
+      stdin: |
+        git config --global user.name ada
+        git config --global user.email ada@example.org
+        git init --quiet --bare --initial-branch=main "$HOME/remote/.git"
+        git clone --quiet "$HOME/remote/.git" "$NOTES_NOTE_DIR/shared" 2> /dev/null
+        git -C "$NOTES_NOTE_DIR/shared" status --short --branch
+      expect:
+        stdout: "## No commits yet on main...origin/main [gone]\n"
+```
+
+A bare repository has its files directly in its own directory. Give this directory
+the name `.git`, as in the example, so that the runner leaves the files out.
+
 ### Servers of a stage
 
 `targets` names each server. The name is a variable of the test environment, and

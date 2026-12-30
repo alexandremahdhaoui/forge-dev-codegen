@@ -16,6 +16,7 @@ package caserun
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -150,6 +151,93 @@ func TestARunThatBreaksAPromiseFailsWithTheReason(t *testing.T) {
 
 			test.played.Name = "a"
 			if got := reasonsOf(t, stageWith(t, test.script, test.played)); !strings.HasPrefix(got, test.want) {
+				t.Fatalf("got\n%s\nwant\n%s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAStepOfAnotherProgramComparesOnlyTheListedFilesAndNoRunComparesTheDirectoryOfGit(t *testing.T) {
+	const (
+		tool    = "    - run:\n        - write\n        - --api-token=blue-key\n        - --text=a\n        - --force\n"
+		another = "    - program:\n        - sh\n        - -e\n"
+
+		creates = "mkdir -p $MEMO_MEMO_DIR/set; cd $MEMO_MEMO_DIR/set; git init --quiet"
+		commits = "cd $MEMO_MEMO_DIR/set; git add --all; git -c user.name=ada -c user.email=ada@example.org commit --quiet --allow-empty --message one"
+		writesA = "echo a > $MEMO_MEMO_DIR/set/note"
+
+		installs = `echo a > $HOME/a; umask 077; mkdir $MEMO_STATE_DIR
+echo '{"version":1,"files":[{"place":{"root":"'$HOME'","name":"a"},"checksum":"0644 '$(sha256sum < $HOME/a | cut -d' ' -f1)'","owner":""}]}' > $MEMO_STATE_DIR/written.json`
+
+		listsA    = `          memoDir/set/note: "a\n"` + "\n"
+		listsHome = `          homeDir/a: "a\n"` + "\n"
+	)
+
+	step := func(program, script, listed string) string {
+		text := program + fmt.Sprintf("      stdin: %q\n      expect:\n        stdout: \"ok\\n\"\n", script+"\necho ok\n")
+		if listed != "" {
+			text += "        files:\n" + listed
+		}
+
+		return text
+	}
+
+	for name, test := range map[string]struct {
+		steps []string
+		want  string
+	}{
+		"another program changes files that the case does not list": {
+			[]string{
+				step(another, creates+"; echo b > note; echo a > $HOME/a; umask 077; mkdir $MEMO_STATE_DIR; echo a > $MEMO_STATE_DIR/copy", ""),
+				step(another, "rm -r $MEMO_STATE_DIR", ""),
+				step(tool, writesA, listsA),
+				step(another, "rm $HOME/a; chmod 700 $MEMO_MEMO_DIR", ""),
+			}, "",
+		},
+		"another program edits a file that the tool installed": {
+			[]string{step(tool, installs, listsHome), step(another, "echo b > $HOME/a", ""), step(tool, "cat $HOME/a > /dev/null", "")}, "",
+		},
+		"the tool edits a file that the tool installed": {
+			[]string{step(tool, installs, listsHome), step(tool, "echo b > $HOME/a", `          homeDir/a: "b\n"`+"\n")},
+			"stateDir/written.json does not agree with {homeDir}/a on the disk",
+		},
+		"another program and a listed file": {
+			[]string{step(another, creates+"; echo b > note; echo b > other", listsA), step(tool, "true", "")},
+			`memoDir/set/note is "b\n"`,
+		},
+		"a listed file that another program leaves alone": {
+			[]string{step(another, creates, listsA), step(tool, "true", "")},
+			"memoDir/set/note is missing, the case expects the file",
+		},
+		"the tool creates changes and removes a repository": {
+			[]string{
+				step(tool, creates, ""),
+				step(tool, commits, ""),
+				step(tool, writesA, listsA),
+				step(tool, commits+"; rm note", "          memoDir/set/note:\n"),
+				step(tool, "rm -r $MEMO_MEMO_DIR", ""),
+			}, "",
+		},
+		"the tool writes beside the directory of git": {
+			[]string{step(tool, creates+"; echo a > note", "")},
+			"memoDir/set/note appeared, and expect.files does not list it",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s, err := Read(Options{
+				RootDir: "../../demo/memo", Cases: "e2e/cases.yaml", Unsaved: []byte("a:\n  steps:\n" + strings.Join(test.steps, "")),
+				Binary: "target/debug/memo", StepLimit: "60s", Defaults: vectorcase.Defaults{Mode: "644"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			s.Tool, s.KeepsRecord = stageWith(t, "exec sh -e").Tool, true
+
+			got := reasonsOf(t, s)
+			if test.want == "" && got != "" || !strings.Contains(got, test.want) {
 				t.Fatalf("got\n%s\nwant\n%s", got, test.want)
 			}
 		})
