@@ -27,6 +27,19 @@ handlers in one thread, so a handler that blocks the thread also blocks the
 health checks. The health checks open before `newRESTHandlers()` runs. A top
 level `await` in `handlers.ts` runs earlier, without health checks.
 
+A handler answers an error with a status from 400 to 599. The server writes every
+error answer in the form of RFC 9457, the standard for errors of web servers, and
+puts the text of the handler into `detail`:
+
+```json
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "no word has the id a"}
+```
+
+`title` is the standard name of the status. A handler that throws an exception gives
+the status 500 without `detail`, and the exception stands only on stderr. A status
+without a standard name, such as 499, gives 500 too, and the server prints the name
+of the operation. A status below 400 answers the text of the handler as plain text.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

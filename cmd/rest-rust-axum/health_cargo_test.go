@@ -22,10 +22,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
+func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
 	out, err := generate(GenerateInput{
 		Kind: "rest-api", Language: "rust", Name: "words",
-		OpenapiSpec: "paths:\n  /words:\n    get:\n      operationId: words\n",
+		OpenapiSpec: programtest.DocumentOfTheWords,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +41,10 @@ func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
 	programtest.Server{
 		Command: func() *exec.Cmd { return exec.Command(filepath.Join(target, "debug", "words")) },
 		Prefix:  "WORDS",
-		Hold:    programtest.SlowRequest("/words", "200 OK: slow"),
+		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			programtest.CheckTheErrorsOfTheWords(t, address)
+
+			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
+		},
 	}.Check(t)
 }

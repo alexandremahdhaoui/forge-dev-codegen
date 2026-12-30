@@ -41,10 +41,10 @@ func holdHalfARequestForever(t *testing.T, address string) func(t *testing.T) {
 	return func(*testing.T) {}
 }
 
-func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
+func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
 	out, err := generate(GenerateInput{
 		Kind: "rest-api", Language: "typescript", Name: "words",
-		OpenapiSpec: "paths:\n  /words:\n    get:\n      operationId: words\n",
+		OpenapiSpec: programtest.DocumentOfTheWords,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,11 @@ func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *
 			return exec.Command("node", "--experimental-strip-types", filepath.Join(root, "server.ts"))
 		},
 		Prefix: "WORDS",
-		Hold:   holdHalfARequestForever,
+		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			programtest.CheckTheErrorsOfTheWords(t, address)
+
+			return holdHalfARequestForever(t, address)
+		},
 
 		StartsSlowly: true,
 	}.Check(t)
