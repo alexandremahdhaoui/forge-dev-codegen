@@ -143,6 +143,47 @@ func TestARunThatInstallsAnotherAddressInTheSettingsOfGitSendsNothingAndTheNextR
 	}
 }
 
+func TestTwoPushesOfOneRunKeepTheirOwnAddressesAndOnlyThePushWithANewAddressSendsNothing(t *testing.T) {
+	for _, addresses := range [][]string{{"SANDBOX/remote", "SANDBOX/second"}, {"SANDBOX/second", "SANDBOX/remote"}} {
+		t.Run(addresses[0], func(t *testing.T) {
+			s := newSandbox(t)
+			s.run(aRepositoryThatReadsTheInstalledSettings)
+			s.run("git init --quiet --bare --initial-branch main third")
+
+			settings := runtypes.SampleSettings{Directory: s.path(""), Program: "git"}
+			request := runtypes.GitFetch{Path: "repository", Address: s.path("remote"), Branch: "main"}
+
+			if _, err := runadapter.NewSampleReads(settings).GitFetchInDirectory(context.Background(), request); err != nil {
+				t.Fatal(err)
+			}
+
+			s.run("git -C repository commit --quiet --allow-empty --message two")
+
+			changes := runtypes.NewSampleChanges(settings)
+			changes.WriteManagedFileInDirectory(managed(".gitconfig", s.text("[url \"SANDBOX/third\"]\n\tinsteadOf = SANDBOX/second\n"), "setup"))
+
+			for _, address := range addresses {
+				changes.GitPushInDirectory(runtypes.GitPush{
+					Path: "repository", Commit: s.run("git -C repository rev-parse HEAD"), Address: s.text(address), Branch: "main",
+				})
+			}
+
+			run := runadapter.New(s.path("state"))
+			defer run.Release()
+
+			checked, err := run.Check(context.Background(), changes.List())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = checked.Perform(context.Background())
+			s.refuses(err, "git now pushes to SANDBOX/third and no longer to SANDBOX/second")
+			s.prints("git -C remote log --format=%s main", "two\none")
+			s.prints("git -C second for-each-ref; git -C third for-each-ref", "")
+		})
+	}
+}
+
 func TestASignalWithoutANameIsShownWithItsNumberOnly(t *testing.T) {
 	s := newSandbox(t)
 	s.run(`printf '#!/bin/sh\nkill -34 $$\n' > program && chmod +x program`)
