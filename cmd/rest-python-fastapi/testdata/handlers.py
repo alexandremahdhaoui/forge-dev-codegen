@@ -8,9 +8,21 @@ def _words(params):
     return 200, "slow"
 
 
+_WRONG_ANSWERS = {
+    "text-as-status": ("404", "a text"),
+    "bytes": (404, b"a text"),
+    "surrogate": (200, "\ud800"),
+    "one-value": 404,
+    "no-status": (None, "a text"),
+}
+
+
 def _find_word(params):
     if params["status"] == "a-crash":
         raise RuntimeError("the reason of the crash")
+
+    if params["status"] in _WRONG_ANSWERS:
+        return _WRONG_ANSWERS[params["status"]]
 
     return int(params["status"]), 'the status "\\\n\x01ü🎉'
 

@@ -14,7 +14,7 @@ class Request:
 class Response:
     def __init__(self, status_code, content, media_type, headers=None):
         self.status_code = status_code
-        self.content = content
+        self.content = content if isinstance(content, bytes) else content.encode()
         self.headers = {"content-type": media_type, **(headers or {})}
 
 

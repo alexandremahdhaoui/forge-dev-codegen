@@ -12,7 +12,7 @@ const replyTo = (response) => {
   return reply;
 };
 
-export default function Fastify() {
+export default function Fastify({ clientErrorHandler }) {
   const routes = [];
   let notFound;
 
@@ -28,6 +28,8 @@ export default function Fastify() {
       found.handler({ params: found.params }, replyTo(response));
     }
   });
+
+  server.on("clientError", clientErrorHandler ?? ((_, socket) => socket.destroy()));
 
   return {
     server,

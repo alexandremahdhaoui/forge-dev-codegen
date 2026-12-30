@@ -40,6 +40,10 @@ status without a standard name, such as 499, gives 500 too, and the server print
 name of the operation. A status below 400 answers the text of the handler as plain
 text.
 
+One error does not have this form. When a request is not valid HTTP, for example a
+header without a colon, uvicorn answers 400 with plain text before the generated code
+runs, and uvicorn has no setting for this answer.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

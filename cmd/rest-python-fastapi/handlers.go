@@ -132,20 +132,24 @@ def _route(handlers, name: str):
             return _error(501)
         try:
             status, body = handler(dict(request.path_params))
+            return _answer(name, status, body)
         except Exception:
             traceback.print_exc()
             return _error(500)
-        if 200 <= status < 400:
-            return Response(status_code=status, content=body, media_type="text/plain")
-        if status not in _TITLES:
-            print(
-                f"operation {name} answers {status}, and HTTP has no error with this status",
-                file=sys.stderr,
-            )
-            return _error(500)
-        return _error(status, body)
 
     return endpoint
+
+
+def _answer(name: str, status: int, body: str) -> Response:
+    if 200 <= status < 400:
+        return Response(status_code=status, content=body, media_type="text/plain")
+    if status not in _TITLES:
+        print(
+            f"operation {name} answers {status}, and HTTP has no error with this status",
+            file=sys.stderr,
+        )
+        return _error(500)
+    return _error(status, body)
 
 
 async def _refused(request: Request, error: HTTPException) -> Response:

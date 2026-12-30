@@ -64,6 +64,9 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItEndsAlsoWhe
 		Prefix: "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			programtest.CheckTheErrorsOfTheWords(t, address)
+			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
+			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
+			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nHost: a\r\nX-Text: "+strings.Repeat("a", 100_000)+"\r\n\r\n", 431, "Request Header Fields Too Large")
 
 			return holdHalfARequestForever(t, address)
 		},

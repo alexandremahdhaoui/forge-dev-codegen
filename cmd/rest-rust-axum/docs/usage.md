@@ -39,6 +39,11 @@ without `detail`, and the text of the panic stands only on stderr. A status with
 standard name, such as 499, gives 500 too, and the server prints the name of the
 operation. A status below 400 answers the text of the handler as plain text.
 
+Some errors do not have this form. The library hyper answers without a text before the
+generated code runs, and hyper has no setting for these answers. The answer is 400 for
+a request that is not valid HTTP, 414 for an address longer than 65534 bytes and 431
+for more than 100 headers or too many bytes of headers.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

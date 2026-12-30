@@ -45,6 +45,10 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			programtest.CheckTheErrorsOfTheWords(t, address)
 
+			for _, wrong := range []string{"text-as-status", "bytes", "surrogate", "one-value", "no-status"} {
+				programtest.CheckTheRawAnswer(t, address, "GET /words/"+wrong+" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 500, "Internal Server Error")
+			}
+
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
 

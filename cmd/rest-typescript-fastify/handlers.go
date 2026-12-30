@@ -86,6 +86,7 @@ var fastifyTmpl = template.Must(template.New("fastify").Funcs(restapi.WordsOfErr
 // {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 
 import { createServer } from "node:http";
+import type { Socket } from "node:net";
 
 import Fastify, { type FastifyReply } from "fastify";
 
@@ -114,17 +115,39 @@ const titles: Record<number, string> = {
 
 const methods = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
 
-function sendError(reply: FastifyReply, status: number, detail = ""): FastifyReply {
+const statusesOfBrokenHTTP: Record<string, number> = { ERR_HTTP_REQUEST_TIMEOUT: 408, HPE_HEADER_OVERFLOW: 431 };
+
+function textOfError(status: number, detail: string): string {
   const fields = { type: "{{ noOwnType }}", title: titles[status], status };
 
+  return JSON.stringify(detail === "" ? fields : { ...fields, detail });
+}
+
+function sendError(reply: FastifyReply, status: number, detail = ""): FastifyReply {
   if (status === 401) {
     reply.header("www-authenticate", "Bearer");
   }
 
-  return reply
-    .status(status)
-    .type("{{ contentTypeOfAnError }}")
-    .send(JSON.stringify(detail === "" ? fields : { ...fields, detail }));
+  return reply.status(status).type("{{ contentTypeOfAnError }}").send(textOfError(status, detail));
+}
+
+function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
+  const status = statusesOfBrokenHTTP[error.code] ?? 400;
+  const text = textOfError(status, "");
+
+  if (socket.writable && error.code !== "ECONNRESET") {
+    const lines = [
+      ` + "`HTTP/1.1 ${status} ${titles[status]}`" + `,
+      "content-type: {{ contentTypeOfAnError }}",
+      ` + "`content-length: ${text.length}`" + `,
+      "connection: close",
+      "",
+      text,
+    ];
+    socket.write(lines.join("\r\n"));
+  }
+
+  socket.destroy();
 }
 
 function sendAnswer(reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
@@ -205,8 +228,8 @@ async function main(): Promise<void> {
   let ready = false;
   await startHealthChecks(() => ready);
 
-  const handlers = newRESTHandlers();
-  const app = Fastify({ frameworkErrors: sendRefusal, logger: false });
+  const handlers: RESTHandlers = newRESTHandlers();
+  const app = Fastify({ clientErrorHandler: refuseBrokenHTTP, frameworkErrors: sendRefusal, logger: false });
   const served = new Map<string, string[]>();
 
   app.setErrorHandler(sendRefusal);
