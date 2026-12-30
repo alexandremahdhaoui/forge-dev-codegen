@@ -293,8 +293,11 @@ Each kind of git takes the argument `path`, the path of the repository below
 the setting `directory`. One command can work on many repositories, because
 the controller passes another `path` with each call. `gitFetch` and `gitPush`
 take the argument `address`, for example `git@example.org:me/setup.git`, and
-use no remote of the repository. An address with a password is refused,
-because messages show the address.
+use no remote of the repository. An address with a password or a token is
+refused, because messages show the address. An address with `http` or `https`
+holds no `@` and no `?`, so write `%40` for an `@` in a path. The generated
+function `has_a_user_or_a_password` in Rust and `HasAUserOrAPassword` in Go
+gives a controller the same rule.
 
 `gitFetch` gives one of four answers:
 
@@ -302,12 +305,34 @@ because messages show the address.
 |---|---|
 | `Fetched` with the commit | the branch exists at the address |
 | `Empty` | the address answers and has no such branch |
-| `Rewritten` | the branch at the address no longer contains the commit that this repository fetched or pushed last. Somebody replaced the history, for example with `git push --force` |
+| `Rewritten` | the checked out branch contains a commit that a server had before and that the address no longer has. Somebody replaced the history, for example with `git push --force` |
 | `Unreachable` with the reason | the address does not answer or refuses the login |
 
+`gitFetch` never lets a removed commit go back to the server, because the
+commit can hold a password. `gitFetch` looks at each commit that the checked
+out branch has and the address does not have. The port knows the commits of a
+server from the last `gitFetch` and `gitPush`, from `refs/remotes` and from the
+reflog, the list in which git writes each change of a branch. The port knows a
+commit of this computer from the reflog too, and each commit that a kind of git
+builds gets an entry there. A commit without such a proof is an error, for
+example after `git pull ADDRESS` or when the reflog is turned off. The error
+names the commit, and a person can push the branch with git after a look at the
+commit. Every remote with the same branch counts as a server, so a commit that
+stands only on a second remote gives `Rewritten` too.
+
+Git keeps no trace in two cases, and `gitFetch` accepts the commit. A person made
+the commit on this computer, pushed the commit with `git push URL`, and somebody
+removed the commit from the server. Or a person copied a removed commit, for
+example with `git cherry-pick`.
+
+A fetch that breaks in the middle of the transfer is an error and none of the
+four answers, because git also ends so after a mistake on this computer.
+
 `gitFetch` accepts only signatures of SSH keys from its list of allowed
-signers. A signature of any other format is refused by name. A commit without
-an allowed signature is an error and none of the four answers.
+signers. A signature of any other format is refused by name. The rule counts for
+the new commits of the address and for the commits that only the checked out
+branch has. A commit without an allowed signature is an error and none of the
+four answers.
 
 The list of changes names the work of git with these lines:
 
@@ -319,9 +344,17 @@ merge 3 commits into private, branch main
 push 2 commits of private, branch main
 ```
 
-A push shows the number of commits since the last fetch or push of the same
-address and branch. A push without a new commit shows no line and does not
-start.
+`gitPush` takes the complete hash of a commit and no name such as `HEAD`,
+because a name can lead to another commit during the run. Call `gitFetch` before
+each push. A push arrives only when the branch at the address still has the
+commit that the last `gitFetch` or `gitPush` saw, and only a commit that contains
+this commit is accepted. Git writes `stale info` when the branch has changed in
+the meantime. A push shows the number of commits since the last fetch or push of
+the same address and branch. A push without a new commit shows no line and does
+not start.
+
+One clone moves its branch only once in a run. Two paths that lead to one clone
+are refused, for example a directory and a symbolic link to this directory.
 
 A controller can call `fail_after` in Rust or `FailAfter` in Go with a text.
 The command performs every change first and then ends with the exit code 1 and

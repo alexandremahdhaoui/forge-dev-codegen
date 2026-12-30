@@ -534,7 +534,9 @@ person made in the meantime always stays.
 A run tries each `gitPush`, also after another push failed, and the error names each
 failure. A `runProgram` after a failed push does not start and stops the run. A failed
 `runProgram` stops the run too. The error lists each change that did not start. A push
-without a new commit shows no line in the list and does not start.
+without a new commit shows no line in the list and does not start. `gitPush` takes the
+complete hash of a commit, and the branch must still have the commit that the last
+`gitFetch` or `gitPush` saw. Call `gitFetch` before each push.
 
 `gitFetch` changes no file in the working directory and returns one of these types:
 
@@ -542,12 +544,16 @@ without a new commit shows no line in the list and does not start.
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the branch at the address no longer contains the commit that this repository fetched or pushed last, for example after `git push --force` |
+| `runtypes.FetchedRewritten` | the checked out branch contains a commit that a server had before and that the address no longer has, for example after `git push --force` |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
-With `AllowedSigners`, the path of a file with allowed SSH keys,
-every new commit needs a signature of one of these keys. The error names the first
-commit without an allowed signature. Pass the returned hash to the next call, because the
+`gitFetch` ends with an error when the checked out branch holds a commit that the
+address does not have, and nothing proves that this computer made the commit. The
+README of forge-dev-codegen explains this rule.
+
+With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
+the address and every commit that only the checked out branch has needs a signature of
+one of these keys. The error names the first commit without an allowed signature. Pass the returned hash to the next call, because the
 branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
 seconds to end.
 
