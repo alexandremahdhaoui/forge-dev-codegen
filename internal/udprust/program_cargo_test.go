@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -77,6 +78,13 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
 	}
 
+	const slow = "calling Hello: no answer came within the timeLimit of 2s"
+
+	printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_call_above_the_limit", "--", "--nocapture")
+	if waiting := programtest.WaitingTimes(printed, slow, 2); strings.Count(printed, slow+"\n") != 2 || len(waiting) != 1 || waiting[0] <= 0 || waiting[0] > 2*time.Second {
+		t.Errorf("the client prints not two lines %q and one line with a waiting time of at most 2s\n%s", slow, printed)
+	}
+
 	const tooLong = ": a datagram is longer than the limit of 508 bytes\n"
 	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_datagram_that_breaks_the_frame", "--", "--nocapture"); strings.Count(printed, tooLong) != 1 {
 		t.Errorf("the server does not print exactly one line %q\n%s", tooLong, printed)
@@ -102,6 +110,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", newPeer, newPeer + ".map(std::mem::forget)"},
 		"a_client_that_repeats_its_hello_keeps_one_stream":                               {"sessions", newPeer, newPeer + ".map(std::mem::forget)"},
 		"sessions_that_end_at_once_leave_no_stream_behind":                               {"sessions", "self.peers().remove(session_id).is_some()", "self.peers().remove(session_id).map(std::mem::forget).is_some()"},
+		"the_events_of_a_session_open_with_the_trace_of_its_hello":                       {"sessions", "with_ids(Some(ids), async { self.send_events(&socket, frame.session_id) }).await;", "self.send_events(&socket, frame.session_id);"},
 		"the_streams_end_with_the_server":                                                {"sessions", "peers: Arc::downgrade(&self.sessions.peers)", "peers: { std::mem::forget(self.sessions.peers.clone()); Arc::downgrade(&self.sessions.peers) }"},
 		"a_server_sends_events_without_a_new_thread":                                     {"sessions", "peer.streams.spawn(events);", "peer.streams.spawn(async {});\n            std::thread::spawn(move || drop(events));"},
 		"a_session_survives_two_lost_heartbeats_and_ends_after_three":                    {"sessions", " + TICKS_FOR_THE_NETWORK", " + 0 * TICKS_FOR_THE_NETWORK"},
@@ -118,6 +127,8 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
+		"a_call_above_the_limit_sends_nothing_and_its_waiting_time_counts":               {"arena", "Semaphore::new(calls as usize)", "Semaphore::new(calls as usize + 1)"},
+		"a_place_is_free_again_after_each_call":                                          {"arena", "Ok(place) => place.ok(),", "Ok(place) => place.ok().map(tokio::sync::SemaphorePermit::forget),"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
 	} {
 		file := driver
@@ -296,7 +307,7 @@ func TestTheHashOfAnRpcIsTheFoldedFNVOfItsFullName(t *testing.T) {
 	}
 }
 
-func TestOnlyAClientThatWaitsForAnAnswerHasATimeLimit(t *testing.T) {
+func TestOnlyAClientThatWaitsForAnAnswerHasLimits(t *testing.T) {
 	root := programtest.Copy(t, program)
 
 	for _, waits := range []bool{true, false} {
@@ -311,8 +322,10 @@ func TestOnlyAClientThatWaitsForAnAnswerHasATimeLimit(t *testing.T) {
 		}
 
 		manifest := files["src/adapter/arena_client/zz_generated_cell.yaml"]
-		if strings.Contains(manifest, "wiring: timeLimit") != waits || strings.Contains(manifest, "time_limit:") != waits {
-			t.Errorf("a client that waits for an answer: %t\n%s", waits, manifest)
+		for _, held := range []string{"wiring: timeLimit", "time_limit:", "wiring: maxConcurrentCalls", "max_concurrent_calls:"} {
+			if strings.Contains(manifest, held) != waits {
+				t.Errorf("a client that waits for an answer: %t, and its manifest holds %q: %t\n%s", waits, held, !waits, manifest)
+			}
 		}
 	}
 }

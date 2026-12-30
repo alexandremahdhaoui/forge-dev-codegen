@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 use ledger::controller::{AccountController, ControllerError, MeasureController, ObservabilityController};
-use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
+use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig, GrpcDriverParts};
 use ledger::types::observability::{ActiveRequest, Call, Message, Request, SessionsChanged};
 
 static LAST_NUMBER: AtomicU64 = AtomicU64::new(1);
@@ -45,12 +45,12 @@ pub fn driver(
     measures: Arc<dyn MeasureController>,
     recorded: Arc<Recorded>,
 ) -> GrpcDriver {
-    GrpcDriver::new(
+    GrpcDriver::new(GrpcDriverParts {
         config,
-        || LAST_NUMBER.fetch_add(2, Ordering::Relaxed),
-        || (SystemTime::now(), Instant::now()),
-        accounts,
-        measures,
-        recorded,
-    )
+        random_number: || LAST_NUMBER.fetch_add(2, Ordering::Relaxed),
+        now: || (SystemTime::now(), Instant::now()),
+        account_controller: accounts,
+        measure_controller: measures,
+        observability_controller: recorded,
+    })
 }

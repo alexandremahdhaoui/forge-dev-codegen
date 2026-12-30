@@ -160,15 +160,17 @@ pub struct LspDriver {
     calls: Arc<Calls>,
 }
 
+pub struct LspDriverParts {
+    pub language_controller: Arc<dyn LanguageController>,
+    pub menu_controller: Arc<dyn MenuController>,
+}
+
 impl LspDriver {
-    pub fn new(
-        language_controller: Arc<dyn LanguageController>,
-        menu_controller: Arc<dyn MenuController>,
-    ) -> Self {
+    pub fn new(parts: LspDriverParts) -> Self {
         Self {
-            language_controller,
+            language_controller: parts.language_controller,
             calls: Arc::new(Calls {
-                menu_controller,
+                menu_controller: parts.menu_controller,
             }),
         }
     }

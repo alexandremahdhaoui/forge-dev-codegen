@@ -29,14 +29,27 @@ func TestAListOfObjectsFillsAFieldWhoseTypeHasExactlyTheSameFields(t *testing.T)
 		return controllers.Field{Name: name, Ident: name, Shape: shape}
 	}
 
-	repositories := []wire.Parameter{{Key: configgen.Key{Name: "repositories", Type: configgen.TypeRecords, Fields: []string{"address", "profile"}}}}
 	list := controllers.Shape{Kind: controllers.List, Item: &controllers.Shape{Kind: controllers.Named, Type: "Repository"}}
 
 	for name, test := range map[string]struct {
 		shape      controllers.Shape
+		optional   []string
 		fields     []controllers.Field
 		code, want string
 	}{
+		"an optional property and an optional field": {
+			shape: list, optional: []string{"address"},
+			fields: []controllers.Field{field("profile", text), field("address", controllers.Shape{Kind: controllers.Optional, Item: &text})},
+			code:   "config.repositories.iter().map(|entry| vib::types::repository::Repository { profile: entry.profile.clone(), address: entry.address.clone() }).collect()",
+		},
+		"an optional property and a field that is always there": {
+			shape: list, optional: []string{"address"}, fields: []controllers.Field{field("address", text), field("profile", text)},
+			want: "the property address of the parameter repositories is optional of string, and Repository.address is string",
+		},
+		"a required property and an optional field": {
+			shape: list, fields: []controllers.Field{field("address", controllers.Shape{Kind: controllers.Optional, Item: &text}), field("profile", text)},
+			want: "the property address of the parameter repositories is string, and Repository.address is optional of string",
+		},
 		"the same fields": {
 			shape: list, fields: []controllers.Field{field("profile", text), field("address", text)},
 			code: "config.repositories.iter().map(|entry| vib::types::repository::Repository { profile: entry.profile.clone(), address: entry.address.clone() }).collect()",
@@ -51,7 +64,7 @@ func TestAListOfObjectsFillsAFieldWhoseTypeHasExactlyTheSameFields(t *testing.T)
 		},
 		"a field with another type": {
 			shape: list, fields: []controllers.Field{field("address", text), field("profile", number)},
-			want: "the parameter repositories has the string properties address, profile, and Repository.profile is not one of them",
+			want: "the property profile of the parameter repositories is string, and Repository.profile is integer",
 		},
 		"a missing field": {
 			shape: list, fields: []controllers.Field{field("address", text)},
@@ -64,7 +77,8 @@ func TestAListOfObjectsFillsAFieldWhoseTypeHasExactlyTheSameFields(t *testing.T)
 				{Name: "Repository", Snake: "repository", Fields: test.fields},
 			}}
 
-			got, err := wire.Parameters(program, "vib", "Setup", repositories)
+			key := configgen.Key{Name: "repositories", Type: configgen.TypeRecords, Fields: []string{"address", "profile"}, OptionalFields: test.optional}
+			got, err := wire.Parameters(program, "vib", "Setup", []wire.Parameter{{Key: key}})
 
 			switch {
 			case test.want != "" && (err == nil || err.Error() != test.want):

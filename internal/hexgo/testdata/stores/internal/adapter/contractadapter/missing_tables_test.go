@@ -17,6 +17,7 @@ package contractadapter_test
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -104,8 +105,8 @@ func refusedWithoutAChange(t *testing.T, path, tables string) {
 	before := bytesOf(t, path)
 
 	refused(t, openRecords(t, path, false), `the sqlite file "`+path+`" is not empty and lacks these tables of the program: `+tables+
-		`. Check the path of the file. If the tables are new in this version of the program, `+
-		`start it once with --records-storage-sqlite-create-missing-tables, and the program creates them without rows`)
+		`. Check the path of the file. If the file is the right one, `+
+		`start the program once with --records-storage-sqlite-create-missing-tables, and the program creates the tables without rows`)
 
 	for suffix, content := range bytesOf(t, path) {
 		if before[suffix] != content {
@@ -185,6 +186,20 @@ func TestAFileOfAnotherProgramIsRefusedUntilTheUserAllowsTheNewTables(t *testing
 	done(t, openRecords(t, path, true))
 	same(t, textsOf(t, path, "SELECT text FROM note"), "of another program")
 	done(t, openRecords(t, path, false))
+}
+
+func TestAViewInPlaceOfATableIsRefusedByItsNameEvenWhenTheUserAllowsNewTables(t *testing.T) {
+	path := fileWith(t, oneBadge+" CREATE VIEW Outbox AS SELECT 1")
+	before := bytesOf(t, path)
+
+	for _, createsMissingTables := range []bool{false, true} {
+		refused(t, openRecords(t, path, createsMissingTables), `the sqlite file "`+path+`" holds a view in place of these tables of the program: "outbox". `+
+			"Check the path of the file, or remove the view")
+
+		if !maps.Equal(bytesOf(t, path), before) {
+			t.Error("the refused start changed the file")
+		}
+	}
 }
 
 func TestARefusedStartLeavesTheWriteAheadLogOfAnotherProgramAlone(t *testing.T) {

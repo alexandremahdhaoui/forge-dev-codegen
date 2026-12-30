@@ -69,31 +69,32 @@ type Condition struct {
 }
 
 type Key struct {
-	Name         string
-	Type         Type
-	Env          string
-	Flag         string
-	Default      string
-	DefaultList  []string
-	DefaultMap   map[string]string
-	Values       []string
-	Fields       []string
-	Doc          string
-	Required     bool
-	RequiredWhen *Condition
-	Secret       bool
-	Shortest     int
-	Filled       bool
-	ConfigFile   bool
-	InFile       bool
-	LocatesFile  bool
-	General      bool
-	Spare        bool
-	Commands     []string
-	ArgumentOf   []string
-	Argument     bool
-	Hidden       bool
-	Lacks        []Key
+	Name           string
+	Type           Type
+	Env            string
+	Flag           string
+	Default        string
+	DefaultList    []string
+	DefaultMap     map[string]string
+	Values         []string
+	Fields         []string
+	OptionalFields []string
+	Doc            string
+	Required       bool
+	RequiredWhen   *Condition
+	Secret         bool
+	Shortest       int
+	Filled         bool
+	ConfigFile     bool
+	InFile         bool
+	LocatesFile    bool
+	General        bool
+	Spare          bool
+	Commands       []string
+	ArgumentOf     []string
+	Argument       bool
+	Hidden         bool
+	Lacks          []Key
 
 	ListenProtocol string
 }
@@ -590,7 +591,7 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 			return Key{}, err
 		}
 
-		key.Fields, err = recordFields(p.Items)
+		key.Fields, key.OptionalFields, err = recordFields(p.Items)
 
 		return key, refusal.At(err, "items")
 	}
@@ -643,14 +644,14 @@ func checkRecords(p property) error {
 	return nil
 }
 
-func recordFields(raw json.RawMessage) ([]string, error) {
+func recordFields(raw json.RawMessage) (all, optional []string, _ error) {
 	var declared record
 	if err := Decode(raw, &declared); err != nil {
-		return nil, fmt.Errorf("reading the items: %w", err)
+		return nil, nil, fmt.Errorf("reading the items: %w", err)
 	}
 
 	if len(declared.Properties) == 0 {
-		return nil, fmt.Errorf("the items have type: object, so they need the key properties")
+		return nil, nil, fmt.Errorf("the items have type: object, so they need the key properties")
 	}
 
 	mistakes := []error{}
@@ -664,14 +665,16 @@ func recordFields(raw json.RawMessage) ([]string, error) {
 	names := sortedNames(declared.Properties)
 
 	for i, name := range names {
-		err := checkRecordField(name, declared.Properties[name], slices.Contains(declared.Required, name), names[:i])
+		err := checkRecordField(name, declared.Properties[name], names[:i])
 		mistakes = append(mistakes, refusal.At(err, "properties", name))
 	}
 
-	return names, errors.Join(mistakes...)
+	optional = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(declared.Required, name) })
+
+	return names, optional, errors.Join(mistakes...)
 }
 
-func checkRecordField(name string, raw Entry, required bool, earlier []string) error {
+func checkRecordField(name string, raw Entry, earlier []string) error {
 	var field recordField
 	if err := raw.Decode(&field); err != nil {
 		return fmt.Errorf("reading the property %q: %w", name, err)
@@ -682,8 +685,6 @@ func checkRecordField(name string, raw Entry, required bool, earlier []string) e
 	switch {
 	case field.Type != "string":
 		return refusal.At(fmt.Errorf("the property %q has the type %q, only type: string is supported in a list of objects", name, field.Type), "type")
-	case !required:
-		return fmt.Errorf("the property %q is not in required, optional properties are not supported in a list of objects", name)
 	case !rustname.IsFieldName(name) || surface.Camel(name) != name:
 		return fmt.Errorf("the property %q needs a name in camel case", name)
 	case same != -1:
@@ -1065,12 +1066,21 @@ func (k Key) References() []string {
 	return names
 }
 
-func (k Key) needs() []string {
-	if k.RequiredWhen == nil {
-		return k.References()
+func (k Key) Needs() []string {
+	named := k.References()
+	if k.RequiredWhen != nil {
+		named = append(named, k.RequiredWhen.Key)
 	}
 
-	return append(k.References(), k.RequiredWhen.Key)
+	needed := []string{}
+
+	for _, name := range named {
+		if !slices.Contains(needed, name) {
+			needed = append(needed, name)
+		}
+	}
+
+	return needed
 }
 
 func resolve(b Binary) (Binary, error) {
@@ -1089,7 +1099,7 @@ func resolve(b Binary) (Binary, error) {
 
 		key, _ := find(b.Config, name)
 
-		for _, needed := range key.needs() {
+		for _, needed := range key.Needs() {
 			if err := visit(needed, append(path, name)); err != nil {
 				return err
 			}

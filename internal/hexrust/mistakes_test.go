@@ -41,6 +41,17 @@ func TestASecondDocumentInAFileOfTheRootIsRefused(t *testing.T) {
 	}
 }
 
+func TestTwoOwnersOfOneKeyAreRefusedByName(t *testing.T) {
+	root := copyOfTheProgram(t)
+	programtest.Set(t, root, clientFile, "provides adapters 0", "name: driver\ntype: IdentityWordClient\nmodule: adapter::identity_client\nimplements: IdentityClient\nconfig:\n  lines:\n    type: string\n    required: true\n  time_limit:\n    type: duration\n    wiring: timeLimit")
+	programtest.Set(t, root, wiringFile, "ports IdentityClient", "adapters:\n  driver:\n    adapterPolicy:\n      timeLimit: 5s")
+
+	const want = `both spell the config key "driver_lines", rename one so each key has one owner`
+	if _, err := generate(t, root, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("the error is %v, want %s", err, want)
+	}
+}
+
 func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 	const (
 		login    = "login spec client"
@@ -48,6 +59,9 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		port     = "provides ports 0"
 		adapter  = "provides adapters 0"
 		endpoint = adapter + " config endpoint"
+
+		policy    = "ports.IdentityClient.adapters.identity_client.adapterPolicy"
+		timeLimit = "ports IdentityClient adapters identity_client adapterPolicy timeLimit"
 
 		openRequests = "provides drivers 0 config open_requests"
 		limited      = "type: integer\nwiring: openRequests"
@@ -74,7 +88,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a ticket in a number":                {clientFile, port + " rpcs 0 request fields 0 scalar", "uint64", `request field "token" is a u64 and its source "token" is a String`},
 		"a default that no adapter has":       {wiringFile, "ports TicketVerifier default", "postgres", `wiring port "TicketVerifier": the default is "postgres", which no cell provides, the cells provide ticket_verifier_client, ticket_verifier_secret`},
 		"a port with two adapters":            {wiringFile, "ports TicketVerifier", "", `consumes port "TicketVerifier", the cells provide ticket_verifier_client, ticket_verifier_secret for it and the wiring names no choice`},
-		"a port without a default":            {wiringFile, "ports TicketVerifier", "{}", `port "TicketVerifier" is empty, write default to choose one of several adapters, or timeLimit such as 5s for a client of another server`},
+		"a port without a default":            {wiringFile, "ports TicketVerifier", "{}", `port "TicketVerifier" is empty, write default to choose one of several adapters, or write adapters with the adapterPolicy of an adapter`},
 		"a store below ports":                 {wiringFile, "ports ChatStore", "default: chat_sqlite", `wiring port "ChatStore": it is a store, and one choice counts for all stores of a domain, so write default below storage.friends`},
 		"a storage without a default":         {wiringFile, "storage", "", `wiring the storage of friends: its stores have the adapters memory, sqlite and the wiring names no default, write default: sqlite below storage.friends`},
 		"a storage that is empty":             {wiringFile, "storage friends", "{}", `wiring the storage of friends: its stores have the adapters memory, sqlite and the wiring names no default, write default: sqlite below storage.friends`},
@@ -82,23 +96,29 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a storage of an unknown domain":      {wiringFile, "storage hotel", "default: sqlite", `wiring the storage: no store of controllers.yaml has the domain "hotel", the domains are friends`},
 		"a storage with an unknown key":       {wiringFile, "storage friends path", "a.db", `reading the wiring: unknown key "path", the keys are binary, drivers, envPrefix, injectErrors, ports and storage`},
 		"a method that changes two domains":   {specFile, "stores PassStore storage", "identity", `controller "Friend": the method accept can change tables of the domains friends with ChatStore and identity with PassStore`},
-		"a client without a time limit":       {wiringFile, "ports IdentityClient", "", `port "IdentityClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient`},
-		"a time limit of zero":                {wiringFile, "ports IdentityClient timeLimit", "0s", `port "IdentityClient": timeLimit is "0s", write a time of at least 1ms such as 5s or 500ms`},
-		"a time limit below zero":             {wiringFile, "ports IdentityClient timeLimit", "-5s", `timeLimit is "-5s", write a time of at least 1ms`},
-		"a time limit below one millisecond":  {wiringFile, "ports IdentityClient timeLimit", "10us", `timeLimit is "10us", write a time of at least 1ms`},
-		"a time limit with two units":         {wiringFile, "ports IdentityClient timeLimit", "1m30s", `timeLimit is "1m30s", write a time of at least 1ms`},
-		"a time limit without a unit":         {wiringFile, "ports IdentityClient timeLimit", "5", `key "ports.IdentityClient.timeLimit" holds a number, it takes a text`},
-		"a time limit without a value":        {wiringFile, "ports IdentityClient timeLimit", "null", `port "IdentityClient" is empty, write default to choose`},
-		"a time limit of a verifier":          {wiringFile, "ports TicketVerifier timeLimit", "5s", `port "TicketVerifier" waits for no other server, so timeLimit limits nothing, remove timeLimit`},
-		"a time limit in an unused port":      {wiringFile, "ports NobodyClient", "timeLimit: 5s", `wiring port "NobodyClient": no controller and no adapter consumes this port`},
+		"a client without a time limit":       {wiringFile, "ports IdentityClient", "", `adapter "identity_client" of port "IdentityClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ` + policy},
+		"a time limit in the old place":       {wiringFile, "ports IdentityClient", "timeLimit: 5s", `unknown key "timeLimit" below ports.IdentityClient, write timeLimit below ` + policy},
+		"a time limit in both places":         {wiringFile, "ports IdentityClient timeLimit", "5s", `unknown key "timeLimit" below ports.IdentityClient, write timeLimit below ` + policy},
+		"an empty time limit in an old place": {wiringFile, "ports IdentityClient", "timeLimit: null", `unknown key "timeLimit" below ports.IdentityClient, write timeLimit below ` + policy},
+		"a time limit without a policy":       {wiringFile, "ports IdentityClient adapters identity_client", "timeLimit: 5s", `unknown key "timeLimit", the keys are binary`},
+		"a time limit of zero":                {wiringFile, timeLimit, "0s", `adapter "identity_client" of port "IdentityClient": timeLimit is "0s", write a time of at least 1ms such as 5s or 500ms`},
+		"a time limit below zero":             {wiringFile, timeLimit, "-5s", `timeLimit is "-5s", write a time of at least 1ms`},
+		"a time limit below one millisecond":  {wiringFile, timeLimit, "10us", `timeLimit is "10us", write a time of at least 1ms`},
+		"a time limit with two units":         {wiringFile, timeLimit, "1m30s", `timeLimit is "1m30s", write a time of at least 1ms`},
+		"a time limit without a unit":         {wiringFile, timeLimit, "5", `key "` + policy + `.timeLimit" holds a number, it takes a text`},
+		"a time limit without a value":        {wiringFile, timeLimit, "null", `adapter "identity_client" of port "IdentityClient": timeLimit has no value, write a value or remove the key`},
+		"a time limit of a verifier":          {wiringFile, "ports TicketVerifier adapters", "ticket_verifier_client:\n  adapterPolicy:\n    timeLimit: 5s", `adapter "ticket_verifier_client" of port "TicketVerifier" waits for no answer, so timeLimit limits nothing, remove timeLimit`},
+		"a limit that the client has not":     {wiringFile, "ports IdentityClient adapters identity_client adapterPolicy maxConcurrentCalls", "5", `adapter "identity_client" of port "IdentityClient" takes no maxConcurrentCalls, remove maxConcurrentCalls`},
+		"a limit of calls with a default":     {clientFile, adapter + " config max_concurrent_calls", "type: integer\nwiring: maxConcurrentCalls\ndefault: 5", `config field "max_concurrent_calls" of adapter "identity_client" in cell "identity_client" has wiring: maxConcurrentCalls. The key wiring belongs only to the field max_concurrent_calls with wiring: maxConcurrentCalls and type: integer and to the field time_limit`},
+		"a time limit in an unused port":      {wiringFile, "ports NobodyClient", "adapters:\n  nobody_client:\n    adapterPolicy:\n      timeLimit: 5s", `wiring port "NobodyClient": no controller and no adapter consumes this port`},
 		"a client with a needless default":    {wiringFile, "ports IdentityClient default", "identity_client", `wiring port "IdentityClient": identity_client is its only adapter, so default chooses nothing, remove default`},
-		"a time limit with a hidden default":  {clientFile, adapter + " config time_limit default", "2000", `config field "time_limit" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit, only the field time_limit has the key wiring, with wiring: timeLimit and type: duration and without default and required`},
-		"a time limit with another name":      {clientFile, adapter + " config time_limit", "=> deadline", `config field "deadline" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit, only the field time_limit has the key wiring`},
+		"a time limit with a hidden default":  {clientFile, adapter + " config time_limit default", "2000", `config field "time_limit" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit. The key wiring belongs only to the field max_concurrent_calls with wiring: maxConcurrentCalls and type: integer and to the field time_limit with wiring: timeLimit and type: duration, and a field with wiring has no default and no required`},
+		"a time limit with another name":      {clientFile, adapter + " config time_limit", "=> deadline", `config field "deadline" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit. The key wiring belongs only to the field max_concurrent_calls`},
 		"a server without openRequests":       {linesFile, openRequests, limited, `driver "lines" answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.lines.limits`},
-		"another name for openRequests":       {linesFile, "provides drivers 0 config places", limited, `config field "places" of driver "lines" in cell "lines" has wiring: openRequests, only the field open_requests has the key wiring, with wiring: openRequests and type: integer and without default and required`},
-		"openRequests with a hidden default":  {linesFile, openRequests, limited + "\ndefault: 256", `config field "open_requests" of driver "lines" in cell "lines" has wiring: openRequests, only the field open_requests`},
-		"a time limit of a server":            {linesFile, "provides drivers 0 config time_limit", "type: duration\nwiring: timeLimit", `config field "time_limit" of driver "lines" in cell "lines" has wiring: timeLimit, only the field open_requests has the key wiring`},
-		"openRequests of an adapter":          {clientFile, adapter + " config open_requests", limited, `config field "open_requests" of adapter "identity_client" in cell "identity_client" has wiring: openRequests, only the field time_limit has the key wiring`},
+		"another name for openRequests":       {linesFile, "provides drivers 0 config places", limited, `config field "places" of driver "lines" in cell "lines" has wiring: openRequests. The key wiring belongs only to the field open_requests with wiring: openRequests and type: integer, and a field with wiring has no default and no required`},
+		"openRequests with a hidden default":  {linesFile, openRequests, limited + "\ndefault: 256", `config field "open_requests" of driver "lines" in cell "lines" has wiring: openRequests. The key wiring belongs only to the field open_requests`},
+		"a time limit of a server":            {linesFile, "provides drivers 0 config time_limit", "type: duration\nwiring: timeLimit", `config field "time_limit" of driver "lines" in cell "lines" has wiring: timeLimit. The key wiring belongs only to the field open_requests`},
+		"openRequests of an adapter":          {clientFile, adapter + " config open_requests", limited, `config field "open_requests" of adapter "identity_client" in cell "identity_client" has wiring: openRequests. The key wiring belongs only to the field max_concurrent_calls`},
 		"openRequests without a use":          {wiringFile, "drivers lines limits", "openRequests: 256", `driver "lines" answers no HTTP and no gRPC requests, so openRequests limits nothing, remove openRequests`},
 		"openRequests of zero":                {wiringFile, "drivers lines limits", "openRequests: 0", `driver "lines": openRequests is 0, write a number from 1 to 4294967295 such as 256`},
 		"openRequests below zero":             {wiringFile, "drivers lines limits", "openRequests: -1", `driver "lines": openRequests is -1, write a number from 1 to 4294967295`},
@@ -111,7 +131,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"an injection without a default":      {wiringFile, "injectErrors", "{}", "injectErrors names no default, write default: false"},
 		"an injection with another key":       {wiringFile, "injectErrors enabled", "true", `reading the wiring: unknown key "enabled", the keys are binary`},
 		"an injection that is on by default":  {wiringFile, "injectErrors default", "true", "injectErrors has default: true, and a program must never fail on request"},
-		"an adapter described in the wiring":  {wiringFile, "ports TicketVerifier adapters", "{}", `reading the wiring: unknown key "adapters", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default and timeLimit`},
+		"an adapter described in the wiring":  {wiringFile, "ports TicketVerifier adapter", "{}", `reading the wiring: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys maxConcurrentCalls and timeLimit`},
 		"a wiring without a binary":           {wiringFile, "binary", "", "binary is empty, it names the binary main lands in"},
 		"a prefix that is empty":              {wiringFile, "envPrefix", `""`, `reading the wiring: envPrefix is empty, remove the key and binary gives the prefix`},
 		"a prefix without a value":            {wiringFile, "envPrefix", "null", `reading the wiring: envPrefix is empty, remove the key and binary gives the prefix`},
@@ -136,7 +156,6 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a call of an unknown method":         {linesFile, calls + " 0", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, forget, list, watch"},
 		"a server that changes files":         {linesFile, calls + " 5", "Note.write", `wiring driver "lines": it calls Note.write, which changes something, and only a command can show the changes and ask`},
 		"two adapters with one name":          {clientFile, adapter + " name", "chat_sqlite", `"identity_client" and "controllers.yaml" both provide the adapter "chat_sqlite", rename one of them`},
-		"two owners of one key":               {clientFile, adapter, "name: driver\ntype: IdentityWordClient\nmodule: adapter::identity_client\nimplements: IdentityClient\nconfig:\n  lines:\n    type: string\n    required: true\n  time_limit:\n    type: duration\n    wiring: timeLimit", `both spell the config key "driver_lines", rename one so each key has one owner`},
 		"a required number of an adapter":     {clientFile, endpoint + " type", "integer", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is required and of type "integer"`},
 		"a secret with a default":             {clientFile, endpoint, "type: string\nsecret: true\ndefault: open", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is marked secret and carries a default`},
 		"a secret that is not required":       {clientFile, endpoint, "type: string\nsecret: true", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is marked secret and is not required`},

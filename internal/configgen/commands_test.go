@@ -192,12 +192,15 @@ func checkCommands(t *testing.T, bin, wrongNumber, missingFile string) {
 		"write --greeting=a":                         "resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, DEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or DEMO_HOME",
 		"write --greeting=a --home-dir=a":            `"memoDir":"a/memos"`,
 		"write --greeting=a --home-dir= --mode=slow": "resolving memoDir: its default needs homeDir",
+		"write":                         "resolving greeting: set it with the argument greeting, DEMO_GREETING or the config file\nresolving memoDir: its default needs homeDir",
+		"read-all --mode=x --retries=b": "reading mode from --mode: parsing mode \"x\": the values are fast, slow\n" + wrongNumber,
 	} {
 		t.Run("the words "+words+" without a home directory", func(t *testing.T) {
 			run := exec.Command(bin, strings.Fields(words)...)
 			run.Env = []string{}
 
-			if out, _ := run.CombinedOutput(); !strings.Contains(string(out), want) {
+			out, _ := run.CombinedOutput()
+			if !strings.Contains(strings.ReplaceAll(string(out), ": required config key has no value", ""), want) {
 				t.Errorf("the output misses %s\n%s", want, out)
 			}
 		})

@@ -18,7 +18,10 @@ injectErrors:
 ports:
   Observability:
     default: observability_directory
-    timeLimit: 5s
+    adapters:
+      observability_collector:
+        adapterPolicy:
+          timeLimit: 5s
 storage:
   memos:
     default: sqlite

@@ -118,7 +118,7 @@ func (t toolPlan) ReadsDirectoryText() bool {
 
 func (t toolPlan) ReadsDirectory() bool {
 	return t.ReadsDirectoryText() || slices.ContainsFunc(t.Commands, func(c commandPlan) bool {
-		return c.Warns || slices.ContainsFunc(c.Controllers, controllerPlan.ReadsDirectory)
+		return c.Warns || slices.ContainsFunc(everyController(c.Ports, c.Controllers), controllerPlan.ReadsDirectory)
 	})
 }
 
@@ -174,7 +174,7 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 	case planned.Language != nil:
 		c.Server = planned.Language.Module + "::" + planned.Language.Type
 
-		for _, controller := range c.Controllers {
+		for _, controller := range everyController(c.Ports, c.Controllers) {
 			if settings := controller.Settings; settings != nil {
 				settings.AnswersOnce = planned.Lints && v.functions.Command(settings.Name).TakesRequests
 			}

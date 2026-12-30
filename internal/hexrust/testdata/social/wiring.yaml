@@ -6,7 +6,10 @@ storage:
     default: sqlite
 ports:
   IdentityClient:
-    timeLimit: 5s
+    adapters:
+      identity_client:
+        adapterPolicy:
+          timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:

@@ -133,7 +133,7 @@ The engine layer-check compiles each layer without the layers that it must not k
 
 A macro between `impl` and `for` is refused in a hand written file, because the text does not show which trait the macro implements.
 
-The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`, `thiserror` and `uuid` in every layer, so these crates are not optional. A repo names further crates without input or output under `cratesOfEveryLayer`.
+The generated code uses the crates `prost`, `serde`, `serde_json`, `thiserror` and `uuid` in every layer, so these crates are not optional. A repo names further crates without input or output under `cratesOfEveryLayer`.
 
 ```yaml
 spec:

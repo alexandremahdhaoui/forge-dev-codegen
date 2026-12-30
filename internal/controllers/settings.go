@@ -237,6 +237,10 @@ func (s *Spec) SettingsReadBy(controller Controller, functions portkinds.Command
 		}
 	}
 
+	for _, called := range s.calledBy(controller) {
+		names = append(names, s.SettingsReadBy(called, functions, keys)...)
+	}
+
 	return names
 }
 

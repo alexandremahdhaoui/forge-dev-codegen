@@ -16,13 +16,16 @@ package programtest
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
@@ -355,6 +358,18 @@ func CheckLayers(t *testing.T, root string) {
 	if len(findings) != 0 {
 		t.Fatalf("goldenpath-lint refuses the program: %+v", findings)
 	}
+}
+
+func WaitingTimes(printed, line string, maxConcurrentCalls int) []time.Duration {
+	form := regexp.MustCompile(regexp.QuoteMeta(line) + fmt.Sprintf(`\. The call waited (\d+\.\d)s of this time for a free place, because maxConcurrentCalls is %d\n`, maxConcurrentCalls))
+	times := []time.Duration{}
+
+	for _, found := range form.FindAllStringSubmatch(printed, -1) {
+		seconds, _ := strconv.ParseFloat(found[1], 64)
+		times = append(times, time.Duration(seconds*float64(time.Second)))
+	}
+
+	return times
 }
 
 func SameWithoutTheLicense(generated, committed string) bool {

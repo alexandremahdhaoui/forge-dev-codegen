@@ -42,7 +42,6 @@ func TestAListOfObjectsThatNoLoaderCanReadIsRefusedByName(t *testing.T) {
 		{"no default and not required", file + "all:" + listOfRepositories, `mapping key "all": a key of type records needs required: true or a default`},
 		{"no properties", items, `mapping key "all": the items have type: object, so they need the key properties`},
 		{"a number", items + "    required:\n      - port\n    properties:\n      port:\n        type: integer", `mapping key "all": the property "port" has the type "integer", only type: string is supported in a list of objects`},
-		{"an optional property", items + "    properties:\n      address:\n        type: string", `mapping key "all": the property "address" is not in required, optional properties are not supported in a list of objects`},
 		{"a required name without a property", items + "    required:\n      - address\n      - adress\n    properties:\n      address:\n        type: string", `mapping key "all": required names "adress", which properties does not declare`},
 		{"a name with a dash", items + "    required:\n      - a-b\n    properties:\n      a-b:\n        type: string", `mapping key "all": the property "a-b" needs a name in camel case`},
 	} {

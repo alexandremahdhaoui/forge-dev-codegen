@@ -15,7 +15,9 @@
 package programtest
 
 import (
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"testing"
@@ -25,19 +27,28 @@ import (
 const (
 	pauseBetweenQuestions = 20 * time.Millisecond
 	longestWait           = time.Minute
+
+	firstPortOfTheTests = 20000
+	portsOfTheTests     = 12000
+	triesForAFreePort   = 100
 )
 
 func FreeAddress(t *testing.T) string {
 	t.Helper()
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range triesForAFreePort {
+		address := fmt.Sprintf("127.0.0.1:%d", firstPortOfTheTests+rand.IntN(portsOfTheTests))
+
+		if listener, err := net.Listen("tcp", address); err == nil {
+			_ = listener.Close()
+
+			return address
+		}
 	}
 
-	defer func() { _ = listener.Close() }()
+	t.Fatalf("no port from %d to %d is free", firstPortOfTheTests, firstPortOfTheTests+portsOfTheTests-1)
 
-	return listener.Addr().String()
+	return ""
 }
 
 func Health(address, path string) string {

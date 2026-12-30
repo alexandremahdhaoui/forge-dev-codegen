@@ -15,7 +15,9 @@
 package reconcilercontroller
 
 import (
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -36,12 +38,21 @@ import (
 func freeAddress(t *testing.T) string {
 	t.Helper()
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
+	const firstPort, ports, tries = 20000, 12000, 100
 
-	defer func() { must(t, listener.Close()) }()
+	for range tries {
+		address := fmt.Sprintf("127.0.0.1:%d", firstPort+rand.IntN(ports))
 
-	return listener.Addr().String()
+		if listener, err := net.Listen("tcp", address); err == nil {
+			must(t, listener.Close())
+
+			return address
+		}
+	}
+
+	t.Fatalf("no port from %d to %d is free", firstPort, firstPort+ports-1)
+
+	return ""
 }
 
 func answerOf(url string) (int, string) {

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 use arena::controller::{ControllerError, GameController, ObservabilityController, SessionController};
-use arena::driver::udp::{UdpDriver, UdpDriverConfig};
+use arena::driver::udp::{UdpDriver, UdpDriverConfig, UdpDriverParts};
 use arena::types::observability::{ActiveRequest, Call, Message, Request, SessionsChanged};
 
 static LAST_NUMBER: AtomicU64 = AtomicU64::new(1);
@@ -50,12 +50,12 @@ pub fn driver(
     sessions: Arc<dyn SessionController>,
     recorded: Arc<Recorded>,
 ) -> UdpDriver {
-    UdpDriver::new(
+    UdpDriver::new(UdpDriverParts {
         config,
-        || LAST_NUMBER.fetch_add(2, Ordering::Relaxed),
-        || (SystemTime::now(), Instant::now()),
-        game,
-        sessions,
-        recorded,
-    )
+        random_number: || LAST_NUMBER.fetch_add(2, Ordering::Relaxed),
+        now: || (SystemTime::now(), Instant::now()),
+        game_controller: game,
+        session_controller: sessions,
+        observability_controller: recorded,
+    })
 }

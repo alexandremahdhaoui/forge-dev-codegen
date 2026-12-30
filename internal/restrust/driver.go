@@ -893,29 +893,31 @@ impl axum::extract::FromRequest<HttpState> for RequestText {
 }
 {{- end }}
 
-impl HttpDriver {
-    pub fn new(
-        config: HttpDriverConfig,
-        random_number: fn() -> u64,
-        now: fn() -> (SystemTime, Instant),
+pub struct HttpDriverParts {
+    pub config: HttpDriverConfig,
+    pub random_number: fn() -> u64,
+    pub now: fn() -> (SystemTime, Instant),
 {{- range .Traits }}
-        {{ .Ident }}: Arc<dyn {{ .Name }}>,
+    pub {{ .Ident }}: Arc<dyn {{ .Name }}>,
 {{- end }}
-        observability_controller: Arc<dyn ` + observability.Controller + `>,
-    ) -> Self {
+    pub observability_controller: Arc<dyn ` + observability.Controller + `>,
+}
+
+impl HttpDriver {
+    pub fn new(parts: HttpDriverParts) -> Self {
         Self {
             state: HttpState {
                 running: Running::default(),
-                open_requests: config.open_requests,
-                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
-                random_number,
-                now,
-                observability_controller,
+                open_requests: parts.config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
+                random_number: parts.random_number,
+                now: parts.now,
+                observability_controller: parts.observability_controller,
 {{- range .Traits }}
-                {{ .Ident }},
+                {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
             },
-            config,
+            config: parts.config,
             listener: None,
             stop: None,
             wrap: None,

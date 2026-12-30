@@ -13,7 +13,7 @@ use players::controller::{
     AuthenticationController, AuthenticationControllerImpl, AuthenticationControllerPorts, NoteControllerPorts,
     NoteControllerWithPorts,
 };
-use players::driver::rest::{HttpDriver, HttpDriverConfig};
+use players::driver::rest::{HttpDriver, HttpDriverConfig, HttpDriverParts};
 use players::port::transaction::{Transaction, Transactional};
 use players::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
 use players::port::notes_client::{NotesClient, NotesClientError};
@@ -70,8 +70,14 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
     };
-    let recorder = Arc::new(common::NothingRecorded);
-    let mut driver = HttpDriver::new(config, common::random_number, common::now, authentication, Arc::new(notes), recorder);
+    let mut driver = HttpDriver::new(HttpDriverParts {
+        config,
+        random_number: common::random_number,
+        now: common::now,
+        authentication_controller: authentication,
+        note_controller: Arc::new(notes),
+        observability_controller: Arc::new(common::NothingRecorded),
+    });
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -90,6 +96,7 @@ fn client_with_limit(url: &str, ticket: &'static str, time_limit: Duration) -> N
         NotesRestClientConfig {
             base_url: url.to_string(),
             time_limit,
+            max_concurrent_calls: None,
         },
         Arc::new(Token(ticket)),
     )

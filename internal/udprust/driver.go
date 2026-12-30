@@ -574,23 +574,25 @@ fn operation_of(hash: u8) -> Option<&'static str> {
     }
 }
 
-impl UdpDriver {
-    pub fn new(
-        config: UdpDriverConfig,
-        random_number: fn() -> u64,
-        now: fn() -> (SystemTime, Instant),
+pub struct UdpDriverParts {
+    pub config: UdpDriverConfig,
+    pub random_number: fn() -> u64,
+    pub now: fn() -> (SystemTime, Instant),
 {{- range .Controllers }}
-        {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+    pub {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
-        observability_controller: Arc<dyn ` + observability.Controller + `>,
-    ) -> Self {
+    pub observability_controller: Arc<dyn ` + observability.Controller + `>,
+}
+
+impl UdpDriver {
+    pub fn new(parts: UdpDriverParts) -> Self {
         Self {
-            random_number,
-            now,
-            observability_controller,
-            config,
+            random_number: parts.random_number,
+            now: parts.now,
+            observability_controller: parts.observability_controller,
+            config: parts.config,
 {{- range .Controllers }}
-            {{ .Ident }},
+            {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
 {{- if .Hello }}
             sessions: Sessions::default(),
@@ -836,7 +838,7 @@ impl UdpDriver {
                     }
 {{- if .Events }}
 
-                    self.send_events(&socket, frame.session_id);
+                    with_ids(Some(ids), async { self.send_events(&socket, frame.session_id) }).await;
 {{- end }}
                 }
 {{- end }}

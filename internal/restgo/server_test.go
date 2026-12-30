@@ -223,16 +223,36 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"a login without a time limit": {
-			"  GoogleVerifier:\n    timeLimit: 60s\n", "",
-			`port "GoogleVerifier" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier`,
+			goprogramtest.PolicyOfTheLogin, "",
+			`adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`,
+		},
+		"a login with a time limit in the old place": {
+			goprogramtest.PolicyOfTheLogin, "  GoogleVerifier:\n    timeLimit: 60s\n",
+			`unknown key "timeLimit" below ports.GoogleVerifier, write timeLimit below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`,
+		},
+		"a login with a limit of concurrent calls": {
+			goprogramtest.PolicyOfTheLogin, goprogramtest.PolicyOfTheLogin + "          maxConcurrentCalls: 5\n",
+			`adapter "google_verifier_jwks" of port "GoogleVerifier" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
 		},
 		"a server without a time limit for its metrics": {
-			"    default: observability_directory\n    timeLimit: 5s\n", "    default: observability_directory\n",
-			`port "Observability" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability`,
+			"    default: observability_directory\n    adapters:\n      observability_collector:\n        adapterPolicy:\n          timeLimit: 5s\n", "    default: observability_directory\n",
+			`adapter "observability_collector" of port "Observability" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability.adapters.observability_collector.adapterPolicy`,
+		},
+		"a server with the time limit of its metrics in the old place": {
+			"    default: observability_directory\n", "    default: observability_directory\n    timeLimit: 5s\n",
+			`unknown key "timeLimit" below ports.Observability, write timeLimit below ports.Observability.adapters.observability_collector.adapterPolicy`,
 		},
 		"a client without a time limit": {
-			"  PlacesClient:\n    timeLimit: 5s\n", "",
-			`port "PlacesClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient`,
+			goprogramtest.PolicyOfThePlaces, "",
+			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+		},
+		"a client with a time limit in the old place": {
+			goprogramtest.PolicyOfThePlaces, "  PlacesClient:\n    timeLimit: 5s\n",
+			`unknown key "timeLimit" below ports.PlacesClient, write timeLimit below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+		},
+		"a client with a limit of concurrent calls and no time limit": {
+			goprogramtest.PolicyOfThePlaces, strings.Replace(goprogramtest.PolicyOfThePlaces, "timeLimit: 5s", "maxConcurrentCalls: 5", 1),
+			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy`,
 		},
 		"a server without a limit of open requests": {
 			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",
@@ -251,6 +271,30 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 				t.Errorf("got  %v\nwant %s", err, test.want)
 			}
 		})
+	}
+}
+
+func TestAnAdapterThatIsNotTheDefaultNeedsItsTimeLimitToo(t *testing.T) {
+	t.Parallel()
+
+	const want = `adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`
+
+	for language, generator := range map[string]struct {
+		build    func(*testing.T, string) map[string]string
+		generate func(*testing.T, string) (map[string]string, error)
+	}{
+		"go":   {goprogramtest.Build, goprogramtest.GenerateRoot},
+		"rust": {programtest.Build, programtest.GenerateRoot},
+	} {
+		root := goprogramtest.Copy(t, "testdata/"+language)
+		goprogramtest.DeclarePlayers(t, root)
+		generator.build(t, root)
+		goprogramtest.Change(t, root, "controllers.yaml", "          - jwks\n        spec:\n", "          - jwks\n          - secret\n        spec:\n")
+		goprogramtest.Change(t, root, "wiring.yaml", goprogramtest.PolicyOfTheLogin, "  GoogleVerifier:\n    default: google_verifier_secret\n")
+
+		if _, err := generator.generate(t, root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got  %v\nwant %s", language, err, want)
+		}
 	}
 }
 

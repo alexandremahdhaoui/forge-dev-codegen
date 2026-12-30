@@ -281,6 +281,7 @@ func generate(opts Options, wiring program.Wiring) ([]File, error) {
 		w.addRequestIDs, w.addObservability, w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting,
 		func() error { return w.addLogin(clients) },
 		func() error { return w.addInjection(wiring) },
+		func() error { return w.addParallelPorts(wiring) },
 		w.addControllers,
 	} {
 		if err := step(); err != nil {

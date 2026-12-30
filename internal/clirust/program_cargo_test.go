@@ -608,15 +608,21 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	})
 
 	t.Run("an empty directory and an empty secret are refused by name", func(t *testing.T) {
+		const (
+			memoDir  = "resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME\n"
+			stateDir = "resolving stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME\n"
+			text     = "resolving text: set it with --text, MEMO_TEXT or the config file\n"
+		)
+
 		m := tool.inNewHome(t)
-		m.run(t, "", "write", "--api-token=").check(t, 1, "",
+		m.run(t, "", "write", "--text=a", "--api-token=").check(t, 1, "",
 			"memo: loading the configuration: reading apiToken from --api-token: the value is empty\n")
 
 		m.env = []string{"HOME="}
-		m.run(t, "", "show").check(t, 1, "",
-			"memo: loading the configuration: resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME\n")
-		m.run(t, "", "write", "--memo-dir=near").check(t, 1, "",
-			"memo: loading the configuration: resolving stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME\n")
+		m.run(t, "", "show").check(t, 1, "", "memo: loading the configuration: "+memoDir+stateDir)
+		m.run(t, "", "show", "--state-dir=state").check(t, 1, "", "memo: loading the configuration: "+memoDir)
+		m.run(t, "", "write", "--text=a", "--memo-dir=near").check(t, 1, "", "memo: loading the configuration: "+stateDir)
+		m.run(t, "", "write").check(t, 1, "", "memo: loading the configuration: "+memoDir+stateDir+text)
 		m.run(t, "", "write", "--force", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
 			"create the directory HOME/near\ncreate HOME/near/today.txt\n  + a\n  + tags: \n  + token: hidden\ncreate HOME/near/list.txt\n  + today\nDone\n", "")
 	})
@@ -666,7 +672,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memos_storage: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqlitePath, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})

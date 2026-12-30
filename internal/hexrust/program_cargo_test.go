@@ -392,8 +392,8 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	refused.Env = environmentOf(home)
 
 	refusal := fmt.Sprintf("social: building the chat_sqlite adapter of social: the sqlite file %q is not empty and lacks these tables of the program: \"pass\", \"outbox\". "+
-		"Check the path of the file. If the tables are new in this version of the program, "+
-		"start it once with --friends-storage-sqlite-create-missing-tables, and the program creates them without rows\n", old)
+		"Check the path of the file. If the file is the right one, "+
+		"start the program once with --friends-storage-sqlite-create-missing-tables, and the program creates the tables without rows\n", old)
 	if out, err := refused.CombinedOutput(); err == nil || string(out) != refusal {
 		t.Errorf("a file without two tables ends with %v and prints %q, want %q", err, out, refusal)
 	}

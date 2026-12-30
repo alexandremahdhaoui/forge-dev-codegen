@@ -140,12 +140,19 @@ pub struct TuiDriver {
     stop: Option<tokio::sync::watch::Receiver<()>>,
 }
 
-impl TuiDriver {
-    pub fn new(config: TuiDriverConfig{{ range .Controllers }}, {{ .Ident }}: Arc<dyn {{ .Trait }}>{{ end }}) -> Self {
-        Self {
-            config,
+pub struct TuiDriverParts {
+    pub config: TuiDriverConfig,
 {{- range .Controllers }}
-            {{ .Ident }},
+    pub {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+}
+
+impl TuiDriver {
+    pub fn new(parts: TuiDriverParts) -> Self {
+        Self {
+            config: parts.config,
+{{- range .Controllers }}
+            {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
             is_open: false,
             stop: None,

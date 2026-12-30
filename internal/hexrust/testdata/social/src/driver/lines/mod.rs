@@ -36,18 +36,20 @@ fn chain(error: &dyn std::error::Error) -> String {
     }
 }
 
+pub struct LineDriverParts {
+    pub config: LineDriverConfig,
+    pub authentication_controller: Arc<dyn AuthenticationController>,
+    pub friend_controller: Arc<dyn FriendController>,
+    pub note_controller: Arc<dyn NoteController>,
+}
+
 impl LineDriver {
-    pub fn new(
-        config: LineDriverConfig,
-        authentication: Arc<dyn AuthenticationController>,
-        friends: Arc<dyn FriendController>,
-        notes: Arc<dyn NoteController>,
-    ) -> Self {
+    pub fn new(parts: LineDriverParts) -> Self {
         Self {
-            config,
-            authentication,
-            friends,
-            notes,
+            config: parts.config,
+            authentication: parts.authentication_controller,
+            friends: parts.friend_controller,
+            notes: parts.note_controller,
             listener: None,
         }
     }

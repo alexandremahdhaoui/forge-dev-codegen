@@ -42,8 +42,8 @@ fn open(path: &Path, creates_missing_tables: bool) -> Result<(), String> {
 fn refusal(path: &Path, tables: &str, domain: &str) -> String {
     format!(
         "the sqlite file {path:?} is not empty and lacks these tables of the program: {tables}. \
-         Check the path of the file. If the tables are new in this version of the program, \
-         start it once with --{domain}-storage-sqlite-create-missing-tables, and the program creates them without rows"
+         Check the path of the file. If the file is the right one, \
+         start the program once with --{domain}-storage-sqlite-create-missing-tables, and the program creates the tables without rows"
     )
 }
 
@@ -141,6 +141,23 @@ fn a_file_of_another_program_is_refused_until_the_user_allows_the_new_tables() {
     assert_eq!(open(&path, true), Ok(()));
     assert_eq!(texts_of(&path, "SELECT text FROM note"), ["of another program"]);
     assert_eq!(open(&path, false), Ok(()));
+}
+
+#[test]
+fn a_view_in_place_of_a_table_is_refused_by_its_name_even_when_the_user_allows_new_tables() {
+    let path = file_with("view", &format!("{ONE_BADGE} CREATE VIEW Outbox AS SELECT 1"));
+    let before = bytes_of(&path);
+
+    for creates_missing_tables in [false, true] {
+        assert_eq!(
+            open(&path, creates_missing_tables),
+            Err(format!(
+                "the sqlite file {path:?} holds a view in place of these tables of the program: \"outbox\". \
+                 Check the path of the file, or remove the view"
+            ))
+        );
+        assert!(bytes_of(&path) == before);
+    }
 }
 
 #[test]

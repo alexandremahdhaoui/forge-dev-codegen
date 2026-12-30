@@ -232,7 +232,7 @@ func viewOfAdapter(declared controllers.ConcreteAdapter) concreteAdapter {
 
 	for _, name := range slices.Sorted(maps.Keys(declared.Config)) {
 		field := declared.Config[name]
-		kind := map[string]string{cellmanifest.FieldTypeInteger: "int64", cellmanifest.FieldTypeBoolean: "bool"}[field.Type]
+		kind := map[string]string{cellmanifest.FieldTypeInteger: "int64", cellmanifest.FieldTypeBoolean: "bool", cellmanifest.FieldTypeDuration: "time.Duration"}[field.Type]
 
 		if kind == "" {
 			kind = "string"

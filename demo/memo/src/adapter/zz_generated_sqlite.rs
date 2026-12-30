@@ -27,6 +27,8 @@ const IN_MEMORY: &str = ":memory:";
 const START_OF_A_DATABASE: &[u8] = b"SQLite format 3\0";
 const START_READING: &str = "BEGIN; SELECT 1 FROM sqlite_schema;";
 const START_WRITING: &str = "BEGIN IMMEDIATE";
+const KIND_OF_A_NAME: &str =
+    "SELECT coalesce((SELECT type FROM sqlite_schema WHERE type IN ('table', 'view') AND name = ?1 COLLATE NOCASE), '')";
 
 pub struct Domain {
     tables: &'static [&'static str],
@@ -57,14 +59,19 @@ pub enum SqliteDatabaseError {
     },
     #[error(
         "the sqlite file {path:?} is not empty and lacks these tables of the program: {tables}. \
-         Check the path of the file. If the tables are new in this version of the program, \
-         start it once with {flag}, and the program creates them without rows"
+         Check the path of the file. If the file is the right one, \
+         start the program once with {flag}, and the program creates the tables without rows"
     )]
     MissingTables {
         path: String,
         tables: String,
         flag: &'static str,
     },
+    #[error(
+        "the sqlite file {path:?} holds a view in place of these tables of the program: {tables}. \
+         Check the path of the file, or remove the view"
+    )]
+    Views { path: String, tables: String },
 }
 
 #[derive(Default)]
@@ -82,6 +89,7 @@ struct Shared {
 struct Contents {
     is_new: bool,
     missing_tables: Vec<&'static str>,
+    views: Vec<&'static str>,
 }
 
 struct Begun {
@@ -109,15 +117,17 @@ impl SqliteDatabases {
         }
         .map_err(opening)?;
 
+        if !contents.views.is_empty() {
+            return Err(SqliteDatabaseError::Views {
+                path: path.to_string(),
+                tables: quoted(&contents.views),
+            });
+        }
+
         if !contents.is_new && !contents.missing_tables.is_empty() && !creates_missing_tables {
             return Err(SqliteDatabaseError::MissingTables {
                 path: path.to_string(),
-                tables: contents
-                    .missing_tables
-                    .iter()
-                    .map(|table| format!("{table:?}"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                tables: quoted(&contents.missing_tables),
                 flag: domain.flag_that_creates_the_tables,
             });
         }
@@ -156,6 +166,14 @@ impl SqliteDatabases {
     }
 }
 
+fn quoted(tables: &[&str]) -> String {
+    tables
+        .iter()
+        .map(|table| format!("{table:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn contents_before_the_start(path: &str, domain: &Domain) -> rusqlite::Result<Contents> {
     let is_a_file = path != IN_MEMORY && std::fs::metadata(path).is_ok_and(|held| held.is_file());
 
@@ -163,6 +181,7 @@ fn contents_before_the_start(path: &str, domain: &Domain) -> rusqlite::Result<Co
         return Ok(Contents {
             is_new: true,
             missing_tables: domain.tables.to_vec(),
+            views: Vec::new(),
         });
     }
 
@@ -173,17 +192,23 @@ fn contents_before_the_start(path: &str, domain: &Domain) -> rusqlite::Result<Co
 
 fn contents_of(connection: &Connection, domain: &Domain) -> rusqlite::Result<Contents> {
     let is_new = connection.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))?;
-    let mut statement = connection
-        .prepare("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)")?;
+    let mut statement = connection.prepare(KIND_OF_A_NAME)?;
     let mut missing_tables = Vec::new();
+    let mut views = Vec::new();
 
     for table in domain.tables {
-        if !statement.query_row([table], |row| row.get(0))? {
-            missing_tables.push(*table);
+        match statement.query_row([table], |row| row.get::<_, String>(0))?.as_str() {
+            "table" => {}
+            "view" => views.push(*table),
+            _ => missing_tables.push(*table),
         }
     }
 
-    Ok(Contents { is_new, missing_tables })
+    Ok(Contents {
+        is_new,
+        missing_tables,
+        views,
+    })
 }
 
 fn holds_a_database(path: &str) -> std::io::Result<bool> {

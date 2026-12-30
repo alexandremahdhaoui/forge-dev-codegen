@@ -114,7 +114,7 @@ func main() {
 		return token, nil
 	}
 	notes := must(notesclientadapter.NewRest(ctx, notesclientadapter.RestConfig{BaseUrl: baseURL, TimeLimit: limit}, tokenOf))
-	places := must(placesclientadapter.NewRest(ctx, placesclientadapter.RestConfig{BaseUrl: baseURL, TimeLimit: limit}))
+	places := must(placesclientadapter.NewRest(ctx, placesclientadapter.RestConfig{BaseUrl: baseURL, TimeLimit: limit, MaxConcurrentCalls: new(int64(1))}))
 
 	if wish := must(injection.ReadVariable()); wish != nil {
 		injected := injection.New(wish)
@@ -204,6 +204,10 @@ func play(ctx context.Context, notes notesclientadapter.NotesClient, places plac
 	case "getPlace":
 		found, err := places.GetPlace(ctx, placesclienttypes.GetPlaceRequest{Name: text(0)})
 		print(place(found), err)
+	case "getPlaceBesideAStream":
+		stream := must(places.WatchPlaces(ctx, placesclienttypes.WatchPlacesRequest{}))
+		found, err := places.GetPlace(ctx, placesclienttypes.GetPlaceRequest{Name: text(0)})
+		print(place(found)+", "+eventsIn(stream, place), err)
 	case "watchPlaces":
 		stream, err := places.WatchPlaces(ctx, placesclienttypes.WatchPlacesRequest{})
 		if err != nil {

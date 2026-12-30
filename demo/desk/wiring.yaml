@@ -16,3 +16,8 @@ binary: desk
 ports:
   Clock:
     default: clock_system
+  OtherDesk:
+    adapters:
+      other_desk_system:
+        adapterPolicy:
+          timeLimit: 10s

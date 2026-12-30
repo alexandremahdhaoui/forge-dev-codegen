@@ -1,14 +1,36 @@
 async fn within<T, E>(
     limit: std::time::Duration,
+    free_places: Option<&(u32, tokio::sync::Semaphore)>,
     operation: &str,
     call: impl std::future::Future<Output = Result<T, E>>,
     ended: impl FnOnce(String) -> E,
 ) -> Result<T, E> {
-    match tokio::time::timeout(limit, call).await {
+    let started = std::time::Instant::now();
+    let mut waited = limit;
+    let call_in_a_free_place = async {
+        let _place = match free_places {
+            Some((_, places)) => places.acquire().await.ok(),
+            None => None,
+        };
+
+        waited = started.elapsed().min(limit);
+        call.await
+    };
+
+    match tokio::time::timeout(limit, call_in_a_free_place).await {
         Ok(answer) => answer,
         Err(_) => {
             let message = format!("no answer came within the timeLimit of {limit:?}");
-            eprintln!("calling {operation}: {message}");
+            let tenths = waited.as_millis() / 100;
+
+            match free_places {
+                Some((calls, _)) if tenths > 0 => eprintln!(
+                    "calling {operation}: {message}. The call waited {}.{}s of this time for a free place, because maxConcurrentCalls is {calls}",
+                    tenths / 10,
+                    tenths % 10
+                ),
+                _ => eprintln!("calling {operation}: {message}"),
+            }
 
             Err(ended(message))
         }

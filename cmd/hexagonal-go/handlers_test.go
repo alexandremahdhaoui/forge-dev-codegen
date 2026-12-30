@@ -22,7 +22,16 @@ import (
 	"testing"
 )
 
-const wiring = "binary: desk\nports:\n  Clock:\n    default: clock_system\n"
+const wiring = `binary: desk
+ports:
+  Clock:
+    default: clock_system
+  OtherDesk:
+    adapters:
+      other_desk_system:
+        adapterPolicy:
+          timeLimit: 10s
+`
 
 func inputOfTheDemo(t *testing.T) GenerateInput {
 	t.Helper()

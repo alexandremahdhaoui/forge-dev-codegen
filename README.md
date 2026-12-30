@@ -174,6 +174,15 @@ adapter. The code that starts the program and talks to it stands in
 `internal/hexgo/templates/tool_calls.go.tmpl` for Go. The tests of both languages
 play the same mistakes of a program, so change both files together.
 
+### Calls at the same time
+
+The kind `callInParallel` calls a method of another controller once for each entry of
+a list. The kind has no directory in `internal/portkinds`, because its adapter needs a
+controller, and main builds this controller before the adapter. `internal/controllers`
+reads the declaration and refuses the mistakes. `hexagonal-rust` and `hexagonal-go`
+write the port and the adapter. The test program `internal/hexgo/testdata/inn` exists in
+both languages, and `parallel_cargo_test.go` gives both the same cases.
+
 ### Kinds of a command
 
 A kind with the key `function` works on files and programs of the machine.

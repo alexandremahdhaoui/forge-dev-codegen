@@ -134,7 +134,7 @@ import (
 	"bytes"
 {{- end}}
 	"encoding/json"
-{{- if .File}}
+{{- if .Binary.Config}}
 	"errors"
 {{- end}}
 	"fmt"
@@ -185,11 +185,30 @@ func (e configError) Error() string {
 }
 
 func (e configError) Unwrap() error { return e.cause }
+{{- if .Binary.Config}}
+
+var errUnknownDefault = errors.New("the default names a refused value")
+
+type configMistakes struct {
+	found   error
+	unknown map[string]bool
+}
+
+func (m *configMistakes) gather(name string, read func() error) {
+	err := read()
+	m.unknown[name] = err != nil
+
+	if !errors.Is(err, errUnknownDefault) {
+		m.found = errors.Join(m.found, err)
+	}
+}
+{{- end}}
 {{range .Binary.Config}}{{if .HoldsRecords}}
 // {{.Record}} is one entry of {{.Name}}.
 type {{.Record}} struct {
+{{- $list := .}}
 {{- range .Fields}}
-	{{pascal .}} string ` + "`json:{{quote .}}`" + `
+	{{pascal .}} {{if $list.IsOptional .}}*string ` + "`json:\"{{.}},omitempty\"`" + `{{else}}string ` + "`json:{{quote .}}`" + `{{end}}
 {{- end}}
 }
 {{end}}{{end}}
@@ -237,9 +256,19 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 	if err != nil {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
+{{- if .Config}}
+
+	mistakes := configMistakes{unknown: map[string]bool{}}
+{{- end}}
 {{range .Resolved}}{{if not (and .HoldsRecords .Spare)}}
+{{- if .ConfigFile}}
+	named := false
+{{- if .Hidden}}
+	place := {{quote .Default}}
+{{- end}}
+{{end}}
 	// {{.Name}}
-	{
+	mistakes.gather({{quote .Name}}, func() error {
 {{- if .HoldsRecords}}
 		c.{{field .}} = file.{{field .}}
 		if c.{{field .}} == nil {
@@ -252,13 +281,13 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 {{- else if .Repeats}}
 		entries, ok, err := readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 {{- if eq .Type "map"}}
 		if ok {
 			c.{{field .}}, err = parseMap({{quote .Name}}, entries)
 			if err != nil {
-				return c, fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
+				return fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
 			}
 		}
 {{- else if .Spare}}
@@ -297,7 +326,7 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 {{- end}}
 {{- if and .RefusesNothing (or .ConfigFile (not .Spare))}}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading {{.Name}} from %s: the value is empty", placeOf(flags, {{quote .Flag}}, {{quote .Env}}))
+			return fmt.Errorf("reading {{.Name}} from %s: the value is empty", placeOf(flags, {{quote .Flag}}, {{quote .Env}}))
 		}
 {{- end}}
 {{- if and .InFile (not .Spare)}}
@@ -307,13 +336,12 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 {{- end}}
 {{- if and .Secret .RequiredWhen (not .Spare)}}
 		if ok && raw == "" && {{holds .}} {
-			return c, fmt.Errorf("resolving %s: the secret is empty", {{quote .Waits}})
+			return fmt.Errorf("resolving %s: the secret is empty", {{quote .Waits}})
 		}
 {{- end}}
 {{- if .ConfigFile}}
-		named := ok
+		named = ok
 {{- if .Hidden}}
-		place := {{quote .Default}}
 		if named {
 			place = "from " + placeOf(flags, {{quote .Flag}}, {{quote .Env}})
 		}
@@ -328,6 +356,11 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 		}
 {{- else if .LocatesFile}}
 {{- if .Default}}
+{{- if .Needs}}
+		if !ok {
+{{- template "unknown" .}}
+		}
+{{- end}}
 		if !ok{{range .References}} && c.{{pascal .}} != ""{{end}} {
 			raw = {{default .}}
 		}
@@ -339,36 +372,36 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 {{- end}}
 {{- if and .Secret .Required (not .Spare)}}
 		if raw == "" {
-			return c, fmt.Errorf("resolving {{.Name}}: the secret is empty")
+			return fmt.Errorf("resolving {{.Name}}: the secret is empty")
 		}
 {{- end}}
 {{- if .Secret}}
 		if raw != "" && utf8.RuneCountInString(raw) < {{.Shortest}} {
-			return c, fmt.Errorf("resolving {{.Name}}: {{.TooShort}}")
+			return fmt.Errorf("resolving {{.Name}}: {{.TooShort}}")
 		}
 {{- end}}
 {{- if eq (gotype .Type) "int"}}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
+			return {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
 		}
 		c.{{field .}} = n
 {{- else if eq (gotype .Type) "bool"}}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
+			return {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
 		}
 		c.{{field .}} = b
 {{- else if eq (gotype .Type) "time.Duration"}}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
+			return {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
 		}
 		c.{{field .}} = d
 {{- else if eq .Type "enum"}}
 		choice, err := parseChoice({{quote .Name}}, raw, {{quoted .Values ", "}})
 		if err != nil {
-			return c, fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
+			return fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
 		}
 		c.{{field .}} = choice
 {{- else}}
@@ -377,17 +410,22 @@ func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refuse
 {{- if and .Spare (not .LocatesFile) (or (eq .Type "enum") (ne (gotype .Type) "string"))}}
 		}
 {{- end}}
-{{- if .ConfigFile}}
+{{- end}}
 
-		{{if $loader.ReadsFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(raw, named{{if .Hidden}}, place{{end}})
-		if err != nil {
-			return c, err
-		}
-{{- end}}
-{{- end}}
+		return nil
+	})
+{{- if .ConfigFile}}
+	if mistakes.unknown[{{quote .Name}}] {
+		return c, mistakes.found
 	}
+
+	{{if $loader.ReadsFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(c.{{field .}}, named{{if .Hidden}}, place{{end}})
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
+	}
+{{- end}}
 {{end}}{{end}}
-	return c, nil
+	return c, {{if .Config}}mistakes.found{{else}}nil{{end}}
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -529,18 +567,28 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 
 	return out, nil
 }
-{{- define "missing"}}
-{{- if .Required}}
-			return c, fmt.Errorf("resolving {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
-{{- else if .RequiredWhen}}
-			if {{holds .}} {
-				return c, fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
+{{- define "unknown"}}
+{{- if .Needs}}
+			if {{range $i, $name := .Needs}}{{if $i}} || {{end}}mistakes.unknown[{{quote $name}}]{{end}} {
+				return errUnknownDefault
 			}
 {{end}}
+{{- end}}
+{{- define "missing"}}
+{{- if .Required}}
+			return fmt.Errorf("resolving {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
+{{- else if .RequiredWhen}}
+			if {{holds .}} {
+				return fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
+			}
+{{end}}
+{{- if not .Required}}
+{{- template "unknown" .}}
+{{- end}}
 {{- $key := .}}
 {{- range .Lacks}}
 			if c.{{field .}} == "" {
-				return c, fmt.Errorf("resolving {{$key.Name}}: its default needs {{.Name}}, set {{$key.Name}} with {{sources $key}}, or set {{.Name}} with {{sources .}}: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving {{$key.Name}}: its default needs {{.Name}}, set {{$key.Name}} with {{sources $key}}, or set {{.Name}} with {{sources .}}: %w", ErrMissingRequired)
 			}
 {{end}}
 {{- end}}
@@ -639,15 +687,15 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
 {{- else if .HoldsRecords}}
 		case {{quote (entry .)}}:
-			var records []map[string]string
+			var records []map[string]*string
 
-			records, err = readRecords(nodes[2*i+1], at, {{quoted .Fields ", "}})
+			records, err = readRecords(nodes[2*i+1], at, []string{ {{- quoted .Fields ", " -}} }, []string{ {{- quoted .OptionalFields ", " -}} })
 			file.{{field .}} = []{{.Record}}{}
-
+{{$list := .}}
 			for _, record := range records {
 				file.{{field .}} = append(file.{{field .}}, {{.Record}}{
 {{- range .Fields}}
-					{{pascal .}}: record[{{quote .}}],
+					{{pascal .}}: {{if not ($list.IsOptional .)}}*{{end}}record[{{quote .}}],
 {{- end}}
 				})
 			}
@@ -795,7 +843,7 @@ func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, err
 {{- end}}
 {{- if .Records}}
 
-func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...string) ([]map[string]string, error) {
+func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields, optional []string) ([]map[string]*string, error) {
 	held := node
 	if node.Kind == yaml.AliasNode {
 		held = node.Alias
@@ -805,7 +853,7 @@ func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...s
 		return nil, at(node, "a list belongs here")
 	}
 
-	records := []map[string]string{}
+	records := []map[string]*string{}
 
 	for _, entry := range held.Content {
 		names, nodes, err := readMap(entry, at)
@@ -813,21 +861,23 @@ func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...s
 			return nil, err
 		}
 
-		record := map[string]string{}
+		record := map[string]*string{}
 
 		for i, name := range names {
 			if !slices.Contains(fields, name) {
 				return nil, at(nodes[2*i], fmt.Sprintf("unknown entry %q, the entries are %s", name, strings.Join(fields, ", ")))
 			}
 
-			record[name], err = readString(nodes[2*i+1], at)
+			text, err := readString(nodes[2*i+1], at)
 			if err != nil {
 				return nil, err
 			}
+
+			record[name] = &text
 		}
 
 		for _, field := range fields {
-			if _, found := record[field]; !found {
+			if record[field] == nil && !slices.Contains(optional, field) {
 				return nil, at(entry, fmt.Sprintf("the entry %q is missing", field))
 			}
 		}

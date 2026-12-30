@@ -1,0 +1,67 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"runtime/debug"
+	"sync"
+
+	{{ quote .Types }}
+)
+
+var (
+	errCrashed  = errors.New("the method {{ .Calls }} crashed")
+	errNoAnswer = errors.New("the method {{ .Calls }} ended without an answer")
+)
+
+type {{ .Adapter }}Config struct{ MaxConcurrentCalls int64 }
+
+type portOf{{ .Adapter }} struct {
+	call {{ .Called }}
+	open chan struct{}
+}
+
+func New{{ .Adapter }}(_ context.Context, config {{ .Adapter }}Config, call {{ .Called }}) ({{ .Port }}, error) {
+	return &portOf{{ .Adapter }}{call: call, open: make(chan struct{}, config.MaxConcurrentCalls)}, nil
+}
+
+func (port *portOf{{ .Adapter }}) CallInParallel(ctx context.Context, inputs []{{ .Input }}) []{{ .Port }}Result {
+	results := make([]{{ .Port }}Result, len(inputs))
+
+	var running sync.WaitGroup
+
+	for at, input := range inputs {
+		port.open <- struct{}{}
+
+		running.Go(func() {
+			defer func() { <-port.open }()
+
+			results[at].Err = errNoAnswer
+			results[at] = port.resultOf(ctx, input)
+		})
+	}
+
+	running.Wait()
+
+	return results
+}
+
+func (port *portOf{{ .Adapter }}) resultOf(ctx context.Context, input {{ .Input }}) (result {{ .Port }}Result) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "%v: %v\n%s", errCrashed, crash, debug.Stack())
+			result = {{ .Port }}Result{Err: errCrashed}
+		}
+	}()
+{{ if .Answer }}
+	answer, err := port.call(ctx, input)
+
+	return {{ .Port }}Result{Answer: answer, Err: err}
+{{- else }}
+	return {{ .Port }}Result{Err: port.call(ctx, input)}
+{{- end }}
+}

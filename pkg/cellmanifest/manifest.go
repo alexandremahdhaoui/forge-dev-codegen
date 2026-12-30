@@ -88,6 +88,7 @@ type Adapter struct {
 	Rpc        string                 `json:"rpc,omitempty" yaml:"rpc,omitempty"`
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 	Settings   map[string]string      `json:"-" yaml:"-"`
+	Calls      string                 `json:"-" yaml:"-"`
 }
 
 type Port struct {
@@ -165,7 +166,17 @@ const (
 	OpenRequestsField = "open_requests"
 	OpenRequestsKey   = "openRequests"
 	StorageKey        = "storage"
+
+	MaxConcurrentCallsField = "max_concurrent_calls"
+	MaxConcurrentCallsKey   = "maxConcurrentCalls"
 )
+
+func MaxConcurrentCalls(called string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeInteger, Wiring: MaxConcurrentCallsKey,
+		Description: "Largest number of calls of " + called + " that run at the same time",
+	}
+}
 
 func OpenRequests(server string) ConfigField {
 	return ConfigField{
@@ -458,7 +469,7 @@ func (d Driver) validate(cell string) error {
 		return fmt.Errorf("%s takes the parameter %s, and only a driver with a command takes parameters", owner, d.Parameters[0])
 	}
 
-	return errors.Join(validateConfig(owner, d.Config), refuseAnotherLimit(owner, d.Config, OpenRequestsField, OpenRequests(d.Name)))
+	return errors.Join(validateConfig(owner, d.Config), refuseAnotherLimit(owner, d.Config, map[string]ConfigField{OpenRequestsField: OpenRequests(d.Name)}))
 }
 
 func (a Adapter) validate(cell string) error {
@@ -502,7 +513,8 @@ func (a Adapter) validate(cell string) error {
 		return err
 	}
 
-	if err := errors.Join(validateConfig(owner, a.Config), refuseAnotherLimit(owner, a.Config, TimeLimitField, TimeLimit(a.Name))); err != nil {
+	limits := map[string]ConfigField{TimeLimitField: TimeLimit(a.Name), MaxConcurrentCallsField: MaxConcurrentCalls(a.Name)}
+	if err := errors.Join(validateConfig(owner, a.Config), refuseAnotherLimit(owner, a.Config, limits)); err != nil {
 		return err
 	}
 
@@ -686,16 +698,21 @@ func validateModule(owner, module string) error {
 	return nil
 }
 
-func refuseAnotherLimit(owner string, config map[string]ConfigField, field string, limit ConfigField) error {
+func refuseAnotherLimit(owner string, config, limits map[string]ConfigField) error {
+	places := []string{}
+	for _, name := range sortedNames(limits) {
+		places = append(places, fmt.Sprintf("the field %s with wiring: %s and type: %s", name, limits[name].Wiring, limits[name].Type))
+	}
+
 	for _, name := range sortedNames(config) {
-		declared := config[name]
-		if declared.Wiring == "" || name == field && declared.Wiring == limit.Wiring && declared.Type == limit.Type && declared.Default == nil && !declared.Required {
+		declared, limit := config[name], limits[name]
+		if declared.Wiring == "" || declared.Wiring == limit.Wiring && declared.Type == limit.Type && declared.Default == nil && !declared.Required {
 			continue
 		}
 
 		return fmt.Errorf(
-			"config field %q of %s has wiring: %s, only the field %s has the key wiring, with wiring: %s and type: %s and without default and required",
-			name, owner, declared.Wiring, field, limit.Wiring, limit.Type,
+			"config field %q of %s has wiring: %s. The key wiring belongs only to %s, and a field with wiring has no default and no required",
+			name, owner, declared.Wiring, strings.Join(places, " and to "),
 		)
 	}
 

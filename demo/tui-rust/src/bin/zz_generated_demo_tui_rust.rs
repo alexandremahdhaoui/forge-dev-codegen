@@ -151,12 +151,12 @@ async fn run() -> anyhow::Result<()> {
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_tui {
-        let mut tui_driver = demo_tui_rust::driver::tui::TuiDriver::new(
-            demo_tui_rust::driver::tui::TuiDriverConfig {
+        let mut tui_driver = demo_tui_rust::driver::tui::TuiDriver::new(demo_tui_rust::driver::tui::TuiDriverParts {
+            config: demo_tui_rust::driver::tui::TuiDriverConfig {
                 tick_ms: config.tui_tick_ms,
             },
-            board_controller.clone(),
-        );
+            board_controller: board_controller.clone(),
+        });
 
         tui_driver
             .bind()
