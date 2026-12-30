@@ -50,7 +50,15 @@ func TestAPushSendsOnlyItsBranchWithEverySettingOfTheUser(t *testing.T) {
 				Path: "repository", Commit: s.run("git -C repository rev-parse HEAD"), Address: s.path("remote"), Branch: "main",
 			})
 
-			if err := s.runs(changes.List()); err != nil {
+			run := runadapter.New(s.path("state"))
+			defer run.Release()
+
+			checked, err := run.Check(context.Background(), changes.List())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := checked.Perform(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 
