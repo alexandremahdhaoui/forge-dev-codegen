@@ -202,7 +202,7 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		case runtypes.WriteFileChange:
 			err = planWriteFile(ctx, checked.plan, held)
 		case runtypes.RunProgramChange:
-			err = checked.add(ctx, sendRunProgram{held})
+			err = checked.add(ctx, &sendRunProgram{RunProgramChange: held})
 		}
 
 		if err != nil {
