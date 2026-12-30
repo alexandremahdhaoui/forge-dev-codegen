@@ -199,6 +199,7 @@ var factsOfKinds = map[string]factsOfAPort{
 	"gitMoveBranch":           {needsChanges: true, replaces: true},
 	"gitPush":                 {needsChanges: true, replaces: true, isOutside: true},
 	"gitReadBranch":           {},
+	"gitReadIgnoredFiles":     {},
 	"readClock":               {},
 	"readConfig":              {isRepeatable: true},
 	"readCronTable":           {},

@@ -367,6 +367,7 @@ A port kind is an adapter that the generator writes completely.
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 | `gitReadBranch` | `directory`, `program` | returns the name of the checked out branch, for example `main` |
+| `gitReadIgnoredFiles` | `directory`, `program` | returns the paths of the files that git ignores in a repository, and `nil` when the path is no repository |
 | `gitBuildCommit` | `directory`, `program` | builds a commit and moves no branch, no index and no file |
 | `gitBuildMerge` | `directory`, `program` | joins two commits into one new commit, and names each file with a conflict |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |

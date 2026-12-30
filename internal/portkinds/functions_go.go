@@ -53,7 +53,10 @@ var goTypes = map[string]string{
 	"string":         "string",
 	"stringList":     "[]string",
 	"variables":      "[]Variable",
-	typedDocuments:   "[]TypedDocument[" + placeOfTheSchema + "]",
+
+	"optionalStringList": "[]string",
+
+	typedDocuments: "[]TypedDocument[" + placeOfTheSchema + "]",
 }
 
 var goRuntime = parseRuntime(Go)

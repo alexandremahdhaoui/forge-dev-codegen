@@ -1,0 +1,35 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func gitReadIgnoredFiles(ctx context.Context, directory, program string, request runtypes.GitReadIgnoredFiles) ([]string, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	place := filepath.Join(g.repository, ".git")
+
+	switch _, err := os.Stat(place); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("inspecting %s: %w", texts.Quoted(place), reasonOf(err))
+	}
+
+	return g.ignoredFiles(ctx)
+}
+{{ end -}}

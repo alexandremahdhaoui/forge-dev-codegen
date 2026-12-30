@@ -437,6 +437,12 @@ impl<'a> Git<'a> {
         Ok(!ignored.is_empty())
     }
 
+    pub fn ignored_files(&self) -> Result<Vec<String>, Cause> {
+        let names = self.text(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z"])?;
+        let names = names.split('\0').filter(|name| !name.is_empty());
+        Ok(names.map(|name| name.trim_end_matches('/').to_string()).collect())
+    }
+
     pub fn mark_of_the_user(&self, name: &str) -> Result<Option<&'static str>, Cause> {
         let shown = self.text(&["ls-files", "-v", "-z", "--", name])?;
         Ok(match shown.chars().next() {

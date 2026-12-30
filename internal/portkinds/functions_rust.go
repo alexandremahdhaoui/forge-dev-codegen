@@ -49,6 +49,8 @@ var rustTypes = map[string]rustType{
 	"stringList":     {Spelled: "Vec<String>"},
 	typedDocuments:   {Spelled: "Vec<TypedDocument<" + placeOfTheSchema + ">>", Declares: "TypedDocument"},
 	"variables":      {Spelled: "Vec<Variable>", Declares: "Variable"},
+
+	"optionalStringList": {Spelled: "Option<Vec<String>>", Optional: true},
 }
 
 var rustDeclarations = map[string]string{

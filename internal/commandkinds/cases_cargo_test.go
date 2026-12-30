@@ -208,8 +208,10 @@ var shownAnswers = map[string]string{
         sample_crate::git_fetch::types::run::Fetched::Rewritten { is_gone, own_commits } => format!("rewritten{} with {own_commits} own commits", if is_gone { " and gone" } else { "" }),
         sample_crate::git_fetch::types::run::Fetched::Unreachable { reason } => format!("unreachable: {reason}"),
     }`,
-	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
-	"optionalFiles":  `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,
+	"optionalFile":       `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
+	"optionalFiles":      `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,
+	"optionalStringList": `answer.map_or("nothing".to_string(), |names| names.join("\n"))`,
+
 	"programOutput":  `format!("exit code {}\nstdout: {}\nstderr: {}", answer.exit_code, sandbox::read(answer.stdout), sandbox::read(answer.stderr))`,
 	"string":         "answer",
 	"typedDocuments": `answer.iter().map(|held| format!("{} {:?}", held.path, held.document)).collect::<Vec<_>>().join("\n")`,

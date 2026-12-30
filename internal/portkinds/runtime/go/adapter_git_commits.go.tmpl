@@ -56,10 +56,6 @@ func regularFile(name, mode, blob string) (*fileInGit, error) {
 	}
 }
 
-func wordsBetweenZeros(text string) []string {
-	return strings.FieldsFunc(text, func(letter rune) bool { return letter == 0 })
-}
-
 func hasTheNameOfARun(path string) bool {
 	for part := range strings.SplitSeq(path, "/") {
 		if nameOfARun.MatchString(part) {

@@ -1,0 +1,84 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: the ignored files are those that git leaves out of a commit
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf '*.key\n/build/\n*.log\n!kept.log\n' > .gitignore
+          mkdir -p build/deep 'a b'
+          printf one > file
+          printf one > new.key
+          printf one > added.key
+          printf one > 'a b/-ä.key'
+          printf one > build/deep/file
+          printf one > some.log
+          printf one > kept.log
+          git add --force added.key
+          find .git -type f -exec sha256sum {} + | sort > ../../before
+      takes:
+        path: repository
+      answers: "a b/-ä.key\nbuild/deep/file\nnew.key\nsome.log"
+      then:
+        - run: "cd directory/repository && find .git -type f -exec sha256sum {} + | sort | diff ../../before - && echo same"
+          prints: "same"
+        - run: "cd directory/repository && git add --all && git ls-files"
+          prints: ".gitignore\nadded.key\nfile\nkept.log"
+- name: a repository without an ignored file answers an empty list
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+      takes:
+        path: repository
+      answers: ""
+- name: a repository inside of an ignored directory is one entry
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf 'cache/\n' > directory/repository/.gitignore
+        - git init --quiet --initial-branch main directory/repository/cache/other
+        - printf one > directory/repository/cache/other/file
+        - git -C directory/repository/cache/other add file
+        - git -C directory/repository/cache/other commit --quiet --message one
+      takes:
+        path: repository
+      answers: cache/other
+- name: a directory that is no git repository answers nothing
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory
+        - printf '*\n' > directory/.gitignore
+        - mkdir directory/set
+        - printf one > directory/set/file
+      takes:
+        path: set
+      answers: nothing
+    - takes:
+        path: missing
+      answers: nothing
+- name: a broken repository is refused with the reason of git
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - mkdir -p directory/repository/.git
+      takes:
+        path: repository
+      refuses: "running git ls-files in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 128: fatal: not a git repository"

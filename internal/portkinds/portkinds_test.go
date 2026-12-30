@@ -37,14 +37,14 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFiveKindsForServersAndTwentyForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+func TestTheProgramCarriesFiveKindsForServersAndTwentyOneForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
 	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
 	}
 
 	ofCommands := []string{
-		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch",
+		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch", "gitReadIgnoredFiles",
 		"readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram",
 		"writeCronTable", "writeFile", "writeManagedFile",
 	}
@@ -54,7 +54,7 @@ func TestTheProgramCarriesFiveKindsForServersAndTwentyForCommandsAndEachIsNamedA
 
 	inGo := []string{
 		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush",
-		"gitReadBranch", "readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile",
+		"gitReadBranch", "gitReadIgnoredFiles", "readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile",
 		"removeOtherManagedFiles", "runProgram", "verifyToken", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {

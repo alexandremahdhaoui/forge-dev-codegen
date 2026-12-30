@@ -238,6 +238,7 @@ refuses two ports of one command whose lines start with the same words.
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
 | `gitReadBranch` | none | answers the name of the checked out branch, for example `main` |
+| `gitReadIgnoredFiles` | none | answers the paths of the files that git ignores in a repository, and answers nothing when the path is no repository |
 | `gitFetch` | none | fetches one branch from an address, and can refuse a commit without an allowed signature |
 | `gitBuildCommit` | none | builds a commit and moves no branch |
 | `gitBuildMerge` | none | merges two commits into a new one and moves no branch |

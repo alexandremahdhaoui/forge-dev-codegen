@@ -192,6 +192,24 @@ func (g git) textOf(arguments []string, answer []byte) (string, error) {
 	return strings.TrimRight(string(answer), "\n"), nil
 }
 
+func wordsBetweenZeros(text string) []string {
+	return strings.FieldsFunc(text, func(letter rune) bool { return letter == 0 })
+}
+
+func (g git) ignoredFiles(ctx context.Context) ([]string, error) {
+	names, err := g.text(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+
+	files := []string{}
+	for _, name := range wordsBetweenZeros(names) {
+		files = append(files, strings.TrimRight(name, "/"))
+	}
+
+	return files, nil
+}
+
 func (g git) commit(ctx context.Context, name string) (string, error) {
 	if err := refuseAnOption(name); err != nil {
 		return "", err
