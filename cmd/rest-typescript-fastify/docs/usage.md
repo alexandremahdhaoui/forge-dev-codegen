@@ -43,6 +43,9 @@ of the operation. A status below 400 answers the text of the handler as plain te
 A request that is not valid HTTP and a request with an unknown method such as `FOO` get
 400 in this form. A request with more than 16 KB of headers gets 431 in this form.
 
+One error does not have this form. Node answers a request without the header `Host`
+with the status 400 and no text, before the generated code runs.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than
