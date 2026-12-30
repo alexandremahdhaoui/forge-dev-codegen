@@ -1,5 +1,6 @@
 {{ .Header }}
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
@@ -83,6 +84,10 @@ pub fn clean_command(programs: &Programs, program: &Path, arguments: &[&str]) ->
         command.env_remove(variable);
     }
     Ok(command)
+}
+
+fn lines_of(answer: &[u8]) -> impl Iterator<Item = &[u8]> {
+    answer.split(|byte| *byte == 0).filter(|line| !line.is_empty())
 }
 
 pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
@@ -529,16 +534,26 @@ impl<'a> Git<'a> {
         Ok(!ignored.is_empty())
     }
 
-    pub fn ignored_files(&self) -> Result<Vec<String>, Cause> {
-        let names = self.bytes(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z"])?;
-        let names = names.split(|byte| *byte == 0).filter(|name| !name.is_empty());
-        names.map(|name| self.name_of_an_ignored_file(name)).collect()
+    pub fn files_outside_of_a_commit(&self) -> Result<Vec<String>, Cause> {
+        let ignored = self.bytes(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])?;
+        let others = self.bytes(&["ls-files", "-z", "--others", "--exclude-standard"])?;
+        let staged = self.bytes(&["ls-files", "-z", "--stage"])?;
+        let left = lines_of(&others).filter(|line| line.ends_with(b"/") || has_the_name_of_a_run(&String::from_utf8_lossy(line)));
+        let submodules = lines_of(&staged)
+            .filter(|line| line.starts_with(b"160000 "))
+            .filter_map(|line| line.splitn(2, |byte| *byte == b'\t').nth(1));
+        let names: Result<BTreeSet<String>, Cause> = lines_of(&ignored)
+            .chain(left)
+            .chain(submodules)
+            .map(|name| self.name_outside_of_a_commit(name))
+            .collect();
+        Ok(names?.into_iter().collect())
     }
 
-    fn name_of_an_ignored_file(&self, name: &[u8]) -> Result<String, Cause> {
+    fn name_outside_of_a_commit(&self, name: &[u8]) -> Result<String, Cause> {
         let text = std::str::from_utf8(name).map_err(|_| {
             let (name, repository) = (OsStr::from_bytes(name), quoted_path(self.repository));
-            Cause::new(format!("git ignores the file {name:?} in {repository}, and its name is not written in UTF-8"))
+            Cause::new(format!("git leaves {name:?} in {repository} out of a commit, and its name is not written in UTF-8"))
         })?;
         Ok(text.trim_end_matches('/').to_string())
     }

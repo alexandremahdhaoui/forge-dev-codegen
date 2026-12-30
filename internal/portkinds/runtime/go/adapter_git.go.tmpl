@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,8 @@ import (
 var variablesOfAnotherRepository = []string{
 	"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_WORK_TREE",
 }
+
+var nameOfARun = regexp.MustCompile(`(?s)^\..+\.{{ .Tool }}-[0-9]{19}$`)
 
 var codesOfAnUnknownName = []int{1, 2}
 
@@ -294,23 +297,65 @@ func wordsBetweenZeros(text string) []string {
 	return strings.FieldsFunc(text, func(letter rune) bool { return letter == 0 })
 }
 
-func (g git) ignoredFiles(ctx context.Context) ([]string, error) {
-	names, err := g.bytes(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
-	if err != nil {
-		return nil, err
+func hasTheNameOfARun(path string) bool {
+	for part := range strings.SplitSeq(path, "/") {
+		if nameOfARun.MatchString(part) {
+			return true
+		}
 	}
 
+	return false
+}
+
+func (g git) filesOutsideOfACommit(ctx context.Context) ([]string, error) {
 	files := []string{}
 
-	for _, name := range wordsBetweenZeros(string(names)) {
-		if !utf8.ValidString(name) {
-			return nil, fmt.Errorf(`git ignores the file "%s" in %s, and its name is not written in UTF-8`, texts.Escape(name), texts.Quoted(g.repository))
+	for _, listed := range []struct {
+		arguments []string
+		nameOf    func(line string) string
+	}{
+		{[]string{"--others", "--ignored", "--exclude-standard"}, func(line string) string { return line }},
+		{[]string{"--others", "--exclude-standard"}, nameOfARepositoryOrOfARun},
+		{[]string{"--stage"}, nameOfASubmodule},
+	} {
+		lines, err := g.bytes(ctx, slices.Concat([]string{"ls-files", "-z"}, listed.arguments)...)
+		if err != nil {
+			return nil, err
 		}
 
-		files = append(files, strings.TrimRight(name, "/"))
+		for _, line := range wordsBetweenZeros(string(lines)) {
+			name := strings.TrimRight(listed.nameOf(line), "/")
+
+			if !utf8.ValidString(name) {
+				return nil, fmt.Errorf(`git leaves "%s" in %s out of a commit, and its name is not written in UTF-8`, texts.Escape(name), texts.Quoted(g.repository))
+			}
+
+			if name != "" {
+				files = append(files, name)
+			}
+		}
 	}
 
-	return files, nil
+	slices.Sort(files)
+
+	return slices.Compact(files), nil
+}
+
+func nameOfARepositoryOrOfARun(line string) string {
+	if strings.HasSuffix(line, "/") || hasTheNameOfARun(line) {
+		return line
+	}
+
+	return ""
+}
+
+func nameOfASubmodule(line string) string {
+	facts, name, _ := strings.Cut(line, "\t")
+	if strings.HasPrefix(facts, "160000 ") {
+		return name
+	}
+
+	return ""
 }
 
 func (g git) commit(ctx context.Context, name string) (string, error) {
