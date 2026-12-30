@@ -50,6 +50,8 @@ var eventsOfTheLog = []eventOfTheLog{
 	event("ERROR", `googleVerifierJwksUrl`),
 	event("ERROR", `losing the last metrics, `),
 	event("ERROR", ` spans, because `),
+	event("ERROR", `injects this error`),
+	event("ERROR", `calling \\?"getPlace\\?": no answer came `),
 	event("WARN", `^refusing \w+: the text is longer than the limit of `),
 	event("WARN", `^refusing \w+: the limit of \d+ openRequests is reached$`),
 	event("WARN", `^refusing a token for GoogleVerifier: `),
