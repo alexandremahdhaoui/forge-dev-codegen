@@ -88,27 +88,33 @@ func TestAnAnswerRefusesAValueOrATimeThatTheStandardForbids(t *testing.T) {
 			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 1m30s\n", []string{"rest"}, nil,
 		},
 		"a time with a status that promises nothing": {
-			"    httpStatus: 404\n    message: the chat is closed\n    retryAfter: 60s\n", []string{"rest"},
+			"    httpStatus: 404\n    message: the chat is closed\n    retryAfter: 60s\n",
+			[]string{"rest"},
 			[]string{"only an error with httpStatus 429 or 503 has it. Remove the line or change httpStatus 404"},
 		},
 		"a time below one second": {
-			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 500ms\n", []string{"rest"},
+			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 500ms\n",
+			[]string{"rest"},
 			[]string{`retryAfter is "500ms", and it is a time in whole seconds such as 60s`},
 		},
 		"a time with a part of a second": {
-			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 1.5s\n", []string{"rest"},
+			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 1.5s\n",
+			[]string{"rest"},
 			[]string{`retryAfter is "1.5s", and it is a time in whole seconds such as 60s`},
 		},
 		"a status and a time without a server": {
-			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 60s\n", []string{"cli"},
+			"    httpStatus: 503\n    message: the chat is closed\n    retryAfter: 60s\n",
+			[]string{"cli"},
 			[]string{"httpStatus has no effect", "retryAfter has no effect"},
 		},
 		"values with the names of standard fields": {
-			"    httpStatus: 404\n    message: 'the chat {title} has the state {status}'\n", []string{"rest"},
+			"    httpStatus: 404\n    message: 'the chat {title} has the state {status}'\n",
+			[]string{"rest"},
 			[]string{"the value {title} has the name of a standard field", "the value {status} has the name of a standard field"},
 		},
 		"a value with a short name": {
-			"    httpStatus: 404\n    message: 'no chat has the id {id}'\n", []string{"grpc"},
+			"    httpStatus: 404\n    message: 'no chat has the id {id}'\n",
+			[]string{"grpc"},
 			[]string{"the value {id} is a field of the error answer, and RFC 9457 wants names with at least 3 letters. Choose a longer name"},
 		},
 		"a value with a short name in a command": {

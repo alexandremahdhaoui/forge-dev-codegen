@@ -118,37 +118,65 @@ async fn method_not_allowed() -> Rejection {
 
 const MOST_LISTED_MISTAKES: usize = 100;
 
+const LONGEST_LIST_OF_MISTAKES: usize = 16384;
+
+const LONGEST_NAME: usize = 64;
+
 const MUST_BE_PRESENT: &str = "is required";
 
 #[allow(dead_code)]
-enum PlaceOfAValue {
-    Body(String),
-    Parameter(String),
+enum PlaceOfAValue<'a> {
+    Body,
+    Entry(&'a PlaceOfAValue<'a>, usize),
+    Named(&'a PlaceOfAValue<'a>, &'a str),
+    Parameter(&'a str),
 }
 
-impl std::fmt::Display for PlaceOfAValue {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl PlaceOfAValue<'_> {
+    fn pointer(&self) -> String {
         match self {
-            Self::Parameter(name) => write!(formatter, "value {name}"),
-            Self::Body(pointer) => match pointer.strip_prefix('/') {
-                Some(path) => write!(formatter, "value {path}"),
-                None => formatter.write_str("body"),
-            },
+            Self::Body => String::new(),
+            Self::Entry(outside, at) => outside.pointer() + "/" + &at.to_string(),
+            Self::Named(outside, name) => with_name(outside.pointer(), name),
+            Self::Parameter(name) => format!("/{name}"),
         }
     }
+}
+
+fn with_name(mut pointer: String, name: &str) -> String {
+    let shown = match name.char_indices().nth(LONGEST_NAME) {
+        Some((end, _)) => [&name[..end], "..."].concat(),
+        None => name.to_string(),
+    };
+
+    pointer.push('/');
+
+    for letter in shown.bytes() {
+        match letter {
+            b'~' => pointer.push_str("~0"),
+            b'/' => pointer.push_str("~1"),
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => pointer.push(char::from(letter)),
+            _ if b"-._!$&'()*+,;=:@?".contains(&letter) => pointer.push(char::from(letter)),
+            _ => pointer.push_str(&format!("%{letter:02X}")),
+        }
+    }
+
+    pointer
 }
 
 #[derive(Default)]
 struct Mistakes {
     count: usize,
+    length: usize,
     listed: Vec<serde_json::Value>,
 }
 
 impl Mistakes {
-    fn add(&mut self, place: &PlaceOfAValue, must: &str) {
+    fn add(&mut self, place: &PlaceOfAValue<'_>, must: &str) {
+        let is_cut = self.listed.len() < self.count || self.listed.len() == MOST_LISTED_MISTAKES;
         self.count += 1;
 
-        if self.count > MOST_LISTED_MISTAKES {
+        if is_cut {
             return;
         }
 
@@ -156,12 +184,22 @@ impl Mistakes {
             MUST_BE_PRESENT => "/errors/valueIsMissing",
             _ => "/errors/valueHasWrongForm",
         };
-        let detail = format!("The {place} {must}.");
+        let pointer = place.pointer();
+        let detail = match pointer.strip_prefix('/') {
+            Some(path) => format!("The value {path} {must}."),
+            None => format!("The body {must}."),
+        };
 
-        self.listed.push(match place {
-            PlaceOfAValue::Body(pointer) => serde_json::json!({"type": error_type, "detail": detail, "pointer": format!("#{pointer}")}),
+        let mistake = match place {
             PlaceOfAValue::Parameter(name) => serde_json::json!({"type": error_type, "detail": detail, "parameter": name}),
-        });
+            _ => serde_json::json!({"type": error_type, "detail": detail, "pointer": format!("#{pointer}")}),
+        };
+
+        self.length += mistake.to_string().len();
+
+        if self.length <= LONGEST_LIST_OF_MISTAKES {
+            self.listed.push(mistake);
+        }
     }
 }
 
@@ -228,7 +266,7 @@ struct Property {
 }
 
 impl Shape {
-    fn check(&self, value: &serde_json::Value, place: &PlaceOfAValue, found: &mut Mistakes) {
+    fn check(&self, value: &serde_json::Value, place: &PlaceOfAValue<'_>, found: &mut Mistakes) {
         use serde_json::Value;
 
         let must = match (self, value) {
@@ -255,23 +293,25 @@ impl Shape {
             (Self::OrNull(shape), _) => return shape.check(value, place, found),
             (Self::List(item), Value::Array(held)) => {
                 for (at, value) in held.iter().enumerate() {
-                    item.check(value, &place.inside(&at.to_string()), found);
+                    item.check(value, &PlaceOfAValue::Entry(place, at), found);
                 }
 
                 return;
             }
             (Self::Map(item), Value::Object(held)) => {
                 for (name, value) in held {
-                    item.check(value, &place.inside(name), found);
+                    item.check(value, &PlaceOfAValue::Named(place, name), found);
                 }
 
                 return;
             }
             (Self::Object(properties), Value::Object(held)) => {
                 for property in properties.iter() {
+                    let place = PlaceOfAValue::Named(place, property.name);
+
                     match held.get(property.name) {
-                        Some(value) => property.shape.check(value, &place.inside(property.name), found),
-                        None if property.required => found.add(&place.inside(property.name), MUST_BE_PRESENT),
+                        Some(value) => property.shape.check(value, &place, found),
+                        None if property.required => found.add(&place, MUST_BE_PRESENT),
                         None => {}
                     }
                 }
@@ -290,38 +330,13 @@ impl Shape {
     }
 }
 
-impl PlaceOfAValue {
-    fn inside(&self, name: &str) -> Self {
-        let mut place = self.pointer().to_string();
-        place.push('/');
-
-        for letter in name.bytes() {
-            match letter {
-                b'~' => place.push_str("~0"),
-                b'/' => place.push_str("~1"),
-                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => place.push(char::from(letter)),
-                _ if b"-._!$&'()*+,;=:@?".contains(&letter) => place.push(char::from(letter)),
-                _ => place.push_str(&format!("%{letter:02X}")),
-            }
-        }
-
-        Self::Body(place)
-    }
-
-    fn pointer(&self) -> &str {
-        match self {
-            Self::Body(pointer) | Self::Parameter(pointer) => pointer,
-        }
-    }
-}
-
 const LONGEST_TEXT: usize = 2_097_152;
 
 impl Mistakes {
     fn body(&mut self, operation: &str, body: Result<Json<serde_json::Value>, JsonRejection>, shape: &Shape) -> Result<serde_json::Value, Rejection> {
         let must = match body {
             Ok(Json(value)) => {
-                shape.check(&value, &PlaceOfAValue::Body(String::new()), self);
+                shape.check(&value, &PlaceOfAValue::Body, self);
 
                 return Ok(value);
             }
@@ -335,7 +350,7 @@ impl Mistakes {
             Err(_) => "must arrive completely",
         };
 
-        self.add(&PlaceOfAValue::Body(String::new()), must);
+        self.add(&PlaceOfAValue::Body, must);
 
         Ok(serde_json::Value::Null)
     }
@@ -344,7 +359,7 @@ impl Mistakes {
 fn fitting<W: serde::de::DeserializeOwned>(body: serde_json::Value) -> Result<W, Rejection> {
     serde_json::from_value(body).map_err(|_| {
         let mut found = Mistakes::default();
-        found.add(&PlaceOfAValue::Body(String::new()), "must fit its schema");
+        found.add(&PlaceOfAValue::Body, "must fit its schema");
 
         found.rejection()
     })
