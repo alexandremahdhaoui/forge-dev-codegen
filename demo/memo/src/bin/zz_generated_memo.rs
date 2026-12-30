@@ -119,7 +119,7 @@ static PROGRAM: Program = Program {
             help: "Name of the memo [env: MEMO_TITLE] [default: today]",
         },
             ],
-            asks: false,
+            force: None,
         },
         Command {
             name: "show",
@@ -171,7 +171,7 @@ static PROGRAM: Program = Program {
             help: "The sqlite file of the domain memos [env: MEMO_MEMOS_STORAGE_SQLITE_PATH] [required when memos_storage is sqlite]",
         },
             ],
-            asks: false,
+            force: None,
         },
         Command {
             name: "write",
@@ -215,7 +215,7 @@ static PROGRAM: Program = Program {
             help: "Name of the memo [env: MEMO_TITLE] [default: today]",
         },
             ],
-            asks: true,
+            force: Some("Perform the changes without the question"),
         },
         Command {
             name: "serve",
@@ -315,7 +315,7 @@ static PROGRAM: Program = Program {
             help: "Largest number of requests that the rest server works on at the same time [env: MEMO_REST_OPEN_REQUESTS] [default: 256]",
         },
             ],
-            asks: false,
+            force: None,
         },
     ],
 };

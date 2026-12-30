@@ -76,6 +76,13 @@ impl Place {
         self.renamed(self.name.with_file_name(name))
     }
 
+    pub fn backup(&self, number: &str) -> Self {
+        let mut name = self.leaf().to_os_string();
+        name.push(".backup");
+        name.push(number);
+        self.renamed(self.name.with_file_name(name))
+    }
+
     pub fn directories_above(&self) -> impl Iterator<Item = Self> + '_ {
         self.name
             .ancestors()

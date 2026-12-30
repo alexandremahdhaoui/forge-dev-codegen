@@ -52,7 +52,7 @@ var program = clidriver.Program{
 		{
 			Name:  "ask",
 			About: "Ask the tool show of an engine for a note",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -63,7 +63,7 @@ var program = clidriver.Program{
 		{
 			Name:  "borrow",
 			About: "Print each line of a note that another desk keeps",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -76,7 +76,7 @@ var program = clidriver.Program{
 		{
 			Name:  "lines",
 			About: "Print each line of a note",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -88,7 +88,7 @@ var program = clidriver.Program{
 		{
 			Name:  "open",
 			About: "Open a note in the editor",
-			Asks:  true,
+			Force: "Perform the changes without the question",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -100,7 +100,7 @@ var program = clidriver.Program{
 		{
 			Name:  "preview",
 			About: "Print the changes of write and change nothing",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -119,7 +119,7 @@ var program = clidriver.Program{
 		{
 			Name:  "show",
 			About: "Print the facts of a note",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -131,7 +131,7 @@ var program = clidriver.Program{
 		{
 			Name:  "write",
 			About: "Write a note",
-			Asks:  true,
+			Force: "Perform the changes without the question",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},

@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"example.org/desk/internal/controller/changescontroller"
 	"example.org/desk/internal/types/runtypes"
@@ -51,7 +50,7 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 		return err
 	}
 
-	failures, count := d.textOf(checked.Failures()), numberOfChanges(checked)
+	failures, count := d.screen.textOf(checked.Failures()), numberOfChanges(checked)
 	if count > 0 && !isForced {
 		if err := d.screen.ask(ctx, count); err != nil {
 			d.screen.warn(failures)
@@ -79,15 +78,6 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 	}
 
 	return d.fail(failures, "The command made these changes:")
-}
-
-func (d *DriverOfChanges[Input]) textOf(failures []string) string {
-	lines := strings.Split(d.screen.hide(strings.Join(failures, "\n")), "\n")
-	for i, line := range lines {
-		lines[i] = printable(line)
-	}
-
-	return strings.Join(lines, "\n")
 }
 
 func (d *DriverOfChanges[Input]) fail(failures, wordsForAnAgent string) error {
@@ -126,7 +116,7 @@ func (d *DriverOfChanges[Input]) Preview(ctx context.Context, input Input) error
 		}
 	}
 
-	return d.fail(d.textOf(checked.Failures()), "The command would make these changes:")
+	return d.fail(d.screen.textOf(checked.Failures()), "The command would make these changes:")
 }
 
 func (d *DriverOfChanges[Input]) show(ctx context.Context, input Input) (changescontroller.Checked, error) {
