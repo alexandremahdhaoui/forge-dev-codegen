@@ -110,8 +110,7 @@ func TestAMethodThatOnlyReadsReadsADirectoryAndCannotOpenAnEditorOrFetchABranch(
 		firstOf     = "\nfunc firstOf(files []runtypes.NamedFile, err error) (*runtypes.FileContent, error) {\n\tif len(files) == 0 {\n\t\treturn nil, err\n\t}\n\n\treturn &runtypes.FileContent{Mode: files[0].Mode, Content: files[0].Content}, err\n}\n"
 		moreKinds   = "      - kind: readFiles\n        spec:\n          directory: noteDir\n" +
 			"      - kind: editFile\n        spec:\n          directory: noteDir\n          program: editorProgram\n" +
-			"      - kind: gitFetch\n        spec:\n          directory: noteDir\n          program: editorProgram\n" +
-			"      - kind: gitPush\n        spec:\n          directory: noteDir\n          program: editorProgram\n"
+			"      - kind: gitFetch\n        spec:\n          directory: noteDir\n          program: editorProgram\n"
 	)
 
 	root := goprogramtest.Copy(t, desk)
