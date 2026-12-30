@@ -2,7 +2,10 @@
 
 package addresses
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func HasAUserOrAPassword(address string) bool {
 	scheme, rest, isURL := strings.Cut(address, "://")
@@ -15,8 +18,19 @@ func HasAUserOrAPassword(address string) bool {
 	case scheme == "ssh", scheme == "git+ssh", scheme == "ssh+git":
 		return hasAPassword(rest)
 	default:
-		return strings.ContainsAny(rest, "@?")
+		return strings.ContainsAny(rest, "@?#")
 	}
+}
+
+func WithoutASecretPath(address string) string {
+	scheme, rest, isURL := strings.Cut(address, "://")
+	if !isURL || slices.Contains([]string{"file", "ssh", "git+ssh", "ssh+git"}, scheme) {
+		return address
+	}
+
+	host, _, _ := strings.Cut(rest, "/")
+
+	return scheme + "://" + host
 }
 
 func hasAPassword(rest string) bool {

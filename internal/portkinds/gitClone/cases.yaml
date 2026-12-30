@@ -93,6 +93,16 @@
         address: "ssh://git@example.invalid/repository"
         path: copy
       refuses: "all changes were undone: cloning ssh://git@example.invalid/repository: SANDBOX/program ended with exit status: 7: no network"
+- name: an address of the web shows no path in an error because the path can hold a token
+  calls:
+    - given:
+        - mkdir directory
+        - "printf '#!/bin/sh\\necho not found: https://example.org/to/ken.git >&2\\nexit 7\\n' > program"
+        - "chmod 0755 program"
+      takes:
+        address: https://example.org/to/ken.git
+        path: copy
+      refuses: "all changes were undone: cloning https://example.org: SANDBOX/program ended with exit status: 7: not found: https://example.org"
 - name: a path that leaves the directory is refused
   calls:
     - given: *remote

@@ -5,7 +5,14 @@ pub fn has_a_user_or_a_password(address: &str) -> bool {
         None => !is_a_path(address) && has_a_password(address),
         Some(("file", _)) => false,
         Some(("ssh" | "git+ssh" | "ssh+git", rest)) => has_a_password(rest),
-        Some((_, rest)) => rest.contains(['@', '?']),
+        Some((_, rest)) => rest.contains(['@', '?', '#']),
+    }
+}
+
+pub fn without_a_secret_path(address: &str) -> &str {
+    match address.split_once("://") {
+        None | Some(("file" | "ssh" | "git+ssh" | "ssh+git", _)) => address,
+        Some((_, rest)) => address.strip_suffix(rest.trim_start_matches(|letter| letter != '/')).unwrap_or(address),
     }
 }
 

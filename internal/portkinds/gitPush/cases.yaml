@@ -88,6 +88,26 @@
         - git -C remote update-ref -d refs/heads/main
       takes: *three
       refuses: "(stale info)"
+- name: a push to an address of the web shows no path in an error because the path can hold a token
+  calls:
+    - given:
+        - git init --quiet --initial-branch main directory/repository
+        - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message one
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          case " $* " in
+            *" push "*) echo "fatal: repository 'https://example.org/to/ken.git/' not found" >&2; exit 128 ;;
+          esac
+          exec git "$@"
+          EOF
+        - chmod +x program
+      takes:
+        path: repository
+        commit: fd2f1834c802eb646d4b6ad4167dcc561d75a7c5
+        address: https://example.org/to/ken.git
+        branch: main
+      refuses: "SANDBOX/program ended with exit status: 128: fatal: repository 'https://example.org/' not found"
 - name: a push to a branch that this repository never fetched is refused
   calls:
     - given:

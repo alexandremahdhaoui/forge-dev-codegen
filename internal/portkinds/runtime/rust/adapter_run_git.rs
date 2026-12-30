@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use {{ .CratePath }}adapter::run_names::{has_the_name_of_a_run, quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
-use {{ .CratePath }}util::addresses::has_a_user_or_a_password;
+use {{ .CratePath }}util::addresses::{has_a_user_or_a_password, without_a_secret_path};
 
 const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
     "GIT_COMMON_DIR",
@@ -74,6 +74,13 @@ pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Caus
     Ok(())
 }
 
+pub fn finish_with_a_remote(command: Command, address: &str) -> Result<Output, Cause> {
+    let mut output = run_programs::finish(command)?;
+    let text = String::from_utf8_lossy(&output.stderr).replace(address, without_a_secret_path(address));
+    output.stderr = text.into_bytes();
+    Ok(output)
+}
+
 pub fn number_of_commits(count: usize) -> String {
     match count {
         1 => "1 commit".to_string(),
@@ -137,14 +144,16 @@ impl<'a> Git<'a> {
         match (output.status.code(), unknown_name) {
             (Some(0), _) => Ok(output.stdout),
             (Some(1 | 2), Some(refusal)) => Err(Cause::new(refusal)),
-            _ => Err(self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), &output))),
+            _ => Err(self.refusal(arguments, &output)),
         }
     }
 
-    pub fn in_the_terminal(&self, arguments: &[&str]) -> Result<(), Cause> {
-        run_programs::answer(self.command(arguments)?)
-            .map(|_| ())
-            .map_err(|source| self.failed(arguments, source))
+    pub fn with_the_remote(&self, address: &str, arguments: &[&str]) -> Result<Output, Cause> {
+        finish_with_a_remote(self.command(arguments)?, address).map_err(|source| self.failed(arguments, source))
+    }
+
+    pub fn refusal(&self, arguments: &[&str], output: &Output) -> Cause {
+        self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), output))
     }
 
     pub fn failed(&self, arguments: &[&str], source: Cause) -> Cause {
@@ -185,9 +194,14 @@ impl<'a> Git<'a> {
         self.commit_at(&known_reference(address, branch))
     }
 
-    fn commit_at(&self, reference: &str) -> Result<Option<String>, Cause> {
-        let commit = self.text(&["for-each-ref", "--format=%(objectname)", reference])?;
-        Ok(Some(commit).filter(|commit| !commit.is_empty()))
+    pub fn commit_at(&self, reference: &str) -> Result<Option<String>, Cause> {
+        let arguments = ["rev-parse", "--verify", "--quiet", reference];
+        let output = self.finish(&arguments)?;
+        match output.status.code() {
+            Some(0) => self.read(&arguments, output.stdout).map(Some),
+            Some(1) => Ok(None),
+            _ => Err(self.refusal(&arguments, &output)),
+        }
     }
 
     pub fn commits_of_the_remotes(&self, address: &str, branch: &str) -> Result<Vec<String>, Cause> {
@@ -195,7 +209,7 @@ impl<'a> Git<'a> {
         let arguments = ["config", "--null", "--get-regexp", r"^remote\..*\.url$"];
         let output = self.finish(&arguments)?;
         if !matches!(output.status.code(), Some(0 | 1)) {
-            return Err(self.failed(&arguments, run_programs::refusal("git", &output)));
+            return Err(self.refusal(&arguments, &output));
         }
         for entry in String::from_utf8_lossy(&output.stdout).split('\0') {
             let (key, of_the_remote) = entry.split_once('\n').unwrap_or_default();
@@ -219,6 +233,10 @@ impl<'a> Git<'a> {
         self.bytes(&["update-ref", &known_reference(address, branch), commit]).map(|_| ())
     }
 
+    pub fn forget(&self, address: &str, branch: &str) -> Result<(), Cause> {
+        self.bytes(&["update-ref", "-d", &known_reference(address, branch)]).map(|_| ())
+    }
+
     pub fn refuse_a_commit_that_git_refuses(&self, commit: &str) -> Result<(), Cause> {
         let during = |source: Cause| source.during(format!("git refuses the content of {commit}"));
         let accepted = self.with_temporary_index(commit, |_| Ok(())).map_err(during)?;
@@ -238,7 +256,7 @@ impl<'a> Git<'a> {
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
-            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+            _ => Err(self.refusal(&arguments, &output)),
         }
     }
 
@@ -248,7 +266,7 @@ impl<'a> Git<'a> {
         match output.status.code() {
             Some(0) => Ok(self.read(&arguments, output.stdout)?.lines().map(String::from).collect()),
             Some(1) => Ok(Vec::new()),
-            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+            _ => Err(self.refusal(&arguments, &output)),
         }
     }
 

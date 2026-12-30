@@ -158,6 +158,11 @@
       refuses: *secret
     - takes:
         path: repository
+        address: https://example.org/remote.git#token
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
         address: ssh://git:pass/word@example.org/remote.git
         branch: main
       refuses: *secret
@@ -275,16 +280,16 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message "last two"
       takes: *main
-      answers: rewritten
+      answers: rewritten with 2 own commits
       then:
         - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/known | diff - lost"
           prints: ""
     - takes: *main
-      answers: rewritten
+      answers: rewritten with 2 own commits
     - given:
         - git -C remote branch --move main elsewhere
       takes: *main
-      answers: rewritten and gone
+      answers: rewritten and gone with 3 own commits
     - given:
         - git -C remote branch --move elsewhere main
         - git -C directory/repository switch --quiet --force-create main "$(git -C remote rev-parse HEAD)"
@@ -301,16 +306,16 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message clean
       takes: *main
-      answers: rewritten
+      answers: rewritten with 1 own commits
     - given:
         - git -C directory/repository commit --quiet --allow-empty --message mine
         - git -C directory/repository fetch --quiet
       takes: *main
-      answers: rewritten
+      answers: rewritten with 2 own commits
     - given:
         - git -C remote branch --move main elsewhere
       takes: *main
-      answers: rewritten and gone
+      answers: rewritten and gone with 3 own commits
 - name: a new history without a common commit is rewritten also after a clone by hand
   calls:
     - given:
@@ -322,7 +327,7 @@
         - git -C remote commit --quiet --allow-empty --message clean
         - git -C remote branch --quiet --move --force clean main
       takes: *main
-      answers: rewritten
+      answers: rewritten with 1 own commits
 - name: a commit that came with a pull by hand and left the remote is rewritten
   calls:
     - given: *remote
@@ -334,12 +339,12 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message clean
       takes: *main
-      answers: rewritten
+      answers: rewritten with 1 own commits
     - given:
         - git -C directory/repository fetch --quiet
         - git -C directory/repository pack-refs --all
       takes: *main
-      answers: rewritten
+      answers: rewritten with 1 own commits
 - name: a commit that this computer pushed by hand and that left the remote is rewritten
   calls:
     - given:
@@ -351,7 +356,7 @@
         - git -C directory/repository push --quiet
         - git -C remote update-ref refs/heads/main main~1
       takes: *main
-      answers: rewritten
+      answers: rewritten with 1 own commits
 - name: own commits that a person pushed to a backup server stay own commits
   calls:
     - given: &clone
@@ -384,6 +389,35 @@
         - git -C directory/repository remote set-url origin "$PWD/other"
       takes: *other
       answers: empty
+- name: a server that was created again at the same address gets a new history without the old state
+  calls:
+    - given: *clone
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C remote branch --move main main/old
+        - git -C directory/repository switch --quiet --orphan clean
+        - git -C directory/repository commit --quiet --allow-empty --message clean
+        - git -C directory/repository branch --quiet --move --force clean main
+      takes: *main
+      answers: empty
+      then:
+        - run: "git -C directory/repository for-each-ref refs/sample-tool/known"
+          prints: ""
+- name: a branch of a remote below the name of the own branch is no state of the own branch
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main/old remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git -C remote commit --quiet --allow-empty --message two
+        - git clone --quiet remote directory/repository
+        - git -C directory/repository branch --quiet --move main/old main
+        - git -C remote switch --quiet --detach HEAD~1
+        - git -C remote branch --quiet --delete --force main/old
+        - git -C remote switch --quiet --create main
+      takes: *main
+      answers: fetched HASH
 - name: a clone from an old laptop with a commit that the server never had is fetched
   calls:
     - given:
@@ -434,21 +468,101 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: &unsigned "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature"
-    - takes:
-        path: repository
-        address: SANDBOX/other
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: *unsigned
+      refuses: "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature, sign the commit with git commit --amend --only --allow-empty --no-edit --gpg-sign"
     - given:
-        - git -C directory/repository -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --amend --allow-empty --gpg-sign --no-edit
+        - git -C directory/repository config gpg.format ssh
+        - git -C directory/repository config user.signingkey "$PWD/key"
+        - cd directory/repository && git commit --amend --only --allow-empty --no-edit --gpg-sign
       takes:
         path: repository
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
       answers: fetched HASH
+    - takes:
+        path: repository
+        address: SANDBOX/other
+        branch: main
+        allowed_signers: SANDBOX/signers
+      refuses: "the commit carries no signature, sign the 2 commits that the server does not have with git rebase --autostash --force-rebase --gpg-sign --root"
+    - given:
+        - cd directory/repository && git rebase --autostash --force-rebase --gpg-sign --root
+      takes:
+        path: repository
+        address: SANDBOX/other
+        branch: main
+        allowed_signers: SANDBOX/signers
+      answers: empty
+- name: the commands for several own commits without a signature keep the edits of the user and never touch a merge
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
+        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository
+        - |
+          cd directory/repository
+          git config gpg.format ssh
+          git config user.signingkey "$OLDPWD/key"
+          printf two > file
+          git add file
+          git commit --quiet --message two
+          printf three > file
+          git commit --quiet --all --message three
+          printf edited > file
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: SANDBOX/signers
+      refuses: "the commit carries no signature, sign the 2 commits that the server does not have with git rebase --autostash --force-rebase --gpg-sign HASH"
+    - given:
+        - cd directory/repository && git rebase --autostash --force-rebase --gpg-sign "$(git rev-parse HEAD~2)"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: SANDBOX/signers
+      answers: fetched HASH
+      then:
+        - run: "cat directory/repository/file"
+          prints: edited
+        - run: "git -C directory/repository log --format=%s"
+          prints: "three\ntwo\none"
+    - given:
+        - |
+          cd directory/repository
+          git commit --quiet --all --message four
+          git switch --quiet --create topic HEAD~1
+          git commit --quiet --allow-empty --message five
+          git switch --quiet main
+          git merge --quiet --no-edit topic
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: SANDBOX/signers
+      refuses: "the commit carries no signature, sign the 5 commits that the server does not have one by one, because one of them is a merge"
+- name: an address of the web shows no path in an error because the path can hold a token
+  calls:
+    - given:
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          case " $* " in
+            *" fetch "*|*" ls-remote "*) echo "fatal: repository 'https://example.org/to/ken.git/' not found" >&2; exit 128 ;;
+          esac
+          exec git "$@"
+          EOF
+        - chmod +x program
+      takes:
+        path: repository
+        address: https://example.org/to/ken.git
+        branch: main
+      answers: "unreachable: fatal: repository 'https://example.org/' not found"
 - name: a long address with many special letters is fetched
   calls:
     - given:

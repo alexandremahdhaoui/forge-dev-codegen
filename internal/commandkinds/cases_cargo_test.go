@@ -205,7 +205,7 @@ var shownAnswers = map[string]string{
 	"fetched": `match answer {
         sample_crate::git_fetch::types::run::Fetched::Fetched { commit } => format!("fetched {commit}"),
         sample_crate::git_fetch::types::run::Fetched::Empty => "empty".to_string(),
-        sample_crate::git_fetch::types::run::Fetched::Rewritten { is_gone } => if is_gone { "rewritten and gone" } else { "rewritten" }.to_string(),
+        sample_crate::git_fetch::types::run::Fetched::Rewritten { is_gone, own_commits } => format!("rewritten{} with {own_commits} own commits", if is_gone { " and gone" } else { "" }),
         sample_crate::git_fetch::types::run::Fetched::Unreachable { reason } => format!("unreachable: {reason}"),
     }`,
 	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,

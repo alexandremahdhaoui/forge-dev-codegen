@@ -148,10 +148,27 @@ func (g git) failed(arguments []string, cause error) error {
 	return fmt.Errorf("running git %s in %s: %w", arguments[0], texts.Quoted(g.repository), cause)
 }
 
-func (g git) inTheTerminal(ctx context.Context, arguments ...string) error {
-	_, err := g.answer(g.command(ctx, arguments), arguments)
+func (g git) withTheRemote(ctx context.Context, address string, arguments ...string) error {
+	if err := runWithARemote(g.program, address, g.command(ctx, arguments)); err != nil {
+		return g.failed(arguments, err)
+	}
 
-	return err
+	return nil
+}
+
+func runWithARemote(program, address string, command *exec.Cmd) error {
+	_, err := answerOf(program, command)
+
+	var ended endOfProgram
+	if !errors.As(err, &ended) {
+		return err
+	}
+
+	shown := addresses.WithoutASecretPath(address)
+	ended.text = strings.ReplaceAll(ended.text, address, shown)
+	ended.stderr = strings.ReplaceAll(ended.stderr, address, shown)
+
+	return ended
 }
 
 func (g git) bytes(ctx context.Context, arguments ...string) ([]byte, error) {
@@ -223,7 +240,14 @@ func (g git) knownCommit(ctx context.Context, address, branch string) (string, e
 }
 
 func (g git) commitAt(ctx context.Context, reference string) (string, error) {
-	return g.text(ctx, "for-each-ref", "--format=%(objectname)", reference)
+	commit, err := g.text(ctx, "rev-parse", "--verify", "--quiet", reference)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return "", nil
+	}
+
+	return commit, err
 }
 
 func (g git) commitsOfTheRemotes(ctx context.Context, address, branch string) ([]string, error) {
@@ -272,6 +296,12 @@ func (g git) commitsWithout(ctx context.Context, commit, other string) ([]string
 
 func (g git) remember(ctx context.Context, commit, address, branch string) error {
 	_, err := g.bytes(ctx, "update-ref", knownReference(address, branch), commit)
+
+	return err
+}
+
+func (g git) forget(ctx context.Context, address, branch string) error {
+	_, err := g.bytes(ctx, "update-ref", "-d", knownReference(address, branch))
 
 	return err
 }

@@ -544,7 +544,7 @@ complete hash of a commit, and the branch must still have the commit that the la
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that the server does not have |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
 A person who takes the new history of the server ends the answer

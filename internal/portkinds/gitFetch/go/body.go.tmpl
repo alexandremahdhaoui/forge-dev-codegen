@@ -4,6 +4,7 @@
 package runadapter
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -53,12 +55,17 @@ func gitFetch(ctx context.Context, directory, program string, request runtypes.G
 	}
 
 	if isRewritten {
-		return runtypes.FetchedRewritten{IsGone: !isThere}, nil
+		return runtypes.FetchedRewritten{IsGone: !isThere, OwnCommits: len(own)}, nil
 	}
 
 	if request.AllowedSigners != nil {
+		nextStep, err := howToSign(ctx, g, own, newest.Commit)
+		if err != nil {
+			return nil, err
+		}
+
 		here := "the checked out branch in " + texts.Quoted(g.repository)
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, own, here, *request.AllowedSigners); err != nil {
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, own, here, *request.AllowedSigners, nextStep); err != nil {
 			return nil, err
 		}
 
@@ -67,14 +74,14 @@ func gitFetch(ctx context.Context, directory, program string, request runtypes.G
 			return nil, err
 		}
 
-		there := texts.Quoted(request.Branch) + " at " + texts.Quoted(request.Address)
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, added, there, *request.AllowedSigners); err != nil {
+		there := texts.Quoted(request.Branch) + " at " + texts.Quoted(addresses.WithoutASecretPath(request.Address))
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, added, there, *request.AllowedSigners, ""); err != nil {
 			return nil, err
 		}
 	}
 
 	if !isThere {
-		return fetched, nil
+		return fetched, g.forget(ctx, request.Address, request.Branch)
 	}
 
 	if err := g.remember(ctx, newest.Commit, request.Address, request.Branch); err != nil {
@@ -92,14 +99,14 @@ func fetchFrom(ctx context.Context, g git, address, branch string) (runtypes.Fet
 
 	reached := fetchedReference(address, branch)
 
-	failed := g.inTheTerminal(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", address, "+"+reference+":"+reached)
+	failed := g.withTheRemote(ctx, address, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", address, "+"+reference+":"+reached)
 	if failed == nil {
 		commit, err := g.commit(ctx, reached)
 
 		return runtypes.FetchedCommit{Commit: commit}, err
 	}
 
-	listed := g.inTheTerminal(ctx, "ls-remote", "--exit-code", "--heads", address, reference)
+	listed := g.withTheRemote(ctx, address, "ls-remote", "--exit-code", "--heads", address, reference)
 
 	var ended endOfProgram
 
@@ -148,7 +155,35 @@ func holdsALostCommit(ctx context.Context, g git, request runtypes.GitFetch, own
 	return false, nil
 }
 
-func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []string, place, signers string) error {
+func howToSign(ctx context.Context, g git, own []string, newest string) (string, error) {
+	if len(own) < 2 {
+		return ", sign the commit with git commit --amend --only --allow-empty --no-edit --gpg-sign", nil
+	}
+
+	merges := []string{"rev-list", "--merges", "--max-count=1", "HEAD"}
+	if newest != "" {
+		merges = append(merges, "--not", newest)
+	}
+
+	merge, err := g.text(ctx, merges...)
+	if err != nil {
+		return "", err
+	}
+
+	commits := fmt.Sprintf("the %s that the server does not have", numberOfCommits(len(own)))
+	if merge != "" {
+		return ", sign " + commits + " one by one, because one of them is a merge", nil
+	}
+
+	start, err := g.commitAt(ctx, own[len(own)-1]+"^")
+	if err != nil {
+		return "", err
+	}
+
+	return ", sign " + commits + " with git rebase --autostash --force-rebase --gpg-sign " + cmp.Or(start, "--root"), nil
+}
+
+func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []string, place, signers, nextStep string) error {
 	verify := append(slices.Clone(refuseOtherFormats), "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit")
 
 	for _, commit := range commits {
@@ -157,7 +192,7 @@ func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []s
 			continue
 		}
 
-		reason, err := anotherFormat(ctx, g, commit)
+		reason, err := anotherFormat(ctx, g, commit, nextStep)
 		if err != nil {
 			return err
 		}
@@ -172,7 +207,7 @@ func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []s
 	return nil
 }
 
-func anotherFormat(ctx context.Context, g git, commit string) (reason, err error) {
+func anotherFormat(ctx context.Context, g git, commit, nextStep string) (reason, err error) {
 	content, err := g.bytes(ctx, "cat-file", "commit", commit)
 	if err != nil {
 		return nil, err
@@ -196,6 +231,6 @@ func anotherFormat(ctx context.Context, g git, commit string) (reason, err error
 		return nil, nil
 	}
 
-	return errors.New("the commit carries no signature"), nil
+	return errors.New("the commit carries no signature" + nextStep), nil
 }
 {{ end -}}

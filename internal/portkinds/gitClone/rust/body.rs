@@ -8,6 +8,7 @@ use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitCloneChange, ShownChange};
+use {{ .CratePath }}util::addresses::without_a_secret_path;
 
 impl Keep for GitCloneChange {
     fn place(&self) -> Result<Place, Cause> {
@@ -30,10 +31,14 @@ impl Keep for GitCloneChange {
             return Err(Cause::new(format!("{hidden} disappeared during the run")));
         }
         let path = hidden.path().display().to_string();
-        let arguments = ["clone", "--quiet", "--", &self.request.address, &path];
-        run_programs::answer(run_git::clean_command(programs, &self.program, &arguments)?)
-            .map(|_| ())
-            .map_err(|source| source.during(format!("cloning {}", quoted(&self.request.address))))
+        let address = &self.request.address;
+        let command = run_git::clean_command(programs, &self.program, &["clone", "--quiet", "--", address, &path])?;
+        let during = |source: Cause| source.during(format!("cloning {}", quoted(without_a_secret_path(address))));
+        let output = run_git::finish_with_a_remote(command, address).map_err(during)?;
+        if !output.status.success() {
+            return Err(during(run_programs::refusal(&self.program.display().to_string(), &output)));
+        }
+        Ok(())
     }
 }
 {{ end -}}

@@ -9,6 +9,7 @@ import (
 	"os"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -54,8 +55,8 @@ func clone(ctx context.Context, program, address string, lock *os.File, hidden p
 	command := gitCommand(ctx, program, "clone", "--quiet", "--", address, hidden.path())
 	command.Stdin = lock
 
-	if _, err := answerOf(program, command); err != nil {
-		return fmt.Errorf("cloning %s: %w", texts.Quoted(address), err)
+	if err := runWithARemote(program, address, command); err != nil {
+		return fmt.Errorf("cloning %s: %w", texts.Quoted(addresses.WithoutASecretPath(address)), err)
 	}
 
 	return nil

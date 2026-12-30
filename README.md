@@ -295,9 +295,11 @@ the controller passes another `path` with each call. `gitFetch` and `gitPush`
 take the argument `address`, for example `git@example.org:me/setup.git`, and
 use no remote of the repository. An address with a password or a token is
 refused, because messages show the address. An address with `http` or `https`
-holds no `@` and no `?`, so write `%40` for an `@` in a path. The generated
+holds no `@`, no `?` and no `#`, so write `%40` for an `@` in a path. The generated
 function `has_a_user_or_a_password` in Rust and `HasAUserOrAPassword` in Go
-gives a controller the same rule.
+gives a controller the same rule. An error shows an address with `http` or `https`
+without its path, because a path can hold a token. `without_a_secret_path` in Rust
+and `WithoutASecretPath` in Go shorten an address in the same way.
 
 `gitFetch` gives one of four answers:
 
@@ -305,7 +307,7 @@ gives a controller the same rule.
 |---|---|
 | `Fetched` with the commit | the branch exists at the address |
 | `Empty` | the address answers and has no such branch |
-| `Rewritten` with `is_gone` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more |
+| `Rewritten` with `is_gone` and `own_commits` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more. `own_commits` counts the commits of the checked out branch that the server does not have |
 | `Unreachable` with the reason | the address does not answer or refuses the login |
 
 `rewritten` means that the checked out branch holds a commit which this computer
@@ -315,7 +317,9 @@ commit. A person who takes the new history gets out, for example with
 commits back pushes the branch with git. `gitFetch` compares the server with the
 state of the last `gitFetch` or `gitPush`. When the server has the branch,
 `gitFetch` also compares the server with `refs/remotes` of each remote whose `url`
-is exactly the address.
+is exactly the address. A new address for a remote, set with `git remote set-url`,
+can give `rewritten` when the new server lacks the last commits of the old one,
+and a push by hand brings the new server up to date.
 
 `gitFetch` does not notice a removed commit when git forgot the old state of the
 server before the next `gitFetch`, for example after a `git fetch` by hand or

@@ -7,6 +7,7 @@ use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}adapter::run_system::Impossible;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitPush, GitPushChange, ShownChange};
+use {{ .CratePath }}util::addresses::without_a_secret_path;
 
 const LETTERS_OF_A_HASH: [usize; 2] = [40, 64];
 
@@ -42,8 +43,12 @@ impl Impossible for GitPushChange {
         let reference = git.branch(&request.branch)?;
         let only_after_the_known_commit = format!("--force-with-lease={reference}:{known}");
         let update = format!("{}:{reference}", request.commit);
+        let arguments = ["push", "--quiet", &only_after_the_known_commit, &request.address, &update];
         @step push
-        git.in_the_terminal(&["push", "--quiet", &only_after_the_known_commit, &request.address, &update])?;
+        let output = git.with_the_remote(&request.address, &arguments)?;
+        if !output.status.success() {
+            return Err(git.refusal(&arguments, &output));
+        }
         git.remember(&request.commit, &request.address, &request.branch)
     }
 }
@@ -66,7 +71,7 @@ fn known_commit(git: &Git, request: &GitPush) -> Result<Option<String>, Cause> {
                 "{} does not hold the commit {known}, the last known commit of {} at {}",
                 request.commit,
                 quoted(&request.branch),
-                quoted(&request.address)
+                quoted(without_a_secret_path(&request.address))
             )));
         }
     }
