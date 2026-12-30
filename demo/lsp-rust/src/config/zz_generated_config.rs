@@ -31,6 +31,7 @@ pub enum ConfigError {
     UnknownFlag(String),
     Parse(String),
     File(String),
+    Several(Vec<ConfigError>),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -40,6 +41,9 @@ impl std::fmt::Display for ConfigError {
             ConfigError::UnknownFlag(k) => format!("checking flag {k:?}"),
             ConfigError::Parse(m) => m.clone(),
             ConfigError::File(m) => format!("reading config file {m}"),
+            ConfigError::Several(all) => {
+                all.iter().map(Self::to_string).collect::<Vec<_>>().join("\n")
+            }
         };
 
         f.write_str(&without_logins(&text))
@@ -71,6 +75,20 @@ fn without_logins(text: &str) -> String {
     }
 
     shown + rest
+}
+
+fn gather<T>(
+    refused: &mut Vec<ConfigError>,
+    read: impl FnOnce() -> Result<T, ConfigError>,
+) -> Option<T> {
+    read().map_err(|error| refused.push(error)).ok()
+}
+
+fn together(refused: Vec<ConfigError>) -> ConfigError {
+    match <[ConfigError; 1]>::try_from(refused) {
+        Ok([only]) => only,
+        Err(all) => ConfigError::Several(all),
+    }
 }
 
 type Flags = HashMap<String, String>;
@@ -356,47 +374,80 @@ impl MenuDishesConfig {
         known.insert("menu-dir", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(raw)
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MENU_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+
+            Ok((raw, named))
+        });
+
+        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MENU_CONFIG_FILE",
-            argument: false,
+
+        let file = MenuFile::read(&path, named)?;
+
+        let value_archive_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "archiveDir",
+                flag: "archive-dir",
+                variable: "MENU_ARCHIVE_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.archive_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
+            };
+
+            Ok(raw)
+        });
+        gather(&mut refused, || {
+            let from = Source {
+                key: "menuDir",
+                flag: "menu-dir",
+                variable: "MENU_MENU_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(())
+        });
+
+        let (
+            true,
+            Some(archive_dir),
+        ) = (
+            refused.is_empty(),
+            value_archive_dir,
+        ) else {
+            return Err(together(refused));
         };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
-        let file = MenuFile::read(&raw_config_file, named)?;
-        let from_archive_dir = Source {
-            key: "archiveDir",
-            flag: "archive-dir",
-            variable: "MENU_ARCHIVE_DIR",
-            argument: false,
-        };
-        let raw_archive_dir: Option<String> = from_archive_dir.read_filled(&flags)?
-            .or_else(|| file.archive_dir.clone());
-        let raw_archive_dir = match raw_archive_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
-        };
-        let from_menu_dir = Source {
-            key: "menuDir",
-            flag: "menu-dir",
-            variable: "MENU_MENU_DIR",
-            argument: false,
-        };
-        from_menu_dir.read(&flags)?;
 
         Ok(Self {
-            archive_dir: raw_archive_dir,
+            archive_dir,
         })
     }
 
@@ -434,47 +485,80 @@ impl MenuGuestsConfig {
         known.insert("menu-dir", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(raw)
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MENU_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+
+            Ok((raw, named))
+        });
+
+        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MENU_CONFIG_FILE",
-            argument: false,
-        };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
-        let file = MenuFile::read(&raw_config_file, named)?;
-        let from_archive_dir = Source {
-            key: "archiveDir",
-            flag: "archive-dir",
-            variable: "MENU_ARCHIVE_DIR",
-            argument: false,
-        };
-        from_archive_dir.read(&flags)?;
-        let from_menu_dir = Source {
-            key: "menuDir",
-            flag: "menu-dir",
-            variable: "MENU_MENU_DIR",
-            argument: false,
-        };
-        let raw_menu_dir: Option<String> = from_menu_dir.read_filled(&flags)?
-            .or_else(|| file.menu_dir.clone());
-        let raw_menu_dir = match raw_menu_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
+
+        let file = MenuFile::read(&path, named)?;
+
+        gather(&mut refused, || {
+            let from = Source {
+                key: "archiveDir",
+                flag: "archive-dir",
+                variable: "MENU_ARCHIVE_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(())
+        });
+        let value_menu_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "menuDir",
+                flag: "menu-dir",
+                variable: "MENU_MENU_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.menu_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
+            };
+
+            Ok(raw)
+        });
+
+        let (
+            true,
+            Some(menu_dir),
+        ) = (
+            refused.is_empty(),
+            value_menu_dir,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            menu_dir: raw_menu_dir,
+            menu_dir,
         })
     }
 
@@ -512,47 +596,80 @@ impl MenuMenusConfig {
         known.insert("menu-dir", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(raw)
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MENU_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+
+            Ok((raw, named))
+        });
+
+        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MENU_CONFIG_FILE",
-            argument: false,
+
+        let file = MenuFile::read(&path, named)?;
+
+        let value_archive_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "archiveDir",
+                flag: "archive-dir",
+                variable: "MENU_ARCHIVE_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.archive_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
+            };
+
+            Ok(raw)
+        });
+        gather(&mut refused, || {
+            let from = Source {
+                key: "menuDir",
+                flag: "menu-dir",
+                variable: "MENU_MENU_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(())
+        });
+
+        let (
+            true,
+            Some(archive_dir),
+        ) = (
+            refused.is_empty(),
+            value_archive_dir,
+        ) else {
+            return Err(together(refused));
         };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
-        let file = MenuFile::read(&raw_config_file, named)?;
-        let from_archive_dir = Source {
-            key: "archiveDir",
-            flag: "archive-dir",
-            variable: "MENU_ARCHIVE_DIR",
-            argument: false,
-        };
-        let raw_archive_dir: Option<String> = from_archive_dir.read_filled(&flags)?
-            .or_else(|| file.archive_dir.clone());
-        let raw_archive_dir = match raw_archive_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
-        };
-        let from_menu_dir = Source {
-            key: "menuDir",
-            flag: "menu-dir",
-            variable: "MENU_MENU_DIR",
-            argument: false,
-        };
-        from_menu_dir.read(&flags)?;
 
         Ok(Self {
-            archive_dir: raw_archive_dir,
+            archive_dir,
         })
     }
 
@@ -593,60 +710,99 @@ impl MenuLspConfig {
         known.insert("menu-dir", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(raw)
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MENU_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+
+            Ok((raw, named))
+        });
+
+        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MENU_CONFIG_FILE",
-            argument: false,
-        };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
-        let file = MenuFile::read(&raw_config_file, named)?;
-        let from_archive_dir = Source {
-            key: "archiveDir",
-            flag: "archive-dir",
-            variable: "MENU_ARCHIVE_DIR",
-            argument: false,
-        };
-        from_archive_dir.read(&flags)?;
-        let from_handles = Source {
-            key: "handles",
-            flag: "handles",
-            variable: "MENU_HANDLES",
-            argument: false,
-        };
-        let raw_handles: Option<String> = from_handles.read_filled(&flags)?
-            .or_else(|| file.handles.clone());
-        let raw_handles = match raw_handles {
-            Some(v) => v,
-            None => "".to_string(),
-        };
-        let from_menu_dir = Source {
-            key: "menuDir",
-            flag: "menu-dir",
-            variable: "MENU_MENU_DIR",
-            argument: false,
-        };
-        let raw_menu_dir: Option<String> = from_menu_dir.read_filled(&flags)?
-            .or_else(|| file.menu_dir.clone());
-        let raw_menu_dir = match raw_menu_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
+
+        let file = MenuFile::read(&path, named)?;
+
+        gather(&mut refused, || {
+            let from = Source {
+                key: "archiveDir",
+                flag: "archive-dir",
+                variable: "MENU_ARCHIVE_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(())
+        });
+        let value_handles = gather(&mut refused, || {
+            let from = Source {
+                key: "handles",
+                flag: "handles",
+                variable: "MENU_HANDLES",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.handles.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "".to_string(),
+            };
+
+            Ok(raw)
+        });
+        let value_menu_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "menuDir",
+                flag: "menu-dir",
+                variable: "MENU_MENU_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.menu_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
+            };
+
+            Ok(raw)
+        });
+
+        let (
+            true,
+            Some(handles),
+            Some(menu_dir),
+        ) = (
+            refused.is_empty(),
+            value_handles,
+            value_menu_dir,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            handles: raw_handles,
-            menu_dir: raw_menu_dir,
+            handles,
+            menu_dir,
         })
     }
 
@@ -688,60 +844,99 @@ impl MenuLintConfig {
         known.insert("project-dir", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
-            argument: false,
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
+
+            Ok(raw)
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "MENU_CONFIG_FILE",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let raw = raw.unwrap_or_else(|| if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/menu/config.yaml"].concat() });
+
+            Ok((raw, named))
+        });
+
+        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "MENU_CONFIG_FILE",
-            argument: false,
-        };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
-        let file = MenuFile::read(&raw_config_file, named)?;
-        let from_archive_dir = Source {
-            key: "archiveDir",
-            flag: "archive-dir",
-            variable: "MENU_ARCHIVE_DIR",
-            argument: false,
-        };
-        from_archive_dir.read(&flags)?;
-        let from_menu_dir = Source {
-            key: "menuDir",
-            flag: "menu-dir",
-            variable: "MENU_MENU_DIR",
-            argument: false,
-        };
-        let raw_menu_dir: Option<String> = from_menu_dir.read_filled(&flags)?
-            .or_else(|| file.menu_dir.clone());
-        let raw_menu_dir = match raw_menu_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
-        };
-        let from_project_dir = Source {
-            key: "projectDir",
-            flag: "project-dir",
-            variable: "MENU_PROJECT_DIR",
-            argument: true,
-        };
-        let raw_project_dir: Option<String> = from_project_dir.read_filled(&flags)?
-            .or_else(|| file.project_dir.clone());
-        let raw_project_dir = match raw_project_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("projectDir: set it with the argument projectDir, MENU_PROJECT_DIR or the config file".to_string())),
+
+        let file = MenuFile::read(&path, named)?;
+
+        gather(&mut refused, || {
+            let from = Source {
+                key: "archiveDir",
+                flag: "archive-dir",
+                variable: "MENU_ARCHIVE_DIR",
+                argument: false,
+            };
+            from.read(&flags)?;
+
+            Ok(())
+        });
+        let value_menu_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "menuDir",
+                flag: "menu-dir",
+                variable: "MENU_MENU_DIR",
+                argument: false,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.menu_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
+            };
+
+            Ok(raw)
+        });
+        let value_project_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "projectDir",
+                flag: "project-dir",
+                variable: "MENU_PROJECT_DIR",
+                argument: true,
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.project_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("projectDir: set it with the argument projectDir, MENU_PROJECT_DIR or the config file".to_string())),
+            };
+
+            Ok(raw)
+        });
+
+        let (
+            true,
+            Some(menu_dir),
+            Some(project_dir),
+        ) = (
+            refused.is_empty(),
+            value_menu_dir,
+            value_project_dir,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            menu_dir: raw_menu_dir,
-            project_dir: raw_project_dir,
+            menu_dir,
+            project_dir,
         })
     }
 

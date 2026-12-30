@@ -119,7 +119,7 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 	}
 
 	// homeDir
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -133,10 +133,12 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 			raw = ""
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	}())
 
 	// configFile
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -156,17 +158,26 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 		}
 		c.ConfigFile = raw
 
+		if refused != nil {
+			return nil
+		}
+
 		file, err = readEchoFile(raw, named, place)
 		if err != nil {
-			return c, err
+			return err
 		}
+
+		return nil
+	}())
+	if refused != nil {
+		return c, refused
 	}
 
 	// blocked
-	{
+	refused = errors.Join(refused, func() error {
 		entries, ok, err := readEntries("blocked", "blocked", "ECHO_BLOCKED", flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 		c.Blocked = entries
 		if !ok {
@@ -175,10 +186,12 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 		if !ok {
 			c.Blocked = []string{}
 		}
-	}
+
+		return nil
+	}())
 
 	// gameAddr
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["game-addr"]; found {
 			raw, ok = v[len(v)-1], true
@@ -195,10 +208,12 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 			raw = ":7777"
 		}
 		c.GameAddr = raw
-	}
+
+		return nil
+	}())
 
 	// greeting
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["greeting"]; found {
 			raw, ok = v[len(v)-1], true
@@ -215,10 +230,12 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 			raw = "hello"
 		}
 		c.Greeting = raw
-	}
+
+		return nil
+	}())
 
 	// healthAddr
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["health-addr"]; found {
 			raw, ok = v[len(v)-1], true
@@ -235,10 +252,12 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 			raw = "0.0.0.0:8081"
 		}
 		c.HealthAddr = raw
-	}
+
+		return nil
+	}())
 
 	// longestDatagram
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["longest-datagram"]; found {
 			raw, ok = v[len(v)-1], true
@@ -256,13 +275,15 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 		}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing longestDatagram hidden as int")
+			return fmt.Errorf("parsing longestDatagram hidden as int")
 		}
 		c.LongestDatagram = n
-	}
+
+		return nil
+	}())
 
 	// roomKey
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["room-key"]; found {
 			raw, ok = v[len(v)-1], true
@@ -276,27 +297,29 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 			raw, ok = file.texts["roomKey"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving roomKey: set it with --room-key, ECHO_ROOM_KEY or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving roomKey: set it with --room-key, ECHO_ROOM_KEY or the config file: %w", ErrMissingRequired)
 		}
 		if raw == "" {
-			return c, fmt.Errorf("resolving roomKey: the secret is empty")
+			return fmt.Errorf("resolving roomKey: the secret is empty")
 		}
 		if raw != "" && utf8.RuneCountInString(raw) < 8 {
-			return c, fmt.Errorf("resolving roomKey: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
+			return fmt.Errorf("resolving roomKey: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
 		}
 		c.RoomKey = raw
-	}
+
+		return nil
+	}())
 
 	// titles
-	{
+	refused = errors.Join(refused, func() error {
 		entries, ok, err := readEntries("titles", "titles", "ECHO_TITLES", flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 		if ok {
 			c.Titles, err = parseMap("titles", entries)
 			if err != nil {
-				return c, fmt.Errorf("reading titles from %s: %w", placeOf(flags, "titles", "ECHO_TITLES"), err)
+				return fmt.Errorf("reading titles from %s: %w", placeOf(flags, "titles", "ECHO_TITLES"), err)
 			}
 		}
 		if !ok {
@@ -305,10 +328,12 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 		if !ok {
 			c.Titles = map[string]string{}
 		}
-	}
+
+		return nil
+	}())
 
 	// voice
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["voice"]; found {
 			raw, ok = v[len(v)-1], true
@@ -326,12 +351,14 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 		}
 		choice, err := parseChoice("voice", raw, "calm", "loud")
 		if err != nil {
-			return c, fmt.Errorf("reading voice from %s: %w", placeOf(flags, "voice", "ECHO_VOICE"), err)
+			return fmt.Errorf("reading voice from %s: %w", placeOf(flags, "voice", "ECHO_VOICE"), err)
 		}
 		c.Voice = choice
-	}
 
-	return c, nil
+		return nil
+	}())
+
+	return c, refused
 }
 
 // JSON renders the resolved config in the canonical cross language form.

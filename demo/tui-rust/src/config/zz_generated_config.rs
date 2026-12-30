@@ -31,6 +31,7 @@ pub enum ConfigError {
     UnknownFlag(String),
     Parse(String),
     File(String),
+    Several(Vec<ConfigError>),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -40,6 +41,9 @@ impl std::fmt::Display for ConfigError {
             ConfigError::UnknownFlag(k) => format!("checking flag {k:?}"),
             ConfigError::Parse(m) => m.clone(),
             ConfigError::File(m) => format!("reading config file {m}"),
+            ConfigError::Several(all) => {
+                all.iter().map(Self::to_string).collect::<Vec<_>>().join("\n")
+            }
         };
 
         f.write_str(&without_logins(&text))
@@ -71,6 +75,20 @@ fn without_logins(text: &str) -> String {
     }
 
     shown + rest
+}
+
+fn gather<T>(
+    refused: &mut Vec<ConfigError>,
+    read: impl FnOnce() -> Result<T, ConfigError>,
+) -> Option<T> {
+    read().map_err(|error| refused.push(error)).ok()
+}
+
+fn together(refused: Vec<ConfigError>) -> ConfigError {
+    match <[ConfigError; 1]>::try_from(refused) {
+        Ok([only]) => only,
+        Err(all) => ConfigError::Several(all),
+    }
 }
 
 type Flags = HashMap<String, String>;
@@ -353,72 +371,117 @@ impl DemoTuiRustConfig {
         known.insert("tui-tick-ms", false);
 
         let flags = parse_flags(args, &known)?;
+        let mut refused = Vec::new();
 
-        let from_home_dir = Source {
-            key: "homeDir",
-            flag: "home-dir",
-            variable: "HOME",
+        let value_home_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "homeDir",
+                flag: "home-dir",
+                variable: "HOME",
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let raw = match raw {
+                Some(v) => v,
+                None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
+            };
+
+            Ok(raw)
+        });
+        let value_config_file = gather(&mut refused, || {
+            let from = Source {
+                key: "configFile",
+                flag: "config-file",
+                variable: "DEMO_TUI_RUST_CONFIG_FILE",
+            };
+            let raw: Option<String> = from.read_filled(&flags)?;
+            let named = raw.is_some();
+            let raw = match raw {
+                Some(v) => v,
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/.config/demo-tui-rust/config.yaml"].concat(),
+            };
+
+            Ok((raw, named))
+        });
+
+        let (true, Some((path, named))) = (refused.is_empty(), value_config_file) else {
+            return Err(together(refused));
         };
-        let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
-        let raw_home_dir = match raw_home_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
-        };
-        let from_config_file = Source {
-            key: "configFile",
-            flag: "config-file",
-            variable: "DEMO_TUI_RUST_CONFIG_FILE",
-        };
-        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
-        let named = raw_config_file.is_some();
-        let raw_config_file = match raw_config_file {
-            Some(v) => v,
-            None => [raw_home_dir.as_str(), "/.config/demo-tui-rust/config.yaml"].concat(),
-        };
-        let file = DemoTuiRustFile::read(&raw_config_file, named)?;
-        let from_board_dir = Source {
-            key: "boardDir",
-            flag: "board-dir",
-            variable: "DEMO_TUI_RUST_BOARD_DIR",
-        };
-        let raw_board_dir: Option<String> = from_board_dir.read_filled(&flags)?
-            .or_else(|| file.board_dir.clone());
-        let raw_board_dir = match raw_board_dir {
-            Some(v) => v,
-            None => [raw_home_dir.as_str(), "/boards"].concat(),
-        };
-        let from_driver_tui = Source {
-            key: "driver_tui",
-            flag: "driver-tui",
-            variable: "DEMO_TUI_RUST_DRIVER_TUI",
-        };
-        let raw_driver_tui: Option<String> = from_driver_tui.read(&flags)?
-            .or_else(|| file.driver_tui.clone());
-        let raw_driver_tui = match raw_driver_tui {
-            Some(v) => v,
-            None => "true".to_string(),
-        };
-        let from_tui_tick_ms = Source {
-            key: "tui_tick_ms",
-            flag: "tui-tick-ms",
-            variable: "DEMO_TUI_RUST_TUI_TICK_MS",
-        };
-        let raw_tui_tick_ms: Option<String> = from_tui_tick_ms.read(&flags)?
-            .or_else(|| file.tui_tick_ms.clone());
-        let raw_tui_tick_ms = match raw_tui_tick_ms {
-            Some(v) => v,
-            None => "100".to_string(),
+
+        let file = DemoTuiRustFile::read(&path, named)?;
+        let value_config_file = Some(path);
+
+        let value_board_dir = gather(&mut refused, || {
+            let from = Source {
+                key: "boardDir",
+                flag: "board-dir",
+                variable: "DEMO_TUI_RUST_BOARD_DIR",
+            };
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.board_dir.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/boards"].concat(),
+            };
+
+            Ok(raw)
+        });
+        let value_driver_tui = gather(&mut refused, || {
+            let from = Source {
+                key: "driver_tui",
+                flag: "driver-tui",
+                variable: "DEMO_TUI_RUST_DRIVER_TUI",
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.driver_tui.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "true".to_string(),
+            };
+
+            parse_bool(&raw).map_err(|error| from.refuse(&flags, error))
+        });
+        let value_tui_tick_ms = gather(&mut refused, || {
+            let from = Source {
+                key: "tui_tick_ms",
+                flag: "tui-tick-ms",
+                variable: "DEMO_TUI_RUST_TUI_TICK_MS",
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.tui_tick_ms.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "100".to_string(),
+            };
+
+            raw.trim()
+                .parse::<i64>()
+                .map_err(|_| from.refuse(&flags, format!("parsing tui_tick_ms {raw:?} as int")))
+        });
+
+        let (
+            true,
+            Some(board_dir),
+            Some(config_file),
+            Some(driver_tui),
+            Some(home_dir),
+            Some(tui_tick_ms),
+        ) = (
+            refused.is_empty(),
+            value_board_dir,
+            value_config_file,
+            value_driver_tui,
+            value_home_dir,
+            value_tui_tick_ms,
+        ) else {
+            return Err(together(refused));
         };
 
         Ok(Self {
-            board_dir: raw_board_dir,
-            config_file: raw_config_file,
-            driver_tui: parse_bool(&raw_driver_tui).map_err(|error| from_driver_tui.refuse(&flags, error))?,
-            home_dir: raw_home_dir,
-            tui_tick_ms: raw_tui_tick_ms
-                .trim()
-                .parse::<i64>()
-                .map_err(|_| from_tui_tick_ms.refuse(&flags, format!("parsing tui_tick_ms {:?} as int", raw_tui_tick_ms)))?,
+            board_dir,
+            config_file,
+            driver_tui,
+            home_dir,
+            tui_tick_ms,
         })
     }
 

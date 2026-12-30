@@ -19,6 +19,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -86,7 +87,7 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 	}
 
 	// count
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["count"]; found {
 			raw, ok = v, true
@@ -101,13 +102,15 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing count %q as int: %w", raw, err)
+			return fmt.Errorf("parsing count %q as int: %w", raw, err)
 		}
 		c.Count = n
-	}
+
+		return nil
+	}())
 
 	// greeting
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["greeting"]; found {
 			raw, ok = v, true
@@ -121,10 +124,12 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 			raw = "hello"
 		}
 		c.Greeting = raw
-	}
+
+		return nil
+	}())
 
 	// shutdownTimeout
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["shutdown-timeout"]; found {
 			raw, ok = v, true
@@ -139,13 +144,15 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing shutdownTimeout %q as duration: %w", raw, err)
+			return fmt.Errorf("parsing shutdownTimeout %q as duration: %w", raw, err)
 		}
 		c.ShutdownTimeout = d
-	}
+
+		return nil
+	}())
 
 	// token
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["token"]; found {
 			raw, ok = v, true
@@ -156,13 +163,15 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 			}
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving token: set it with --token or DEMO_CLI_CONFIGGEN_TOKEN: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving token: set it with --token or DEMO_CLI_CONFIGGEN_TOKEN: %w", ErrMissingRequired)
 		}
 		c.Token = raw
-	}
+
+		return nil
+	}())
 
 	// verbose
-	{
+	refused = errors.Join(refused, func() error {
 		raw, ok := "", false
 		if v, found := flags["verbose"]; found {
 			raw, ok = v, true
@@ -177,12 +186,14 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 		}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing verbose %q as bool: %w", raw, err)
+			return fmt.Errorf("parsing verbose %q as bool: %w", raw, err)
 		}
 		c.Verbose = b
-	}
 
-	return c, nil
+		return nil
+	}())
+
+	return c, refused
 }
 
 // JSON renders the resolved config in the canonical cross language form.
