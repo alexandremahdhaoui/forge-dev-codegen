@@ -25,6 +25,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const warningOfTheInjection = "memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true\n"
@@ -105,7 +107,7 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 	m.stderr = withSwitch
 	address := m.serve(t)
 
-	if got := contentOf(t, withSwitch); got != warningOfTheInjection {
+	if got := programtest.BodiesOf(t, contentOf(t, withSwitch)); got != warningOfTheInjection {
 		t.Errorf("a program with the switch prints %q", got)
 	}
 

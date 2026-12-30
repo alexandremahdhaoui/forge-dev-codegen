@@ -73,7 +73,6 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 		}{
 			"a command whose adapter does not open":         {"expired" + token, []string{"show", "a"}, closed},
 			"a command whose adapter fails":                 {token, []string{"show", "a"}, "vault: " + strings.Replace(refused, "%s", "a", 1)},
-			"a server whose adapter does not open":          {"expired" + token, []string{"serve"}, closed},
 			"a language server whose adapter does not open": {"expired" + token, []string{"lsp"}, closed},
 			"a lint whose adapter does not open":            {"expired" + token, []string{"lint", project}, closed},
 			"a lint that finds the secret in an entry":      {token, []string{"lint", copied}, filepath.Join(copied, "entry.yaml") + ":1:1: the entry holds the token hidden\n"},
@@ -85,6 +84,13 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 				}
 			})
 		}
+
+		t.Run(kind+", a server whose adapter does not open", func(t *testing.T) {
+			want := strings.TrimPrefix(closed, "vault: ")
+			if said, err := program("expired"+token, "serve").CombinedOutput(); err == nil || programtest.BodiesOf(t, string(said)) != want {
+				t.Errorf("the server ends with %v and prints\n%s\nwant\n%s", err, said, want)
+			}
+		})
 
 		t.Run(kind+", a request whose adapter fails", func(t *testing.T) {
 			health := programtest.FreeAddress(t)
@@ -131,7 +137,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			}
 
 			said, err := bufio.NewReader(log).ReadString('\n')
-			if want := `for the token hidden, which ends with hidden and reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(said, want) || strings.Contains(said, "s3cret") {
+			if want := `for the token hidden, which ends with hidden and reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(programtest.BodiesOf(t, said), want) || strings.Contains(said, "s3cret") {
 				t.Errorf("the log of the server holds %q and %v, want the end %q", said, err, want)
 			}
 
