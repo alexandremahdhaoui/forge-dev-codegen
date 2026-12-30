@@ -332,10 +332,10 @@ async fn a_method_that_waits_does_not_stop_the_other_work_of_the_program() {
     peer.send(&measure_with(1)).await;
     std::thread::sleep(Duration::from_millis(500));
 
-    let asked = Instant::now();
     tokio::spawn(tokio::time::sleep(Duration::from_millis(1))).await.unwrap();
 
-    assert!(asked.elapsed() < Duration::from_secs(1), "{:?}", asked.elapsed());
+    let early = tokio::time::timeout(Duration::from_millis(100), peer.receive()).await;
+    assert!(early.is_err(), "the other work ends only after the method answered {early:?}");
     assert_eq!(peer.receive().await, measure_with(1));
 }
 

@@ -526,15 +526,12 @@ func TestAMethodThatOnlyReadsNeverWaitsForAnotherProgramThatWrites(t *testing.T)
 	path := freePath(t)
 	hotel := hotelInSqlite(t, path)
 	ada := must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
-	otherProgram(t, path, "BEGIN IMMEDIATE", "DELETE FROM stay")
-
-	started := time.Now()
+	other := otherProgram(t, path, "BEGIN IMMEDIATE", "DELETE FROM stay")
 
 	same(t, must[[]storestypes.Stay](t)(staysOfAReader(t, hotel)), []storestypes.Stay{ada})
 
-	if waited := time.Since(started); waited > 2*time.Second {
-		t.Errorf("the reader waits for %s", waited)
-	}
+	must[sql.Result](t)(other.ExecContext(t.Context(), "COMMIT"))
+	same(t, must[[]storestypes.Stay](t)(staysOfAReader(t, hotel)), []storestypes.Stay{})
 }
 
 func TestAMethodThatOnlyReadsEndsWithABusyDatabaseDuringALongCommitOfAnotherProgram(t *testing.T) {

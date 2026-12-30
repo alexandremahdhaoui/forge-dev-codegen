@@ -156,12 +156,31 @@ type keySet struct {
 	status  int
 	body    string
 	maxAge  string
-	delay   time.Duration
+	held    chan struct{}
 	fetches map[string]int
 }
 
+func (k *keySet) hold() (release func()) {
+	k.lock.Lock()
+	defer k.lock.Unlock()
+
+	k.held = make(chan struct{})
+
+	return sync.OnceFunc(func() { close(k.held) })
+}
+
+func (k *keySet) whileItIsHeld() <-chan struct{} {
+	k.lock.Lock()
+	defer k.lock.Unlock()
+
+	return k.held
+}
+
 func (k *keySet) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	time.Sleep(k.delay)
+	if held := k.whileItIsHeld(); held != nil {
+		<-held
+	}
+
 	k.lock.Lock()
 	defer k.lock.Unlock()
 
@@ -455,13 +474,14 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 	}
 
 	t.Run("many tokens at the same time", func(t *testing.T) {
-		set := &keySet{status: http.StatusOK, body: listed, delay: 4 * time.Second}
+		set := &keySet{status: http.StatusOK, body: listed}
 		startWithKeys(t, set, inGo, inRust)
 
 		for _, p := range []*program{inGo, inRust} {
 			var running sync.WaitGroup
 
-			started := time.Now()
+			release := set.hold()
+			defer release()
 
 			for range 200 {
 				running.Go(func() {
@@ -474,18 +494,18 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 			time.Sleep(2 * time.Second)
 
 			for _, path := range []string{"/healthz", "/readyz"} {
-				if answer := send(t, p.health, request("GET", path, "")); !strings.HasPrefix(answer, accepted) || time.Since(started) > set.delay {
-					t.Errorf("%s answers %s to %s after %s", p.language, answer, path, time.Since(started))
+				if answer := send(t, p.health, request("GET", path, "")); !strings.HasPrefix(answer, accepted) {
+					t.Errorf("%s answers %s to %s while 200 logins wait for the keys", p.language, answer, path)
 				}
 			}
 
 			answer := send(t, p.notes, request("GET", "/notes/nobody", ""))
-			if !strings.HasPrefix(answer, "404 ") || time.Since(started) >= set.delay {
-				t.Errorf("the other server of the %s program answers %s after %s", p.language, answer, time.Since(started))
+			if !strings.HasPrefix(answer, "404 ") {
+				t.Errorf("the other server of the %s program answers %s while 200 logins wait for the keys", p.language, answer)
 			}
 
+			release()
 			running.Wait()
-			t.Logf("%s answers 200 logins in %s", p.language, time.Since(started).Round(10*time.Millisecond))
 		}
 
 		set.fetchedOnce(t)
