@@ -14,6 +14,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::types::logs;
+
 use std::io::{Error, ErrorKind, Result};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -21,8 +23,6 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch::Receiver;
-
-use crate::types::logs;
 
 const END_OF_HEAD: &[u8] = b"\r\n\r\n";
 const LONGEST_REQUEST: usize = 8192;
