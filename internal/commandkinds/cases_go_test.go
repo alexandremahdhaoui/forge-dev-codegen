@@ -88,6 +88,10 @@ func shownFetched(answer runtypes.Fetched) string {
 	case runtypes.FetchedEmpty:
 		return "empty"
 	case runtypes.FetchedRewritten:
+		if held.IsGone {
+			return "rewritten and gone"
+		}
+
 		return "rewritten"
 	case runtypes.FetchedUnreachable:
 		return "unreachable: " + held.Reason

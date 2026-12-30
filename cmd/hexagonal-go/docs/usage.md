@@ -544,16 +544,17 @@ complete hash of a commit, and the branch must still have the commit that the la
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the checked out branch contains a commit that a server had before and that the address no longer has, for example after `git push --force` |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
-`gitFetch` ends with an error when the checked out branch holds a commit that the
-address does not have, and nothing proves that this computer made the commit. The
-README of forge-dev-codegen explains this rule.
+A person who takes the new history of the server ends the answer
+`runtypes.FetchedRewritten`. The README of forge-dev-codegen names the removed
+commits that `gitFetch` does not notice.
 
 With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
 the address and every commit that only the checked out branch has needs a signature of
-one of these keys. The error names the first commit without an allowed signature. Pass the returned hash to the next call, because the
+one of these keys, also when the server is empty. The error names the first commit
+without an allowed signature. Pass the returned hash to the next call, because the
 branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
 seconds to end.
 

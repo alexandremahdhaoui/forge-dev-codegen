@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -20,11 +19,7 @@ const (
 	noSuchBranch  = 2
 )
 
-var (
-	refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
-	startsOfACommit    = []string{"commit", "cherry-pick: ", "revert: ", "am: "}
-	partsOfACommit     = []string{"(pick): ", "(reword): ", "(edit): ", "(squash): ", "(fixup): ", "(continue): ", ": Merge made by "}
-)
+var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
 
 func gitFetch(ctx context.Context, directory, program string, request runtypes.GitFetch) (runtypes.Fetched, error) {
 	g, err := newGitBelow(nil, directory, program, request.Path)
@@ -47,45 +42,39 @@ func gitFetch(ctx context.Context, directory, program string, request runtypes.G
 
 	newest, isThere := fetched.(runtypes.FetchedCommit)
 
-	head, err := g.head(ctx)
+	own, err := g.commitsWithout(ctx, "HEAD", newest.Commit)
 	if err != nil {
 		return nil, err
 	}
 
-	own, err := ownCommits(ctx, g, request, head, newest.Commit)
+	isRewritten, err := holdsALostCommit(ctx, g, request, own, newest.Commit)
 	if err != nil {
 		return nil, err
 	}
 
-	here := "the checked out branch in " + texts.Quoted(g.repository)
-	there := texts.Quoted(request.Branch) + " at " + texts.Quoted(request.Address)
-
-	isLost, err := refuseAForeignCommit(ctx, g, request, own, newest.Commit, here, there)
-	if err != nil {
-		return nil, err
-	}
-
-	if isLost {
-		return runtypes.FetchedRewritten{}, nil
-	}
-
-	if !isThere {
-		return fetched, nil
+	if isRewritten {
+		return runtypes.FetchedRewritten{IsGone: !isThere}, nil
 	}
 
 	if request.AllowedSigners != nil {
-		added, err := g.commitsWithout(ctx, []string{newest.Commit}, head)
+		here := "the checked out branch in " + texts.Quoted(g.repository)
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, own, here, *request.AllowedSigners); err != nil {
+			return nil, err
+		}
+
+		added, err := g.commitsWithout(ctx, newest.Commit, "HEAD")
 		if err != nil {
 			return nil, err
 		}
 
+		there := texts.Quoted(request.Branch) + " at " + texts.Quoted(request.Address)
 		if err := refuseACommitWithoutAKnownSignature(ctx, g, added, there, *request.AllowedSigners); err != nil {
 			return nil, err
 		}
+	}
 
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, own, here, *request.AllowedSigners); err != nil {
-			return nil, err
-		}
+	if !isThere {
+		return fetched, nil
 	}
 
 	if err := g.remember(ctx, newest.Commit, request.Address, request.Branch); err != nil {
@@ -128,124 +117,35 @@ func fetchFrom(ctx context.Context, g git, address, branch string) (runtypes.Fet
 	}
 }
 
-func ownCommits(ctx context.Context, g git, request runtypes.GitFetch, head, newest string) ([]string, error) {
-	if head == "" {
-		return nil, nil
-	}
-
+func holdsALostCommit(ctx context.Context, g git, request runtypes.GitFetch, own []string, newest string) (bool, error) {
 	known, err := g.knownCommit(ctx, request.Address, request.Branch)
-	if err != nil {
-		return nil, err
-	}
-
-	if newest != "" && known == "" {
-		shared, err := g.sharedCommits(ctx, head, newest)
-		if len(shared) == 0 || err != nil {
-			return nil, err
-		}
-	}
-
-	return g.commitsWithout(ctx, []string{head}, newest)
-}
-
-func refuseAForeignCommit(ctx context.Context, g git, request runtypes.GitFetch, own []string, newest, here, there string) (isLost bool, err error) {
-	if len(own) == 0 {
-		return false, nil
-	}
-
-	ofTheRemotes, madeHere, err := remembered(ctx, g, request)
 	if err != nil {
 		return false, err
 	}
 
-	if len(ofTheRemotes) > 0 {
-		lost, err := g.commitsWithout(ctx, slices.Sorted(maps.Keys(ofTheRemotes)), newest)
+	states := []string{known}
+
+	if newest != "" {
+		ofTheRemotes, err := g.commitsOfTheRemotes(ctx, request.Address, request.Branch)
 		if err != nil {
 			return false, err
 		}
 
-		isOwn := setOf(own)
-		if slices.ContainsFunc(lost, func(commit string) bool { return isOwn[commit] }) {
-			return true, nil
-		}
+		states = append(states, ofTheRemotes...)
 	}
 
-	for _, commit := range own {
-		if !madeHere[commit] {
-			return false, fmt.Errorf("%[1]s holds the commit %[2]s, %[3]s does not hold the commit, and nothing proves that this computer made the commit. "+
-				"Perhaps somebody removed the commit there. Read the commit with git show %[2]s, and push the branch with git push only if the commit may come back", here, commit, there)
+	for _, state := range states {
+		lost, err := g.commitsWithout(ctx, state, newest)
+		if err != nil {
+			return false, err
+		}
+
+		if slices.ContainsFunc(own, func(commit string) bool { return slices.Contains(lost, commit) }) {
+			return true, g.remember(ctx, state, request.Address, request.Branch)
 		}
 	}
 
 	return false, nil
-}
-
-func remembered(ctx context.Context, g git, request runtypes.GitFetch) (ofTheRemotes, madeHere map[string]bool, err error) {
-	known, err := g.knownCommit(ctx, request.Address, request.Branch)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	ofTheRemotes, madeHere = map[string]bool{}, map[string]bool{}
-	if known != "" {
-		ofTheRemotes[known] = true
-	}
-
-	references, err := g.text(ctx, "for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	for line := range strings.Lines(references) {
-		commit, reference, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
-		if isTheBranchOfARemote(reference, request.Branch) {
-			ofTheRemotes[commit] = true
-		}
-	}
-
-	log, err := g.bytes(ctx, "log", "--walk-reflogs", "--all", "--no-show-signature", "--format=%H%x00%gD%x00%gs")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	for line := range strings.Lines(string(log)) {
-		words := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 3)
-		if len(words) < 3 {
-			continue
-		}
-
-		reference := words[1][:max(strings.LastIndex(words[1], "@"), 0)]
-		if isTheBranchOfARemote(reference, request.Branch) {
-			ofTheRemotes[words[0]] = true
-		}
-
-		if makesACommit(words[2]) {
-			madeHere[words[0]] = true
-		}
-	}
-
-	return ofTheRemotes, madeHere, nil
-}
-
-func isTheBranchOfARemote(reference, branch string) bool {
-	name, isRemote := strings.CutPrefix(reference, "refs/remotes/")
-	_, name, _ = strings.Cut(name, "/")
-
-	return isRemote && name == branch
-}
-
-func makesACommit(action string) bool {
-	return slices.ContainsFunc(startsOfACommit, func(start string) bool { return strings.HasPrefix(action, start) }) ||
-		slices.ContainsFunc(partsOfACommit, func(part string) bool { return strings.Contains(action, part) })
-}
-
-func setOf(commits []string) map[string]bool {
-	set := map[string]bool{}
-	for _, commit := range commits {
-		set[commit] = true
-	}
-
-	return set
 }
 
 func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []string, place, signers string) error {

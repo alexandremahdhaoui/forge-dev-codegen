@@ -23,8 +23,6 @@ static NUMBER_OF_INDEXES: AtomicUsize = AtomicUsize::new(0);
 
 const LETTERS_OF_A_DIRECTORY: usize = 80;
 
-const COMMITS_OF_THE_TOOL: &str = "refs/{{ .Tool }}/made";
-
 const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
     ("rebase-apply/applying", "am"),
     ("rebase-apply", "rebase"),
@@ -184,9 +182,37 @@ impl<'a> Git<'a> {
     }
 
     pub fn known_commit(&self, address: &str, branch: &str) -> Result<Option<String>, Cause> {
-        let reference = known_reference(address, branch);
-        let commit = self.text(&["for-each-ref", "--format=%(objectname)", &reference])?;
+        self.commit_at(&known_reference(address, branch))
+    }
+
+    fn commit_at(&self, reference: &str) -> Result<Option<String>, Cause> {
+        let commit = self.text(&["for-each-ref", "--format=%(objectname)", reference])?;
         Ok(Some(commit).filter(|commit| !commit.is_empty()))
+    }
+
+    pub fn commits_of_the_remotes(&self, address: &str, branch: &str) -> Result<Vec<String>, Cause> {
+        let mut commits = Vec::new();
+        let arguments = ["config", "--null", "--get-regexp", r"^remote\..*\.url$"];
+        let output = self.finish(&arguments)?;
+        if !matches!(output.status.code(), Some(0 | 1)) {
+            return Err(self.failed(&arguments, run_programs::refusal("git", &output)));
+        }
+        for entry in String::from_utf8_lossy(&output.stdout).split('\0') {
+            let (key, of_the_remote) = entry.split_once('\n').unwrap_or_default();
+            let name = key.strip_prefix("remote.").and_then(|key| key.strip_suffix(".url"));
+            if let Some(name) = name.filter(|_| of_the_remote == address) {
+                commits.extend(self.commit_at(&format!("refs/remotes/{name}/{branch}"))?);
+            }
+        }
+        Ok(commits)
+    }
+
+    pub fn commits_without(&self, commit: &str, other: Option<&str>) -> Result<Vec<String>, Cause> {
+        let mut arguments = vec!["rev-list", "--ignore-missing", commit];
+        if let Some(other) = other {
+            arguments.extend(["--not", other]);
+        }
+        Ok(self.text(&arguments)?.lines().map(String::from).collect())
     }
 
     pub fn remember(&self, commit: &str, address: &str, branch: &str) -> Result<(), Cause> {
@@ -226,25 +252,6 @@ impl<'a> Git<'a> {
         }
     }
 
-    pub fn head(&self) -> Result<Option<String>, Cause> {
-        let arguments = ["rev-parse", "--verify", "--quiet", "HEAD"];
-        let output = self.finish(&arguments)?;
-        match output.status.code() {
-            Some(0) => self.read(&arguments, output.stdout).map(Some),
-            Some(1) => Ok(None),
-            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
-        }
-    }
-
-    pub fn commits_without(&self, commits: &[&str], others: Option<&str>) -> Result<Vec<String>, Cause> {
-        let mut arguments = vec!["rev-list", "--ignore-missing"];
-        arguments.extend(commits);
-        if let Some(others) = others {
-            arguments.extend(["--not", others]);
-        }
-        Ok(self.text(&arguments)?.lines().map(String::from).collect())
-    }
-
     pub fn count_commits(&self, commit: &str, known: Option<&str>) -> Result<usize, Cause> {
         let mut arguments = vec!["rev-list", "--count", commit];
         if let Some(known) = known {
@@ -263,10 +270,7 @@ impl<'a> Git<'a> {
             arguments.push("-S");
         }
         let output = run_programs::answer(self.command(&arguments)?).map_err(|source| self.failed(&arguments, source))?;
-        let commit = self.read(&arguments, output)?;
-        let entry = "commit: made by {{ .Tool }}";
-        self.bytes(&["update-ref", "--create-reflog", "-m", entry, COMMITS_OF_THE_TOOL, &commit])?;
-        Ok(commit)
+        self.read(&arguments, output)
     }
 
     pub fn differences(&self, from: &str, to: &str, paths: &[&str]) -> Result<Vec<Difference>, Cause> {

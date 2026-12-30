@@ -72,7 +72,7 @@ pub enum CommitContent {
 pub enum Fetched {
     Fetched { commit: String },
     Empty,
-    Rewritten,
+    Rewritten { is_gone: bool },
     Unreachable { reason: String },
 }
 `,

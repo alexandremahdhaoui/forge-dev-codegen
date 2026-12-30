@@ -219,7 +219,55 @@ func (g git) checkedOutBranch(ctx context.Context) (string, error) {
 }
 
 func (g git) knownCommit(ctx context.Context, address, branch string) (string, error) {
-	return g.text(ctx, "for-each-ref", "--format=%(objectname)", knownReference(address, branch))
+	return g.commitAt(ctx, knownReference(address, branch))
+}
+
+func (g git) commitAt(ctx context.Context, reference string) (string, error) {
+	return g.text(ctx, "for-each-ref", "--format=%(objectname)", reference)
+}
+
+func (g git) commitsOfTheRemotes(ctx context.Context, address, branch string) ([]string, error) {
+	remotes, err := g.bytes(ctx, "config", "--null", "--get-regexp", `^remote\..*\.url$`)
+
+	var ended endOfProgram
+	if err != nil && (!errors.As(err, &ended) || ended.code != 1) {
+		return nil, err
+	}
+
+	commits := []string{}
+
+	for entry := range strings.SplitSeq(string(remotes), "\x00") {
+		key, ofTheRemote, _ := strings.Cut(entry, "\n")
+		if ofTheRemote != address {
+			continue
+		}
+
+		name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
+
+		commit, err := g.commitAt(ctx, "refs/remotes/"+name+"/"+branch)
+		if err != nil {
+			return nil, err
+		}
+
+		commits = append(commits, commit)
+	}
+
+	return commits, nil
+}
+
+func (g git) commitsWithout(ctx context.Context, commit, other string) ([]string, error) {
+	if commit == "" {
+		return nil, nil
+	}
+
+	arguments := []string{"rev-list", "--ignore-missing", commit}
+	if other != "" {
+		arguments = append(arguments, "--not", other)
+	}
+
+	commits, err := g.text(ctx, arguments...)
+
+	return strings.Fields(commits), err
 }
 
 func (g git) remember(ctx context.Context, commit, address, branch string) error {
@@ -245,28 +293,6 @@ func numberOfCommits(count int) string {
 	}
 
 	return fmt.Sprintf("%d commits", count)
-}
-
-func (g git) head(ctx context.Context) (string, error) {
-	head, err := g.text(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
-
-	var ended endOfProgram
-	if errors.As(err, &ended) && ended.code == 1 {
-		return "", nil
-	}
-
-	return head, err
-}
-
-func (g git) commitsWithout(ctx context.Context, commits []string, others string) ([]string, error) {
-	arguments := append([]string{"rev-list", "--ignore-missing"}, commits...)
-	if others != "" {
-		arguments = append(arguments, "--not", others)
-	}
-
-	answer, err := g.text(ctx, arguments...)
-
-	return strings.Fields(answer), err
 }
 
 func (g git) countCommits(ctx context.Context, commit, known string) (int, error) {

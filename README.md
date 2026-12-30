@@ -305,25 +305,23 @@ gives a controller the same rule.
 |---|---|
 | `Fetched` with the commit | the branch exists at the address |
 | `Empty` | the address answers and has no such branch |
-| `Rewritten` | the checked out branch contains a commit that a server had before and that the address no longer has. Somebody replaced the history, for example with `git push --force` |
+| `Rewritten` with `is_gone` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more |
 | `Unreachable` with the reason | the address does not answer or refuses the login |
 
-`gitFetch` never lets a removed commit go back to the server, because the
-commit can hold a password. `gitFetch` looks at each commit that the checked
-out branch has and the address does not have. The port knows the commits of a
-server from the last `gitFetch` and `gitPush`, from `refs/remotes` and from the
-reflog, the list in which git writes each change of a branch. The port knows a
-commit of this computer from the reflog too, and each commit that a kind of git
-builds gets an entry there. A commit without such a proof is an error, for
-example after `git pull ADDRESS` or when the reflog is turned off. The error
-names the commit, and a person can push the branch with git after a look at the
-commit. Every remote with the same branch counts as a server, so a commit that
-stands only on a second remote gives `Rewritten` too.
+`rewritten` means that the checked out branch holds a commit which this computer
+once saw on this address, and the branch on the server no longer holds this
+commit. A person who takes the new history gets out, for example with
+`git reset --hard origin/main` after a `git fetch`. A person who wants the old
+commits back pushes the branch with git. `gitFetch` compares the server with the
+state of the last `gitFetch` or `gitPush`. When the server has the branch,
+`gitFetch` also compares the server with `refs/remotes` of each remote whose `url`
+is exactly the address.
 
-Git keeps no trace in two cases, and `gitFetch` accepts the commit. A person made
-the commit on this computer, pushed the commit with `git push URL`, and somebody
-removed the commit from the server. Or a person copied a removed commit, for
-example with `git cherry-pick`.
+`gitFetch` does not notice a removed commit when git forgot the old state of the
+server before the next `gitFetch`, for example after a `git fetch` by hand or
+after a clone from a server that lost the whole branch. `gitFetch` also does not
+notice a removed commit that comes back by hand from another branch, from a copy
+or from a remote with another spelling of the address.
 
 A fetch that breaks in the middle of the transfer is an error and none of the
 four answers, because git also ends so after a mistake on this computer.

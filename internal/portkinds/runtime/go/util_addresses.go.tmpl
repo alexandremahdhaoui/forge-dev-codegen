@@ -20,9 +20,10 @@ func HasAUserOrAPassword(address string) bool {
 }
 
 func hasAPassword(rest string) bool {
-	end := strings.LastIndex(rest, "@")
+	host, _, _ := strings.Cut(rest, "/")
+	first, last := strings.Index(rest, "@"), strings.LastIndex(host, "@")
 
-	return end >= 0 && strings.Contains(rest[:end], ":")
+	return strings.Contains(rest[:max(first, 0)], ":") || strings.Contains(host[:max(last, 0)], ":")
 }
 
 func isAPath(address string) bool {

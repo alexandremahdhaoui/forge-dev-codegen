@@ -166,12 +166,18 @@
         address: git:pass/word@example.org:remote.git
         branch: main
       refuses: *secret
+    - takes:
+        path: repository
+        address: ssh://sample@example.org:password@example.org/remote.git
+        branch: main
+      refuses: *secret
 - name: an address of ssh with a user and a path with a special letter reach git
   calls:
     - given:
         - ln -s "$(command -v git)" program
         - git init --quiet --initial-branch main directory/repository
         - git -C directory/repository config core.sshCommand "echo no connection >&2; false"
+        - git -C directory/repository config ssh.variant ssh
       takes:
         path: repository
         address: git+ssh://git@example.org/remote.git
@@ -185,6 +191,16 @@
     - takes:
         path: repository
         address: git@example.org:remote.git
+        branch: main
+      answers: *unreachable
+    - takes:
+        path: repository
+        address: git@example.org:team/a@b.git
+        branch: main
+      answers: *unreachable
+    - takes:
+        path: repository
+        address: ssh://git@example.org:22/team/a@b.git
         branch: main
       answers: *unreachable
     - given:
@@ -266,22 +282,15 @@
     - takes: *main
       answers: rewritten
     - given:
-        - git clone --quiet --bare remote other
-      takes:
-        path: repository
-        address: SANDBOX/other
-        branch: main
-      refuses: "nothing proves that this computer made the commit"
-    - given:
         - git -C remote branch --move main elsewhere
       takes: *main
-      answers: rewritten
+      answers: rewritten and gone
     - given:
         - git -C remote branch --move elsewhere main
         - git -C directory/repository switch --quiet --force-create main "$(git -C remote rev-parse HEAD)"
       takes: *main
       answers: fetched HASH
-- name: a commit that came with a clone by hand and left the remote never counts as an own commit
+- name: a commit that came with a clone by hand and left the remote is rewritten also after a fetch by hand
   calls:
     - given:
         - ln -s "$(command -v git)" program
@@ -297,9 +306,21 @@
         - git -C directory/repository commit --quiet --allow-empty --message mine
         - git -C directory/repository fetch --quiet
       takes: *main
-      refuses: "the checked out branch in SANDBOX/directory/repository holds the commit HASH, main at SANDBOX/remote does not hold the commit, and nothing proves that this computer made the commit. Perhaps somebody removed the commit there. Read the commit with git show HASH, and push the branch with git push only if the commit may come back"
+      answers: rewritten
     - given:
         - git -C remote branch --move main elsewhere
+      takes: *main
+      answers: rewritten and gone
+- name: a new history without a common commit is rewritten also after a clone by hand
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message password
+        - git clone --quiet remote directory/repository
+        - git -C remote switch --quiet --orphan clean
+        - git -C remote commit --quiet --allow-empty --message clean
+        - git -C remote branch --quiet --move --force clean main
       takes: *main
       answers: rewritten
 - name: a commit that came with a pull by hand and left the remote is rewritten
@@ -331,62 +352,72 @@
         - git -C remote update-ref refs/heads/main main~1
       takes: *main
       answers: rewritten
-- name: a commit from another place is refused until a person pushes the commit by hand
+- name: own commits that a person pushed to a backup server stay own commits
   calls:
-    - given:
+    - given: &clone
         - ln -s "$(command -v git)" program
-        - git init --quiet --bare --initial-branch main remote
-        - git clone --quiet remote directory/repository 2> /dev/null
-        - git -C directory/repository commit --quiet --allow-empty --message one
-        - git -C directory/repository push --quiet
-        - git clone --quiet remote other
-        - git -C other commit --quiet --allow-empty --message two
-        - git -C directory/repository pull --quiet ../../other main
-      takes: *main
-      refuses: "nothing proves that this computer made the commit"
-    - given:
-        - git -C directory/repository push --quiet
-      takes: *main
-      answers: fetched HASH
-- name: every commit that git made on this computer counts as an own commit
-  calls:
-    - given:
-        - ln -s "$(command -v git)" program
-        - git init --quiet --bare --initial-branch main remote
-        - git clone --quiet remote directory/repository 2> /dev/null
-        - |
-          cd directory/repository
-          export GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true
-          git commit --quiet --allow-empty --message one
-          git push --quiet
-          save() { printf '%s' "$1" > "$1"; git add "$1"; git commit --quiet --message "$1"; }
-          git switch --quiet --create topic
-          save picked
-          save rebased
-          save changed
-          git commit --quiet --amend --message "changed again"
-          git switch --quiet main
-          save own
-          git cherry-pick topic~2 > /dev/null
-          git revert --no-edit HEAD > /dev/null
-          git switch --quiet topic
-          git rebase --quiet main
-          save squashed
-          git commit --quiet --allow-empty --fixup HEAD
-          git rebase --quiet --interactive --autosquash main
-          git switch --quiet main
-          git merge --quiet --no-ff --no-edit topic
-          git worktree add --quiet ../worktree -b worktree
-          git -C ../worktree commit --quiet --allow-empty --message worktree
-          git merge --quiet --ff-only worktree
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message mine
       takes: *main
       answers: fetched HASH
     - given:
-        - git -C remote branch --move main elsewhere
-        - git -C directory/repository remote remove origin
-        - git -C directory/repository for-each-ref --format='delete %(refname)' refs/sample-tool | git -C directory/repository update-ref --stdin
+        - git init --quiet --bare --initial-branch main backup
+        - git -C directory/repository remote add backup "$PWD/backup"
+        - git -C directory/repository push --quiet backup main
       takes: *main
+      answers: fetched HASH
+- name: a move to a new empty server is empty
+  calls:
+    - given: *clone
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git init --quiet --bare --initial-branch main other
+      takes: &other
+        path: repository
+        address: SANDBOX/other
+        branch: main
       answers: empty
+    - given:
+        - git -C directory/repository remote set-url origin "$PWD/other"
+      takes: *other
+      answers: empty
+- name: a clone from an old laptop with a commit that the server never had is fetched
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote laptop
+        - git -C laptop commit --quiet --allow-empty --message two
+        - git clone --quiet laptop directory/repository
+      takes: *main
+      answers: fetched HASH
+- name: a merged branch of another machine is fetched
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git -C remote switch --quiet --create laptop
+        - git -C remote commit --quiet --allow-empty --message two
+        - git -C remote switch --quiet main
+        - git clone --quiet remote directory/repository
+        - git -C directory/repository merge --quiet --ff-only origin/laptop
+      takes: *main
+      answers: fetched HASH
+- name: own commits without a push stay own commits after git forgot its reflog
+  calls:
+    - given: *clone
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C directory/repository reflog expire --expire=now --all
+        - git -C directory/repository gc --quiet --prune=now
+      takes: *main
+      answers: fetched HASH
 - name: an own commit without an allowed signature is refused before a push can send the commit
   calls:
     - given:
@@ -396,13 +427,20 @@
         - git init --quiet --initial-branch main remote
         - git -C remote commit --quiet --allow-empty --message one
         - git clone --quiet remote directory/repository
+        - git init --quiet --bare --initial-branch main other
         - git -C directory/repository commit --quiet --allow-empty --message two
       takes:
         path: repository
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature"
+      refuses: &unsigned "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature"
+    - takes:
+        path: repository
+        address: SANDBOX/other
+        branch: main
+        allowed_signers: SANDBOX/signers
+      refuses: *unsigned
     - given:
         - git -C directory/repository -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --amend --allow-empty --gpg-sign --no-edit
       takes:
