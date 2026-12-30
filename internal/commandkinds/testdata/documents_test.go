@@ -97,10 +97,12 @@ func shownFields(value reflect.Value) string {
 	return value.Type().Name() + " { " + strings.Join(fields, ", ") + " }"
 }
 
-func read(s sandbox) ([]runtypes.TypedDocument[sampletypes.Resource], error) {
-	reads := runadapter.NewSampleReads(runtypes.SampleSettings{Directory: s.path("directory")})
+func readsOf(s sandbox) runadapter.SampleReads {
+	return runadapter.NewSampleReads(runtypes.SampleSettings{Directory: s.path("directory")})
+}
 
-	return reads.ReadTypedDocumentsInDirectory(context.Background(), runtypes.ReadTypedDocuments{})
+func read(s sandbox) ([]runtypes.TypedDocument[sampletypes.Resource], error) {
+	return readsOf(s).ReadTypedDocumentsInDirectory(context.Background(), runtypes.ReadTypedDocuments{})
 }
 
 func (s sandbox) write(name, content string) {
@@ -132,6 +134,56 @@ func TestAThousandFilesArriveInTheOrderOfTheirPaths(t *testing.T) {
 	for number, document := range documents {
 		if document.Path != fmt.Sprintf("%04d.yaml", number) || document.Document.Profile.Metadata.Name != fmt.Sprintf("laptop-%d", number) {
 			t.Fatalf("the document %d is %+v", number, document)
+		}
+	}
+}
+
+func TestFilesThatAreNotOnTheDiskGiveTheSameDocumentsAsTheDirectory(t *testing.T) {
+	s := newSandbox(t)
+	s.run("mkdir -p directory/deep")
+
+	files := []runtypes.NamedFile{}
+	for _, name := range []string{"deep-one.yaml", "deep/two.yml", "a.yaml", "deep/notes.txt"} {
+		s.write("directory/"+name, profile)
+		files = append(files, runtypes.NamedFile{Path: name, Mode: 0o644, Content: []byte(profile)})
+	}
+
+	onTheDisk, err := read(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	documents, err := readsOf(s).ReadTypedDocumentsOf(context.Background(), files)
+	if err != nil || !reflect.DeepEqual(documents, onTheDisk) {
+		t.Fatalf("the documents are %+v with the error %v, want %+v", documents, err, onTheDisk)
+	}
+
+	paths := []string{}
+	for _, document := range documents {
+		paths = append(paths, document.Path)
+	}
+
+	if want := []string{"a.yaml", "deep/two.yml", "deep-one.yaml"}; !slices.Equal(paths, want) {
+		t.Fatalf("the paths are %q, want %q", paths, want)
+	}
+
+	if documents, err := readsOf(s).ReadTypedDocumentsOf(context.Background(), nil); err != nil || len(documents) != 0 {
+		t.Fatalf("no file gives %+v with the error %v", documents, err)
+	}
+}
+
+func TestARefusalOfFilesThatAreNotOnTheDiskNamesTheirOwnPaths(t *testing.T) {
+	for want, files := range map[string][]runtypes.NamedFile{
+		"invalid resource files:\nprivate/b.yaml:1:7: the text is not written in UTF-8, save the file in UTF-8\nprivate/resources/git.yaml:1:7: unknown kind \"Profil\"": {
+			{Path: "private/resources/git.yaml", Content: []byte("kind: Profil\n")},
+			{Path: "private/b.yaml", Content: []byte("kind: \xff\n")},
+		},
+		"invalid resource files:\nprivate/web.yaml:4:7: the value": {
+			{Path: "private/web.yaml", Content: []byte("kind: Server\nmetadata:\n  name: web\nport: 9223372036854775808\n")},
+		},
+	} {
+		if _, err := readsOf(newSandbox(t)).ReadTypedDocumentsOf(context.Background(), files); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("the refusal is %v, want %s", err, want)
 		}
 	}
 }

@@ -33,6 +33,10 @@ const (
 	settingOfASchema = "schema"
 	typedDocuments   = "typedDocuments"
 	placeOfTheSchema = "{schema}"
+
+	namedFile              = "NamedFile"
+	nameOfReadingFiles     = "read_typed_documents_of"
+	argumentOfReadingFiles = "files: Vec<" + namedFile + ">"
 )
 
 var runtimeFunctions = template.FuncMap{"quote": configgen.Quote}
@@ -74,6 +78,22 @@ func (f portFunction) schema() string {
 	}
 
 	return ""
+}
+
+func (c commandPorts) readingFiles() (portFunction, bool) {
+	reading := map[string]portFunction{}
+
+	for _, function := range c.functions {
+		if schema := function.schema(); schema != "" {
+			reading[schema] = function
+		}
+	}
+
+	for _, function := range reading {
+		return function, len(reading) == 1
+	}
+
+	return portFunction{}, false
 }
 
 func (f portFunction) answers(cratePath string) string {

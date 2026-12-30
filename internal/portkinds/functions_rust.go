@@ -172,6 +172,8 @@ type runtimeFunction struct {
 	Kind     string
 	Module   string
 	Takes    bool
+	OfFiles  bool
+	Argument string
 	Answers  string
 	Schema   string
 	Settings []runtimeSetting
@@ -325,6 +327,10 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 		}
 
 		declared[rustTypes[kind.Answers].Declares] = true
+		if kind.Answers == typedDocuments {
+			declared[namedFile] = true
+		}
+
 		data.Kinds = append(data.Kinds, held)
 
 		for _, state := range kind.languages[Rust].States {
@@ -396,6 +402,7 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 			Kind:     kind,
 			Module:   rustname.Snake(function.kind.Kind),
 			Takes:    len(function.kind.Takes) > 0,
+			Argument: function.rustArgument(),
 			Answers:  function.answers(cratePath),
 			Schema:   function.schema(),
 		}
@@ -426,11 +433,27 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 		}
 	}
 
+	if function, isThere := c.readingFiles(); isThere {
+		reads[namedFile] = true
+		held.Reads = append(held.Reads, runtimeFunction{
+			Function: nameOfReadingFiles, Module: rustname.Snake(function.kind.Kind), OfFiles: true,
+			Argument: argumentOfReadingFiles, Answers: function.answers(cratePath), Schema: function.schema(),
+		})
+	}
+
 	held.ChangeImports = rustImports(sortedKeys(changes))
 	held.ReadImports = rustImports(sortedKeys(reads))
 	held.ReadModules = sortedKeys(modules)
 
 	return held
+}
+
+func (f portFunction) rustArgument() string {
+	if len(f.kind.Takes) == 0 {
+		return ""
+	}
+
+	return "request: " + rustname.Pascal(f.kind.Kind)
 }
 
 type ReadingFunction struct {
@@ -452,11 +475,12 @@ func (c CommandPorts) RustReads(name, cratePath string) ([]ReadingFunction, stri
 				continue
 			}
 
-			method := RustMethod{Name: function.name, Answers: function.answers(cratePath)}
-			if len(function.kind.Takes) > 0 {
-				method.Args = "request: " + rustname.Pascal(function.kind.Kind)
-			}
+			method := RustMethod{Name: function.name, Args: function.rustArgument(), Answers: function.answers(cratePath)}
+			functions = append(functions, ReadingFunction{RustMethod: method, Kind: function.kind.Kind})
+		}
 
+		if function, isThere := command.readingFiles(); isThere {
+			method := RustMethod{Name: nameOfReadingFiles, Args: argumentOfReadingFiles, Answers: function.answers(cratePath)}
 			functions = append(functions, ReadingFunction{RustMethod: method, Kind: function.kind.Kind})
 		}
 

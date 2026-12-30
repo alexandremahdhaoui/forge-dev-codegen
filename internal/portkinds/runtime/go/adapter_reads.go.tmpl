@@ -23,6 +23,6 @@ func New{{ .Command.Name }}Reads(settings runtypes.{{ .Command.Name }}Settings) 
 {{ $command := .Command.Name }}
 {{- range .Command.Reads }}
 func (r *readsOf{{ $command }}) {{ .Signature }} {
-	return {{ .Body }}(ctx{{ range .Arguments }}, {{ . }}{{ end }}{{ if .Takes }}, request{{ end }})
+	return {{ .Body }}{{ if .OfFiles }}Of{{ end }}(ctx{{ range .Arguments }}, {{ . }}{{ end }}{{ with .TakesName }}, {{ . }}{{ end }})
 }
 {{ end }}

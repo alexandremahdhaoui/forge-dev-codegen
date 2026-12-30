@@ -8,6 +8,6 @@ use {{ .CratePath }}types::run::{{ .Command.ReadImports }};
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ .Command.Name }}Reads: Send + Sync {
 {{- range .Command.Reads }}
-    fn {{ .Function }}(&self{{ if .Takes }}, request: {{ .Kind }}{{ end }}) -> Result<{{ .Answers }}, Cause>;
+    fn {{ .Function }}(&self{{ if .Argument }}, {{ .Argument }}{{ end }}) -> Result<{{ .Answers }}, Cause>;
 {{- end }}
 }

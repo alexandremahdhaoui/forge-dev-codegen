@@ -88,6 +88,12 @@ func (d goData) BuildsCommits() bool {
 	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
 }
 
+func (d goData) NamesFiles() bool {
+	return slices.ContainsFunc(d.Kinds, func(k goKind) bool {
+		return k.Answers == goTypes["optionalFiles"] || k.Answers == goTypes[typedDocuments]
+	})
+}
+
 type goKind struct {
 	Name     string
 	Undo     string
@@ -104,7 +110,9 @@ type goCommand struct {
 }
 
 type goFunction struct {
-	Takes     bool
+	TakesName string
+	TakesType string
+	OfFiles   bool
 	Function  string
 	Kind      string
 	Body      string
@@ -321,12 +329,12 @@ func (c CommandPorts) GoReads(name, typesPackage string) []GoReadingFunction {
 }
 
 func (f goFunction) Signature() string {
-	request := ""
-	if f.Takes {
-		request = ", request " + typesInAdapters + f.Kind
+	taken := ""
+	if f.TakesName != "" {
+		taken = ", " + f.TakesName + " " + f.TakesType
 	}
 
-	return f.Function + "(ctx context.Context" + request + ") (" + f.Answers + ", error)"
+	return f.Function + "(ctx context.Context" + taken + ") (" + f.Answers + ", error)"
 }
 
 func (c commandPorts) goCommand(typesPackage string) goCommand {
@@ -337,11 +345,14 @@ func (c commandPorts) goCommand(typesPackage string) goCommand {
 
 	for _, function := range c.functions {
 		entry := goFunction{
-			Takes:    len(function.kind.Takes) > 0,
 			Function: rustname.Pascal(function.name),
 			Kind:     rustname.Pascal(function.kind.Kind),
 			Body:     function.kind.Kind,
 			Schema:   function.schema(),
+		}
+
+		if len(function.kind.Takes) > 0 {
+			entry.TakesName, entry.TakesType = "request", typesInAdapters+entry.Kind
 		}
 
 		entry.Answers = strings.ReplaceAll(goTypes[function.kind.Answers], placeOfTheSchema, typesPackage+"."+entry.Schema)
@@ -366,6 +377,16 @@ func (c commandPorts) goCommand(typesPackage string) goCommand {
 		} else {
 			held.Reads = append(held.Reads, entry)
 		}
+	}
+
+	if function, isThere := c.readingFiles(); isThere {
+		schema := function.schema()
+		held.Reads = append(held.Reads, goFunction{
+			TakesName: "files", TakesType: "[]" + typesInAdapters + namedFile,
+			Function: rustname.Pascal(nameOfReadingFiles), Kind: rustname.Pascal(function.kind.Kind), Body: function.kind.Kind, OfFiles: true,
+			Answers: "[]" + typesInAdapters + "TypedDocument[" + typesPackage + "." + schema + "]", Schema: schema,
+			Arguments: []string{configgen.Quote(schema), readerOf(schema)},
+		})
 	}
 
 	slices.SortFunc(held.Reads, func(a, b goFunction) int { return strings.Compare(a.Function, b.Function) })

@@ -18,6 +18,13 @@ func (v Variable) Format(state fmt.State, _ rune) {
 	_, _ = fmt.Fprintf(state, "Variable(%s with a hidden value)", v.Name)
 }
 {{ end }}
+{{- if .NamesFiles }}
+type NamedFile struct {
+	Path    string
+	Mode    uint32
+	Content []byte
+}
+{{ end }}
 {{- range .Kinds }}{{ if .Takes }}
 type {{ .Name }} struct {
 {{- range .Takes }}
@@ -58,12 +65,6 @@ func (FetchedEmpty) isFetched() {}
 func (FetchedRewritten) isFetched() {}
 
 func (FetchedUnreachable) isFetched() {}
-{{ end }}{{ if eq .Answers "[]NamedFile" }}
-type NamedFile struct {
-	Path    string
-	Mode    uint32
-	Content []byte
-}
 {{ end }}{{ if eq .Answers "[]TypedDocument[{schema}]" }}
 type TypedDocument[T any] struct {
 	Path     string
@@ -97,6 +98,10 @@ type Change interface{ isAChange() }
 type Announcement struct{ Text string }
 
 func (Announcement) isAChange() {}
+
+type FailAfter struct{ Text string }
+
+func (FailAfter) isAChange() {}
 
 type ShownChange struct {
 	Action string
