@@ -94,6 +94,7 @@
         "parameters": { "$ref": "#/$defs/parameterList" },
         "arguments": { "$ref": "#/$defs/parameterList" },
         "input": { "$ref": "#/$defs/parameterList" },
+        "force": { "type": "string", "minLength": 1 },
         "calls": { "$ref": "#/$defs/call" },
         "changes": { "type": "boolean" },
         "preview": { "$ref": "#/$defs/commandName" },
