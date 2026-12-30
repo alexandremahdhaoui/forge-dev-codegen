@@ -71,16 +71,15 @@ type checkedRun struct {
 }
 
 type impossible interface {
-	check(ctx context.Context, lock *os.File) (*checkedSend, error)
+	check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error)
 	isIndependent() bool
-	send(ctx context.Context, lock *os.File, checked checkedSend) error
+	send(ctx context.Context, lock *os.File) error
 }
 
 type checkedSend struct {
 	impossible
 
-	shown   runtypes.ShownChange
-	address string
+	shown runtypes.ShownChange
 }
 
 func (e *RunError) Error() string {
@@ -203,7 +202,7 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 		case runtypes.WriteFileChange:
 			err = planWriteFile(ctx, checked.plan, held)
 		case runtypes.RunProgramChange:
-			err = checked.add(ctx, sendRunProgram{held})
+			err = checked.add(ctx, &sendRunProgram{RunProgramChange: held})
 		}
 
 		if err != nil {
@@ -219,9 +218,9 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 }
 
 func (c *checkedRun) add(ctx context.Context, send impossible) error {
-	checked, err := send.check(ctx, c.run.lock)
-	if checked != nil {
-		c.sends = append(c.sends, checkedSend{impossible: send, shown: checked.shown, address: checked.address})
+	shown, err := send.check(ctx, c.run.lock)
+	if shown != nil {
+		c.sends = append(c.sends, checkedSend{impossible: send, shown: *shown})
 	}
 
 	return err
@@ -315,7 +314,7 @@ func sendAll(ctx context.Context, lock *os.File, sends []checkedSend) (failed st
 			continue
 		}
 
-		if err := send.send(ctx, lock, send); err != nil {
+		if err := send.send(ctx, lock); err != nil {
 			failed, cause, isStopped = wordsOf(send), err, !send.isIndependent()
 			causes, format = append(causes, failed, err), format+"\n  %s: %w"
 		}
