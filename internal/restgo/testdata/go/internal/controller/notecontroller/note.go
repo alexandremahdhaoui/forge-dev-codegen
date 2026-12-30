@@ -2,6 +2,7 @@ package notecontroller
 
 import (
 	"context"
+	"strings"
 
 	"example.org/players/internal/types/playerstypes"
 )
@@ -37,6 +38,10 @@ func (c *controller) List(ctx context.Context, ports Ports, input playerstypes.L
 }
 
 func (c *controller) Refuse(_ context.Context, _ Ports, input playerstypes.Refusal) error {
+	if strings.HasPrefix(input.Reason, "crash") {
+		panic("the first line\nthe second line: " + input.Reason)
+	}
+
 	switch input.Reason {
 	case "invalid":
 		return playerstypes.NewReasonIsInvalid()
@@ -46,8 +51,6 @@ func (c *controller) Refuse(_ context.Context, _ Ports, input playerstypes.Refus
 		return playerstypes.NewReasonsAreTooMany()
 	case "other":
 		return playerstypes.NewNoteIsOfAnother()
-	case "crash":
-		panic("the first line\nthe second line")
 	default:
 		return playerstypes.NewReasonIsMissing()
 	}

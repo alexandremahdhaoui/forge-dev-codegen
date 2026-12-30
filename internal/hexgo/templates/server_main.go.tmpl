@@ -60,6 +60,8 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 	secrets := texts.NewSecrets({{ range $i, $secret := .Secrets }}{{ if $i }}, {{ end }}{{ $secret }}{{ end }})
 	defer func() { failure = secrets.InError(failure) }()
 
+	logs.HideSecrets(secrets)
+
 	health, err := healthdriver.Start(ctx, config.HealthAddr)
 	if err != nil {
 		return fmt.Errorf("starting the health checks, which read {{ .HealthSources }} or the config file: %w", err)

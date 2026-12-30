@@ -37,7 +37,7 @@ impl NoteMethods for NoteControllerImpl {
             "stale" => ControllerError::reason_is_stale(),
             "many" => ControllerError::reasons_are_too_many(),
             "other" => ControllerError::note_is_of_another(),
-            "crash" => panic!("the first line\nthe second line"),
+            reason if reason.starts_with("crash") => panic!("the first line\nthe second line: {reason}"),
             _ => ControllerError::reason_is_missing(),
         })
     }
