@@ -70,7 +70,8 @@ fields of a message.
 
 A request with a refused value answers `InvalidArgument` with the type
 `requestNotValid`. The message of the status has one line for each wrong field, such
-as `owner: the field is missing`. A value of an answer that the message cannot hold
+as `owner: the field is missing`. Inside a nested message, only the first wrong field
+gets a line. A value of an answer that the message cannot hold
 answers `Internal` with the text `Internal Server Error`.
 
 A gRPC request carries no ticket, so a method with `subject: true` is refused. A

@@ -182,7 +182,7 @@ async fn a_request_that_the_type_of_the_program_cannot_hold_is_refused_naming_it
     );
     invalid(
         client.open(open(None, None, "wild")).unwrap_err(),
-        "owner: the field is missing\nmood: the value is not one of calm, very-loud",
+        "mood: the value is not one of calm, very-loud\nowner: the field is missing",
     );
     invalid(
         client
@@ -467,7 +467,10 @@ async fn largest_number_of_calls_at_the_same_time(max_concurrent_calls: Option<u
     for call in calls {
         let error = call.await.unwrap().unwrap_err();
 
-        assert!(matches!(&error, LedgerClientError::Runtime { message, .. } if message == "NotFound: no"), "{error:?}");
+        assert!(
+            matches!(&error, LedgerClientError::Refused { error_type, message, .. } if error_type == "notFound" && message == "no"),
+            "{error:?}"
+        );
     }
 
     most.load(std::sync::atomic::Ordering::SeqCst)
