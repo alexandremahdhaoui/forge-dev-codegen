@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	{{ quote .SqliteLibrary }}
 )
@@ -25,6 +26,8 @@ const (
 	modeOfTheOwner   = 0o600
 	codeOfBusy       = 5
 	maskOfACode      = 0xff
+	timeBetweenTries = time.Millisecond
+	timeForOthers    = 2 * timeBetweenTries
 	kindOfAName      = "SELECT coalesce((SELECT type FROM sqlite_schema WHERE type IN ('table', 'view') AND name = ?1 COLLATE NOCASE), '')"
 )
 
@@ -58,14 +61,15 @@ func NewSqliteDatabases() *SqliteDatabases {
 }
 
 type SqliteDatabase struct {
-	database *sql.DB
-	isNew    bool
+	database   *sql.DB
+	isNew      bool
+	lastCommit time.Time
 }
 
 type sqliteChanges struct {
-	connection *sql.Conn
-	*sql.Tx
+	*sql.Conn
 
+	database *SqliteDatabase
 	isUndone bool
 }
 
@@ -136,7 +140,7 @@ func (d *SqliteDatabases) start(ctx context.Context, path string, isNew bool) (*
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
-	database, err := connectionTo(file, "_pragma=secure_delete(ON)&_txlock=immediate")
+	database, err := connectionTo(file, "_pragma=secure_delete(ON)")
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
@@ -192,13 +196,13 @@ func look(ctx context.Context, file, mode string, domain SqliteDomain) (sqliteCo
 
 func contentsOf(ctx context.Context, database *sql.DB, domain SqliteDomain) (sqliteContents, error) {
 	contents := sqliteContents{}
-	if err := database.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&contents.isNew); err != nil {
+	if err := readOne(ctx, database, &contents.isNew, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)"); err != nil {
 		return sqliteContents{}, err
 	}
 
 	for _, table := range domain.tables {
 		var kind string
-		if err := database.QueryRowContext(ctx, kindOfAName, table).Scan(&kind); err != nil {
+		if err := readOne(ctx, database, &kind, kindOfAName, table); err != nil {
 			return sqliteContents{}, err
 		}
 
@@ -216,11 +220,11 @@ func contentsOf(ctx context.Context, database *sql.DB, domain SqliteDomain) (sql
 
 func leaveWAL(ctx context.Context, database *sql.DB, path string) error {
 	var mode string
-	if err := database.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+	if err := readOne(ctx, database, &mode, "PRAGMA journal_mode"); err != nil || mode != "wal" {
 		return err
 	}
 
-	err := causeOf(database.QueryRowContext(ctx, "PRAGMA journal_mode = DELETE").Scan(&mode))
+	err := readOne(ctx, database, &mode, "PRAGMA journal_mode = DELETE")
 
 	switch {
 	case errors.Is(err, errLocked):
@@ -257,7 +261,7 @@ func connectionTo(file, options string) (*sql.DB, error) {
 		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(file)}).EscapedPath(), "/")
 	}
 
-	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&"+options)
+	database, err := sql.Open("sqlite", place+"?"+options)
 	if err != nil {
 		return nil, err
 	}
@@ -268,16 +272,17 @@ func connectionTo(file, options string) (*sql.DB, error) {
 }
 
 func (d *SqliteDatabase) fill(ctx context.Context, schema string) error {
-	transaction, err := d.database.BeginTx(ctx, nil)
+	changes, err := d.begin(ctx, false)
 	if err != nil {
 		return err
 	}
+	defer changes.end()
 
-	if _, err := transaction.ExecContext(ctx, schema); err != nil {
-		return errors.Join(err, transaction.Rollback())
+	if _, err := changes.ExecContext(ctx, schema); err != nil {
+		return err
 	}
 
-	return transaction.Commit()
+	return changes.commit()
 }
 
 func (d *SqliteDatabase) connect(ctx context.Context) (*sql.Conn, error) {
@@ -298,9 +303,7 @@ func (d *SqliteDatabase) Create(ctx context.Context, schema string) error {
 		return err
 	}
 
-	_, err = connection.ExecContext(ctx, schema)
-
-	return errors.Join(err, connection.Close())
+	return errors.Join(execute(ctx, connection, schema), connection.Close())
 }
 
 func (d *SqliteDatabase) run(ctx context.Context, open *Transaction, work func(ctx context.Context, transaction *Transaction, changes *sqliteChanges) error) error {
@@ -318,22 +321,49 @@ func (d *SqliteDatabase) begin(ctx context.Context, onlyReads bool) (*sqliteChan
 		return nil, err
 	}
 
-	transaction, err := connection.BeginTx(ctx, &sql.TxOptions{ReadOnly: onlyReads})
-	if err != nil {
-		return nil, errors.Join(causeOf(err), connection.Close())
+	start := []string{"BEGIN IMMEDIATE"}
+	if onlyReads {
+		start = []string{"BEGIN", "SELECT 1 FROM sqlite_schema"}
+	} else {
+		time.Sleep(time.Until(d.lastCommit.Add(timeForOthers)))
 	}
 
-	changes := &sqliteChanges{connection: connection, Tx: transaction}
+	changes := &sqliteChanges{Conn: connection, database: d}
 
-	if onlyReads {
-		if _, err := transaction.ExecContext(ctx, "SELECT 1 FROM sqlite_schema"); err != nil {
+	for _, statement := range start {
+		if err := execute(ctx, connection, statement); err != nil {
 			changes.end()
 
-			return nil, causeOf(err)
+			return nil, err
 		}
 	}
 
 	return changes, nil
+}
+
+func readOne(ctx context.Context, database *sql.DB, answer any, query string, values ...any) error {
+	return untilFree(func() error { return database.QueryRowContext(ctx, query, values...).Scan(answer) })
+}
+
+func execute(ctx context.Context, connection *sql.Conn, statement string) error {
+	return untilFree(func() error {
+		_, err := connection.ExecContext(ctx, statement)
+
+		return err
+	})
+}
+
+func untilFree(try func() error) error {
+	start := time.Now()
+
+	for {
+		err := causeOf(try())
+		if !errors.Is(err, errLocked) || time.Since(start) >= longestWait {
+			return err
+		}
+
+		time.Sleep(timeBetweenTries)
+	}
 }
 
 func causeOf(err error) error {
@@ -377,12 +407,15 @@ func (c *sqliteChanges) commit() error {
 		return errUndone
 	}
 
-	return causeOf(c.Commit())
+	err := execute(context.Background(), c.Conn, "COMMIT")
+	c.database.lastCommit = time.Now()
+
+	return err
 }
 
 func (c *sqliteChanges) end() {
-	_ = c.Rollback()
-	_ = c.connection.Close()
+	_, _ = c.ExecContext(context.Background(), "ROLLBACK")
+	_ = c.Close()
 }
 
 func keepPrivate(path string) error {

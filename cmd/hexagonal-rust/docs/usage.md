@@ -405,6 +405,12 @@ seconds for a read of another program. After this time the method fails with
 `the database is busy, try again` and nothing has changed. The error has the type
 `unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
 
+A program that waits for another program tries again every millisecond. A program that
+writes without a pause starts its next write at least 2 milliseconds after its last
+commit, so a waiting program finds a free moment after each write. In a measurement,
+four programs wrote 2000 rows to one file without a pause, and no write failed. The
+write-ahead log stays off, because this log keeps deleted text.
+
 Read a file, call a server or compute a long result before the first store call,
 because other methods wait during the transaction.
 
@@ -1535,6 +1541,8 @@ line goes to stderr.
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
 | 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
+| 1 millisecond | sqlite databases | a program that waits for another program pauses for this time between two attempts | nothing is dropped, no log line |
+| 2 milliseconds | sqlite databases | the shortest time between a commit and the next write of the same program, so that other programs can write | nothing is dropped, no log line |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
 | 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |

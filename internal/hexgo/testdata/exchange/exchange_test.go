@@ -19,8 +19,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"example.org/stores/internal/adapter/passchangesubscribeadapter"
 	"example.org/stores/internal/adapter/storeadapter"
@@ -225,6 +227,54 @@ func TestBothLanguagesUseOneFile(t *testing.T) {
 	}
 
 	writeRows(t, stores)
+}
+
+func waitForEveryWriter(t *testing.T, file, own, writers string) {
+	t.Helper()
+	done(t, os.WriteFile(file+"."+own, nil, 0o600))
+
+	start := time.Now()
+
+	for _, writer := range strings.Split(writers, ",") {
+		for {
+			if _, err := os.Stat(file + "." + writer); err == nil {
+				break
+			}
+
+			if time.Since(start) > 2*time.Minute {
+				t.Fatalf("the writers %s never started together", writers)
+			}
+
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func TestAWriterAmongOtherWritersLosesNoWrite(t *testing.T) {
+	const writes = 500
+
+	file, own := os.Getenv("EXCHANGED_FILE"), os.Getenv("WRITER")
+	profiles := open(t, file).profiles
+
+	waitForEveryWriter(t, file, own, os.Getenv("WRITERS"))
+
+	longest, lost := time.Duration(0), []error{}
+
+	for number := range writes {
+		start := time.Now()
+
+		if err := profiles.Put(t.Context(), storestypes.Profile{AccountId: fmt.Sprintf("%s-%d", own, number), Alias: own, Tag: strconv.Itoa(number)}); err != nil {
+			lost = append(lost, err)
+		}
+
+		longest = max(longest, time.Since(start))
+	}
+
+	fmt.Printf("the longest write of %s took %d ms\n", own, longest.Milliseconds())
+
+	if len(lost) > 0 {
+		t.Errorf("%s lost %d of %d writes, the first one with %v", own, len(lost), writes, lost[0])
+	}
 }
 
 func TestARowThatRustCannotReadIsRefused(t *testing.T) {
