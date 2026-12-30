@@ -121,7 +121,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_move_gives_the_session_id_to_the_controller":                                  {"zz_generated_vectors", "sender: frame.session_id.to_vec()", "sender: vec![]"},
 		"a_measure_of_an_unknown_session_is_dropped":                                     {"zz_generated_vectors", "if !opens && !self.sessions.follow", "if false && !self.sessions.follow"},
 		"a_count_reaches_its_session":                                                    {"zz_generated_vectors", "wire::COUNT_HASH, events", "wire::HELLO_HASH, events"},
-		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "Err(cause) => told.drop_from(peer, cause)", "Err(_) => send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await"},
+		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "told.drop_from(peer, cause);", "let _ = cause;\n                    send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await;"},
 		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
 		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", newPeer, newPeer + ".map(std::mem::forget)"},
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},

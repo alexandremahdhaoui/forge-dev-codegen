@@ -1,0 +1,66 @@
+{{ .Header }}
+
+use std::fmt::Arguments;
+{{- if .HasRequestIDs }}
+use std::sync::{Arc, OnceLock};
+
+use crate::types::request_ids::RequestIds;
+{{- else }}
+use std::sync::OnceLock;
+{{- end }}
+
+static FORM: OnceLock<fn(&Line) -> String> = OnceLock::new();
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Debug)]
+pub struct Line {
+    pub severity: Severity,
+    pub body: String,
+{{- if .HasRequestIDs }}
+    pub ids: Option<Arc<RequestIds>>,
+{{- end }}
+}
+
+pub fn write_as(form: fn(&Line) -> String) {
+    let _ = FORM.set(form);
+}
+
+pub fn info(body: Arguments<'_>) -> String {
+    line_of(Severity::Info, body)
+}
+
+pub fn warn(body: Arguments<'_>) -> String {
+    line_of(Severity::Warn, body)
+}
+
+pub fn error(body: Arguments<'_>) -> String {
+    line_of(Severity::Error, body)
+}
+
+pub fn error_of_the_program(name: &str, body: &str) -> String {
+    match FORM.get() {
+        Some(_) => error(format_args!("{body}")),
+        None => format!("{name}: {body}"),
+    }
+}
+
+fn line_of(severity: Severity, body: Arguments<'_>) -> String {
+    let body = body.to_string();
+
+    match FORM.get() {
+        Some(form) => form(&Line {
+            severity,
+            body,
+{{- if .HasRequestIDs }}
+            ids: RequestIds::current(),
+{{- end }}
+        }),
+        None => body,
+    }
+}

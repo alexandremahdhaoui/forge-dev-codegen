@@ -112,15 +112,15 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 	}{
 		"no driver at all": {
 			[]string{"--driver-players=false", "--driver-rest=false"},
-			"players: starting players: every driver is disabled, enable at least one of players, rest\n",
+			"starting players: every driver is disabled, enable at least one of players, rest\n",
 		},
 		"an address that is none": {
 			[]string{"--rest-addr=my-secret"},
-			"players: binding the rest driver, which reads --rest-addr, GAME_REST_ADDR or the config file: binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: missing port in address\n",
+			"binding the rest driver, which reads --rest-addr, GAME_REST_ADDR or the config file: binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: missing port in address\n",
 		},
 		"an address for the health checks that is none": {
 			[]string{"--health-addr=my-secret"},
-			"players: starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: missing port in address\n",
+			"starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: missing port in address\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -131,7 +131,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 			command := built.command(t, append([]string{"--health-addr=" + programtest.FreeAddress(t)}, test.words...)...)
 			command.Stderr = &stderr
 
-			if err := command.Run(); err == nil || stderr.String() != test.want {
+			if err := command.Run(); err == nil || programtest.BodiesOf(t, stderr.String()) != test.want {
 				t.Errorf("got  %v %s\nwant %s", err, stderr.String(), test.want)
 			}
 		})

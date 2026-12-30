@@ -168,7 +168,7 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 
 	for _, step := range []func() error{
 		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addParallelPorts, addObservability,
-		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addHealthChecks, w.addRequestIDs,
+		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addHealthChecks, w.addRequestIDs, w.addLogs,
 	} {
 		if err := step(); err != nil {
 			return err
@@ -289,7 +289,7 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 	}
 
 	place := portkinds.GoPlace{
-		Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace),
+		Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace), Logs: w.packageOf(logsPlace),
 	}
 
 	files, err := declared.GoFiles(place)

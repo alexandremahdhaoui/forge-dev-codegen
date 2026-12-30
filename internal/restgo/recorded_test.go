@@ -194,7 +194,7 @@ func (p *program) end(t *testing.T) string {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
 	}
 
-	return string(must(os.ReadFile(p.stderr)))
+	return p.printed(t)
 }
 
 func checkTheSentData(t *testing.T, inGo, inRust *program) {

@@ -19,7 +19,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -101,12 +100,7 @@ func (p *program) namesAfter(t *testing.T, text, wish string) []string {
 func (p *program) logAfter(t *testing.T, earlier string) string {
 	t.Helper()
 
-	content, err := os.ReadFile(p.stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return strings.TrimPrefix(string(content), earlier)
+	return strings.TrimPrefix(p.printed(t), earlier)
 }
 
 func plainText(log string) string {

@@ -455,8 +455,9 @@ use crate::controller::{ {{- range .Traits }}{{ .Name }}, {{ end }}ControllerErr
 {{- if .HasStream }}
 use crate::` + wire.PathOfEvents + `;
 {{- end }}
+use crate::types::logs;
 use crate::types::observability;
-use ` + wire.PathOfRequestIDs + `::{with_ids, RequestIds};
+use ` + wire.PathOfRequestIDs + `::{keep, with_ids, RequestIds};
 {{- if .Auth }}
 use crate::types::subject::Subject;
 {{- end }}
@@ -480,7 +481,7 @@ fn reject(status: StatusCode, error_type: &str, message: String) -> Rejection {
 }
 
 fn internal_error(cause: &impl std::fmt::Debug) -> Rejection {
-    eprintln!("{cause:?}");
+    eprintln!("{}", logs::error(format_args!("{cause:?}")));
 
     reject({{ ofTheServer "internalError" }}, "internal error".to_string())
 }
@@ -493,7 +494,8 @@ fn rejection_of(error: ControllerError) -> Rejection {
     }
 
     if std::error::Error::source(&error).is_some() {
-        eprintln!("{error:?}");
+        let line_of = if status.is_server_error() { logs::error } else { logs::warn };
+        eprintln!("{}", line_of(format_args!("{error:?}")));
     }
 
     reject(status, error.error_type(), error.to_string())
@@ -686,6 +688,10 @@ struct ActiveRequest {
 
 impl ActiveRequest {
     fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState) -> Self {
+        if let Some(ids) = RequestIds::current() {
+            ids.belong_to(operation);
+        }
+
         let active = Self {
             operation,
             method: method.to_string(),
@@ -749,7 +755,7 @@ struct HttpState {
 impl HttpState {
     fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, Rejection> {
         self.free.try_acquire().map_err(|_| {
-            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+            eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
             reject({{ ofTheServer unavailable }}, "too many open requests, try again".to_string())
         })
@@ -789,6 +795,7 @@ impl Drop for RecordedRequest {
             parent_span_id: self.ids.parent_span_id.clone(),
         };
 
+        let _kept = keep(Some(self.ids.clone()));
         log_a_loss(request.operation.unwrap_or("an unknown path"), self.state.observability_controller.record(&request));
     }
 }
@@ -1074,7 +1081,7 @@ async fn event_frame<T, W: serde::Serialize>(events: &mut Events<T>, convert: fn
 
     match tokio::time::timeout(EVENT_STREAM_KEEP_ALIVE, next).await {
         Ok(event) => serde_json::to_string(&convert(event?))
-            .inspect_err(|error| eprintln!("ending the event stream: {error}"))
+            .inspect_err(|error| eprintln!("{}", logs::error(format_args!("ending the event stream: {error}"))))
             .ok()
             .map(|json| Bytes::from(format!("data: {json}\n\n"))),
         Err(_) => Some(Bytes::from_static(b": keep-alive\n\n")),

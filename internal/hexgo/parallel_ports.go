@@ -29,6 +29,7 @@ type parallelPort struct {
 	Package string
 	Port    string
 	Types   string
+	Logs    string
 	Calls   string
 	Input   string
 	Answer  string
@@ -51,7 +52,7 @@ func (w *writer) addParallelPorts() error {
 		}
 
 		port := parallelPort{
-			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()),
+			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()), Logs: w.packageOf(logsPlace),
 			Calls: declared.Calls, Input: w.typesPackage() + "." + declared.Input, Adapter: goname.Exported(controllers.ParallelAdapter),
 		}
 		if declared.Answer != nil {

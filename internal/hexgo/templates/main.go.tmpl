@@ -62,7 +62,7 @@ func main() {
 	stop()
 
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "{{ .Binary }}: %v\n", err)
+		logs.ErrorOfTheProgram({{ quote .Binary }}, err)
 		code = 1
 	}
 
@@ -162,7 +162,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	var injected *injection.Injection
 
 	if config.InjectErrors {
-		_, _ = fmt.Fprintln(os.Stderr, "{{ .Binary }}: a test can make the ports of this program fail, because {{ .Variable }} is true")
+		logs.Warnf(ctx, "{{ .Binary }}: a test can make the ports of this program fail, because {{ .Variable }} is true")
 {{ if .IsOfACommand }}
 		wish, err := injection.ReadVariable()
 		if err != nil {

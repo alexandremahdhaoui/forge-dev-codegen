@@ -559,7 +559,7 @@ where
             Ok(Some(chunk)) => chunk,
             Ok(None) => return,
             Err(error) => {
-                eprintln!("reading the event stream: {}", error_chain(&error));
+                eprintln!("{}", crate::types::logs::warn(format_args!("reading the event stream: {}", error_chain(&error))));
                 return;
             }
         };
@@ -605,7 +605,9 @@ fn parse_frame<W: DeserializeOwned>(frame: &[u8], shape: &Shape) -> Vec<W> {
                 .ok_or_else(|| "the text is no JSON".to_string())
                 .and_then(|value| read_value(value, shape));
 
-            event.inspect_err(|fault| eprintln!("dropping an event of the stream: {fault}")).ok()
+            event
+                .inspect_err(|fault| eprintln!("{}", crate::types::logs::warn(format_args!("dropping an event of the stream: {fault}"))))
+                .ok()
         })
         .collect()
 }

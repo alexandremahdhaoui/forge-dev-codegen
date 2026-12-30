@@ -23,14 +23,16 @@ async fn within<T, E>(
             let message = format!("no answer came within the timeLimit of {limit:?}");
             let tenths = waited.as_millis() / 100;
 
-            match free_places {
-                Some((calls, _)) if tenths > 0 => eprintln!(
+            let line = match free_places {
+                Some((calls, _)) if tenths > 0 => crate::types::logs::warn(format_args!(
                     "calling {operation}: {message}. The call waited {}.{}s of this time for a free place, because maxConcurrentCalls is {calls}",
                     tenths / 10,
                     tenths % 10
-                ),
-                _ => eprintln!("calling {operation}: {message}"),
-            }
+                )),
+                _ => crate::types::logs::warn(format_args!("calling {operation}: {message}")),
+            };
+
+            eprintln!("{line}");
 
             Err(ended(message))
         }

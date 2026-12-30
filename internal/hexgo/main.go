@@ -117,7 +117,7 @@ func (w *writer) addMain(p program.Plan, version string, tool cellmanifest.Tool)
 		Flags: p.Flags, HasChanges: w.spec.Changes(),
 	}
 
-	imports := map[string]bool{}
+	imports := map[string]bool{w.packageOf(logsPlace): true}
 	if tool.Name != "" {
 		imports[w.packageOf("internal/driver/clidriver")] = true
 	}

@@ -1,0 +1,53 @@
+{{ .Header }}
+
+use std::collections::BTreeMap;
+use std::time::SystemTime;
+
+use crate::types::logs::{Line, Severity};
+use crate::types::observability::text_of_time;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogLine<'a> {
+    time: String,
+    service: &'a str,
+    version: &'a str,
+    severity_text: &'static str,
+    body: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    span_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    attributes: BTreeMap<&'static str, &'a str>,
+}
+
+pub fn json_of(service: &str, version: &str, line: &Line) -> String {
+    let ids = line.ids.as_deref();
+    let mut attributes = BTreeMap::new();
+
+    if let Some(ids) = ids {
+        attributes.insert("request.id", ids.request_id.as_str());
+    }
+
+    if let Some(operation) = ids.and_then(|ids| ids.operation.get()) {
+        attributes.insert("operation", *operation);
+    }
+
+    let written = serde_json::to_string(&LogLine {
+        time: text_of_time(SystemTime::now()).unwrap_or_else(|error| error.to_string()),
+        service,
+        version,
+        severity_text: match line.severity {
+            Severity::Info => "INFO",
+            Severity::Warn => "WARN",
+            Severity::Error => "ERROR",
+        },
+        body: &line.body,
+        trace_id: ids.map(|ids| ids.trace_id.as_str()),
+        span_id: ids.map(|ids| ids.span_id.as_str()),
+        attributes,
+    });
+
+    written.unwrap_or_else(|error| format!("writing a log line: {error}: {}", line.body))
+}

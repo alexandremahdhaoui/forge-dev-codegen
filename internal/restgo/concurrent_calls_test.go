@@ -19,7 +19,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -170,7 +169,7 @@ func faultsOfTheWaitingTime(t *testing.T, p *program) []string {
 		}
 	}
 
-	printed := string(must(os.ReadFile(p.stderr)))
+	printed := p.printed(t)
 	if waiting := programtest.WaitingTimes(printed, "calling getPlace: no answer came within the timeLimit of 1s", 1); strings.Count(printed, line) != 1 || len(waiting) != 2 || strings.Count(printed, "maxConcurrentCalls") != 2 {
 		faults = append(faults, fmt.Sprintf("the program prints not one line %q and two lines with the waiting time\n%s", line, printed))
 	} else if slices.Min(waiting) <= 0 || slices.Max(waiting) > limit {
@@ -192,8 +191,8 @@ func bothLanguagesLimitTheConcurrentCalls(t *testing.T, inGo, inRust *program) {
 			command := p.command(t, limitOfThePlaces+number, "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
-			const want = "players: reading the parameter places_client_max_concurrent_calls: the number is not from 1 to 4294967295\n"
-			if printed, err := command.CombinedOutput(); err == nil || string(printed) != want {
+			const want = "reading the parameter places_client_max_concurrent_calls: the number is not from 1 to 4294967295\n"
+			if printed, err := command.CombinedOutput(); err == nil || programtest.BodiesOf(t, string(printed)) != want {
 				t.Errorf("%s with %s concurrent calls ends with %v and prints %q, want %q", p.language, number, err, printed, want)
 			}
 		}

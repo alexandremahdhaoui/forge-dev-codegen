@@ -29,7 +29,22 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-const jsonValuesOfTheSamples = "example.org/kinds/jsonvalues"
+const (
+	jsonValuesOfTheSamples = "example.org/kinds/jsonvalues"
+	logsOfTheSamples       = "example.org/kinds/logs"
+	plainLogs              = `package logs
+
+import (
+	"context"
+	"fmt"
+	"os"
+)
+
+func Warnf(_ context.Context, format string, values ...any) {
+	_, _ = fmt.Fprintf(os.Stderr, format+"\n", values...)
+}
+`
+)
 
 const casesInGo = `package %[1]s_test
 
@@ -61,7 +76,7 @@ func (s sample) directory() string { return goname.Word(s.port.Kind) }
 func (s sample) goFiles() (map[string]string, error) {
 	place := "example.org/kinds/" + s.directory()
 
-	files, err := s.port.GoFiles(GoPlace{Header: sampleHeader, Package: s.directory(), Types: place + "/types", JSONValues: jsonValuesOfTheSamples})
+	files, err := s.port.GoFiles(GoPlace{Header: sampleHeader, Package: s.directory(), Types: place + "/types", JSONValues: jsonValuesOfTheSamples, Logs: logsOfTheSamples})
 	if err != nil {
 		return nil, err
 	}
@@ -192,6 +207,8 @@ func TestEveryCaseOfEveryKindOfAServerHoldsAgainstTheGeneratedGoAdapter(t *testi
 	}
 
 	writeFile(t, filepath.Join(root, "jsonvalues", "jsonvalues.go"), strings.ReplaceAll(string(jsonValues), "{{ .Header }}", sampleHeader))
+
+	writeFile(t, filepath.Join(root, "logs", "logs.go"), plainLogs)
 
 	count := 0
 	table := embeddedTable(t).ofServers().WrittenIn(Go)

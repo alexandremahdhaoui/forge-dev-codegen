@@ -281,7 +281,7 @@ fn read_body<W: serde::de::DeserializeOwned>(
             }
             JsonRejection::JsonSyntaxError(_) => ({{ ofTheServer "requestNotValid" }}, "the text is no JSON"),
             other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes")));
 
                 ({{ ofTheServer "bodyTooLarge" }}, "the text cannot be read")
             }

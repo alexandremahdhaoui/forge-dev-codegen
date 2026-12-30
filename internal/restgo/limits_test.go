@@ -134,7 +134,7 @@ func checkTheLineOfMissingHeaders(t *testing.T, inGo *program) {
 		}
 	}
 
-	if printed := string(must(os.ReadFile(inGo.stderr))); printed != strings.Repeat(line, 3) {
+	if printed := inGo.printed(t); printed != strings.Repeat(line, 3) {
 		t.Errorf("three clients without headers print\n%s\nwant three times\n%s", printed, line)
 	}
 }
@@ -182,7 +182,7 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 		sendAndAwaitTheEnd(t, p.health, "")
 		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
 
-		if printed := string(must(os.ReadFile(p.stderr))); !regexp.MustCompile(drops[p]).MatchString(printed) {
+		if printed := p.printed(t); !regexp.MustCompile(drops[p]).MatchString(printed) {
 			t.Errorf("%s prints %q, want %q", p.language, printed, drops[p])
 		}
 
@@ -190,7 +190,7 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 			t.Errorf("%s uses the CPU for %s in %s without a free file", p.language, used, programtest.TimeWithoutAFreeFile)
 		}
 
-		printed := string(must(os.ReadFile(p.stderr)))
+		printed := p.printed(t)
 
 		for line, count := range wanted {
 			if got := len(regexp.MustCompile(line).FindAllString(printed, -1)); got < count[0] || got > count[1] {
@@ -235,7 +235,7 @@ func linesOfAStop(t *testing.T, p *program) string {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
 	}
 
-	lines := strings.SplitAfter(string(must(os.ReadFile(p.stderr))), "\n")
+	lines := strings.SplitAfter(p.printed(t), "\n")
 	slices.Sort(lines)
 
 	return strings.Join(lines, "")
@@ -263,7 +263,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 	const (
 		answer = `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available, try again\"}"`
 		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
-		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
+		zero   = "reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
 	)
 
 	silent := programtest.SilentServer(t)
@@ -298,7 +298,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 				}
 
 				want := fmt.Sprintf(line, limit)
-				if printed := string(must(os.ReadFile(p.stderr))); strings.Count(printed, want) != 1 {
+				if printed := p.printed(t); strings.Count(printed, want) != 1 {
 					t.Errorf("a login over %s prints not exactly one line %q\n%s", scheme, want, printed)
 				}
 			}
@@ -306,7 +306,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 			command := p.command(t, "--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
-			if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
+			if printed, err := command.CombinedOutput(); err == nil || programtest.BodiesOf(t, string(printed)) != zero {
 				t.Errorf("a time limit of 0 ends with %v and prints %q, want %q", err, printed, zero)
 			}
 		})
@@ -391,7 +391,7 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	}
 
 	for _, p := range []*program{inGo, inRust} {
-		printed := string(must(os.ReadFile(p.stderr)))
+		printed := p.printed(t)
 		if strings.Count(printed, line) != 2 || strings.Contains(printed, "private") {
 			t.Errorf("%s prints not exactly two lines %q, or the content of a request\n%s", p.language, line, printed)
 		}
@@ -402,8 +402,8 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 			command := p.command(t, "--players-open-requests="+number, "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
-			const want = "players: reading the parameter players_open_requests: the number is not from 1 to 4294967295\n"
-			if printed, err := command.CombinedOutput(); err == nil || string(printed) != want {
+			const want = "reading the parameter players_open_requests: the number is not from 1 to 4294967295\n"
+			if printed, err := command.CombinedOutput(); err == nil || programtest.BodiesOf(t, string(printed)) != want {
 				t.Errorf("%s with %s open requests ends with %v and prints %q, want %q", p.language, number, err, printed, want)
 			}
 		}

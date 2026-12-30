@@ -28,12 +28,20 @@ var embedded embed.FS
 var templates = template.Must(template.ParseFS(embedded, "templates/*/*.tmpl"))
 
 type view struct {
-	Header string
-	Module string
+	Header        string
+	Module        string
+	HasRequestIDs bool
+}
+
+func RustLogs(header string, hasRequestIDs bool) (string, error) {
+	files, err := render(view{Header: header, HasRequestIDs: hasRequestIDs}, map[string]string{"logs": "logs.rs.tmpl"})
+
+	return files["logs"], err
 }
 
 func Rust(header string) (map[string]string, error) {
 	return render(view{Header: header}, map[string]string{
+		"src/adapter/zz_generated_log_lines.rs":                        "log_lines.rs.tmpl",
 		"src/types/zz_generated_observability.rs":                      "types.rs.tmpl",
 		"src/port/zz_generated_observability.rs":                       "port.rs.tmpl",
 		"src/adapter/zz_generated_observability_collector.rs":          "collector.rs.tmpl",

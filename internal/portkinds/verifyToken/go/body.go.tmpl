@@ -63,7 +63,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,6 +71,7 @@ import (
 
 	{{ quote .Types }}
 	{{ quote .JSONValues }}
+	{{ quote .Logs }}
 )
 
 const (
@@ -345,7 +345,7 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 
 		var ended net.Error
 		if errors.As(err, &ended) && ended.Timeout() {
-			_, _ = fmt.Fprintln(os.Stderr, "calling the login server of {{ .Port.Name }}: no answer came within the timeLimit of "+shown(p.config.TimeLimit))
+			logs.Warnf(ctx, "calling the login server of {{ .Port.Name }}: no answer came within the timeLimit of %s", shown(p.config.TimeLimit))
 		}
 	}
 
@@ -356,7 +356,7 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 	key, isKnown := p.keys[kid]
 	if !isKnown && keepsTheKeys {
 		pause := max(0, int(time.Until(p.nextFetch).Seconds()))
-		_, _ = fmt.Fprintf(os.Stderr, "refusing a token for {{ .Port.Name }}: no published key has its key id, and the program loads the keys again in %ds\n", pause)
+		logs.Warnf(ctx, "refusing a token for {{ .Port.Name }}: no published key has its key id, and the program loads the keys again in %ds", pause)
 	}
 
 	if !isKnown {

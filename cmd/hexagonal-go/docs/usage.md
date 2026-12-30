@@ -46,6 +46,7 @@ layout:
 | `internal/controller/changescontroller` | the list of changes | hexagonal-go |
 | `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
 | `internal/util/requestids` | the request id and the trace id of a request to a server | hexagonal-go |
+| `internal/util/logs` | functions that write a log line | hexagonal-go |
 | `internal/adapter/observabilityadapter` | the port `Observability` and its two adapters | hexagonal-go |
 | `internal/controller/observabilitycontroller` | the metrics and the span of each request | hexagonal-go |
 | `internal/driver/clidriver` | the commands | cli-go |
@@ -192,6 +193,10 @@ go get go.opentelemetry.io/otel \
   go.opentelemetry.io/otel/sdk/metric \
   go.opentelemetry.io/otel/trace
 ```
+
+The server writes each log line as one JSON object to stderr, with the trace id and the
+request id of the request. A command writes plain text. The guide of hexagonal-rust
+describes the keys under `Log lines`.
 
 | Call | Result |
 |---|---|

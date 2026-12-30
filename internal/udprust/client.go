@@ -148,6 +148,7 @@ use tokio::sync::Semaphore;
 {{- end }}
 
 use crate::port::{{ .Cell }}::{ {{- .Trait }}, {{ .Trait }}Error};
+use crate::types::logs;
 use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }}{{ $t }}{{ end -}} };
 
 mod zz_generated_wire;
@@ -260,14 +261,16 @@ impl {{ .Struct }} {
         let message = format!("no answer came within the timeLimit of {:?}", self.time_limit);
         let tenths = waited.min(self.time_limit).as_millis() / 100;
 
-        match &self.free_places {
-            Some((calls, _)) if tenths > 0 => eprintln!(
+        let line = match &self.free_places {
+            Some((calls, _)) if tenths > 0 => logs::warn(format_args!(
                 "calling {operation}: {message}. The call waited {}.{}s of this time for a free place, because maxConcurrentCalls is {calls}",
                 tenths / 10,
                 tenths % 10
-            ),
-            _ => eprintln!("calling {operation}: {message}"),
-        }
+            )),
+            _ => logs::warn(format_args!("calling {operation}: {message}")),
+        };
+
+        eprintln!("{line}");
 
         Error::new(ErrorKind::TimedOut, message)
     }
@@ -340,7 +343,7 @@ async fn beat(address: String, heartbeat: Vec<u8>, pause: Duration, mut last_sen
             Ok(Err(_)) => return,
             Err(_) => {
                 if let Err(error) = send_heartbeat(&address, &heartbeat).await {
-                    eprintln!("sending a heartbeat to {address}: {error}");
+                    eprintln!("{}", logs::warn(format_args!("sending a heartbeat to {address}: {error}")));
                 }
             }
         }

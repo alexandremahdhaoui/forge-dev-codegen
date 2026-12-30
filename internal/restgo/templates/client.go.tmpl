@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/logs" .Module) }}
 	{{ quote (printf "%s/internal/util/requestids" .Module) }}
 )
 {{ $port := .Port }}
@@ -357,7 +357,7 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 
 		switch {
 		case !isInTime || context.Cause(ctx) == errTooSlow:
-			return c.tooSlow(asked.operation, waited)
+			return c.tooSlow(ctx, asked.operation, waited)
 		case failed == nil:
 			return nil
 		case !failed.mayPass || try == len(asked.pauses) || ctx.Err() != nil:
@@ -373,13 +373,13 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 
 func (c *rest) endedInTheQueue(ctx context.Context, operation string) error {
 	if context.Cause(ctx) == errTooSlow {
-		return c.tooSlow(operation, c.config.TimeLimit)
+		return c.tooSlow(ctx, operation, c.config.TimeLimit)
 	}
 
 	return brokenTransport(operation, ctx.Err())
 }
 
-func (c *rest) tooSlow(operation string, waited time.Duration) error {
+func (c *rest) tooSlow(ctx context.Context, operation string, waited time.Duration) error {
 	limit := c.config.TimeLimit.String()
 	if c.config.TimeLimit >= time.Second {
 		limit = strconv.FormatFloat(c.config.TimeLimit.Seconds(), 'f', -1, 64) + "s"
@@ -392,7 +392,7 @@ func (c *rest) tooSlow(operation string, waited time.Duration) error {
 		line += fmt.Sprintf(". The call waited %d.%ds of this time for a free place, because maxConcurrentCalls is %d", tenths/10, tenths%10, *c.config.MaxConcurrentCalls)
 	}
 
-	_, _ = fmt.Fprintln(os.Stderr, line)
+	logs.Warnf(ctx, "%s", line)
 
 	return failed(operation, message, nil)
 }

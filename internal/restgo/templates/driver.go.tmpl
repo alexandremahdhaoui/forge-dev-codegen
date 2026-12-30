@@ -25,6 +25,7 @@ import (
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 	{{ quote (printf "%s/internal/types/observabilitytypes" .Module) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/logs" .Module) }}
 	{{ quote (printf "%s/internal/util/requestids" .Module) }}
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
@@ -105,7 +106,7 @@ func refuse(place, fault string) error {
 	return &invalidValue{place: place, cause: errors.New(fault)}
 }
 
-func (d *Driver) rejectionOf(err error) *rejection {
+func (d *Driver) rejectionOf(ctx context.Context, err error) *rejection {
 	var (
 		refused *rejection
 		wrong   *invalidValue
@@ -120,7 +121,12 @@ func (d *Driver) rejectionOf(err error) *rejection {
 
 	declared := {{ .Types }}.ErrorOf(err)
 	if !errors.Is(err, declared) {
-		_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide(err.Error())))
+		log := logs.Warnf
+		if declared.HTTPStatus >= http.StatusInternalServerError {
+			log = logs.Errorf
+		}
+
+		log(ctx, "%s", texts.Printable(d.config.Secrets.Hide(err.Error())))
 	}
 
 	return &rejection{Type: declared.Type, Status: declared.HTTPStatus, Message: d.config.Secrets.Hide(declared.Message)}
@@ -198,7 +204,7 @@ func (d *Driver) Serve(ctx context.Context) error {
 	defer cancel()
 
 	if err := server.Shutdown(limit); err != nil {
-		d.logRunning()
+		d.logRunning(ctx)
 		_ = server.Close()
 	}
 
@@ -209,10 +215,10 @@ func (d *Driver) Serve(ctx context.Context) error {
 
 func (d *Driver) start(ctx context.Context, operation, method string) func() {
 	d.change(operation, 1)
-	d.logALoss(operation, d.observability.Begin(ctx, observabilitytypes.ActiveRequest{Time: time.Now(), Operation: operation, Method: method}))
+	d.logALoss(ctx, operation, d.observability.Begin(ctx, observabilitytypes.ActiveRequest{Time: time.Now(), Operation: operation, Method: method}))
 
 	return func() {
-		d.logALoss(operation, d.observability.End(ctx, observabilitytypes.ActiveRequest{Time: time.Now(), Operation: operation, Method: method}))
+		d.logALoss(ctx, operation, d.observability.End(ctx, observabilitytypes.ActiveRequest{Time: time.Now(), Operation: operation, Method: method}))
 		d.change(operation, -1)
 	}
 }
@@ -224,13 +230,13 @@ func (d *Driver) change(operation string, by int) {
 	d.running[operation] += by
 }
 
-func (d *Driver) logRunning() {
+func (d *Driver) logRunning(ctx context.Context) {
 	d.lock.Lock()
 	defer d.lock.Unlock()
 
 	for operation, count := range d.running {
 		for range count {
-			_, _ = fmt.Fprintf(os.Stderr, "ending %s: it still runs %s after the stop signal\n", operation, longestStop)
+			logs.Errorf(ctx, "ending %s: it still runs %s after the stop signal", operation, longestStop)
 		}
 	}
 }
@@ -291,7 +297,8 @@ func (d *Driver) route(w *recordedAnswer, r *http.Request) {
 		reject(w, &rejection{ {{- ofTheServer "methodNotAllowed" }}, Message: "no operation of this path has this method"})
 	default:
 		w.request.Operation, w.request.Route = chosen.id, chosen.path
-		d.answer(*chosen, w, r, asked)
+		w.ctx = requestids.WithOperation(r.Context(), chosen.id)
+		d.answer(*chosen, w, r.WithContext(w.ctx), asked)
 	}
 }
 
@@ -323,12 +330,12 @@ func (a *recordedAnswer) record(status int) {
 		operation = "an unknown path"
 	}
 
-	a.driver.logALoss(operation, a.driver.observability.Record(a.ctx, a.request))
+	a.driver.logALoss(a.ctx, operation, a.driver.observability.Record(a.ctx, a.request))
 }
 
-func (d *Driver) logALoss(operation string, err error) {
+func (d *Driver) logALoss(ctx context.Context, operation string, err error) {
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide("losing metrics or traces of "+operation+": "+err.Error())))
+		logs.Errorf(ctx, "%s", texts.Printable(d.config.Secrets.Hide("losing metrics or traces of "+operation+": "+err.Error())))
 	}
 }
 
@@ -366,7 +373,7 @@ func (d *Driver) answer(o operation, w *recordedAnswer, r *http.Request, asked [
 
 		inPath[name] = percentDecoded(asked[i])
 		if !utf8.ValidString(inPath[name]) {
-			reject(w, d.rejectionOf(refuse(name, wrongLetters)))
+			reject(w, d.rejectionOf(r.Context(), refuse(name, wrongLetters)))
 
 			return
 		}
@@ -386,7 +393,7 @@ func (d *Driver) answer(o operation, w *recordedAnswer, r *http.Request, asked [
 	}
 
 	if err != nil {
-		reject(w, d.rejectionOf(err))
+		reject(w, d.rejectionOf(r.Context(), err))
 
 		return
 	}
@@ -394,12 +401,12 @@ func (d *Driver) answer(o operation, w *recordedAnswer, r *http.Request, asked [
 	write(w, o.status, text)
 }
 
-func (d *Driver) enter(operation string) error {
+func (d *Driver) enter(ctx context.Context, operation string) error {
 	select {
 	case d.open <- struct{}{}:
 		return nil
 	default:
-		_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the limit of %d openRequests is reached\n", operation, d.config.OpenRequests)
+		logs.Warnf(ctx, "refusing %s: the limit of %d openRequests is reached", operation, d.config.OpenRequests)
 
 		return &rejection{ {{- ofTheServer unavailable }}, Message: "too many open requests, try again"}
 	}
@@ -408,7 +415,7 @@ func (d *Driver) enter(operation string) error {
 func (d *Driver) leave() { <-d.open }
 {{ if .Auth }}
 func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subject, error) {
-	if err := d.enter(o.id); err != nil {
+	if err := d.enter(r.Context(), o.id); err != nil {
 		return {{ .Types }}.Subject{}, err
 	}
 
@@ -444,7 +451,7 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 		raw, unread = textOf(w, r)
 	}
 
-	if err := d.enter(o.id); err != nil {
+	if err := d.enter(r.Context(), o.id); err != nil {
 		return nil, err
 	}
 
@@ -484,7 +491,7 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 
 	if unread != nil {
 		if refused := new(rejection); errors.As(unread, &refused) && refused.Status == http.StatusRequestEntityTooLarge {
-			_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the text is longer than the limit of %d bytes\n", o.id, longestBody)
+			logs.Warnf(r.Context(), "refusing %s: the text is longer than the limit of %d bytes", o.id, longestBody)
 		}
 
 		return nil, unread
@@ -643,7 +650,7 @@ func streamOf[T any](events <-chan T, write func(T) any) stream {
 
 				text, err := jsonvalues.Text(write(event))
 				if err != nil {
-					_, _ = fmt.Fprintln(os.Stderr, "ending the event stream: "+err.Error())
+					logs.Errorf(r.Context(), "ending the event stream: %v", err)
 
 					return
 				}

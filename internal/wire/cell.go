@@ -33,6 +33,8 @@ const (
 	ModuleOfRequestIDs = "request_ids"
 	PathOfRequestIDs   = "crate::types::" + ModuleOfRequestIDs
 
+	ModuleOfLogs = "logs"
+
 	TraceHeader     = "traceparent"
 	RequestIDHeader = "x-request-id"
 
@@ -65,7 +67,7 @@ const (
 
 	LogALoss = `fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
     if let Err(error) = written {
-        eprintln!("losing metrics or traces of {operation}: {error:?}");
+        eprintln!("{}", logs::error(format_args!("losing metrics or traces of {operation}: {error:?}")));
     }
 }`
 
@@ -122,7 +124,7 @@ impl Accepting {
                 Ok(accepted) => return std::task::Poll::Ready(accepted),
                 Err(error) if matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset) => {}
                 Err(error) => {
-                    eprintln!("accepting no connection for {PAUSE_AFTER_A_FAILED_ACCEPT:?}: {error}");
+                    eprintln!("{}", crate::types::logs::error(format_args!("accepting no connection for {PAUSE_AFTER_A_FAILED_ACCEPT:?}: {error}")));
                     self.pause = Some(Box::pin(tokio::time::sleep(PAUSE_AFTER_A_FAILED_ACCEPT)));
                 }
             }
@@ -161,7 +163,7 @@ func (c *client) SetReadDeadline(end time.Time) error {
 func (c *client) Read(into []byte) (int, error) {
 	count, err := c.TCPConn.Read(into)
 	if errors.Is(err, os.ErrDeadlineExceeded) && c.isAwaited.CompareAndSwap(true, false) {
-		_, _ = fmt.Fprintln(os.Stderr, c.line)
+		logs.Warnf(context.Background(), "%s", c.line)
 	}
 
 	return count, err

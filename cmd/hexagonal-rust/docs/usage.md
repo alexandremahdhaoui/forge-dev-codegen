@@ -1483,6 +1483,72 @@ layer-adapter = [
 The crate `reqwest` needs the feature `blocking`. The guide of hexagonal-go lists the
 libraries of a Go program.
 
+## Log lines
+
+A program with a REST, gRPC or UDP server writes each log line as one JSON object to
+stderr. A command writes plain text for the person at the terminal. The generated Go
+program works in the same way.
+
+The server writes this line when a client sends a text that is too long. The line is
+shown here on several lines:
+
+```json
+{
+  "time": "2026-12-30T13:20:00.123Z",
+  "service": "hello",
+  "version": "0.1.0",
+  "severityText": "WARN",
+  "body": "refusing saveGreeting: the text is longer than the limit of 2097152 bytes",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7",
+  "attributes": {
+    "operation": "saveGreeting",
+    "request.id": "f04dcf40d0894f61"
+  }
+}
+```
+
+| Key | Value |
+|---|---|
+| `time`, `service`, `version` | the same as in `metrics.jsonl` and `traces.jsonl` |
+| `severityText` | `INFO` for a fact, `WARN` when the server refuses or drops something of a caller, `ERROR` when the server itself fails or loses data |
+| `body` | the text for the operator |
+| `traceId`, `spanId` | the ids of the request in `traces.jsonl` and in the collector |
+| `operation` | the `operationId` of the OpenAPI document or the name of the rpc |
+| `request.id` | the value of the header `x-request-id` in the answer of a REST or gRPC server |
+
+The names `severityText`, `body`, `traceId` and `spanId` come from the log format of
+[OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/). A line that
+belongs to no request has no `traceId`, no `spanId` and no `attributes`, for example a
+line about the start of the program.
+
+This command shows every line of one request:
+
+```sh
+jq 'select(.attributes["request.id"] == "f04dcf40d0894f61")' server.log
+```
+
+These lines stay plain text:
+
+- the answer to a wrong flag or a wrong command, because the program has not started a
+  server yet
+- the crash of a goroutine in Go, because the Go runtime prints the text and ends the
+  program
+
+An adapter that you write yourself uses the same functions. In Rust, the module
+`types::logs` forms the line and the adapter prints the line:
+
+```rust
+eprintln!("{}", crate::types::logs::warn(format_args!("skipping the file {path:?}")));
+```
+
+In Go, the package `internal/util/logs` prints the line and reads the ids from the
+context:
+
+```go
+logs.Warnf(ctx, "skipping the file %q", path)
+```
+
 ## Fixed numbers
 
 `timeLimit`, `maxConcurrentCalls` and `openRequests` are the numbers that you choose.

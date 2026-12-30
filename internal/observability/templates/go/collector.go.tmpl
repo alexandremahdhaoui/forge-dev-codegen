@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +31,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"{{ .Module }}/internal/types/observabilitytypes"
+	"{{ .Module }}/internal/util/logs"
 )
 
 const (
@@ -464,5 +464,5 @@ func reportUnlessTheProgramStops(err error) {
 }
 
 func report(format string, values ...any) {
-	_, _ = fmt.Fprintf(os.Stderr, format+"\n", values...)
+	logs.Errorf(context.Background(), format, values...)
 }

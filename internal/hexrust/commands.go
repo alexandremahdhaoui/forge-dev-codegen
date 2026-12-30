@@ -295,7 +295,7 @@ static PROGRAM: Program = Program {
 {{ if .HidesSecrets }}    let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
 {{ end }}    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}{{ if .HidesSecrets }}, &mut secrets{{ end }}){{ if .Drivers }}.await{{ end }};
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("{{ .Binary }}: {}", {{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error));
+        eprintln!("{}", {{ .Crate }}::types::logs::error_of_the_program("{{ .Binary }}", &{{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error)));
         1
     });
 
@@ -329,6 +329,10 @@ fn build_{{ .Snake }}(arguments: &[String], is_for_an_agent: bool{{ template "se
 {{- else }}
 {{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
 {{- end }}
+{{- if and .IsServe $plan.Traces }}
+    {{ $plan.Crate }}::types::logs::write_as(json_line);
+    std::panic::set_hook(Box::new(log_a_panic));
+{{ end }}
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);

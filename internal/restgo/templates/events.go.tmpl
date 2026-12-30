@@ -6,12 +6,12 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"unicode"
+
+	{{ quote (printf "%s/internal/util/logs" .Module) }}
 )
 
 func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) (T, error)) (<-chan T, error) {
@@ -39,7 +39,7 @@ func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read
 
 		err := forward(ctx, stream, events, func(data string) (T, error) { return valueIn([]byte(data), body, read) })
 		if err != nil && ctx.Err() == nil {
-			_, _ = fmt.Fprintln(os.Stderr, "reading the event stream: "+err.Error())
+			logs.Warnf(ctx, "reading the event stream: %v", err)
 		}
 	}()
 
@@ -71,7 +71,7 @@ func forward[T any](ctx context.Context, stream io.Reader, events chan<- T, read
 		for _, data := range frame {
 			event, err := read(data)
 			if err != nil {
-				_, _ = fmt.Fprintln(os.Stderr, "dropping an event of the stream: "+err.Error())
+				logs.Warnf(ctx, "dropping an event of the stream: %v", err)
 
 				continue
 			}

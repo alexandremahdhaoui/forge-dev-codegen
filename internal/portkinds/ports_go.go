@@ -31,6 +31,7 @@ type GoPlace struct {
 	Package    string
 	Types      string
 	JSONValues string
+	Logs       string
 }
 
 type goPortData struct {

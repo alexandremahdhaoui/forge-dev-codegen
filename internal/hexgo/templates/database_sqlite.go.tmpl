@@ -17,6 +17,8 @@ import (
 	"sync"
 
 	{{ quote .SqliteLibrary }}
+
+	{{ quote .Logs }}
 )
 
 const (
@@ -110,7 +112,7 @@ func (d *SqliteDatabases) Open(ctx context.Context, path string, domain SqliteDo
 
 	if !contents.isNew {
 		for _, table := range contents.missingTables {
-			_, _ = fmt.Fprintf(os.Stderr, "created the table %s in the sqlite file %s, because the file existed without this table\n", quoted(table), quoted(path))
+			logs.Infof(ctx, "created the table %s in the sqlite file %s, because the file existed without this table", quoted(table), quoted(path))
 		}
 	}
 
@@ -224,11 +226,11 @@ func leaveWAL(ctx context.Context, database *sql.DB, path string) error {
 
 	switch {
 	case errors.Is(err, errLocked):
-		_, _ = fmt.Fprintf(os.Stderr, "the sqlite file %s stays in the journal mode WAL, because another program has it open. Deleted text can stay in the file %s\n", quoted(path), quoted(path+"-wal"))
+		logs.Warnf(ctx, "the sqlite file %s stays in the journal mode WAL, because another program has it open. Deleted text can stay in the file %s", quoted(path), quoted(path+"-wal"))
 	case err != nil:
 		return err
 	default:
-		_, _ = fmt.Fprintf(os.Stderr, "switched the sqlite file %s from the journal mode WAL to DELETE, because WAL keeps deleted text in the file %s\n", quoted(path), quoted(path+"-wal"))
+		logs.Infof(ctx, "switched the sqlite file %s from the journal mode WAL to DELETE, because WAL keeps deleted text in the file %s", quoted(path), quoted(path+"-wal"))
 	}
 
 	return nil

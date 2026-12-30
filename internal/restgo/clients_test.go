@@ -21,7 +21,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -534,7 +533,7 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 				t.Errorf("%s: the %s program tells %s, want the type %s", name, p.language, told[p], test.want)
 			}
 
-			printed := string(must(os.ReadFile(p.stderr)))
+			printed := p.printed(t)
 			if strings.Contains(printed, "the/ticket") {
 				t.Errorf("%s: the %s program prints the ticket\n%s", name, p.language, printed)
 			}
