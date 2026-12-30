@@ -69,6 +69,7 @@ var directCallOfKind = map[string]directCall{
 	"readCronTable":           {"std::process::Command::new", `std::process::Command::new("crontab").arg("-l").output()`},
 	"readFile":                {"std::fs::read", `std::fs::read("planted")`},
 	"readFiles":               {"std::fs::read", `std::fs::read("planted")`},
+	"readReadableFiles":       {"std::fs::read", `std::fs::read("planted")`},
 	"readProgramOutput":       {"std::process::Command::new", `std::process::Command::new("sh").output()`},
 	"readTypedDocuments":      {"std::fs::read_to_string", `std::fs::read_to_string("planted")`},
 	"removeManagedFile":       {"std::fs::remove_file", `std::fs::remove_file("planted")`},

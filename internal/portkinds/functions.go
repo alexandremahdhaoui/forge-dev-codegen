@@ -131,7 +131,7 @@ func undoValues() []string { return []string{UndoKeep, UndoRestore, UndoImpossib
 
 func runtimeHelpers(language string) []string {
 	if language == Go {
-		return []string{"cron", "documents", "endings", "files", "git", "git_commits", "programs", "reasons"}
+		return []string{"cron", "documents", "endings", "files", "git", "git_commits", "listing", "programs", "reasons"}
 	}
 
 	files, _ := fs.Glob(runtimeFiles, path.Join("runtime", language, "adapter_run_*"))

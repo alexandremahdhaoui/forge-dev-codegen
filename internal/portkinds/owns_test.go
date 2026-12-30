@@ -32,7 +32,7 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 		"uuid::Uuid::new_v4":         {"createUuid"},
 		"uuid::Uuid::now_v7":         {"createUuid", "readClock"},
 		"rand::random":               {"createUuid"},
-		"std::fs::read":              {"readFile", "readFiles"},
+		"std::fs::read":              {"readFile", "readFiles", "readReadableFiles"},
 		"std::fs::rename":            {"writeFile", "writeManagedFile"},
 		"std::fs::remove_file":       {"removeManagedFile", "removeOtherManagedFiles"},
 		"rustix::fs::renameat_with":  {"writeFile", "writeManagedFile"},

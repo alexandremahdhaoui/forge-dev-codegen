@@ -54,6 +54,7 @@ var goTypes = map[string]string{
 	"stringList":     "[]string",
 	"variables":      "[]Variable",
 
+	readableFiles:        "*ReadableFiles",
 	"optionalStringList": "[]string",
 
 	typedDocuments: "[]TypedDocument[" + placeOfTheSchema + "]",
@@ -95,7 +96,7 @@ func (d goData) BuildsCommits() bool {
 
 func (d goData) NamesFiles() bool {
 	return slices.ContainsFunc(d.Kinds, func(k goKind) bool {
-		return k.Answers == goTypes["optionalFiles"] || k.Answers == goTypes[typedDocuments]
+		return slices.Contains([]string{goTypes["optionalFiles"], goTypes[readableFiles], goTypes[typedDocuments]}, k.Answers)
 	})
 }
 

@@ -50,6 +50,7 @@ var rustTypes = map[string]rustType{
 	typedDocuments:   {Spelled: "Vec<TypedDocument<" + placeOfTheSchema + ">>", Declares: "TypedDocument"},
 	"variables":      {Spelled: "Vec<Variable>", Declares: "Variable"},
 
+	readableFiles:        {Spelled: "Option<ReadableFiles>", Declares: "ReadableFiles", Optional: true},
 	"optionalStringList": {Spelled: "Option<Vec<String>>", Optional: true},
 }
 
@@ -98,6 +99,18 @@ pub struct ProgramOutput {
     pub exit_code: i32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+`,
+	"ReadableFiles": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadableFiles {
+    pub files: Vec<NamedFile>,
+    pub unreadable: Vec<UnreadableFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableFile {
+    pub path: String,
+    pub reason: String,
 }
 `,
 	"TypedDocument": `#[derive(Debug, Clone, PartialEq)]
@@ -340,7 +353,7 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 		}
 
 		declared[rustTypes[kind.Answers].Declares] = true
-		if kind.Answers == typedDocuments {
+		if kind.Answers == typedDocuments || kind.Answers == readableFiles {
 			declared[namedFile] = true
 		}
 

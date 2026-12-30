@@ -227,7 +227,8 @@ refuses two ports of one command whose lines start with the same words.
 | Kind | `undo` | What the function does |
 |---|---|---|
 | `readFile` | none | reads one file below a directory |
-| `readFiles` | none | reads every file below a directory with its path and mode |
+| `readFiles` | none | reads every file below a directory with its path and mode, and refuses when one file is not readable |
+| `readReadableFiles` | none | reads the same files, and answers each file and each directory that is not readable in a second list with its path and the reason |
 | `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns structs |
 | `readProgramOutput` | none | starts a program and answers its exit code and both outputs |
 | `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |

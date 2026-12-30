@@ -205,6 +205,7 @@ var factsOfKinds = map[string]factsOfAPort{
 	"readCronTable":           {},
 	"readFile":                {},
 	"readFiles":               {},
+	"readReadableFiles":       {},
 	"readProgramOutput":       unknownPort,
 	"readTypedDocuments":      {},
 	"removeManagedFile":       {needsChanges: true, replaces: true, isRepeatable: true},

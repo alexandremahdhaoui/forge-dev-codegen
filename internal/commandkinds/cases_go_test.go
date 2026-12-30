@@ -82,6 +82,25 @@ func shownFiles(files []runtypes.NamedFile) string {
 }
 `
 
+const readableInGo = listedInGo + `
+func shownReadableFiles(readable *runtypes.ReadableFiles) string {
+	if readable == nil {
+		return "nothing"
+	}
+
+	shown := shownFiles(readable.Files)
+	for _, file := range readable.Unreadable {
+		if shown != "" {
+			shown += "\n"
+		}
+
+		shown += "unreadable " + file.Path + ": " + file.Reason
+	}
+
+	return shown
+}
+`
+
 const builtInGo = `
 func shownCommit(built *runtypes.BuiltCommit) string {
 	shown := built.Commit + "\n"
@@ -252,7 +271,7 @@ func goCases(kind portkinds.Kind) string {
 		out += changedInGo
 	}
 
-	out += map[string]string{"builtCommit": builtInGo, "fetched": fetchedInGo, "optionalFiles": listedInGo, "optionalStringList": namedInGo}[kind.Answers]
+	out += map[string]string{"builtCommit": builtInGo, "fetched": fetchedInGo, "optionalFiles": listedInGo, "optionalReadableFiles": readableInGo, "optionalStringList": namedInGo}[kind.Answers]
 
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
@@ -289,7 +308,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "optionalStringList": "shownNames(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
+			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "optionalReadableFiles": "shownReadableFiles(answer)", "optionalStringList": "shownNames(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":
