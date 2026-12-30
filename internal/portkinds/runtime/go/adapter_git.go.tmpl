@@ -181,9 +181,14 @@ func (g git) commit(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 
+	refusal := fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository))
+	if name == "HEAD" {
+		refusal = fmt.Errorf("the repository %s has no commit yet, create one with git commit", texts.Quoted(g.repository))
+	}
+
 	commit, err := g.text(ctx, "rev-parse", "--verify", "--quiet", name+"^{commit}")
 	if err != nil {
-		return "", whenTheNameIsUnknown(err, fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository)))
+		return "", whenTheNameIsUnknown(err, refusal)
 	}
 
 	return commit, nil

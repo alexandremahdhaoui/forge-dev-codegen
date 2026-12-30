@@ -162,7 +162,11 @@ impl<'a> Git<'a> {
         refuse_an_option(name)?;
         let commit = format!("{name}^{{ "{{commit}}" }}");
         let arguments = ["rev-parse", "--verify", "--quiet", &commit];
-        let refusal = format!("{} names no commit in {}", quoted(name), quoted_path(self.repository));
+        let repository = quoted_path(self.repository);
+        let refusal = match name {
+            "HEAD" => format!("the repository {repository} has no commit yet, create one with git commit"),
+            _ => format!("{} names no commit in {repository}", quoted(name)),
+        };
         self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal))?)
     }
 

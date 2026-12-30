@@ -41,6 +41,15 @@ func gitBuildMerge(ctx context.Context, directory, program string, request runty
 		}
 	}
 
+	shared, err := g.sharedCommits(ctx, ours, theirs)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(shared) == 0 {
+		return nil, errors.New("the two branches have no common history")
+	}
+
 	tree, err := mergedTree(ctx, g, ours, theirs)
 	if err != nil {
 		return nil, err

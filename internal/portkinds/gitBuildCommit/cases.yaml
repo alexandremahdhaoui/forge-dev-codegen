@@ -39,6 +39,19 @@
           prints: " M file\n D removed\n?? script"
         - run: "ls directory/repository/.git | grep index"
           prints: index
+- name: a repository without a commit is refused and the user reads the next step
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+      takes:
+        path: repository
+        parent: HEAD
+        content: the working directory
+        message: one
+        sign: false
+      refuses: the repository SANDBOX/directory/repository has no commit yet, create one with git commit
 - name: the content of an old commit comes back for the named paths
   calls:
     - given: &two
