@@ -10,6 +10,7 @@ fn the_store_and_the_text_of_go_keep_each_bit_of_every_number() {
     let numbers = std::fs::read_to_string(format!("{directory}/numbers_of_go.txt")).unwrap();
     let config = SampleSqliteStoreConfig {
         path: ":memory:".to_string(),
+        create_missing_tables: false,
     };
     let store = SampleSqliteStore::new(config, &Default::default()).unwrap();
     let mut texts = String::new();

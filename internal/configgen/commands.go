@@ -99,7 +99,7 @@ func Closure(keys []Key, wanted []string) []string {
 
 		names = append(names, name)
 		key, _ := find(keys, name)
-		queue = append(queue, key.needs()...)
+		queue = append(queue, key.Needs()...)
 	}
 
 	slices.Sort(names)
@@ -165,7 +165,7 @@ func checkCommandsOf(key Key, b Binary) error {
 		}
 	}
 
-	needed := key.needs()
+	needed := key.Needs()
 
 	if key.General && key.LocatesFile {
 		for _, name := range needed {

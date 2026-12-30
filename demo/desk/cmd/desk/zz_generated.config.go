@@ -56,6 +56,22 @@ func (e configError) Error() string {
 
 func (e configError) Unwrap() error { return e.cause }
 
+var errUnknownDefault = errors.New("the default names a refused value")
+
+type configMistakes struct {
+	found   error
+	unknown map[string]bool
+}
+
+func (m *configMistakes) gather(name string, read func() error) {
+	err := read()
+	m.unknown[name] = err != nil
+
+	if !errors.Is(err, errUnknownDefault) {
+		m.found = errors.Join(m.found, err)
+	}
+}
+
 // DeskAskConfig is the config for the command ask of desk.
 type DeskAskConfig struct {
 	// ConfigFile belongs to other commands, and this command only checks its value.
@@ -113,8 +129,10 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -125,10 +143,15 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -139,26 +162,36 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -169,10 +202,12 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engine
-	{
+	mistakes.gather("engine", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine"]; found {
 			raw, ok = v[len(v)-1], true
@@ -183,19 +218,21 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading engine from %s: the value is empty", placeOf(flags, "engine", "DESK_ENGINE"))
+			return fmt.Errorf("reading engine from %s: the value is empty", placeOf(flags, "engine", "DESK_ENGINE"))
 		}
 		if !ok {
 			raw, ok = file.texts["engine"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving engine: set it with --engine, DESK_ENGINE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving engine: set it with --engine, DESK_ENGINE or the config file: %w", ErrMissingRequired)
 		}
 		c.Engine = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -206,23 +243,29 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading engineDir from %s: the value is empty", placeOf(flags, "engine-dir", "DESK_ENGINE_DIR"))
+			return fmt.Errorf("reading engineDir from %s: the value is empty", placeOf(flags, "engine-dir", "DESK_ENGINE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["engineDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving engineDir: its default needs homeDir, set engineDir with --engine-dir, DESK_ENGINE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving engineDir: its default needs homeDir, set engineDir with --engine-dir, DESK_ENGINE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -233,10 +276,12 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -247,23 +292,29 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -277,12 +328,14 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -367,8 +420,10 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -379,10 +434,15 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -393,26 +453,36 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -423,10 +493,12 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -437,10 +509,12 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -451,10 +525,12 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// other_desk
-	{
+	mistakes.gather("other_desk", func() error {
 		raw, ok := "", false
 		if v, found := flags["other-desk"]; found {
 			raw, ok = v[len(v)-1], true
@@ -471,10 +547,12 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			raw = "other_desk_system"
 		}
 		c.OtherDesk = raw
-	}
+
+		return nil
+	})
 
 	// other_desk_system_desk
-	{
+	mistakes.gather("other_desk_system_desk", func() error {
 		raw, ok := "", false
 		if v, found := flags["other-desk-system-desk"]; found {
 			raw, ok = v[len(v)-1], true
@@ -485,7 +563,7 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading other_desk_system_desk from %s: the value is empty", placeOf(flags, "other-desk-system-desk", "DESK_OTHER_DESK_SYSTEM_DESK"))
+			return fmt.Errorf("reading other_desk_system_desk from %s: the value is empty", placeOf(flags, "other-desk-system-desk", "DESK_OTHER_DESK_SYSTEM_DESK"))
 		}
 		if !ok {
 			raw, ok = file.texts["otherDeskSystemDesk"]
@@ -494,10 +572,12 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			raw = "desk"
 		}
 		c.OtherDeskSystemDesk = raw
-	}
+
+		return nil
+	})
 
 	// other_desk_system_time_limit
-	{
+	mistakes.gather("other_desk_system_time_limit", func() error {
 		raw, ok := "", false
 		if v, found := flags["other-desk-system-time-limit"]; found {
 			raw, ok = v[len(v)-1], true
@@ -515,13 +595,15 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 		}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing other_desk_system_time_limit hidden as duration")
+			return fmt.Errorf("parsing other_desk_system_time_limit hidden as duration")
 		}
 		c.OtherDeskSystemTimeLimit = d
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -532,23 +614,29 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -562,12 +650,14 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -650,8 +740,10 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -662,10 +754,15 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -676,26 +773,36 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// clock
-	{
+	mistakes.gather("clock", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock"]; found {
 			raw, ok = v[len(v)-1], true
@@ -712,10 +819,12 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			raw = "clock_system"
 		}
 		c.Clock = raw
-	}
+
+		return nil
+	})
 
 	// clock_fixed_time
-	{
+	mistakes.gather("clock_fixed_time", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock-fixed-time"]; found {
 			raw, ok = v[len(v)-1], true
@@ -732,10 +841,12 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			raw = "2026-01-02T03:04:05Z"
 		}
 		c.ClockFixedTime = raw
-	}
+
+		return nil
+	})
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -746,7 +857,7 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
+			return fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
 		}
 		if !ok {
 			raw, ok = file.texts["editorProgram"]
@@ -755,10 +866,12 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			raw = "cat"
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -769,10 +882,12 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -783,23 +898,29 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
+			return fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["noteDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -810,23 +931,29 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -840,12 +967,14 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -929,8 +1058,10 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -941,10 +1072,15 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -955,26 +1091,36 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// clock
-	{
+	mistakes.gather("clock", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock"]; found {
 			raw, ok = v[len(v)-1], true
@@ -991,10 +1137,12 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			raw = "clock_system"
 		}
 		c.Clock = raw
-	}
+
+		return nil
+	})
 
 	// clock_fixed_time
-	{
+	mistakes.gather("clock_fixed_time", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock-fixed-time"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1011,10 +1159,12 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			raw = "2026-01-02T03:04:05Z"
 		}
 		c.ClockFixedTime = raw
-	}
+
+		return nil
+	})
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1025,7 +1175,7 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
+			return fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
 		}
 		if !ok {
 			raw, ok = file.texts["editorProgram"]
@@ -1034,10 +1184,12 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			raw = "cat"
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1048,10 +1200,12 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1062,23 +1216,29 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
+			return fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["noteDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1089,23 +1249,29 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1119,12 +1285,14 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -1229,8 +1397,10 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1241,10 +1411,15 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1255,26 +1430,36 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// clock
-	{
+	mistakes.gather("clock", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1291,10 +1476,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw = "clock_system"
 		}
 		c.Clock = raw
-	}
+
+		return nil
+	})
 
 	// clock_fixed_time
-	{
+	mistakes.gather("clock_fixed_time", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock-fixed-time"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1311,10 +1498,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw = "2026-01-02T03:04:05Z"
 		}
 		c.ClockFixedTime = raw
-	}
+
+		return nil
+	})
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1325,7 +1514,7 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
+			return fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
 		}
 		if !ok {
 			raw, ok = file.texts["editorProgram"]
@@ -1334,10 +1523,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw = "cat"
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1348,10 +1539,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// importance
-	{
+	mistakes.gather("importance", func() error {
 		raw, ok := "", false
 		if v, found := flags["importance"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1369,21 +1562,23 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 		}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing importance hidden as int")
+			return fmt.Errorf("parsing importance hidden as int")
 		}
 		c.Importance = n
-	}
+
+		return nil
+	})
 
 	// labels
-	{
+	mistakes.gather("labels", func() error {
 		entries, ok, err := readEntries("labels", "labels", "DESK_LABELS", flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 		if ok {
 			c.Labels, err = parseMap("labels", entries)
 			if err != nil {
-				return c, fmt.Errorf("reading labels from %s: %w", placeOf(flags, "labels", "DESK_LABELS"), err)
+				return fmt.Errorf("reading labels from %s: %w", placeOf(flags, "labels", "DESK_LABELS"), err)
 			}
 		}
 		if !ok {
@@ -1392,10 +1587,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 		if !ok {
 			c.Labels = map[string]string{}
 		}
-	}
+
+		return nil
+	})
 
 	// mood
-	{
+	mistakes.gather("mood", func() error {
 		raw, ok := "", false
 		if v, found := flags["mood"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1413,13 +1610,15 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 		}
 		choice, err := parseChoice("mood", raw, "calm", "very-loud")
 		if err != nil {
-			return c, fmt.Errorf("reading mood from %s: %w", placeOf(flags, "mood", "DESK_MOOD"), err)
+			return fmt.Errorf("reading mood from %s: %w", placeOf(flags, "mood", "DESK_MOOD"), err)
 		}
 		c.Mood = choice
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1430,23 +1629,29 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
+			return fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["noteDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// pin
-	{
+	mistakes.gather("pin", func() error {
 		raw, ok := "", false
 		if v, found := flags["pin"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1460,19 +1665,21 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw, ok = file.texts["pin"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
 		}
 		if raw == "" {
-			return c, fmt.Errorf("resolving pin: the secret is empty")
+			return fmt.Errorf("resolving pin: the secret is empty")
 		}
 		if raw != "" && utf8.RuneCountInString(raw) < 8 {
-			return c, fmt.Errorf("resolving pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
+			return fmt.Errorf("resolving pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
 		}
 		c.Pin = raw
-	}
+
+		return nil
+	})
 
 	// remindAfter
-	{
+	mistakes.gather("remindAfter", func() error {
 		raw, ok := "", false
 		if v, found := flags["remind-after"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1490,13 +1697,15 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 		}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing remindAfter hidden as duration")
+			return fmt.Errorf("parsing remindAfter hidden as duration")
 		}
 		c.RemindAfter = d
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1507,26 +1716,32 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// tags
-	{
+	mistakes.gather("tags", func() error {
 		entries, ok, err := readEntries("tags", "tags", "DESK_TAGS", flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 		c.Tags = entries
 		if !ok {
@@ -1535,10 +1750,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 		if !ok {
 			c.Tags = []string{}
 		}
-	}
+
+		return nil
+	})
 
 	// text
-	{
+	mistakes.gather("text", func() error {
 		raw, ok := "", false
 		if v, found := flags["text"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1555,10 +1772,12 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw = ""
 		}
 		c.Text = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1572,12 +1791,14 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -1668,8 +1889,10 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1680,10 +1903,15 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1694,26 +1922,36 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// clock
-	{
+	mistakes.gather("clock", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1730,10 +1968,12 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			raw = "clock_system"
 		}
 		c.Clock = raw
-	}
+
+		return nil
+	})
 
 	// clock_fixed_time
-	{
+	mistakes.gather("clock_fixed_time", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock-fixed-time"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1750,10 +1990,12 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			raw = "2026-01-02T03:04:05Z"
 		}
 		c.ClockFixedTime = raw
-	}
+
+		return nil
+	})
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1764,7 +2006,7 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
+			return fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
 		}
 		if !ok {
 			raw, ok = file.texts["editorProgram"]
@@ -1773,10 +2015,12 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			raw = "cat"
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1787,10 +2031,12 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1801,23 +2047,29 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
+			return fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["noteDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1828,23 +2080,29 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1858,12 +2116,14 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.
@@ -1968,8 +2228,10 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	mistakes := configMistakes{unknown: map[string]bool{}}
+
 	// homeDir
-	{
+	mistakes.gather("homeDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["home-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1980,10 +2242,15 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 		}
 		c.HomeDir = raw
-	}
+
+		return nil
+	})
+
+	named := false
+	place := "{homeDir}/.config/desk/config.yaml"
 
 	// configFile
-	{
+	mistakes.gather("configFile", func() error {
 		raw, ok := "", false
 		if v, found := flags["config-file"]; found {
 			raw, ok = v[len(v)-1], true
@@ -1994,26 +2261,36 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+			return fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
 		}
-		named := ok
-		place := "{homeDir}/.config/desk/config.yaml"
+		named = ok
 		if named {
 			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 		}
 		if !ok && c.HomeDir != "" {
 			raw = c.HomeDir + "/.config/desk/config.yaml"
 		}
 		c.ConfigFile = raw
 
-		file, err = readDeskFile(raw, named, place)
-		if err != nil {
-			return c, err
-		}
+		return nil
+	})
+	if mistakes.unknown["configFile"] {
+		return c, mistakes.found
+	}
+
+	file, err = readDeskFile(c.ConfigFile, named, place)
+	if err != nil {
+		return c, errors.Join(mistakes.found, err)
 	}
 
 	// clock
-	{
+	mistakes.gather("clock", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2030,10 +2307,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw = "clock_system"
 		}
 		c.Clock = raw
-	}
+
+		return nil
+	})
 
 	// clock_fixed_time
-	{
+	mistakes.gather("clock_fixed_time", func() error {
 		raw, ok := "", false
 		if v, found := flags["clock-fixed-time"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2050,10 +2329,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw = "2026-01-02T03:04:05Z"
 		}
 		c.ClockFixedTime = raw
-	}
+
+		return nil
+	})
 
 	// editorProgram
-	{
+	mistakes.gather("editorProgram", func() error {
 		raw, ok := "", false
 		if v, found := flags["editor-program"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2064,7 +2345,7 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
+			return fmt.Errorf("reading editorProgram from %s: the value is empty", placeOf(flags, "editor-program", "DESK_EDITOR_PROGRAM"))
 		}
 		if !ok {
 			raw, ok = file.texts["editorProgram"]
@@ -2073,10 +2354,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw = "cat"
 		}
 		c.EditorProgram = raw
-	}
+
+		return nil
+	})
 
 	// engineDir
-	{
+	mistakes.gather("engineDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["engine-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2087,10 +2370,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 		}
 		c.EngineDir = raw
-	}
+
+		return nil
+	})
 
 	// importance
-	{
+	mistakes.gather("importance", func() error {
 		raw, ok := "", false
 		if v, found := flags["importance"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2108,21 +2393,23 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 		}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing importance hidden as int")
+			return fmt.Errorf("parsing importance hidden as int")
 		}
 		c.Importance = n
-	}
+
+		return nil
+	})
 
 	// labels
-	{
+	mistakes.gather("labels", func() error {
 		entries, ok, err := readEntries("labels", "labels", "DESK_LABELS", flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 		if ok {
 			c.Labels, err = parseMap("labels", entries)
 			if err != nil {
-				return c, fmt.Errorf("reading labels from %s: %w", placeOf(flags, "labels", "DESK_LABELS"), err)
+				return fmt.Errorf("reading labels from %s: %w", placeOf(flags, "labels", "DESK_LABELS"), err)
 			}
 		}
 		if !ok {
@@ -2131,10 +2418,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 		if !ok {
 			c.Labels = map[string]string{}
 		}
-	}
+
+		return nil
+	})
 
 	// mood
-	{
+	mistakes.gather("mood", func() error {
 		raw, ok := "", false
 		if v, found := flags["mood"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2152,13 +2441,15 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 		}
 		choice, err := parseChoice("mood", raw, "calm", "very-loud")
 		if err != nil {
-			return c, fmt.Errorf("reading mood from %s: %w", placeOf(flags, "mood", "DESK_MOOD"), err)
+			return fmt.Errorf("reading mood from %s: %w", placeOf(flags, "mood", "DESK_MOOD"), err)
 		}
 		c.Mood = choice
-	}
+
+		return nil
+	})
 
 	// noteDir
-	{
+	mistakes.gather("noteDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["note-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2169,23 +2460,29 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
+			return fmt.Errorf("reading noteDir from %s: the value is empty", placeOf(flags, "note-dir", "DESK_NOTE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["noteDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
 		}
 		c.NoteDir = raw
-	}
+
+		return nil
+	})
 
 	// pin
-	{
+	mistakes.gather("pin", func() error {
 		raw, ok := "", false
 		if v, found := flags["pin"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2199,19 +2496,21 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw, ok = file.texts["pin"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
 		}
 		if raw == "" {
-			return c, fmt.Errorf("resolving pin: the secret is empty")
+			return fmt.Errorf("resolving pin: the secret is empty")
 		}
 		if raw != "" && utf8.RuneCountInString(raw) < 8 {
-			return c, fmt.Errorf("resolving pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
+			return fmt.Errorf("resolving pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
 		}
 		c.Pin = raw
-	}
+
+		return nil
+	})
 
 	// remindAfter
-	{
+	mistakes.gather("remindAfter", func() error {
 		raw, ok := "", false
 		if v, found := flags["remind-after"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2229,13 +2528,15 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 		}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing remindAfter hidden as duration")
+			return fmt.Errorf("parsing remindAfter hidden as duration")
 		}
 		c.RemindAfter = d
-	}
+
+		return nil
+	})
 
 	// stateDir
-	{
+	mistakes.gather("stateDir", func() error {
 		raw, ok := "", false
 		if v, found := flags["state-dir"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2246,26 +2547,32 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 		}
 		if ok && raw == "" {
-			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+			return fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
 		}
 		if !ok {
 			raw, ok = file.texts["stateDir"]
 		}
 		if !ok {
+			if mistakes.unknown["homeDir"] {
+				return errUnknownDefault
+			}
+
 			if c.HomeDir == "" {
-				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
 		}
 		c.StateDir = raw
-	}
+
+		return nil
+	})
 
 	// tags
-	{
+	mistakes.gather("tags", func() error {
 		entries, ok, err := readEntries("tags", "tags", "DESK_TAGS", flags)
 		if err != nil {
-			return c, err
+			return err
 		}
 		c.Tags = entries
 		if !ok {
@@ -2274,10 +2581,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 		if !ok {
 			c.Tags = []string{}
 		}
-	}
+
+		return nil
+	})
 
 	// text
-	{
+	mistakes.gather("text", func() error {
 		raw, ok := "", false
 		if v, found := flags["text"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2294,10 +2603,12 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw = ""
 		}
 		c.Text = raw
-	}
+
+		return nil
+	})
 
 	// title
-	{
+	mistakes.gather("title", func() error {
 		raw, ok := "", false
 		if v, found := flags["title"]; found {
 			raw, ok = v[len(v)-1], true
@@ -2311,12 +2622,14 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
-	}
 
-	return c, nil
+		return nil
+	})
+
+	return c, mistakes.found
 }
 
 // JSON renders the resolved config in the canonical cross language form.

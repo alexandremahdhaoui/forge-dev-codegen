@@ -16,6 +16,7 @@ package configgen_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,10 +48,8 @@ func main() {
 	config, err := LoadDemoConfig(os.Args[1:])
 	if err != nil {
 		text := err.Error()
-		for _, named := range []error{ErrMissingRequired, ErrUnknownFlag} {
-			if errors.Is(err, named) {
-				text = strings.TrimSuffix(text, ": "+named.Error())
-			}
+		if errors.Is(err, ErrMissingRequired) {
+			text = strings.ReplaceAll(text, ": "+ErrMissingRequired.Error(), "")
 		}
 
 		fmt.Fprintln(os.Stderr, text)
@@ -222,15 +221,207 @@ func (r demoRun) checkAgainst(t *testing.T, rust answer, other answer) {
 func (r demoRun) sharedPartOf(t *testing.T, refusal string) string {
 	t.Helper()
 
-	line, _, _ := strings.Cut(refusal, "\n")
 	if r.library == "" {
-		return line
+		return refusal
 	}
 
-	shared, _, found := strings.Cut(line, r.library)
+	shared, _, found := strings.Cut(refusal, r.library)
 	if !found {
-		t.Errorf("the refusal misses %q\n%s", r.library, line)
+		t.Errorf("the refusal misses %q\n%s", r.library, refusal)
 	}
 
 	return shared
+}
+
+func TestEveryLoaderNamesEveryMistakeOfTheSettingsInOneMessage(t *testing.T) {
+	t.Parallel()
+
+	const (
+		apiKey  = "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"
+		names   = "resolving names: set it with --names, DEMO_NAMES or the config file"
+		path    = "resolving path when store is disk: set it with --path, DEMO_PATH or the config file"
+		places  = "resolving places when store is disk: set it with --places, DEMO_PLACES or the config file"
+		homeDir = "resolving homeDir: set it with --home-dir or DEMO_HOME"
+		output  = "reading output from --output: parsing output hidden: the values are yaml, json"
+		withKey = "--api-key=12345678"
+	)
+
+	spec := specOf(`
+apiKey:
+  type: string
+  x-secret: true
+configDir:
+  type: string
+  default: "{homeDir}"
+configFile:
+  type: string
+  format: config-file
+  default: "{configDir}/config.yaml"
+count:
+  type: integer
+  default: 1
+homeDir:
+  type: string
+  x-env: DEMO_HOME
+names:`+listOfTexts+`
+output:
+  type: string
+  enum:
+    - yaml
+    - json
+  default: yaml
+path:
+  type: string
+  default: "{homeDir}/x"
+  x-required-when:
+    key: store
+    equals: disk
+places:`+mapOfTexts+`
+  default: {}
+  x-required-when:
+    key: store
+    equals: disk
+store:
+  type: string
+  default: memory
+url:
+  type: string
+  default: "{apiKey}x"
+  x-secret: true
+`) + "      required:\n        - apiKey\n        - homeDir\n        - names\n"
+
+	commands := otherLoaders(t, spec, plainMains)
+	commands[configgen.LangRust] = []string{buildCrate(t, demoManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
+
+	for _, test := range []mistakesRun{
+		{name: "one missing value", args: []string{"--names=a"}, lines: []string{apiKey}},
+		{name: "two missing values", lines: []string{apiKey, names}},
+		{name: "a missing value that a choice needs stands last", args: []string{"--store=disk"}, lines: []string{apiKey, names, path, places}},
+		{
+			name:     "a value that a choice needs has a line although its default names a missing value",
+			homeless: true,
+			args:     []string{withKey, "--config-dir=@home", "--names=a", "--places=a=b", "--store=disk"},
+			lines:    []string{homeDir, path},
+		},
+		{name: "a wrong choice beside missing values", args: []string{withKey, "--output=xml", "--store=disk"}, lines: []string{names, output, path, places}},
+		{name: "the file holds one of two missing values", file: "names:\n  - a\n", lines: []string{apiKey}},
+		{name: "a missing path of the file stands alone", homeless: true, lines: []string{homeDir}},
+		{name: "a mistake in the file stands alone", file: "nope: a\n", lines: []string{"unknown entry"}, ownWords: true},
+		{name: "an unknown flag stands alone", args: []string{"--nope=1"}, lines: []string{"unknown flag"}, ownWords: true},
+		{
+			name:     "a short secret and a wrong number stay hidden",
+			args:     []string{"--api-key=1234567", "--count=many"},
+			lines:    []string{"the secret is shorter than 8 characters", "parsing count hidden as int", names},
+			ownWords: true,
+		},
+		{name: "the file is read when only its default path is missing", homeless: true, file: "names:\n  - a\n", args: []string{"--config-file=@home/config.yaml"}, lines: []string{homeDir, apiKey}},
+		{name: "the file is read when a value between it and the missing one is given", homeless: true, file: "names:\n  - a\n", args: []string{"--config-dir=@home"}, lines: []string{homeDir, apiKey}},
+		{name: "a mistake in the file stands beside the mistakes of its path", homeless: true, file: "nope: a\n", args: []string{"--config-dir=@home"}, lines: []string{homeDir, "unknown entry"}, ownWords: true},
+	} {
+		t.Run(test.name, func(t *testing.T) { test.check(t, commands) })
+	}
+}
+
+func TestEveryLoaderNamesTheKeyOfEveryWrongValue(t *testing.T) {
+	t.Parallel()
+
+	spec := specOf(`
+closeTime:
+  type: string
+  format: duration
+  default: 1s
+count:
+  type: integer
+  default: 1
+isLoud:
+  type: boolean
+  default: false
+openTime:
+  type: string
+  format: duration
+  default: 1s
+`)
+
+	commands := otherLoaders(t, spec, plainMains)
+	golang := map[string][]string{configgen.LangGo: commands[configgen.LangGo]}
+
+	delete(commands, configgen.LangGo)
+	commands[configgen.LangRust] = []string{buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
+
+	args := []string{"--close-time=5", "--open-time=5", "--is-loud=maybe", "--count=many"}
+
+	mistakesRun{args: args, ownWords: true, lines: []string{
+		`parsing closeTime "5" as duration`, `parsing count "many" as int`, `parsing isLoud "maybe" as bool`, `parsing openTime "5" as duration`,
+	}}.check(t, golang)
+
+	mistakesRun{args: args, lines: []string{
+		`reading closeTime from --close-time: parsing duration "5"`,
+		`reading count from --count: parsing count "many" as int`,
+		`reading isLoud from --is-loud: parsing bool "maybe"`,
+		`reading openTime from --open-time: parsing duration "5"`,
+	}}.check(t, commands)
+}
+
+func TestEveryLoaderNamesAShortSecretFromADefaultBesideEveryOtherMistake(t *testing.T) {
+	t.Parallel()
+
+	const (
+		short   = "the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word"
+		missing = "resolving other: set it with --other or DEMO_OTHER"
+	)
+
+	spec := specOf(`
+other:
+  type: integer
+token:
+  type: string
+  default: "{user}x"
+  x-secret: true
+user:
+  type: string
+  default: a
+`) + "      required:\n        - other\n"
+
+	commands := otherLoaders(t, spec, plainMains)
+	commands[configgen.LangRust] = []string{buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
+
+	mistakesRun{lines: []string{missing, "resolving token: " + short}}.check(t, commands)
+	mistakesRun{args: []string{"--other=1"}, lines: []string{"resolving token: " + short}}.check(t, commands)
+	mistakesRun{args: []string{"--user=1234567"}, lines: []string{missing}}.check(t, commands)
+}
+
+type mistakesRun struct {
+	name     string
+	file     string
+	homeless bool
+	args     []string
+	lines    []string
+	ownWords bool
+}
+
+func (r mistakesRun) check(t *testing.T, commands map[string][]string) {
+	t.Helper()
+
+	directory := t.TempDir()
+	home := "DEMO_HOME=" + directory
+
+	if r.homeless {
+		home = "NO_HOME="
+	}
+
+	if r.file != "" {
+		writeFiles(t, directory, map[string]string{"config.yaml": r.file})
+	}
+
+	for language, command := range commands {
+		answer := demoRun{args: r.args}.answerOf(t, strings.NewReplacer("@home", directory), home, command...)
+		lines := strings.Split(strings.TrimSuffix(answer.stderr, "\n"), "\n")
+
+		same := slices.EqualFunc(lines, r.lines, func(line, want string) bool {
+			return line == want || r.ownWords && strings.Contains(line, want)
+		})
+		if !answer.failed || !same {
+			t.Errorf("%s prints\n%s\nthe lines are\n%s", language, answer.stderr, strings.Join(r.lines, "\n"))
+		}
+	}
 }

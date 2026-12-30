@@ -767,8 +767,8 @@ zones:`+mapOfTexts+`
 	others := otherLoaders(t, spec, plainMains)
 
 	for _, run := range []demoRun{
-		{name: "a missing required list", args: []string{"--sizes=a=b"}, stderr: "resolving names: set it with --names or DEMO_NAMES", library: "names"},
-		{name: "a missing required map", args: []string{"--names=a"}, stderr: "resolving sizes: set it with --sizes or DEMO_SIZES", library: "sizes"},
+		{name: "a missing required list", args: []string{"--sizes=a=b"}, stderr: "resolving names: set it with --names or DEMO_NAMES"},
+		{name: "a missing required map", args: []string{"--names=a"}, stderr: "resolving sizes: set it with --sizes or DEMO_SIZES"},
 		{
 			name:   "waiting keys that nobody needs",
 			args:   []string{"--names=a", "--sizes=a=b"},
@@ -828,7 +828,7 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 		},
 		{name: "an unquoted number", file: "repositories:\n  - namespace: 5\n    address: b\n", stderr: inFile + `line 2 column 16: expected a string but found 5, add quotes: "5"`},
 		{name: "an empty list", file: "repositories: []\n", stdout: []string{`"repositories":[]`}},
-		{name: "a file without the required list", file: "# empty\n", stderr: "resolving repositories: set it with the config file", library: "repositories"},
+		{name: "a file without the required list", file: "# empty\n", stderr: "resolving repositories: set it with the config file"},
 		{name: "an unknown key", file: "repositories:\n" + complete + "    adress: c\n", stderr: inFile + "line 4 column 5: unknown field `adress`", library: "column 5: "},
 		{
 			name:   "an optional key in one of two entries",
@@ -917,7 +917,7 @@ waiting:
 	others := otherLoaders(t, specOf(spec)+required, plainMains)
 
 	for _, run := range []demoRun{
-		{name: "a missing secret", stderr: "resolving always", library: "always"},
+		{name: "a missing secret", stderr: "resolving always: set it with --always or DEMO_ALWAYS"},
 		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "reading always from DEMO_ALWAYS: the value is empty", ownWords: true},
 		{name: "an empty flag", args: []string{"--always="}, stderr: "reading always from --always: the value is empty", ownWords: true},
 		{name: "an empty text that is no secret", args: []string{"--always=12345678", "--note="}, stdout: []string{`"note":""`}},

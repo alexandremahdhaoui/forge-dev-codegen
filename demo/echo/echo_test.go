@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const (
@@ -100,17 +102,10 @@ func containerOf(t *testing.T, deployment string) container {
 	return object.Spec.Template.Spec.Containers[0]
 }
 
-func freePort(t *testing.T) int {
+func freeAddressOfEveryNetwork(t *testing.T) string {
 	t.Helper()
 
-	socket, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = socket.Close() }()
-
-	return socket.LocalAddr().(*net.UDPAddr).Port
+	return strings.Replace(programtest.FreeAddress(t), "127.0.0.1", "0.0.0.0", 1)
 }
 
 func answerOf(t *testing.T, port int, datagrams ...string) string {
@@ -147,7 +142,7 @@ func answerOf(t *testing.T, port int, datagrams ...string) string {
 func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t *testing.T) {
 	values := []string{
 		"chart", "--set", "greeting=good $evening", "--set", "secret_name=echo-room",
-		"--set", fmt.Sprintf("gameAddr=0.0.0.0:%d", freePort(t)), "--set", fmt.Sprintf("healthAddr=0.0.0.0:%d", freePort(t)),
+		"--set", "gameAddr=" + freeAddressOfEveryNetwork(t), "--set", "healthAddr=" + freeAddressOfEveryNetwork(t),
 		"--set", "blocked={Bob,Eve}", "--set", "titles.Ada=Lady", "--set", "voice=LOUD",
 	}
 	helm(t, append([]string{"lint", "--strict"}, values...)...)

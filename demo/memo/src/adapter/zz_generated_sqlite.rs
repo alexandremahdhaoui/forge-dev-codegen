@@ -15,17 +15,33 @@
 // limitations under the License.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+use rusqlite::{Connection, OpenFlags};
 
 use crate::port::transaction::{locked, Busy, Cause, Held, Lock, Part, Transaction, TransactionError};
 
 const IN_MEMORY: &str = ":memory:";
+const START_OF_A_DATABASE: &[u8] = b"SQLite format 3\0";
 const START_READING: &str = "BEGIN; SELECT 1 FROM sqlite_schema;";
 const START_WRITING: &str = "BEGIN IMMEDIATE";
+const KIND_OF_A_NAME: &str =
+    "SELECT coalesce((SELECT type FROM sqlite_schema WHERE type IN ('table', 'view') AND name = ?1 COLLATE NOCASE), '')";
 
-pub const SCHEMA_OF_MEMOS: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#;
+pub struct Domain {
+    tables: &'static [&'static str],
+    schema: &'static str,
+    flag_that_creates_the_tables: &'static str,
+}
+
+pub const DOMAIN_MEMOS: Domain = Domain {
+    tables: &["memo", "audit", ],
+    schema: r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#,
+    flag_that_creates_the_tables: "--memos-storage-sqlite-create-missing-tables",
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SqliteDatabaseError {
@@ -41,6 +57,21 @@ pub enum SqliteDatabaseError {
         #[source]
         source: std::io::Error,
     },
+    #[error(
+        "the sqlite file {path:?} is not empty and lacks these tables of the program: {tables}. \
+         Check the path of the file. If the file is the right one, \
+         start the program once with {flag}, and the program creates the tables without rows"
+    )]
+    MissingTables {
+        path: String,
+        tables: String,
+        flag: &'static str,
+    },
+    #[error(
+        "the sqlite file {path:?} holds a view in place of these tables of the program: {tables}. \
+         Check the path of the file, or remove the view"
+    )]
+    Views { path: String, tables: String },
 }
 
 #[derive(Default)]
@@ -51,9 +82,14 @@ pub struct SqliteDatabase(Arc<Shared>);
 
 struct Shared {
     lock: Arc<Lock>,
-    connection: Mutex<rusqlite::Connection>,
-    path: String,
+    connection: Mutex<Connection>,
     is_new: bool,
+}
+
+struct Contents {
+    is_new: bool,
+    missing_tables: Vec<&'static str>,
+    views: Vec<&'static str>,
 }
 
 struct Begun {
@@ -62,46 +98,130 @@ struct Begun {
 }
 
 impl SqliteDatabases {
-    pub fn open(&self, path: &str, schema: &str) -> Result<SqliteDatabase, SqliteDatabaseError> {
-        let file = private_file(path).map_err(|source| SqliteDatabaseError::Mode {
-            path: path.to_string(),
-            source,
-        })?;
-        let mut databases = locked(&self.0);
-
-        if let Some(database) = databases.get(&file) {
-            return Ok(database.clone());
-        }
-
+    pub fn open(
+        &self,
+        path: &str,
+        domain: &Domain,
+        creates_missing_tables: bool,
+    ) -> Result<SqliteDatabase, SqliteDatabaseError> {
         let opening = |source| SqliteDatabaseError::Open {
             path: path.to_string(),
             source,
         };
-        let connection = overwriting_connection(path).map_err(opening)?;
-        let is_new: bool = connection
-            .query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))
-            .map_err(opening)?;
+        let mut databases = locked(&self.0);
+        let known = place_of(path).ok().and_then(|file| databases.get(&file).cloned());
 
-        if is_new {
-            connection
-                .execute_batch(&format!("{START_WRITING};\n{schema}\nCOMMIT;"))
+        let contents = match &known {
+            Some(database) => database.contents(domain),
+            None => contents_before_the_start(path, domain),
+        }
+        .map_err(opening)?;
+
+        if !contents.views.is_empty() {
+            return Err(SqliteDatabaseError::Views {
+                path: path.to_string(),
+                tables: quoted(&contents.views),
+            });
+        }
+
+        if !contents.is_new && !contents.missing_tables.is_empty() && !creates_missing_tables {
+            return Err(SqliteDatabaseError::MissingTables {
+                path: path.to_string(),
+                tables: quoted(&contents.missing_tables),
+                flag: domain.flag_that_creates_the_tables,
+            });
+        }
+
+        let database = match known {
+            Some(database) => database,
+            None => {
+                let file = private_file(path).map_err(|source| SqliteDatabaseError::Mode {
+                    path: path.to_string(),
+                    source,
+                })?;
+                let database = SqliteDatabase(Arc::new(Shared {
+                    lock: Arc::default(),
+                    connection: Mutex::new(overwriting_connection(path).map_err(opening)?),
+                    is_new: contents.is_new,
+                }));
+                databases.insert(file, database.clone());
+
+                database
+            }
+        };
+
+        if !contents.missing_tables.is_empty() {
+            locked(&database.0.connection)
+                .execute_batch(&format!("{START_WRITING};\n{}\nCOMMIT;", domain.schema))
                 .map_err(opening)?;
         }
 
-        let database = SqliteDatabase(Arc::new(Shared {
-            lock: Arc::default(),
-            connection: Mutex::new(connection),
-            path: path.to_string(),
-            is_new,
-        }));
-        databases.insert(file, database.clone());
+        if !contents.is_new {
+            for table in contents.missing_tables {
+                eprintln!("created the table {table:?} in the sqlite file {path:?}, because the file existed without this table");
+            }
+        }
 
         Ok(database)
     }
 }
 
-fn overwriting_connection(path: &str) -> rusqlite::Result<rusqlite::Connection> {
-    let connection = rusqlite::Connection::open(path)?;
+fn quoted(tables: &[&str]) -> String {
+    tables
+        .iter()
+        .map(|table| format!("{table:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn contents_before_the_start(path: &str, domain: &Domain) -> rusqlite::Result<Contents> {
+    let is_a_file = path != IN_MEMORY && std::fs::metadata(path).is_ok_and(|held| held.is_file());
+
+    if !is_a_file || !holds_a_database(path).unwrap_or(false) {
+        return Ok(Contents {
+            is_new: true,
+            missing_tables: domain.tables.to_vec(),
+            views: Vec::new(),
+        });
+    }
+
+    let look = |flags| contents_of(&Connection::open_with_flags(path, flags)?, domain);
+
+    look(OpenFlags::SQLITE_OPEN_READ_ONLY).or_else(|_| look(OpenFlags::SQLITE_OPEN_READ_WRITE))
+}
+
+fn contents_of(connection: &Connection, domain: &Domain) -> rusqlite::Result<Contents> {
+    let is_new = connection.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))?;
+    let mut statement = connection.prepare(KIND_OF_A_NAME)?;
+    let mut missing_tables = Vec::new();
+    let mut views = Vec::new();
+
+    for table in domain.tables {
+        match statement.query_row([table], |row| row.get::<_, String>(0))?.as_str() {
+            "table" => {}
+            "view" => views.push(*table),
+            _ => missing_tables.push(*table),
+        }
+    }
+
+    Ok(Contents {
+        is_new,
+        missing_tables,
+        views,
+    })
+}
+
+fn holds_a_database(path: &str) -> std::io::Result<bool> {
+    let mut start = Vec::new();
+    std::fs::File::open(path)?
+        .take(START_OF_A_DATABASE.len() as u64)
+        .read_to_end(&mut start)?;
+
+    Ok(start == START_OF_A_DATABASE)
+}
+
+fn overwriting_connection(path: &str) -> rusqlite::Result<Connection> {
+    let connection = Connection::open(path)?;
     connection.execute_batch("PRAGMA secure_delete = ON")?;
 
     let journal_mode = |statement| connection.query_row(statement, [], |row| row.get::<_, String>(0));
@@ -118,31 +238,25 @@ fn overwriting_connection(path: &str) -> rusqlite::Result<rusqlite::Connection> 
 }
 
 impl SqliteDatabase {
-    pub fn create(&self, table: &str, schema: &str) -> Result<(), Cause> {
+    fn contents(&self, domain: &Domain) -> rusqlite::Result<Contents> {
+        let contents = contents_of(&locked(&self.0.connection), domain)?;
+
+        Ok(Contents {
+            is_new: self.0.is_new,
+            ..contents
+        })
+    }
+
+    pub fn create(&self, schema: &str) -> Result<(), Cause> {
         let _held = self.0.lock.hold()?;
-        let connection = locked(&self.0.connection);
-        let exists: bool = connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE)",
-            [table],
-            |row| row.get(0),
-        )?;
 
-        connection.execute_batch(schema)?;
-
-        if !exists && !self.0.is_new {
-            eprintln!(
-                "created the table {table:?} in the sqlite file {:?}, because the file existed without this table",
-                self.0.path
-            );
-        }
-
-        Ok(())
+        Ok(locked(&self.0.connection).execute_batch(schema)?)
     }
 
     pub fn run<T, E: From<TransactionError>>(
         &self,
         open: Option<&Transaction>,
-        work: impl FnOnce(&Transaction, &mut rusqlite::Connection) -> Result<T, E>,
+        work: impl FnOnce(&Transaction, &mut Connection) -> Result<T, E>,
     ) -> Result<T, E> {
         Transaction::run(open, |transaction| {
             let begin = || {
@@ -192,9 +306,16 @@ impl Drop for Begun {
     }
 }
 
+fn place_of(path: &str) -> std::io::Result<PathBuf> {
+    match path {
+        IN_MEMORY => Ok(PathBuf::from(path)),
+        _ => std::fs::canonicalize(path),
+    }
+}
+
 fn private_file(path: &str) -> std::io::Result<PathBuf> {
     if path == IN_MEMORY {
-        return Ok(PathBuf::from(path));
+        return place_of(path);
     }
 
     if path.starts_with("file:") {
@@ -220,10 +341,8 @@ fn private_file(path: &str) -> std::io::Result<PathBuf> {
 
     #[cfg(unix)]
     {
-        use std::io::Read;
         use std::os::unix::fs::PermissionsExt;
 
-        const DATABASE: &[u8] = b"SQLite format 3\0";
         const PRIVATE: u32 = 0o600;
 
         for suffix in ["", "-journal", "-wal", "-shm"] {
@@ -243,15 +362,8 @@ fn private_file(path: &str) -> std::io::Result<PathBuf> {
                     return Ok(());
                 }
 
-                if suffix.is_empty() && held.len() > 0 {
-                    let mut start = Vec::new();
-                    std::fs::File::open(&place)?
-                        .take(DATABASE.len() as u64)
-                        .read_to_end(&mut start)?;
-
-                    if start != DATABASE {
-                        return refusal("it is no SQLite database");
-                    }
+                if suffix.is_empty() && held.len() > 0 && !holds_a_database(&place)? {
+                    return refusal("it is no SQLite database");
                 }
 
                 std::fs::set_permissions(&place, std::fs::Permissions::from_mode(PRIVATE))
@@ -264,5 +376,5 @@ fn private_file(path: &str) -> std::io::Result<PathBuf> {
         }
     }
 
-    std::fs::canonicalize(path)
+    place_of(path)
 }
