@@ -331,11 +331,14 @@ fn build_{{ .Snake }}(arguments: &[String], is_for_an_agent: bool{{ template "se
 {{- end }}
 {{- if and .IsServe $plan.Traces }}
     {{ $plan.Crate }}::types::logs::write_as(json_line);
-    std::panic::set_hook(Box::new(log_a_panic));
+    log_panics({{ if $plan.HidesSecrets }}{{ $plan.Crate }}::controller::HiddenSecrets::default(){{ end }});
 {{ end }}
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
+{{- if and .IsServe $plan.Traces }}
+    log_panics(secrets.clone());
+{{- end }}
 {{- end }}
 {{ if .IsServe }}
 {{- template "health" $plan }}

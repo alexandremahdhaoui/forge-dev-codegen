@@ -54,7 +54,7 @@ func checkTheLogLineOfACrash(t *testing.T, inGo, inRust *program) {
 	for _, p := range []*program{inGo, inRust} {
 		p.start(t)
 
-		answers[p.language] = send(t, p.notes, request("POST", "/refusals?reason=crash", "", "Traceparent: 00-"+sentTrace+"-"+parentOfTraces+"-01"))
+		answers[p.language] = send(t, p.notes, request("POST", "/refusals?reason=crash-"+ticket, "", "Traceparent: 00-"+sentTrace+"-"+parentOfTraces+"-01"))
 
 		_ = p.end(t)
 
@@ -66,8 +66,8 @@ func checkTheLogLineOfACrash(t *testing.T, inGo, inRust *program) {
 		}
 
 		line := lines[0]
-		if line.SeverityText != "ERROR" || !strings.Contains(line.Body, "the first line\nthe second line") || strings.Contains(line.Body, "127.0.0.1") {
-			t.Errorf("a crash in %s prints\n%+v\nwant ERROR, the text of the crash and no address", p.language, line)
+		if line.SeverityText != "ERROR" || !strings.Contains(line.Body, "the first line\nthe second line: crash-hidden") || strings.Contains(line.Body, "127.0.0.1") || strings.Contains(line.Body, ticket) {
+			t.Errorf("a crash in %s prints\n%+v\nwant ERROR, the text of the crash, no address and the word hidden for the secret", p.language, line)
 		}
 
 		if line.TraceID != sentTrace || !requestID.MatchString(line.SpanID) || !requestID.MatchString(line.Text("request.id")) || line.Text("operation") != "refuse" {
@@ -204,3 +204,64 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 		}
 	}
 }
+
+const ownLinesTest = `package logs
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAnOwnLineMayHaveEveryBuiltInKeyWithAValueOfAnyType(t *testing.T) {
+	var written bytes.Buffer
+
+	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
+
+	for _, key := range []string{slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey} {
+		for _, value := range []any{"5ms", 5, true, nil, errors.New("no answer"), time.Now(), time.Second, slog.LevelWarn, []string{"a"}, slog.GroupValue(slog.Int("a", 1))} {
+			written.Reset()
+			own.Info("a job is done", key, value)
+
+			var line map[string]any
+			if err := json.Unmarshal(written.Bytes(), &line); err != nil {
+				t.Errorf("the key %s with the value %v gives the line %s: %v", key, value, written.String(), err)
+			}
+
+			if !strings.Contains(written.String(), "\"severityText\":\"INFO\",\"body\":\"a job is done\"") {
+				t.Errorf("the key %s with the value %v gives the line %s", key, value, written.String())
+			}
+		}
+	}
+}
+`
+
+const hiddenSecretsTest = `package logs
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"example.org/players/internal/util/texts"
+)
+
+func TestAnOwnLineHidesASecretAndCutsALongText(t *testing.T) {
+	var written bytes.Buffer
+
+	HideSecrets(texts.NewSecrets("s3cret-s3cret"))
+	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
+	own.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret"), "answer", strings.Repeat("a", 100_000))
+
+	line := written.String()
+	if strings.Contains(line, "s3cret") || strings.Count(line, "hidden") != 3 || !strings.Contains(line, "... cut, the whole text has 100000 bytes") {
+		t.Errorf("an own line is %s", line)
+	}
+}
+`

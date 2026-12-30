@@ -118,7 +118,7 @@ fn main() {
 {{ if .Drivers }}async {{ end }}fn run({{ if .Secrets }}secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<()> {
 {{- if .Traces }}
     {{ .Crate }}::types::logs::write_as(json_line);
-    std::panic::set_hook(Box::new(log_a_panic));
+    log_panics({{ if .HidesSecrets }}secrets.clone(){{ end }});
 {{ end }}
     let mut args = Vec::new();
 
@@ -132,6 +132,9 @@ fn main() {
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ .Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
+{{- if .Traces }}
+    log_panics(secrets.clone());
+{{- end }}
 {{- end }}
 {{ template "health" . }}{{ template "ports" . }}{{ template "controllers" . }}
 {{- if .Drivers }}{{ template "serve" . }}{{ end }}
@@ -202,14 +205,17 @@ fn json_line(line: &{{ .Crate }}::types::logs::Line) -> String {
     {{ .Crate }}::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
 }
 
-fn log_a_panic(panic: &std::panic::PanicHookInfo<'_>) {
-    let trace = std::backtrace::Backtrace::capture();
-    let trace = match trace.status() {
-        std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
-        _ => String::new(),
-    };
+fn log_panics({{ if .HidesSecrets }}secrets: {{ .Crate }}::controller::HiddenSecrets{{ end }}) {
+    std::panic::set_hook(Box::new({{ if .HidesSecrets }}move {{ end }}|panic| {
+        let trace = std::backtrace::Backtrace::capture();
+        let trace = match trace.status() {
+            std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
+            _ => String::new(),
+        };
+        let text = {{ if .HidesSecrets }}secrets.in_text(&format!("{panic}{trace}")){{ else }}format!("{panic}{trace}"){{ end }};
 
-    eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{panic}{trace}")));
+        eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{text}")));
+    }));
 }
 {{ end }}
 {{- end -}}
