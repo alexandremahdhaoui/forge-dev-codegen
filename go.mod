@@ -5,7 +5,7 @@ module github.com/alexandremahdhaoui/forge-dev-codegen
 go 1.27.5
 
 require (
-	github.com/alexandremahdhaoui/forge v0.66.1-0.20261228234511-625af8696916
+	github.com/alexandremahdhaoui/forge v0.71.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -21,7 +21,9 @@ require (
 	github.com/envoyproxy/protoc-gen-validate v1.3.4 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/kr/pretty v0.3.1 // indirect
 	github.com/openfga/api/proto v0.0.0-20261211161738-3707107240aa // indirect
+	github.com/rogpeppe/go-internal v1.15.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
