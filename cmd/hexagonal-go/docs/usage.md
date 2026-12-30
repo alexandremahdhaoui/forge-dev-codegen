@@ -342,6 +342,10 @@ An argument `title` of a function has the name `givenTitle` in generated code, s
 no name in the YAML can meet a name of the generated code. You choose the names
 in your own files.
 
+The key `directory: dataDir` in the block of an adapter gives the value of the
+parameter `dataDir` to the adapter as `config.Directory`. The adapter gets no flag of
+its own for this path. The guide of `hexagonal-rust` shows every key of the block.
+
 The generator names every missing file with its signature in one refusal. An
 adapter with `target` compiles for one system. Its files start with the line
 `//go:build linux`, `//go:build darwin` or `//go:build windows`, and the adapter

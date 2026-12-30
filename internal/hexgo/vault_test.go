@@ -37,7 +37,9 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 	for _, test := range []struct{ words, password, stdout, stderr string }{
 		{"find a", right, "a is hidden with hidden\n", ""},
 		{"find closed", right, "", "vault: the vault says hidden\n"},
-		{"find a", wrong, "", "vault: building Safe: opening the adapter plain of Safe: the password hidden opens nothing\n"},
+		{"find a", wrong, "", "vault: building Safe: opening the adapter plain of Safe: the password hidden opens nothing in " + home + "\n"},
+		{"find a --vault-dir=" + home + "/deep", wrong, "", "vault: building Safe: opening the adapter plain of Safe: the password hidden opens nothing in " + home + "/deep\n"},
+		{"find a --safe-plain-directory=" + home, right, "", "vault: unknown argument, see --help. The argument is not shown because it may contain a secret\n"},
 		{"changes a.txt --force", right, "create " + home + "/a.txt\n  + open\nDone\n", ""},
 	} {
 		words := append(strings.Fields(test.words), "--safe-plain-password="+test.password)
@@ -61,7 +63,7 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 			`{` + hidden + `"greetings":[],"labels":{},"number":"hidden","text":"a is hidden"}`, false,
 		},
 		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "vaultIsClosed: the vault says hidden", true},
-		"a refusal of an adapter":     {wrong, map[string]any{"title": "a"}, "building Safe: opening the adapter plain of Safe: the password hidden opens nothing", true},
+		"a refusal of an adapter":     {wrong, map[string]any{"title": "a"}, "building Safe: opening the adapter plain of Safe: the password hidden opens nothing in " + home, true},
 		"a name with an equal sign": {
 			right,
 			map[string]any{"title": "a", "labels": map[string]string{"a=b": "c"}},

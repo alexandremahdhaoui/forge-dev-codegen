@@ -1013,6 +1013,11 @@ spec:
   uses the words of the block `settings`: `type`, `format`, `default`,
   `description` and `x-secret`. The type is `string`, `integer` or `boolean`. A
   value without a `default` is required, and only a `string` can be required.
+- `directory` names a parameter with `format: directory`, such as
+  `directory: dataDir`. `open` then receives the path in `config.directory`. The
+  adapter gets no flag, no variable and no key of the config file for this path.
+  Use `directory` when the program knows the directory already, and `config` for a
+  value that only the adapter needs.
 - `format` is `directory` or `program`, and `open` then receives a `PathBuf`. An
   empty value is refused, and a relative directory becomes an absolute path. A
   default can name a setting, such as `{homeDir}/notes`.

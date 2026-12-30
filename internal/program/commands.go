@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -321,6 +322,10 @@ func (p *planner) addSettings() error {
 		return err
 	}
 
+	if err := p.checkDirectoriesOfAdapters(); err != nil {
+		return err
+	}
+
 	readers, used := p.commandsReadingSettings(keys), []string{}
 
 	for _, c := range p.Spec.Controllers {
@@ -362,6 +367,36 @@ func (p *planner) addSettings() error {
 			Commands: readers[name],
 			Property: property,
 		})
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func (p *planner) checkDirectoriesOfAdapters() error {
+	declared := map[string]map[string]any{}
+	maps.Copy(declared, p.Spec.Settings.Properties)
+
+	if p.Merged.Tool != nil {
+		maps.Copy(declared, p.Merged.Tool.Tool.Parameters)
+	}
+
+	maps.DeleteFunc(declared, func(name string, property map[string]any) bool {
+		return name == controllers.StateDir || property["format"] != cellmanifest.FormatDirectory
+	})
+
+	mistakes := []error{}
+
+	for _, port := range p.Spec.ConcretePorts {
+		named := port.Directories()
+
+		for _, adapter := range sortedKeys(named) {
+			if declared[named[adapter]] == nil {
+				mistakes = append(mistakes, refusal.In(refusal.Controllers, fmt.Errorf(
+					"%s port %q: adapter %q: its directory is %q, and no parameter with format: directory has this name, the names are %s",
+					controllers.ConcreteKind, port.Name, adapter, named[adapter], list(sortedKeys(declared)),
+				)))
+			}
+		}
 	}
 
 	return errors.Join(mistakes...)
