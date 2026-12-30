@@ -1575,8 +1575,9 @@ These lines stay plain text:
 A crash while a server answers a request gives one line with `ERROR`, the ids of the
 request and the text of the crash, in Rust and in Go. The program keeps running.
 
-A line has at most 16384 bytes, because the container programs of Kubernetes split a
-longer line into parts. A longer `body` ends with a mark that names the original length:
+A line of the generated code has at most 16384 bytes, because the container programs of
+Kubernetes split a longer line into parts. A longer `body` ends with a mark that names the
+original length:
 
 ```text
 calling the login server: ... cut, the whole text has 2097152 bytes
@@ -1598,6 +1599,10 @@ context:
 ```go
 logs.Warnf(ctx, "skipping the file %q", path)
 ```
+
+A line that your code or a library writes with `log/slog` has the same form. Each text and
+each error in such a line is cut in the same way, and a secret in them becomes the word
+`hidden`. A secret inside of a value of another type, for example a struct, stays visible.
 
 ## Fixed numbers
 
@@ -1817,9 +1822,10 @@ a supervisor such as Kubernetes starts the program again.
 
 A program with an `x-secret` setting prints the word `hidden` in place of the
 value in every error of main and of a controller. The rule also covers the log
-of a server and an error that an adapter written by hand gives. The rule does
-not cover a panic, a secret in another encoding such as base64 or the percent
-encoding of a URL, and a secret that arrives in a request. A single line of a
+of a server with the line of a crash, and an error that an adapter written by hand
+gives. The rule does not cover the crash of a command, a secret in another encoding
+such as base64 or the percent encoding of a URL, and a secret that arrives in a
+request. A single line of a
 secret with several lines stays visible when the line has fewer than 8 bytes.
 
 A client that sends the exact text of a secret can read `hidden` in a refusal

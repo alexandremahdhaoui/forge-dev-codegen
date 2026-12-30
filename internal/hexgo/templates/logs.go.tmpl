@@ -14,9 +14,7 @@ import (
 	"slices"
 {{- end }}
 	"sync/atomic"
-{{- if .RequestIDs }}
 	"time"
-{{- end }}
 	"unicode/utf8"
 {{ with .RequestIDs }}
 	{{ quote . }}
@@ -30,7 +28,12 @@ const (
 	longestBody          = longestLine - 1_024
 )
 
-var asJSON atomic.Pointer[slog.Logger]
+var (
+	asJSON  atomic.Pointer[slog.Logger]
+	secrets atomic.Pointer[texts.Secrets]
+)
+
+func HideSecrets(all texts.Secrets) { secrets.Store(&all) }
 
 func WriteJSON(service, version string) {
 	handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: named})
@@ -112,20 +115,47 @@ func write(ctx context.Context, severity slog.Level, body string) {
 }
 {{ end }}
 func named(groups []string, a slog.Attr) slog.Attr {
+	a.Value = shown(a.Value)
+
 	if len(groups) > 0 {
 		return a
 	}
 
-	switch a.Key {
-	case slog.TimeKey:
-		return slog.String("time", a.Value.Time().UTC().Format(timeWithMilliseconds))
-	case slog.LevelKey:
-		a.Key = "severityText"
-	case slog.MessageKey:
-		return slog.String("body", shortened(a.Value.String()))
+	switch held := a.Value.Any().(type) {
+	case time.Time:
+		if a.Key == slog.TimeKey {
+			a.Value = slog.StringValue(held.UTC().Format(timeWithMilliseconds))
+		}
+	case slog.Level:
+		if a.Key == slog.LevelKey {
+			a.Key = "severityText"
+		}
+	case string:
+		if a.Key == slog.MessageKey {
+			a.Key = "body"
+		}
 	}
 
 	return a
+}
+
+func shown(value slog.Value) slog.Value {
+	text := ""
+
+	switch held := value.Any().(type) {
+	case string:
+		text = held
+	case error:
+		text = fmt.Sprint(held)
+	default:
+		return value
+	}
+
+	if hidden := secrets.Load(); hidden != nil {
+		text = hidden.Hide(text)
+	}
+
+	return slog.StringValue(shortened(text))
 }
 
 func shortened(body string) string {
