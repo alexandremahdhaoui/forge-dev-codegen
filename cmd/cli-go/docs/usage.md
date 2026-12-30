@@ -115,7 +115,9 @@ writes a row into a store, the row is gone after the preview, and no event is se
   the terminal. The key `warnings` holds each file that an earlier or a failed
   run kept, and each text that the controller announces. An error with the text `The command stopped before its end` also holds
   the list of changes. An error with the text `Nothing changed` or
-  `Stopped: all changes were undone` holds no list.
+  `Stopped: all changes were undone` holds no list. A controller that called
+  `FailAfter` gives an error with its text, the line `The command made these changes:`
+  and the list.
 - Two changes at the same time do not wait long for each other. The second one can
   answer `Nothing changed: another run is active`, and the agent can call the tool
   again.

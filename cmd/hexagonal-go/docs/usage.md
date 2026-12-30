@@ -111,6 +111,10 @@ command prints the text on its own line before the list, also with `--force` and
 in a preview. The text is no change, so a list with only such texts prints
 `Nothing to do`. An agent reads the text below the key `warnings`.
 
+A controller calls `changes.FailAfter(TEXT)` when a part of the work is not
+possible and the rest is still useful. The command performs every change and then
+ends with the exit code 1 and the text. A preview ends in the same way after its list.
+
 ### Methods that only read
 
 A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets
@@ -356,12 +360,13 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
-| `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
-| `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
+| `gitReadBranch` | `directory`, `program` | returns the name of the checked out branch, for example `main` |
+| `gitBuildCommit` | `directory`, `program` | builds a commit and moves no branch, no index and no file |
+| `gitBuildMerge` | `directory`, `program` | joins two commits into one new commit, and names each file with a conflict |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
-| `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
-| `gitPush` | `program`, `repository` | pushes one commit to a branch of a remote, after the files are written |
-| `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
+| `gitMoveBranch` | `directory`, `program` | moves the branch, the index and the working files to a commit, all of them or none |
+| `gitPush` | `directory`, `program` | pushes one commit to a branch at an address, after the files are written |
+| `gitFetch` | `directory`, `program` | fetches one branch from an address, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
@@ -489,6 +494,9 @@ command stops when another change of the same run would change a file of these o
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
 
+Each kind of git takes `Path`, the path of the repository below the setting
+`directory`, so one command can work on many repositories.
+
 `gitClone` does nothing when `Path` already exists. The clone gets a hidden name until
 git is ready, so a stopped command never leaves a part of a repository. A complete
 clone stays when a later change of the same run fails. The port refuses an address
@@ -502,7 +510,8 @@ merge, rebase, cherry-pick, revert or `git am`, and a changed file with the mark
 `<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
 
 ```go
-built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommit{
+built, err := ports.Reads.GitBuildCommitInDataDir(ctx, runtypes.GitBuildCommit{
+	Path:    "private",
 	Parent:  "HEAD",
 	Content: runtypes.CommitContent{WorkingDirectory: true},
 	Message: "Save the settings",
@@ -517,16 +526,26 @@ working directory stays without marks.
 `gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
 that the working files show, and the port refuses a file with another content. The
 commit `To` must contain the commit of the branch, so no commit gets lost. The list
-of changes shows each file, the branch and each staged version that gets lost. A
+of changes shows each committed file, the number of merged commits, each changed
+working file and each staged version that gets lost. A
 stopped run moves the branch, the index and the files back together. A commit that a
 person made in the meantime always stays.
 
 A run tries each `gitPush`, also after another push failed, and the error names each
 failure. A `runProgram` after a failed push does not start and stops the run. A failed
-`runProgram` stops the run too. The error lists each change that did not start.
+`runProgram` stops the run too. The error lists each change that did not start. A push
+without a new commit shows no line in the list and does not start.
 
-`gitFetch` returns the hash of the newest commit of the branch and changes no file in
-the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
+`gitFetch` changes no file in the working directory and returns one of these types:
+
+| Type | Meaning |
+|---|---|
+| `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
+| `runtypes.FetchedEmpty` | the address answers and has no such branch |
+| `runtypes.FetchedRewritten` | the branch at the address no longer contains the commit that this repository fetched or pushed last, for example after `git push --force` |
+| `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
+
+With `AllowedSigners`, the path of a file with allowed SSH keys,
 every new commit needs a signature of one of these keys. The error names the first
 commit without an allowed signature. Pass the returned hash to the next call, because the
 branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
@@ -595,6 +614,13 @@ The controller calls
 answer is a list in the order of the paths. Each entry has the fields `Path`, `Text`
 and `Document`. A file with several YAML documents gives one entry for each document.
 A missing `shelfDir` gives an empty list, because a new program has no files yet.
+
+`ports.Reads.ReadTypedDocumentsOf(ctx, files)` checks files that are not on the disk,
+for example the files of a git commit. Each file is a `runtypes.NamedFile` with a
+`Path` and a `Content`. The answer equals the answer for a directory with the same
+files, so the function skips a name without the ending `.yaml` or `.yml`. An error
+names the path that the controller passed. The function exists when the ports of the
+controller name exactly one schema.
 
 The generator writes one struct for each object of the schema into the package of
 the types.

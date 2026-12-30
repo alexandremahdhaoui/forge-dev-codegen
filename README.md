@@ -237,12 +237,13 @@ refuses two ports of one command whose lines start with the same words.
 | `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
-| `gitFetch` | none | fetches one branch, and can refuse a commit without an allowed signature |
+| `gitReadBranch` | none | answers the name of the checked out branch, for example `main` |
+| `gitFetch` | none | fetches one branch from an address, and can refuse a commit without an allowed signature |
 | `gitBuildCommit` | none | builds a commit and moves no branch |
 | `gitBuildMerge` | none | merges two commits into a new one and moves no branch |
 | `gitClone` | `keep` | clones a repository once |
 | `gitMoveBranch` | `restore` | moves the branch, the index and the working files to a commit |
-| `gitPush` | `impossible` | pushes one commit to a branch of a remote |
+| `gitPush` | `impossible` | pushes one commit to a branch at an address |
 | `runProgram` | `impossible` | starts a program |
 
 `readProgramOutput` starts the program at once, and no list shows this
@@ -259,9 +260,7 @@ terminal of the user. An agent has no terminal, so the generator refuses
 `enabled: true` below the key `mcp` of such a command.
 
 A kind has code for a language when its directory in `internal/portkinds`
-holds a directory with the name of the language, `rust` or `go`. For example,
-`writeFile` and `writeManagedFile` have code for both languages, and `gitPush`
-has code for Rust only.
+holds a directory with the name of the language, `rust` or `go`.
 
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state
@@ -287,12 +286,47 @@ Each directory must be an absolute path. A read in a missing directory
 finds no file. A write or a clone creates the missing directory, and the
 list names it first. A program is an absolute path or
 a name that the run finds in `PATH`. The check refuses a missing program,
-an unknown remote, an unknown commit and a commit that git refuses,
-before the first file changes. Only the push itself finds a remote that
-does not answer.
+an unknown commit and a commit that git refuses, before the first file
+changes. Only the push itself finds an address that does not answer.
+
+Each kind of git takes the argument `path`, the path of the repository below
+the setting `directory`. One command can work on many repositories, because
+the controller passes another `path` with each call. `gitFetch` and `gitPush`
+take the argument `address`, for example `git@example.org:me/setup.git`, and
+use no remote of the repository. An address with a password is refused,
+because messages show the address.
+
+`gitFetch` gives one of four answers:
+
+| Answer | Meaning |
+|---|---|
+| `Fetched` with the commit | the branch exists at the address |
+| `Empty` | the address answers and has no such branch |
+| `Rewritten` | the branch at the address no longer contains the commit that this repository fetched or pushed last. Somebody replaced the history, for example with `git push --force` |
+| `Unreachable` with the reason | the address does not answer or refuses the login |
 
 `gitFetch` accepts only signatures of SSH keys from its list of allowed
-signers. A signature of any other format is refused by name.
+signers. A signature of any other format is refused by name. A commit without
+an allowed signature is an error and none of the four answers.
+
+The list of changes names the work of git with these lines:
+
+```text
+commit private/scripts/morning
+commit new file private/scripts/evening
+commit removed file private/scripts/night
+merge 3 commits into private, branch main
+push 2 commits of private, branch main
+```
+
+A push shows the number of commits since the last fetch or push of the same
+address and branch. A push without a new commit shows no line and does not
+start.
+
+A controller can call `fail_after` in Rust or `FailAfter` in Go with a text.
+The command performs every change first and then ends with the exit code 1 and
+this text. For example, a command installs its files and then reports that an
+address did not answer. A preview ends in the same way after its list.
 
 A new file from git follows the umask of the user, and an existing file
 keeps its permission bits. A stopped run can leave a file with a hidden
