@@ -51,22 +51,16 @@ const (
 //go:embed templates/*.tmpl
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{
-	"quote":           configgen.Quote,
-	"clients":         func() string { return wire.Clients },
-	"internalError":   func() string { return controllers.InternalError.Type },
-	"requestNotValid": func() string { return controllers.RequestNotValid.Type },
-	"unavailable":     func() string { return controllers.Unavailable.Type },
-	"ofTheServer":     ofTheServer,
-}).ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("restgo").Funcs(restapi.WordsOfErrors(template.FuncMap{
+	"quote":    configgen.Quote,
+	"clients":  func() string { return wire.Clients },
+	"standard": standard,
+})).ParseFS(templateFiles, "templates/*.tmpl"))
 
-func ofTheServer(errorType string) (string, error) {
-	own, known := controllers.ServerErrors()[errorType]
-	if !known {
-		return "", fmt.Errorf("a server gives no error %s itself", errorType)
-	}
+func standard(name string) (string, error) {
+	declared, err := controllers.StandardErrorNamed(name)
 
-	return fmt.Sprintf("Type: %q, Status: %d", own.Type, own.HTTPStatus), nil
+	return fmt.Sprintf("%d, %q", declared.HTTPStatus, declared.Title), err
 }
 
 type Options struct {
@@ -128,8 +122,15 @@ func generate(document []byte, opts Options) ([]File, error) {
 		return nil, wire.InLayout(err)
 	}
 
+	checked, err := spec.WithEnumsOf(program, bound)
+	if err != nil {
+		return nil, err
+	}
+
 	w := newWriter(spec, program, goname.Word(opts.Program)+"types")
-	if err := w.addOperations(bound); err != nil {
+	w.checked = checked.FieldsByType()
+
+	if err := w.addOperations(checked.Operations, bound); err != nil {
 		return nil, err
 	}
 

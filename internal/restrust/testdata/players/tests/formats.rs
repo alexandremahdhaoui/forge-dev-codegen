@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod common;
+mod errors;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,25 +22,25 @@ const ID: &str = "0b7c6a52-94DE-4e0f-9c3b-0123456789ab";
 const VALUES: &[(&str, &str, &[&str], &[&str])] = &[
     (
         "id",
-        "the value is not a uuid",
+        "must be a UUID",
         &[ID],
         &["not-a-uuid", "", "0b7c6a52x94de-4e0f-9c3b-0123456789ab","0b7c6a5294de4e0f9c3b0123456789ab", "0b7c6a52-94de-4e0f-9c3b-0123456789ag", "{0b7c6a52-94de-4e0f-9c3b-0123456789ab}", "0b7c6a52-94de-4e0f-9c3b-0123456789é"],
     ),
     (
         "born",
-        "the value is not a date like 2026-12-25",
+        "must be a date such as 2026-12-30",
         &["2026-12-25", "2024-02-29", "2000-02-29"],
         &["yesterday", "", "2026-02-29", "1900-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "2026-01-00", "2026-1-1", "2026-12-25T00:00:00Z", "2026/12/25", "+026-12-25", "2026-12-é"],
     ),
     (
         "seenAt",
-        "the value is not a date-time like 2026-12-25T09:30:00Z",
+        "must be a date with a time such as 2026-12-30T09:30:00Z",
         &["2026-12-25T09:30:00Z", "2026-12-25T23:59:59.123456789+14:00", "2026-12-25T00:00:00-00:30"],
         &["yesterday", "", "2026-12-25", "2026-12-25 09:30:00Z", "2026-12-25T09:30:00", "2026-12-25T24:00:00Z", "2026-12-25T09:60:00Z", "2026-12-25T09:30:60Z", "2026-12-25T09:30:00.Z", "2026-12-25T09:30:00+1:00", "2026-12-25T09:30:00+24:00", "2026-02-30T09:30:00Z", "2026-12-25T09:30:00Zé"],
     ),
     (
         "photo",
-        "the value is not base64",
+        "must be base64",
         &["", "aGVsbG8=", "aGk=", "+/+/"],
         &["@@@", "aGk", "a===", "====", "aG=k", "aG-_", "aGk=\n"],
     ),
@@ -80,8 +81,8 @@ async fn put(url: &str, query: &[(&str, &str)], property: &str, value: Value) ->
     (response.status().as_u16(), response.json().await.unwrap())
 }
 
-fn refused(place: &str, fault: &str) -> (u16, Value) {
-    (400, json!({ "type": "requestNotValid", "status": 400, "message": format!("validating {place:?}: {fault}") }))
+fn refused(property: &str, must: &str) -> (u16, Value) {
+    errors::wrong(&[(&format!("#/{property}"), must)])
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,10 +107,10 @@ async fn an_integer_reaches_the_controller_only_inside_its_range() {
     let url = serve().await;
 
     for (property, floor, ceiling, fault) in [
-        ("level", i64::from(i32::MIN), i64::from(i32::MAX), "the value is not from -2147483648 to 2147483647"),
-        ("steps", 1, i64::MAX, "the value is below 1"),
-        ("rank", i64::MIN, 9, "the value is above 9"),
-        ("score", 0, i64::from(i32::MAX), "the value is not from 0 to 2147483647"),
+        ("level", i64::from(i32::MIN), i64::from(i32::MAX), "must be from -2147483648 to 2147483647"),
+        ("steps", 1, i64::MAX, "must be at least 1"),
+        ("rank", i64::MIN, 9, "must be at most 9"),
+        ("score", 0, i64::from(i32::MAX), "must be from 0 to 2147483647"),
     ] {
         for value in [floor, ceiling] {
             assert_eq!(put(&url, &[], property, json!(value)).await.0, 200, "{property} {value}");
@@ -126,9 +127,9 @@ async fn a_number_reaches_the_controller_only_inside_its_range() {
     let url = serve().await;
 
     for (property, right, wrong, fault) in [
-        ("warmth", [-50.0, 60.5, 0.1], [-300.0, -50.000001, 60.50001], "the value is not from -50 to 60.5"),
-        ("share", [0.0, -0.0, f64::MAX], [-1e-300, -1.0, f64::MIN], "the value is below 0"),
-        ("depth", [-3.25, -7.0, f64::MIN], [-3.125, 0.0, f64::MAX], "the value is above -3.14"),
+        ("warmth", [-50.0, 60.5, 0.1], [-300.0, -50.000001, 60.50001], "must be from -50 to 60.5"),
+        ("share", [0.0, -0.0, f64::MAX], [-1e-300, -1.0, f64::MIN], "must be at least 0"),
+        ("depth", [-3.25, -7.0, f64::MIN], [-3.125, 0.0, f64::MAX], "must be at most -3.14"),
     ] {
         for value in right {
             assert_eq!(put(&url, &[], property, json!(value)).await.0, 200, "{property} {value}");
@@ -139,7 +140,7 @@ async fn a_number_reaches_the_controller_only_inside_its_range() {
         }
     }
 
-    assert_eq!(put(&url, &[], "warmth", json!(-300)).await, refused("warmth", "the value is not from -50 to 60.5"));
+    assert_eq!(put(&url, &[], "warmth", json!(-300)).await, refused("warmth", "must be from -50 to 60.5"));
     assert_eq!(put(&url, &[], "warmth", json!(60)).await.0, 200);
 }
 
@@ -155,7 +156,7 @@ async fn nan_and_infinity_never_reach_the_controller() {
             assert_eq!(sent.status().as_u16(), 400, "{property} {text}");
         }
 
-        assert_eq!(put(&url, &[], property, json!("NaN")).await, refused(property, "the value is not a number"));
+        assert_eq!(put(&url, &[], property, json!("NaN")).await, refused(property, "must be a number"));
     }
 }
 
@@ -164,9 +165,9 @@ async fn a_format_is_checked_in_a_list_in_a_map_and_beside_null() {
     let url = serve().await;
 
     assert_eq!(put(&url, &[], "friends", json!([ID, null])).await.0, 200);
-    assert_eq!(put(&url, &[], "friends", json!([ID, "x"])).await, refused("friends[]", "the value is not a uuid"));
+    assert_eq!(put(&url, &[], "friends", json!([ID, "x"])).await, refused("friends/1", "must be a UUID"));
     assert_eq!(put(&url, &[], "badges", json!({ "a": "2026-12-25" })).await.0, 200);
-    assert_eq!(put(&url, &[], "badges", json!({ "a": "x" })).await, refused("badges.*", "the value is not a date like 2026-12-25"));
+    assert_eq!(put(&url, &[], "badges", json!({ "a": "x" })).await, refused("badges/a", "must be a date such as 2026-12-30"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -176,13 +177,13 @@ async fn a_format_of_a_parameter_is_checked() {
     assert_eq!(put(&url, &[("visitor", ID), ("page", "0")], "alias", json!("Linus")).await.0, 200);
     assert_eq!(
         put(&url, &[("visitor", "x")], "alias", json!("Linus")).await,
-        refused("visitor", "the value is not a uuid")
+        errors::wrong(&[("visitor", "must be a UUID")])
     );
 
     for page in ["-1", "2147483648"] {
         assert_eq!(
             put(&url, &[("page", page)], "alias", json!("Linus")).await,
-            refused("page", "the value is not from 0 to 2147483647")
+            errors::wrong(&[("page", "must be from 0 to 2147483647")])
         );
     }
 }
@@ -224,9 +225,10 @@ async fn a_client_refuses_an_answer_with_a_wrong_format_and_names_its_place() {
     assert_eq!(place.name, "home");
 
     for (answer, fault) in [
-        (r#"{"name": "home", "id": "x"}"#, r#"validating "id": the value is not a uuid"#),
-        (r#"{"id": null}"#, r#"validating "name": the property is required"#),
-        (r#"{"name": "home", "inside": [{"name": "a", "id": "x"}]}"#, r#"validating "inside[].id": the value is not a uuid"#),
+        (r#"{"name": "home", "id": "x"}"#, "The value id must be a UUID."),
+        (r#"{"id": null}"#, "The value name is required."),
+        ("home", "The body must be valid JSON."),
+        (r#"{"name": 1, "inside": [{"name": "a", "id": "x"}]}"#, "The value inside/0/id must be a UUID. The value name must be a text."),
     ] {
         let error = client_that_reads("application/json", answer).await.get_place(request()).unwrap_err();
 
@@ -254,5 +256,5 @@ fn a_dropped_event_and_its_fault_go_to_stderr() {
         .unwrap();
     let errors = String::from_utf8(output.stderr).unwrap();
 
-    assert!(errors.contains("dropping an event of the stream: validating \"id\": the value is not a uuid"), "{errors}");
+    assert!(errors.contains("dropping an event of the stream: The value id must be a UUID."), "{errors}");
 }

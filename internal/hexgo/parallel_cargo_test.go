@@ -192,7 +192,7 @@ func checkTheInn(t *testing.T, both bothPrograms, program string) {
 	t.Run("the limit holds back the fifth call", func(t *testing.T) {
 		names := guestsNamed(5)
 		for i, o := range outcomesIn(t, run(t, append([]string{"gather"}, names...)...).out) {
-			if o != (outcome{Guest: names[i], Failure: "internalError"}) {
+			if o != (outcome{Guest: names[i], Failure: "internalServerError"}) {
 				t.Errorf("five guests never meet with the limit 4, and one gets %+v", o)
 			}
 		}
@@ -211,7 +211,7 @@ func checkTheInn(t *testing.T, both bothPrograms, program string) {
 			checkThatEachRoomHasOneGuest(t, []outcome{outcomes[1], outcomes[3]}, []string{"ada", "bob"}, 2)
 
 			for _, o := range []outcome{outcomes[0], outcomes[2]} {
-				if o != (outcome{Guest: "crash", Failure: "internalError"}) {
+				if o != (outcome{Guest: "crash", Failure: "internalServerError"}) {
 					t.Errorf("the guest that crashes gets %+v", o)
 				}
 			}
@@ -244,7 +244,7 @@ func checkTheInn(t *testing.T, both bothPrograms, program string) {
 		wishing.environment = []string{doorCode, "INN_INJECT_ERRORS=true", `FORGE_INJECTION={"id":"inn.1","rules":[{"port":"Door.pause","error":"failure","when":"beforeCall","calls":"every"}]}`}
 
 		got := wishing.run(t, program, []string{"simulate", "ada", "bob", "--rooms=2"})
-		if want := []outcome{{Guest: "ada", Failure: "internalError"}, {Guest: "bob", Failure: "internalError"}}; got.code != 0 || !slices.Equal(outcomesIn(t, got.out), want) {
+		if want := []outcome{{Guest: "ada", Failure: "internalServerError"}, {Guest: "bob", Failure: "internalServerError"}}; got.code != 0 || !slices.Equal(outcomesIn(t, got.out), want) {
 			t.Errorf("a wish for the port Door gives %+v", got)
 		}
 	})

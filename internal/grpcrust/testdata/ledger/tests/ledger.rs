@@ -174,11 +174,15 @@ async fn a_request_that_the_type_of_the_program_cannot_hold_is_refused_naming_it
 
     invalid(
         client.open(open(None, None, "calm")).unwrap_err(),
-        r#"validating "owner": the field is missing"#,
+        "owner: the field is missing",
     );
     invalid(
         client.open(open(Some(owner("Ada")), None, "wild")).unwrap_err(),
-        r#"validating "mood": the value is not one of calm, very-loud"#,
+        "mood: the value is not one of calm, very-loud",
+    );
+    invalid(
+        client.open(open(None, None, "wild")).unwrap_err(),
+        "owner: the field is missing\nmood: the value is not one of calm, very-loud",
     );
     invalid(
         client
@@ -187,7 +191,7 @@ async fn a_request_that_the_type_of_the_program_cannot_hold_is_refused_naming_it
                 ..measures()
             })
             .unwrap_err(),
-        r#"validating "total": the number is out of range"#,
+        "total: the number is out of range",
     );
 }
 
@@ -196,7 +200,7 @@ async fn an_answer_that_the_message_cannot_hold_is_an_internal_error_without_its
     let error = client_of(Arc::new(Broken)).await.measure(measures()).unwrap_err();
 
     assert!(
-        matches!(&error, LedgerClientError::Runtime { operation, message, source: None } if operation == "Measure" && message == "internal error"),
+        matches!(&error, LedgerClientError::Runtime { operation, message, .. } if operation == "Measure" && message == "Internal: Internal Server Error"),
         "{error:?}"
     );
 }
@@ -260,7 +264,33 @@ async fn every_error_has_the_code_of_its_http_status_and_its_name_in_the_metadat
 
         assert_eq!(status.code(), code, "{status}");
         assert_eq!(status.metadata().get("type").unwrap(), name, "{status}");
+
+        let account = status.metadata().get_bin("account-id-bin").map(|value| value.to_bytes().unwrap());
+        assert_eq!(account.as_deref(), (name == "accountIsUnknown").then_some(&b"one"[..]), "{status}");
+
+        let pause = status.metadata().get("grpc-retry-pushback-ms").map(|pause| pause.to_str().unwrap());
+        assert_eq!(pause, (name == "callsAreTooMany").then_some("90000"), "{status}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_names_a_standard_error_by_the_code_of_the_server() {
+    let answers = tonic::service::AxumRouter::new().fallback(|| async { tonic::Status::not_found("no page").into_http::<tonic::service::AxumBody>() });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_routes(answers.into())
+            .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
+    );
+
+    let refused = client_with_limit(endpoint, PATIENCE).list(ListRequest {}).unwrap_err();
+
+    assert!(
+        matches!(&refused, LedgerClientError::Refused { error_type, message, .. } if error_type == "notFound" && message == "no page"),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

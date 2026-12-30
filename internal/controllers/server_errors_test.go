@@ -89,12 +89,3 @@ func TestAnErrorHasAnHTTPStatusExactlyWhenAServerOfTheProgramAnswersWithIt(t *te
 		})
 	}
 }
-
-func TestNoErrorTakesTheNameOfAnErrorThatTheServerGivesItself(t *testing.T) {
-	for own := range controllers.ServerErrors() {
-		_, err := readWithDrivers(t, strings.Replace(program, "  chatIsUnknown:\n", "  "+own+":\n", 1), "rest")
-		if err == nil || !strings.Contains(err.Error(), "the name is reserved, a server gives the error "+own+" itself") {
-			t.Errorf("the error %s gives %v", own, err)
-		}
-	}
-}

@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod common;
+mod errors;
 
 use std::sync::{Arc, Mutex};
 
@@ -12,6 +13,8 @@ use players::types::echo_slip::EchoSlip;
 use players::types::place::Place;
 use players::types::slip::Slip;
 use serde_json::{json, Value};
+
+use errors::wrong;
 
 #[derive(Default)]
 struct RecordingController {
@@ -117,13 +120,20 @@ async fn a_text_reaches_the_controller_only_when_its_pattern_matches() {
             continue;
         }
 
-        let message = answer["message"].as_str().unwrap();
+        let detail = detail_at(&answer, &format!("#/{property}"));
 
         assert_eq!(status, 400, "{property} {text:?} answered {answer}");
-        assert_eq!((&answer["type"], &answer["status"]), (&json!("requestNotValid"), &json!(400)));
-        assert!(message.starts_with(&format!("validating {property:?}: the value does not match the pattern ")), "{message}");
-        assert!(text.trim().is_empty() || !message.contains(text), "{message}");
+        assert!(detail.starts_with(&format!("The value {property} must match the pattern ")), "{detail}");
+        assert!(text.trim().is_empty() || !detail.contains(text), "{detail}");
     }
+}
+
+fn detail_at(answer: &Value, pointer: &str) -> String {
+    let errors = answer["errors"].as_array().unwrap();
+
+    assert_eq!((errors.len(), &errors[0]["pointer"]), (1, &json!(pointer)), "{answer}");
+
+    errors[0]["detail"].as_str().unwrap().to_string()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -133,28 +143,25 @@ async fn a_text_inside_an_object_or_a_list_is_checked_and_named_by_its_place() {
     for (property, value, refused) in [
         ("remark", Value::Null, None),
         ("remark", json!("no"), None),
-        ("remark", json!("yes"), Some("remark")),
-        ("remark", json!("on"), Some("remark")),
+        ("remark", json!("yes"), Some("#/remark")),
+        ("remark", json!("on"), Some("#/remark")),
         ("labels", json!(["a", null, "b"]), None),
-        ("labels", json!(["a", null, "B"]), Some("labels[]")),
+        ("labels", json!(["a", null, "B"]), Some("#/labels/2")),
         ("homes", json!([{ "street": "Rue" }, { "street": "Rue", "kind": "tent" }]), None),
-        ("homes", json!([{ "street": "Rue" }, { "street": "rue" }]), Some("homes[].street")),
-        ("homes", json!([{ "street": "Rue", "kind": "car" }]), Some("homes[].kind")),
-        ("castle", json!({ "street": "R" }), Some("castle.street")),
+        ("homes", json!([{ "street": "Rue" }, { "street": "rue" }]), Some("#/homes/1/street")),
+        ("homes", json!([{ "street": "Rue", "kind": "car" }]), Some("#/homes/0/kind")),
+        ("castle", json!({ "street": "R" }), Some("#/castle/street")),
         ("position", json!({ "x": 3, "y": 5 }), None),
-        ("position", json!({ "x": 3, "y": "a" }), Some("position.y")),
+        ("position", json!({ "x": 3, "y": "a" }), Some("#/position/y")),
     ] {
         let body = player(property, value);
         let (status, answer) = put(&url, &[("cursor", "ab")], &body).await;
 
         match refused {
             None => assert_eq!((status, &answer), (200, &body)),
-            Some(place) => {
+            Some(pointer) => {
                 assert_eq!(status, 400, "{body} answered {answer}");
-                assert!(
-                    answer["message"].as_str().unwrap().starts_with(&format!("validating {place:?}: ")),
-                    "{answer}"
-                );
+                assert!(detail_at(&answer, pointer).starts_with(&format!("The value {} must ", &pointer[2..])), "{answer}");
             }
         }
     }
@@ -188,13 +195,47 @@ async fn a_path_value_and_a_query_value_are_checked_like_a_property() {
             None => assert_eq!(status, 200, "{answer}"),
             Some(name) => {
                 assert_eq!(status, 400, "{tag} {query:?} answered {answer}");
-                assert!(
-                    answer["message"].as_str().unwrap().starts_with(&format!("validating {name:?}: the value ")),
-                    "{answer}"
-                );
+                assert_eq!(answer["errors"][0]["parameter"], name, "{answer}");
+                assert!(answer["errors"][0].get("pointer").is_none(), "{answer}");
             }
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_answer_lists_every_wrong_value_of_a_request() {
+    let url = serve(Arc::default()).await;
+    let body = json!({ "homes": [{ "street": "rue" }, { "kind": "car", "street": "Rue" }], "scores": { "a/b ü~": "x", "c": 1 }, "steps": 0 });
+
+    let answer = put(&format!("{url}/players/42"), &[("lang", "de"), ("page", "many")], &body).await;
+    let (_, listed) = &answer;
+    let places: Vec<&Value> = listed["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|mistake| mistake.get("parameter").or(mistake.get("pointer")).unwrap())
+        .collect();
+
+    assert_eq!(answer.0, 400, "{listed}");
+    assert_eq!(listed["detail"], format!("{} values of the request are wrong.", places.len()));
+
+    for wanted in ["tag", "cursor", "lang", "page", "#/alias", "#/homes/0/street", "#/homes/1/kind", "#/scores/a~1b%20%C3%BC~0", "#/steps"] {
+        assert!(places.contains(&&json!(wanted)), "{wanted} is missing in {listed}");
+    }
+
+    assert_eq!(places.len(), 9, "{listed}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_list_of_mistakes_is_cut_and_the_answer_says_so() {
+    let url = serve(Arc::default()).await;
+    let labels = vec!["B"; 250];
+
+    let (_, answer) = put(&format!("{url}/players/0042"), &[("cursor", "ab")], &player("labels", json!(labels))).await;
+
+    assert_eq!(answer["detail"], "250 values of the request are wrong. The list errors holds the first 100.");
+    assert_eq!(answer["errors"].as_array().unwrap().len(), 100);
+    assert_eq!(answer["errors"][99]["pointer"], "#/labels/99");
 }
 
 fn slip(changes: &[(&str, Value)]) -> Value {
@@ -238,63 +279,55 @@ async fn a_required_property_that_may_be_null_is_refused_by_name_when_it_is_miss
     let mut body = slip(&[]);
     body.as_object_mut().unwrap().remove("pinned");
 
-    let (status, answer) = echo(&serve(Arc::default()).await, &body).await;
-
-    assert_eq!(status, 400, "{answer}");
-    assert_eq!(
-        answer,
-        json!({ "type": "requestNotValid", "status": 400, "message": "validating \"pinned\": the property is required" })
-    );
+    assert_eq!(echo(&serve(Arc::default()).await, &body).await, wrong(&[("#/pinned", "is required")]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_what_the_client_sent() {
+async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_a_value_that_the_client_sent() {
     let url = serve(Arc::default()).await;
     let sent = "hunter2-hunter2";
     let post = || reqwest::Client::new().post(format!("{url}/slips/one"));
-    let refusal = |error_type: &str, status: u16, place: &str, fault: &str| {
-        let body = json!({ "type": error_type, "status": status, "message": format!("validating {place:?}: {fault}") });
 
-        (status, body)
-    };
-    let refused = |place: &str, fault: &str| refusal("requestNotValid", 400, place, fault);
-
-    for (body, place, fault) in [
-        (json!(sent), "body", "the value is not an object"),
-        (json!([sent]), "body", "the value is not an object"),
-        (slip(&[("text", json!({ sent: sent }))]), "text", "the value is not a text"),
-        (slip(&[("text", Value::Null)]), "text", "the value is not a text"),
-        (slip(&[("count", json!(sent))]), "count", "the value is not an integer"),
-        (slip(&[("count", json!(1.5))]), "count", "the value is not an integer"),
-        (slip(&[("count", json!(u64::MAX))]), "count", "the value is not an integer"),
-        (slip(&[("tags", json!(sent))]), "tags", "the value is not a list"),
-        (slip(&[("tags", json!([null, 7]))]), "tags[]", "the value is not a text"),
-        (slip(&[("place", json!(sent))]), "place", "the value is not an object"),
-        (slip(&[("place", json!({}))]), "place.name", "the property is required"),
-        (slip(&[("mood", json!(sent))]), "mood", "the value is not one of calm, very-loud"),
+    for (body, place, must) in [
+        (json!(sent), "#", "must be an object"),
+        (json!([sent]), "#", "must be an object"),
+        (slip(&[("text", json!({ sent: sent }))]), "#/text", "must be a text"),
+        (slip(&[("text", Value::Null)]), "#/text", "must be a text"),
+        (slip(&[("count", json!(sent))]), "#/count", "must be an integer"),
+        (slip(&[("count", json!(1.5))]), "#/count", "must be an integer"),
+        (slip(&[("count", json!(u64::MAX))]), "#/count", "must be an integer"),
+        (slip(&[("tags", json!(sent))]), "#/tags", "must be a list"),
+        (slip(&[("tags", json!([null, 7]))]), "#/tags/1", "must be a text"),
+        (slip(&[("place", json!(sent))]), "#/place", "must be an object"),
+        (slip(&[("place", json!({}))]), "#/place/name", "is required"),
+        (slip(&[("mood", json!(sent))]), "#/mood", "must be one of calm, very-loud"),
     ] {
-        assert_eq!(echo(&url, &body).await, refused(place, fault), "{body}");
+        assert_eq!(echo(&url, &body).await, wrong(&[(place, must)]), "{body}");
     }
 
-    for (property, value, place, fault) in [
-        ("scores", json!({ sent: sent }), "scores.*", "the value is not a number"),
-        ("placesByName", json!({ sent: { "name": 7 } }), "placesByName.*.name", "the value is not a text"),
-        ("homes", json!([{ "street": 7 }]), "homes[].street", "the value is not a text"),
+    for (property, value, place, must) in [
+        ("scores", json!({ "a": sent }), "#/scores/a", "must be a number"),
+        ("placesByName", json!({ "a": { "name": 7 } }), "#/placesByName/a/name", "must be a text"),
+        ("homes", json!([{ "street": 7 }]), "#/homes/0/street", "must be a text"),
     ] {
         let body = player(property, value);
 
-        assert_eq!(put(&format!("{url}/players/0042"), &[("cursor", "ab")], &body).await, refused(place, fault));
+        assert_eq!(put(&format!("{url}/players/0042"), &[("cursor", "ab")], &body).await, wrong(&[(place, must)]));
     }
 
     let json = "application/json";
+    let no_json = post().header("content-type", json).body(format!("{{\"text\": {sent}"));
 
-    for (request, error_type, status, fault) in [
-        (post().header("content-type", json).body(format!("{{\"text\": {sent}")), "requestNotValid", 400, "the text is no JSON"),
-        (post().body(sent), "contentTypeNotJson", 415, "the header content-type is not application/json"),
-        (post().header("content-type", json).body(vec![b' '; 2 * 1024 * 1024 + 1]), "bodyTooLarge", 413, "the text cannot be read"),
-    ] {
-        assert_eq!(answer(request).await, refusal(error_type, status, "body", fault));
-    }
+    assert_eq!(answer(no_json).await, wrong(&[("#", "must be valid JSON")]));
+    assert_eq!(answer(post().body(sent)).await, standard(415, "Unsupported Media Type"));
+
+    let too_large = post().header("content-type", json).body(vec![b' '; 2 * 1024 * 1024 + 1]);
+
+    assert_eq!(answer(too_large).await, standard(413, "Content Too Large"));
+}
+
+fn standard(status: u16, title: &str) -> (u16, Value) {
+    (status, json!({ "type": "about:blank", "title": title, "status": status }))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -302,18 +335,12 @@ async fn a_request_without_an_operation_is_refused_with_a_body() {
     let url = serve(Arc::default()).await;
     let client = reqwest::Client::new();
 
-    assert_eq!(
-        answer(client.get(format!("{url}/unknown"))).await,
-        (404, json!({ "type": "pathNotFound", "status": 404, "message": "no operation has this path" }))
-    );
+    assert_eq!(answer(client.get(format!("{url}/unknown"))).await, standard(404, "Not Found"));
 
-    let wrong = client.delete(format!("{url}/slips/one")).send().await.unwrap();
+    let refused = client.delete(format!("{url}/slips/one")).send().await.unwrap();
 
-    assert_eq!(wrong.headers()["allow"], "POST");
-    assert_eq!(
-        (wrong.status().as_u16(), wrong.json::<Value>().await.unwrap()),
-        (405, json!({ "type": "methodNotAllowed", "status": 405, "message": "no operation of this path has this method" }))
-    );
+    assert_eq!((&refused.headers()["allow"], &refused.headers()["content-type"]), (&"POST".parse().unwrap(), &"application/problem+json".parse().unwrap()));
+    assert_eq!((refused.status().as_u16(), refused.json::<Value>().await.unwrap()), standard(405, "Method Not Allowed"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -324,7 +351,7 @@ async fn a_value_that_may_be_null_is_checked_as_the_client_sent_it() {
         let (status, answer) = echo(&url, &slip(&[(property, json!(value))])).await;
 
         assert_eq!(status, 400, "{property} {value:?} answered {answer}");
-        assert!(answer["message"].as_str().unwrap().contains(property), "{answer}");
+        detail_at(&answer, &format!("#/{property}"));
     }
 }
 

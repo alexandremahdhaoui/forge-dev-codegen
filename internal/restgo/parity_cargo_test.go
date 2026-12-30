@@ -203,7 +203,7 @@ func send(t *testing.T, address, raw string) string {
 
 	shown := fmt.Sprintf("%d %q", response.StatusCode, body)
 
-	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control", "Traceparent"} {
+	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control", "Retry-After", "Traceparent", "Www-Authenticate"} {
 		shown += fmt.Sprintf(" %s=%q", name, response.Header.Get(name))
 	}
 

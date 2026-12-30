@@ -90,7 +90,7 @@ mod tests {
 
         let error = accept(chats).unwrap_err();
 
-        assert_eq!(error.error_type(), "internalError");
+        assert_eq!(error.error_type(), "internalServerError");
         assert_eq!(std::error::Error::source(&error).unwrap().to_string(), "disk full");
     }
 }

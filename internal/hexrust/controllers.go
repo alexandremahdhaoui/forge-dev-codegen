@@ -73,9 +73,9 @@ type errorView struct {
 	HidesSecrets    bool
 	CallsInParallel bool
 
-	LoginRefused  controllers.ServerError
-	InternalError controllers.ServerError
-	Unavailable   controllers.ServerError
+	Unauthorized        controllers.StandardError
+	InternalServerError controllers.StandardError
+	ServiceUnavailable  controllers.StandardError
 }
 
 type portErrorView struct {
@@ -87,7 +87,9 @@ type portErrorView struct {
 
 type errorFunctionView struct {
 	controllers.ErrorFunction
-	controllers.ServerError
+	controllers.DeclaredError
+
+	Title string
 }
 
 func (c controllerView) HasPorts() bool { return c.Reads || len(c.Ports) > 0 }
@@ -249,13 +251,11 @@ func changesImplementation(controller, method string) string {
 func (w *writer) planControllerError() error {
 	v := errorView{
 		Header: header, Login: w.spec.Login != nil, HasStores: len(w.spec.Stores) > 0, AnswersErrors: w.spec.AnswersErrors, CallsInParallel: len(w.spec.ParallelPorts) > 0,
-		LoginRefused: controllers.LoginRefused, InternalError: controllers.InternalError, Unavailable: controllers.Unavailable,
+		Unauthorized: controllers.Unauthorized, InternalServerError: controllers.InternalServerError, ServiceUnavailable: controllers.ServiceUnavailable,
 	}
 
 	for _, declared := range w.spec.Errors {
-		v.Errors = append(v.Errors, errorFunctionView{
-			ErrorFunction: declared.RustFunction(), ServerError: controllers.ServerError{Type: declared.Name, HTTPStatus: declared.HTTPStatus},
-		})
+		v.Errors = append(v.Errors, errorFunctionView{ErrorFunction: declared.RustFunction(), DeclaredError: declared, Title: controllers.TitleOf(declared.Name)})
 	}
 
 	isOfAKind := map[string]bool{}
@@ -310,6 +310,10 @@ func (w *writer) renderControllerError(hidesSecrets bool) error {
 	v.HidesSecrets = hidesSecrets
 
 	exports := []string{"ControllerError"}
+	if v.AnswersErrors {
+		exports = append(exports, "ErrorAnswer")
+	}
+
 	if len(v.PortErrors) > 0 {
 		exports = append(exports, "PortError")
 	}
@@ -541,7 +545,7 @@ enum Reason {
     Refused {
         error_type: &'static str,
 {{- if .AnswersErrors }}
-        http_status: u16,
+        answer: ErrorAnswer,
 {{- end }}
         message: String,
     },
@@ -558,6 +562,29 @@ enum Reason {
     },
 {{- end }}
 }
+{{- if .AnswersErrors }}
+
+#[derive(Clone, Debug)]
+pub struct ErrorAnswer {
+    pub http_status: u16,
+    pub title: &'static str,
+    pub is_standard: bool,
+    pub retry_after: Option<u32>,
+    pub values: Vec<(&'static str, String)>,
+}
+{{- if or .Login .PortErrors }}
+
+fn standard(http_status: u16, title: &'static str) -> ErrorAnswer {
+    ErrorAnswer {
+        http_status,
+        title,
+        is_standard: true,
+        retry_after: None,
+        values: Vec::new(),
+    }
+}
+{{- end }}
+{{- end }}
 
 impl ControllerError {
     pub fn error_type(&self) -> &'static str {
@@ -566,21 +593,21 @@ impl ControllerError {
             Reason::Refused { error_type, .. } => error_type,
 {{- end }}
 {{- if .PortErrors }}
-            Reason::Port(_) => "{{ .InternalError.Type }}",
-            Reason::Unavailable { .. } => "{{ .Unavailable.Type }}",
+            Reason::Port(_) => "{{ .InternalServerError.Name }}",
+            Reason::Unavailable { .. } => "{{ .ServiceUnavailable.Name }}",
 {{- end }}
         }
     }
 {{- if .AnswersErrors }}
 
-    pub fn http_status(&self) -> u16 {
+    pub fn answer(&self) -> ErrorAnswer {
         match self.0 {
 {{- if .Refuses }}
-            Reason::Refused { http_status, .. } => http_status,
+            Reason::Refused { ref answer, .. } => answer.clone(),
 {{- end }}
 {{- if .PortErrors }}
-            Reason::Port(_) => {{ .InternalError.HTTPStatus }},
-            Reason::Unavailable { .. } => {{ .Unavailable.HTTPStatus }},
+            Reason::Port(_) => standard({{ .InternalServerError.HTTPStatus }}, "{{ .InternalServerError.Title }}"),
+            Reason::Unavailable { .. } => standard({{ .ServiceUnavailable.HTTPStatus }}, "{{ .ServiceUnavailable.Title }}"),
 {{- end }}
         }
     }
@@ -593,13 +620,19 @@ impl ControllerError {
             Reason::Refused {
                 error_type,
 {{- if .AnswersErrors }}
-                http_status,
+                mut answer,
 {{- end }}
                 message,
             } => Self(Reason::Refused {
                 error_type,
 {{- if .AnswersErrors }}
-                http_status,
+                answer: {
+                    for (_, value) in &mut answer.values {
+                        *value = secrets.in_text(value);
+                    }
+
+                    answer
+                },
 {{- end }}
                 message: secrets.in_text(&message),
             }),
@@ -618,21 +651,27 @@ impl ControllerError {
 
     pub(super) fn login_refused(reason: &str) -> Self {
         Self(Reason::Refused {
-            error_type: "{{ .LoginRefused.Type }}",
+            error_type: "{{ .Unauthorized.Name }}",
 {{- if .AnswersErrors }}
-            http_status: {{ .LoginRefused.HTTPStatus }},
+            answer: standard({{ .Unauthorized.HTTPStatus }}, "{{ .Unauthorized.Title }}"),
 {{- end }}
             message: format!("verifying the ticket: refused: {reason}"),
         })
     }
 {{- end }}
-{{- range .Errors }}
+{{- range $error := .Errors }}
 
     pub fn {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}: impl std::fmt::Display{{ end }}) -> Self {
         Self(Reason::Refused {
-            error_type: "{{ .Type }}",
+            error_type: "{{ .Name }}",
 {{- if $.AnswersErrors }}
-            http_status: {{ .HTTPStatus }},
+            answer: ErrorAnswer {
+                http_status: {{ .HTTPStatus }},
+                title: "{{ .Title }}",
+                is_standard: false,
+                retry_after: {{ if .RetryAfter }}Some({{ .RetryAfter }}){{ else }}None{{ end }},
+                values: {{ if .Values }}vec![{{ range $i, $name := .Values }}{{ if $i }}, {{ end }}("{{ $name }}", {{ index $error.Arguments $i }}.to_string()){{ end }}]{{ else }}Vec::new(){{ end }},
+            },
 {{- end }}
 {{- if .Shown }}
             message: format!({{ quote .Format }}{{ range .Shown }}, escaped(&{{ . }}){{ end }}),

@@ -131,12 +131,11 @@ type wireView struct {
 	Header      string
 	Structs     []wireStruct
 	Conversions []string
-	IsServer    bool
 	UsesPresent bool
 }
 
-func (c cell) wireOf(converter *wire.Converter, isServer bool) (string, error) {
-	v := wireView{Header: header, IsServer: isServer}
+func (c cell) wireOf(converter *wire.Converter) (string, error) {
+	v := wireView{Header: header}
 
 	for _, usage := range converter.Usages() {
 		s := c.structOf(usage)
@@ -235,25 +234,11 @@ func wrapOptional(t string, optional bool) string {
 	return t
 }
 
-var templates = template.Must(template.New("wire").Funcs(template.FuncMap{
-	"internalError":   func() string { return controllers.InternalError.Type },
-	"requestNotValid": func() string { return controllers.RequestNotValid.Type },
-	"unavailable":     func() string { return controllers.Unavailable.Type },
-	"ofTheServer":     ofTheServer,
-}).Parse(wireTemplate + connectionTemplate + driverTemplate + bodyTemplate + clientTemplate))
+var templates = template.Must(template.New("wire").Funcs(restapi.WordsOfErrors(template.FuncMap{"standard": standard})).Parse(wireTemplate + connectionTemplate + driverTemplate + bodyTemplate + clientTemplate))
 
 const wireTemplate = `
 {{- define "wire" -}}
 {{ .Header }}
-
-#[derive({{ if .IsServer }}serde::Serialize{{ else }}serde::Deserialize{{ end }})]
-pub struct RejectionWire {
-    pub r#type: String,
-{{- if .IsServer }}
-    pub status: u16,
-{{- end }}
-    pub message: String,
-}
 {{- range .Structs }}
 
 #[derive({{ range $i, $d := .Derives }}{{ if $i }}, {{ end }}{{ $d }}{{ end }})]

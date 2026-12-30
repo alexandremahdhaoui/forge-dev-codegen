@@ -192,7 +192,7 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 	}
 
 	shape := crateports.TicketVerifierClientShape(call, assigned, crateports.LoginServerErrors{
-		Unavailable: controllers.Unavailable.Type, NotAboutTheTicket: controllers.TypesNotAboutTheTicket(),
+		Unavailable: controllers.ServiceUnavailable.Name, NotAboutTheTicket: controllers.ErrorsNotAboutTheTicket(),
 	})
 	module := crateports.ClientModule(trait)
 

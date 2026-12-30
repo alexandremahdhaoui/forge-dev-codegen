@@ -168,9 +168,9 @@ func TestEachPatternIsCompiledOnceForTheWholeServer(t *testing.T) {
 		t.Errorf("the pattern of Home, which two properties carry, is compiled %d times", got)
 	}
 
-	length := strings.Index(driver, `length_within("cursor"`)
-	if pattern := strings.Index(driver, `matches_pattern("cursor"`); length < 0 || pattern < length {
-		t.Errorf("the driver runs the pattern at %d and the length at %d", pattern, length)
+	const lengthBeforePattern = `"cursor", true, &Shape::Text(&[("must have 2 to 4 characters", |text| (2..=4).contains(&text.chars().count())), ("must match`
+	if !strings.Contains(driver, lengthBeforePattern) {
+		t.Errorf("the driver never holds %s\n%s", lengthBeforePattern, driver)
 	}
 }
 
@@ -193,7 +193,7 @@ func TestADriverWritesOnlyTheHelpersThatItsDocumentNeeds(t *testing.T) {
 	}
 
 	for file, helpers := range map[string][]string{
-		server["src/driver/places/mod.rs"]:         {"fn one_of", "fn length_within", "fn matches_pattern", "fn authenticate", "fn event_stream", "fn required_query", "fn parse_integer", "fn check_parameter", "fn read_value", "fn is_uuid", "Shape", "Regex"},
+		server["src/driver/places/mod.rs"]:         {"fn authenticate", "fn event_stream", "fn text", "fn integer", "fn end", "fn read_value", "fn is_uuid", "fn query_of", "Shape", "Regex"},
 		client["src/adapter/places_client/mod.rs"]: {"fn is_uuid", "fn is_date", "TokenSource", "fn with_query", "fn stream_events"},
 	} {
 		for _, helper := range helpers {

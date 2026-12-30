@@ -142,7 +142,7 @@ func TestAFormatOfAParameterInThePathIsChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const check = `check_parameter("tag", tag.as_str(), &Shape::Format("the value is not a date like 2026-12-25", is_date)`
+	const check = `found.text("tag", &tag, &Shape::Text(&[("must be a date such as 2026-12-30", is_date)]));`
 	if driver := files["src/driver/players/mod.rs"]; !strings.Contains(driver, check) {
 		t.Errorf("the driver never checks the date in the path:\n%s", driver)
 	}

@@ -126,7 +126,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			body, err := io.ReadAll(answer.Body)
 			_ = answer.Body.Close()
 
-			if want := `{"type":"internalError","status":500,"message":"internal error"}`; err != nil || string(body) != want {
+			if want := `{"status":500,"title":"Internal Server Error","type":"about:blank"}`; err != nil || string(body) != want {
 				t.Errorf("the server answers %s and %v, want %s", body, err, want)
 			}
 

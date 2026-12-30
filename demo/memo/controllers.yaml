@@ -79,7 +79,7 @@ controllers:
 errors:
   memoHasNoText:
     httpStatus: 400
-    message: 'the memo "{title}" has no text'
+    message: 'the memo "{memoTitle}" has no text'
   memoIsUnknown:
     httpStatus: 404
-    message: 'no memo has the title "{title}"'
+    message: 'no memo has the title "{memoTitle}"'

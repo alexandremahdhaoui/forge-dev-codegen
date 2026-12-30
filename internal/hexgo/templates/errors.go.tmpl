@@ -14,7 +14,11 @@ import (
 type Error struct {
 	Type       string
 {{- if .AnswersErrors }}
+	Title      string
+	IsStandard bool
 	HTTPStatus int
+	RetryAfter int
+	Values     map[string]string
 {{- end }}
 	Message    string
 }
@@ -31,10 +35,10 @@ func ErrorOf(err error) *Error {
 
 	var outage interface{ Unavailable() string }
 	if errors.As(err, &outage) {
-		return &Error{ {{- .Unavailable }}, Message: outage.Unavailable()}
+		return &Error{ {{- .ServiceUnavailable }}, Message: outage.Unavailable()}
 	}
 
-	return &Error{ {{- .InternalError }}, Message: "internal error"}
+	return &Error{ {{- .InternalServerError }}, Message: {{ quote .TitleOfAnInternalServerError }}}
 }
 {{ range .Errors }}
 func {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}{{ end }}{{ if .Arguments }} any{{ end }}) error {

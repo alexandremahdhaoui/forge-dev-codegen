@@ -186,7 +186,7 @@ fn unavailable(answer: Result<GoogleIdentity, GoogleVerifierError>) {
 
     let error = ControllerError::from(error);
 
-    assert_eq!(error.error_type(), "unavailable");
+    assert_eq!(error.error_type(), "serviceUnavailable");
     assert_eq!(error.to_string(), "the login server is not available, try again");
 }
 

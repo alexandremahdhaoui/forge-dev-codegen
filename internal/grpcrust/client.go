@@ -233,14 +233,17 @@ fn failure(operation: &str, status: tonic::Status) -> Failure<{{ .Trait }}Error>
 fn decode_status(operation: &str, status: tonic::Status) -> {{ .Trait }}Error {
     let operation = operation.to_string();
     let message = status.message().to_string();
-    let error_type = status.metadata().get(ERROR_TYPE).and_then(|value| value.to_str().ok());
+    let own_type = status.metadata().get(ERROR_TYPE).and_then(|value| value.to_str().ok());
+    let error_type = match status.code() {
+        _ if own_type.is_some() => own_type,
+        _ if std::error::Error::source(&status).is_some() => None,
+{{- range .Codes }}
+        tonic::Code::{{ .Name }} => Some("{{ .StandardError.Name }}"),
+{{- end }}
+        _ => None,
+    };
 
     match error_type {
-        Some("{{ .InternalError.Type }}") => {{ .Trait }}Error::Runtime {
-            operation,
-            message,
-            source: None,
-        },
         Some(error_type) => {{ .Trait }}Error::Refused {
             operation,
             error_type: error_type.to_string(),

@@ -160,9 +160,11 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 	unread := request("POST", "/notes", strings.Repeat("a", 100_000), "Authorization: Bearer another")
 	unread = strings.Replace(unread, "Content-Length: 100000", "Content-Length: 200000", 1)
 
+	const refused = `verifying the ticket: refused: the offered string does not match the configured secret`
+
 	drops := map[*program]string{
-		inGo: `\A(ending a health check: it took longer than 1s\n){2}\z`,
-		inRust: `\Aending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
+		inGo: `\A` + refused + `\n(ending a health check: it took longer than 1s\n){2}\z`,
+		inRust: `\A"` + refused + `"\nending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
 			`ending a health check: it took longer than 1s\n` +
 			`ending a health check: its request is longer than 8192 bytes\n\z`,
 	}
@@ -261,9 +263,8 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
 	const (
-		answer = `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available, try again\"}"`
-		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
-		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
+		line = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
+		zero = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
 	)
 
 	silent := programtest.SilentServer(t)
@@ -289,8 +290,8 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-time-limit="+limit.String())
 
 				asked := time.Now()
-				if got := askForALogin(t, p.players); !strings.HasPrefix(got, answer) {
-					t.Errorf("a login over %s gets %s, want %s", scheme, got, answer)
+				if got := askForALogin(t, p.players); !strings.HasPrefix(got, serviceUnavailable) {
+					t.Errorf("a login over %s gets %s, want %s", scheme, got, serviceUnavailable)
 				}
 
 				if took := time.Since(asked); took < limit {
@@ -373,13 +374,13 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	fromGo, fromRust := answersOfAFullServer(t, inGo), answersOfAFullServer(t, inRust)
 
 	for what, start := range map[string]string{
-		"a request above the limit":              `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"too many open requests, try again\"}"`,
+		"a request above the limit":              serviceUnavailable,
 		"a request with a wrong text":            "503 ",
 		"a path without an operation":            "404 ",
 		"a server with a limit of its own":       "200 ",
 		"/healthz while every request is in use": programtest.HealthyAnswer,
 		"/readyz while every request is in use":  programtest.HealthyAnswer,
-		"the open request":                       `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available`,
+		"the open request":                       serviceUnavailable,
 		"a request whose text ended later":       "200 OK",
 		"a request beside an open stream":        "200 ",
 	} {

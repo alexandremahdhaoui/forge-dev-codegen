@@ -280,15 +280,16 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"watch a", "watching"},
 		{"read today", "rain"},
 		{"read tomorrow", `noteIsUnknown: no note has the title "tomorrow"`},
-		{"accept wrong a", "loginRefused: verifying the ticket: refused: the ticket is not valid"},
-		{"accept while-the-server-is-gone a", `internalError: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
-		{"accept while-the-server-answers-unavailable a", `unavailable: the login server is not available, try again: the login server is not available, try again: calling "VerifyTicket on here": refused with unavailable: a text of the identity server`},
-		{"accept while-the-server-answers-pathNotFound a", `internalError: calling "VerifyTicket on here": refused with pathNotFound: a text of the identity server`},
-		{"accept while-the-server-answers-loginMissing a", `internalError: calling "VerifyTicket on here": refused with loginMissing: a text of the identity server`},
-		{"accept while-the-server-answers-requestNotValid a", "loginRefused: verifying the ticket: refused: a text of the identity server"},
+		{"accept wrong a", "unauthorized: verifying the ticket: refused: the ticket is not valid"},
+		{"accept while-the-server-is-gone a", `internalServerError: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
+		{"accept while-the-server-answers-serviceUnavailable a", `serviceUnavailable: the login server is not available, try again: the login server is not available, try again: calling "VerifyTicket on here": refused with serviceUnavailable: a text of the identity server`},
+		{"accept while-the-server-answers-notFound a", `internalServerError: calling "VerifyTicket on here": refused with notFound: a text of the identity server`},
+		{"accept while-the-server-answers-badGateway a", `internalServerError: calling "VerifyTicket on here": refused with badGateway: a text of the identity server`},
+		{"accept while-the-server-answers-unauthorized a", "unauthorized: verifying the ticket: refused: a text of the identity server"},
+		{"accept while-the-server-answers-requestNotValid a", "unauthorized: verifying the ticket: refused: a text of the identity server"},
 		{"accept ticket-of-bob bob", "requestIsYours: a person cannot accept a request of the same person"},
 		{"accept ticket-of-bob a", `chatIsUnknown: no chat has the reference "a"`},
-		{"drop", `internalError: the pass store holds no row under id "old"`},
+		{"drop", `internalServerError: the pass store holds no row under id "old"`},
 	} {
 		if got := running.ask(t, exchange.asked); got != exchange.answered {
 			t.Errorf("%q answers %q, want %q", exchange.asked, got, exchange.answered)

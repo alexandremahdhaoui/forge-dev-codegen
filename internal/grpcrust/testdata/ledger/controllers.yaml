@@ -60,7 +60,7 @@ errors:
     message: the account belongs to another person
   accountIsUnknown:
     httpStatus: 404
-    message: 'no account has the id "{id}"'
+    message: 'no account has the id "{accountId}"'
   reasonIsInvalid:
     httpStatus: 400
     message: the reason is invalid
@@ -70,6 +70,7 @@ errors:
   callsAreTooMany:
     httpStatus: 429
     message: too many calls
+    retryAfter: 1m30s
   reasonIsMissing:
     httpStatus: 501
     message: no code handles the reason
