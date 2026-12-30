@@ -300,8 +300,23 @@ holds no `@`, no `?` and no `#`, so write `%40` for an `@` in a path. The genera
 function `has_a_user_or_a_password` in Rust and `HasAUserOrAPassword` in Go
 gives a controller the same rule. An error shows an address with `http` or `https`
 without its path, because a path can hold a token. `without_a_secret_path` in Rust
-and `WithoutASecretPath` in Go shorten an address in the same way. An address that
-git changes with its setting `insteadOf` stays complete in the text of git.
+and `WithoutASecretPath` in Go shorten an address in the same way. An address is a URL or
+a path that contains a `/`, and the name of a remote is refused. The settings `insteadOf`
+and `pushInsteadOf` of git replace addresses. The list of changes shows the address that
+git really uses. A real address with `http` or `https` loses its path in every list.
+`gitFetch` and `gitPush` stop when git fetches from one address and pushes to another one,
+because the commits of one server say nothing about the other server. An error of
+`gitClone` shows a replaced address exactly as git prints it.
+
+A run can install new settings of git before its push. The push compares the real address
+with the address in the list. When both differ, the push sends nothing, the error names both
+addresses, and the user starts the command again. The commits and the installed files stay.
+The push compares only the settings of git. A run can also install `~/.ssh/config`, and a
+new `HostName` in this file leads the same address to another server without an error.
+The tool stores the last known commit for each real address. After a new `insteadOf` the
+tool knows no commit of the new address, so the first `gitFetch` finds a lost commit only
+when a remote of the repository leads to the same address. The remote name `TOOL:address`
+belongs to the tool, and a repository with a remote of this name is refused.
 
 `gitFetch` gives one of four answers:
 
@@ -318,8 +333,8 @@ commit. The answer changes when the checked out branch takes the new history of
 the server. A branch that is gone on the server comes back when a person pushes
 the branch by hand. `gitFetch` compares the server with the
 state of the last `gitFetch` or `gitPush`. When the server has the branch,
-`gitFetch` also compares the server with `refs/remotes` of each remote whose `url`
-is exactly the address. A new address for a remote, set with `git remote set-url`,
+`gitFetch` also compares the server with `refs/remotes` of each remote that
+leads to the same real address. A new address for a remote, set with `git remote set-url`,
 can give `rewritten` when the new server lacks the last commits of the old one,
 and a push by hand brings the new server up to date.
 
@@ -345,7 +360,7 @@ commit private/scripts/morning
 commit new file private/scripts/evening
 commit removed file private/scripts/night
 merge 3 commits into private, branch main
-push 2 commits of private, branch main
+push 2 commits of private, branch main to git@example.org:me/setup.git
 ```
 
 `gitPush` takes the complete hash of a commit and no name such as `HEAD`,
@@ -355,7 +370,12 @@ commit that the last `gitFetch` or `gitPush` saw, and only a commit that contain
 this commit is accepted. Git writes `stale info` when the branch has changed in
 the meantime. A push shows the number of commits since the last fetch or push of
 the same address and branch. A push without a new commit shows no line and does
-not start.
+not start. A push sends only the commit and its history. The settings
+`push.followTags` and `push.recurseSubmodules` of the user have no effect, so no tag
+and no commit of a submodule leaves the machine. The setting `push.pushOption` has no
+effect either, because its texts can contain a secret. The setting `push.gpgSign` still
+works, because the user wants the signature and it contains no free text. The hook
+`pre-push` of the user still runs, and the tool does not search what the hook sends.
 
 One clone moves its branch only once in a run. Two paths that lead to one clone
 are refused, for example a directory and a symbolic link to this directory.

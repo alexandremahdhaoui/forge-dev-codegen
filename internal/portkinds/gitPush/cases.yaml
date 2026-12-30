@@ -25,7 +25,7 @@
         address: SANDBOX/remote
         branch: main
       shows:
-        - push 1 commit of repository, branch main
+        - push 1 commit of repository, branch main to SANDBOX/remote
       then:
         - run: "git -C remote log --format=%s main"
           prints: one
@@ -42,7 +42,7 @@
         address: SANDBOX/remote
         branch: main
       shows:
-        - push 2 commits of repository, branch main
+        - push 2 commits of repository, branch main to SANDBOX/remote
       then:
         - run: "git -C remote log --format=%s main"
           prints: "three\ntwo\none"
@@ -51,7 +51,7 @@
     - given: *remote
       takes: *one
       shows:
-        - push 1 commit of repository, branch main
+        - push 1 commit of repository, branch main to SANDBOX/remote
     - given:
         - "git clone --quiet remote other"
         - "git -C other commit --quiet --allow-empty --message two"
@@ -62,13 +62,13 @@
         commit: bdbc9ce85f9ea6d73a84e5b642b5b35b8ceb5ad4
         address: SANDBOX/remote
         branch: main
-      refuses: "the files are written and push 1 commit of repository, branch main failed, start the command again"
+      refuses: "the files are written and push 1 commit of repository, branch main to SANDBOX/remote failed, start the command again"
 - name: a push never brings back a commit that the remote lost after the last push
   calls:
     - given: *remote
       takes: *one
       shows:
-        - push 1 commit of repository, branch main
+        - push 1 commit of repository, branch main to SANDBOX/remote
     - given:
         - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message two
       takes: &two
@@ -77,7 +77,7 @@
         address: SANDBOX/remote
         branch: main
       shows:
-        - push 1 commit of repository, branch main
+        - push 1 commit of repository, branch main to SANDBOX/remote
     - given:
         - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message three
         - git -C remote update-ref refs/heads/main main~1
@@ -119,6 +119,88 @@
         - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message two
       takes: *two
       refuses: "(stale info)"
+- name: a commit that git replaces on this computer is counted as the remote gets it
+  calls:
+    - given: *remote
+      takes: *one
+      shows:
+        - push 1 commit of repository, branch main to SANDBOX/remote
+    - given:
+        - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message two
+        - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message three
+        - git -C directory/repository replace --graft HEAD
+      takes: *three
+      shows:
+        - push 2 commits of repository, branch main to SANDBOX/remote
+      then:
+        - run: "git -C remote log --format=%s main"
+          prints: "three\ntwo\none"
+- name: a push shows the address that git uses and stops for the name of a remote and for two addresses
+  calls:
+    - given: *remote
+      takes:
+        path: repository
+        commit: fd2f1834c802eb646d4b6ad4167dcc561d75a7c5
+        address: origin
+        branch: main
+      refuses: "refusing the changes: the address origin for SANDBOX/directory/repository is no URL and no path, and a path contains a /"
+    - given:
+        - git init --quiet --bare --initial-branch main second
+        - git -C directory/repository config --add remote.team/backup.pushurl "$PWD/remote"
+        - git -C directory/repository config --add remote.team/backup.pushurl "$PWD/second"
+      takes:
+        path: repository
+        commit: fd2f1834c802eb646d4b6ad4167dcc561d75a7c5
+        address: team/backup
+        branch: main
+      refuses: "refusing the changes: team/backup is the name of a remote in SANDBOX/directory/repository, and only a URL or a path can be an address"
+    - given:
+        - git -C directory/repository config "url.$PWD/second.pushInsteadOf" "$PWD/remote"
+      takes: *one
+      refuses: "refusing the changes: git fetches from SANDBOX/remote and pushes to SANDBOX/second. Write an address into the config that git uses for both. The command git -C SANDBOX/directory/repository config --get-regexp insteadof shows the settings of git that replace addresses"
+      then:
+        - run: "git -C remote for-each-ref; git -C second for-each-ref"
+          prints: ""
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/second.pushInsteadOf"
+        - git -C directory/repository config "url.$PWD/remote.pushInsteadOf" "$PWD/remote"
+        - git -C directory/repository config "url.$PWD/second.insteadOf" "$PWD/remote"
+      takes: *one
+      refuses: "refusing the changes: git fetches from SANDBOX/second and pushes to SANDBOX/remote. Write an address into the config that git uses for both."
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/remote.pushInsteadOf"
+      takes: *one
+      shows:
+        - push 1 commit of repository, branch main to SANDBOX/second
+      then:
+        - run: "git -C second log --format=%s main; git -C remote for-each-ref"
+          prints: one
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/second.insteadOf"
+      takes: *one
+      shows:
+        - push 1 commit of repository, branch main to SANDBOX/remote
+      then:
+        - run: "git -C remote log --format=%s main"
+          prints: one
+- name: a push shows the complete real address when git replaces an address of the web
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --bare --initial-branch main second
+        - git init --quiet --initial-branch main directory/repository
+        - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository config "url.file://$PWD/.insteadOf" https://example.org/
+      takes:
+        path: repository
+        commit: fd2f1834c802eb646d4b6ad4167dcc561d75a7c5
+        address: https://example.org/second
+        branch: main
+      shows:
+        - push 1 commit of repository, branch main to file://SANDBOX/second
+      then:
+        - run: "git -C second log --format=%s main"
+          prints: one
 - name: a bad address and a commit without its hash and a lost commit and a bad branch are refused before any change
   calls:
     - given: *remote
@@ -155,7 +237,7 @@
     - given: *two_more
       takes: *two
       shows:
-        - push 2 commits of repository, branch main
+        - push 2 commits of repository, branch main to SANDBOX/remote
     - given:
         - git -C directory/repository switch --quiet --detach HEAD~2
         - GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -C directory/repository commit --quiet --allow-empty --message three

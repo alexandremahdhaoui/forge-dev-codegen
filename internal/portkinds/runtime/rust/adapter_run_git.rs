@@ -25,6 +25,8 @@ const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
 static NUMBER_OF_INDEXES: AtomicUsize = AtomicUsize::new(0);
 
 const LETTERS_OF_A_DIRECTORY: usize = 80;
+const TOOL: &str = "{{ .Tool }}";
+const REMOTE_OF_THE_ADDRESS: &str = "{{ .Tool }}:address";
 
 const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
     ("rebase-apply/applying", "am"),
@@ -44,6 +46,29 @@ pub struct Difference {
     pub after: Option<(String, String)>,
 }
 
+pub struct RealAddress {
+    pub address: String,
+    pub shown: String,
+    pub remotes: Vec<String>,
+}
+
+impl RealAddress {
+    pub fn refuse_another_address_than(&self, listed: &str) -> Result<(), Cause> {
+        if self.address == listed {
+            return Ok(());
+        }
+        let shown = without_a_secret_path(listed);
+        let addresses = if self.shown == shown {
+            format!("another address at {}", quoted(shown))
+        } else {
+            format!("{} and no longer to {}", quoted(&self.shown), quoted(shown))
+        };
+        Err(Cause::new(format!(
+            "nothing was sent, because this run installed new settings of git, and git now pushes to {addresses}"
+        )))
+    }
+}
+
 pub struct Git<'a> {
     programs: &'a Programs,
     program: &'a Path,
@@ -51,7 +76,8 @@ pub struct Git<'a> {
 }
 
 pub fn clean_command(programs: &Programs, program: &Path, arguments: &[&str]) -> Result<Command, Cause> {
-    let mut command = programs.command(program, &["-c", "core.fsync=all"])?;
+    let settings = ["-c", "core.fsync=all", "-c", "push.pushOption=", "--no-replace-objects"];
+    let mut command = programs.command(program, &settings)?;
     command.args(arguments);
     for variable in VARIABLES_OF_ANOTHER_REPOSITORY {
         command.env_remove(variable);
@@ -68,6 +94,13 @@ pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
 
 pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Cause> {
     refuse_an_option(address)?;
+    if !address.contains(['/', ':']) {
+        return Err(Cause::new(format!(
+            "the address {} for {} is no URL and no path, and a path contains a /",
+            quoted(address),
+            quoted_path(repository)
+        )));
+    }
     if has_a_user_or_a_password(address) {
         return Err(Cause::new(format!(
             "the address for {} holds a user name or a password, use a credential helper of git",
@@ -77,9 +110,10 @@ pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Caus
     Ok(())
 }
 
-pub fn finish_with_a_remote(command: Command, address: &str) -> Result<Output, Cause> {
+pub fn finish_with_a_remote(command: Command, hidden: &[(&str, &str)]) -> Result<Output, Cause> {
     let mut output = run_programs::finish(command)?;
-    let text = String::from_utf8_lossy(&output.stderr).replace(address, without_a_secret_path(address));
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    let text = hidden.iter().fold(text, |text, (address, shown)| text.replace(address, shown));
     output.stderr = text.into_bytes();
     Ok(output)
 }
@@ -151,8 +185,75 @@ impl<'a> Git<'a> {
         }
     }
 
-    pub fn with_the_remote(&self, address: &str, arguments: &[&str]) -> Result<Output, Cause> {
-        finish_with_a_remote(self.command(arguments)?, address).map_err(|source| self.failed(arguments, source))
+    pub fn with_the_remote(&self, address: &str, remote: &RealAddress, arguments: &[&str]) -> Result<Output, Cause> {
+        let hidden = [
+            (remote.address.as_str(), remote.shown.as_str()),
+            (address, without_a_secret_path(address)),
+        ];
+        finish_with_a_remote(self.command(arguments)?, &hidden).map_err(|source| self.failed(arguments, source))
+    }
+
+    pub fn real_address(&self, address: &str) -> Result<RealAddress, Cause> {
+        let repository = quoted_path(self.repository);
+        let names = self.bytes(&["remote"])?;
+        for name in String::from_utf8_lossy(&names).lines() {
+            if name == address {
+                let address = quoted(address);
+                return Err(Cause::new(format!(
+                    "{address} is the name of a remote in {repository}, and only a URL or a path can be an address"
+                )));
+            }
+            if name == REMOTE_OF_THE_ADDRESS {
+                return Err(Cause::new(format!(
+                    "{TOOL} needs the name {name} itself, so rename the remote with this name in {repository}"
+                )));
+            }
+        }
+        let setting = format!("remote.{REMOTE_OF_THE_ADDRESS}.url={address}");
+        let answer = self.bytes(&["-c", &setting, "remote", "--verbose"])?;
+        let answer = String::from_utf8_lossy(&answer);
+        let addresses_for = |use_of_git: &str| -> Vec<(&str, &str)> {
+            let remotes = answer.lines().filter_map(|line| line.split_once('\t'));
+            let used = remotes.filter_map(|(name, line)| Some((name, line.rsplit_once(use_of_git)?.0)));
+            used.collect()
+        };
+        let short = quoted(without_a_secret_path(address));
+        let (fetches, pushes) = (addresses_for(" (fetch)"), addresses_for(" (push)"));
+        let only = |addresses: &[(&str, &str)]| {
+            let mut found = addresses.iter().filter(|(name, _)| *name == REMOTE_OF_THE_ADDRESS);
+            found.next().map(|(_, found)| found.to_string()).filter(|_| found.next().is_none())
+        };
+        let (Some(fetched), Some(pushed)) = (only(&fetches), only(&pushes)) else {
+            return Err(Cause::new(format!("git does not name one address for {short}")));
+        };
+        let (fetched, pushed) = (fetched.as_str(), pushed.as_str());
+        let show_the_settings = format!(
+            "The command git -C {repository} config --get-regexp insteadof shows the settings of git that replace addresses"
+        );
+        if has_a_user_or_a_password(fetched) || has_a_user_or_a_password(pushed) {
+            return Err(Cause::new(format!(
+                "git replaces the address {short} by an address with a user name or a password. Use a credential helper of git and remove the setting. {show_the_settings}"
+            )));
+        }
+        let shown = without_a_secret_path(fetched).to_string();
+        if fetched == pushed {
+            let of_the_user = fetches.iter().filter(|(name, _)| *name != REMOTE_OF_THE_ADDRESS);
+            let same = of_the_user.filter(|(_, address)| *address == fetched);
+            return Ok(RealAddress {
+                address: fetched.to_string(),
+                shown,
+                remotes: same.map(|(name, _)| name.to_string()).collect(),
+            });
+        }
+        let shown_push = without_a_secret_path(pushed);
+        let difference = if shown == shown_push {
+            format!("git fetches from one address and pushes to another address at {}", quoted(&shown))
+        } else {
+            format!("git fetches from {} and pushes to {}", quoted(&shown), quoted(shown_push))
+        };
+        Err(Cause::new(format!(
+            "{difference}. Write an address into the config that git uses for both. {show_the_settings}"
+        )))
     }
 
     pub fn refusal(&self, arguments: &[&str], output: &Output) -> Cause {
@@ -160,11 +261,9 @@ impl<'a> Git<'a> {
     }
 
     pub fn failed(&self, arguments: &[&str], source: Cause) -> Cause {
-        source.during(format!(
-            "running git {} in {}",
-            arguments.first().copied().unwrap_or_default(),
-            quoted_path(self.repository)
-        ))
+        let mut words = arguments.chunks(2).filter_map(<[&str]>::first);
+        let command = words.find(|word| **word != "-c").copied().unwrap_or_default();
+        source.during(format!("running git {command} in {}", quoted_path(self.repository)))
     }
 
     pub fn commit(&self, name: &str) -> Result<String, Cause> {
@@ -207,19 +306,10 @@ impl<'a> Git<'a> {
         }
     }
 
-    pub fn commits_of_the_remotes(&self, address: &str, branch: &str) -> Result<Vec<String>, Cause> {
+    pub fn commits_of_the_remotes(&self, remotes: &[String], branch: &str) -> Result<Vec<String>, Cause> {
         let mut commits = Vec::new();
-        let arguments = ["config", "--null", "--get-regexp", r"^remote\..*\.url$"];
-        let output = self.finish(&arguments)?;
-        if !matches!(output.status.code(), Some(0 | 1)) {
-            return Err(self.refusal(&arguments, &output));
-        }
-        for entry in String::from_utf8_lossy(&output.stdout).split('\0') {
-            let (key, of_the_remote) = entry.split_once('\n').unwrap_or_default();
-            let name = key.strip_prefix("remote.").and_then(|key| key.strip_suffix(".url"));
-            if let Some(name) = name.filter(|_| of_the_remote == address) {
-                commits.extend(self.commit_at(&format!("refs/remotes/{name}/{branch}"))?);
-            }
+        for name in remotes {
+            commits.extend(self.commit_at(&format!("refs/remotes/{name}/{branch}"))?);
         }
         Ok(commits)
     }

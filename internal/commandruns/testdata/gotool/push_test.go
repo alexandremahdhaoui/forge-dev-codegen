@@ -81,8 +81,8 @@ func TestEveryPushGetsItsTryAndTheErrorNamesEachFailure(t *testing.T) {
 
 	text := p.perform()
 	p.contains(text,
-		"the files are written and 2 changes failed, start the command again: \n  push 1 commit of repository, branch main: running git push in REPOSITORY: git ended with exit status: 1: ",
-		"\n  push 1 commit of repository, branch taken: ")
+		"the files are written and 2 changes failed, start the command again: \n  push 1 commit of repository, branch main to REMOTE: running git push in REPOSITORY: git ended with exit status: 1: ",
+		"\n  push 1 commit of repository, branch taken to REMOTE: ")
 
 	if strings.Count(text, "[rejected]") != 2 || strings.Contains(text, "not started") {
 		t.Errorf("the error is\n%s", text)
@@ -102,7 +102,7 @@ func TestAProgramAfterAFailedPushStopsTheRun(t *testing.T) {
 
 	text := p.perform()
 	p.contains(text,
-		"the files are written and 1 change failed, start the command again: \n  push 1 commit of repository, branch main: ",
+		"the files are written and 1 change failed, start the command again: \n  push 1 commit of repository, branch main to REMOTE: ",
 		"\n  not started: start sh -c \"touch "+started+"\"\n  not started: push 1 commit of repository, branch fourth")
 
 	if _, isStarted := snapshot(t, p.home)["/started"]; isStarted || !p.hasPushed("third") || p.hasPushed("fourth") {
