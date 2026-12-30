@@ -141,6 +141,13 @@ impl Run for RunSystem {
 {{- if .Journal }}
         let mut plan = Plan::new(&self.state_dir).map_err(refused)?;
 {{- end }}
+{{- if .ReplacesEditedFiles }}
+        for change in &changes {
+            if let Change::OverwriteEditedFiles(overwrites) = change {
+                plan.overwrite_edited_files(*overwrites);
+            }
+        }
+{{- end }}
 {{- if .Impossibles }}
         let mut sends: Vec<(ShownChange, Box<dyn Impossible>)> = Vec::new();
 {{- end }}
@@ -150,6 +157,9 @@ impl Run for RunSystem {
             match change {
                 Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
                 Change::FailAfter(text) => failures.push(text),
+{{- if .ReplacesEditedFiles }}
+                Change::OverwriteEditedFiles(_) => {}
+{{- end }}
 {{- range .Keeps }}
                 Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,
 {{- end }}

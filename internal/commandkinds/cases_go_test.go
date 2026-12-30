@@ -280,7 +280,13 @@ func goCases(kind portkinds.Kind) string {
 			case "":
 				out += "\t\tanswer, err := runadapter.NewSampleReads(settings)." + function + "(context.Background()" + passed + ")\n"
 			default:
-				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
+				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n"
+
+				if call.OverwriteEditedFiles != nil {
+					out += fmt.Sprintf("\t\tchanges.OverwriteEditedFiles(%t)\n", *call.OverwriteEditedFiles)
+				}
+
+				out += "\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
 			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "optionalStringList": "shownNames(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]

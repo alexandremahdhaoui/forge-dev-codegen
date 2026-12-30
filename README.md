@@ -365,6 +365,19 @@ The command performs every change first and then ends with the exit code 1 and
 this text. For example, a command installs its files and then reports that an
 address did not answer. A preview ends in the same way after its list.
 
+The command stops before every change when somebody edited a file that the tool
+wrote. The error names a command such as `mv -n FILE FILE.backup`, which moves the
+file and never replaces another file. A controller can call
+`overwrite_edited_files` in Rust or `OverwriteEditedFiles` in Go with the value of
+the parameter `force`. The error then also names `--force`. With `--force` the
+command overwrites or removes the edited file, and the list of changes shows
+`change edited managed FILE` or `remove edited managed FILE` with each changed
+line. The tool never replaces a file that it did not write, also with `--force`.
+
+The request of `removeOtherManagedFiles` holds `unchanged_owners_hint`. The hint is
+a sentence that tells the user how to change a file of an unchanged owner. The
+command prints the hint after the name of the file and the name of the owner.
+
 A new file from git follows the umask of the user, and an existing file
 keeps its permission bits. A stopped run can leave a file with a hidden
 name such as `.file.TOOL-1798069249955111041`. `gitBuildCommit` leaves

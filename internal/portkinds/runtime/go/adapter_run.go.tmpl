@@ -184,7 +184,13 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 	empty.lock = r.lock
 {{ end }}
 	checked := &checkedRun{run: r{{ if .Journal }}, plan: empty{{ end }}}
-
+{{ if .ReplacesEditedFiles }}
+	for _, change := range changes {
+		if held, isThere := change.(runtypes.OverwriteEditedFiles); isThere {
+			checked.plan.overwritesEditedFiles = &held.Overwrites
+		}
+	}
+{{ end }}
 	for _, change := range changes {
 		var err error
 
@@ -193,6 +199,9 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 			checked.announcements = append(checked.announcements, held.Shown())
 		case runtypes.FailAfter:
 			checked.failures = append(checked.failures, held.Text)
+{{- if .ReplacesEditedFiles }}
+		case runtypes.OverwriteEditedFiles:
+{{- end }}
 {{- range .Planned }}
 		case runtypes.{{ . }}Change:
 			err = plan{{ . }}(ctx, checked.plan, held)

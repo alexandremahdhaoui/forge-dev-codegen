@@ -83,6 +83,8 @@ type goData struct {
 	Impossibles    []string
 	States         []goState
 	Command        goCommand
+
+	ReplacesEditedFiles bool
 }
 
 type goState struct{ Name, Type string }
@@ -110,6 +112,8 @@ type goCommand struct {
 	Settings []string
 	Changes  []goFunction
 	Reads    []goFunction
+
+	ReplacesEditedFiles bool
 }
 
 type goFunction struct {
@@ -298,6 +302,7 @@ func (c CommandPorts) goData(program GoProgram) (goData, error) {
 		}
 
 		data.Kinds = append(data.Kinds, held)
+		data.ReplacesEditedFiles = data.ReplacesEditedFiles || kind.ReplacesEditedFiles()
 
 		for _, state := range kind.languages[Go].States {
 			data.States = append(data.States, goState{Name: rustname.Pascal(state), Type: state})
@@ -384,6 +389,7 @@ func (c commandPorts) goCommand(typesPackage string) goCommand {
 
 		if function.kind.Undo != "" {
 			held.Changes = append(held.Changes, entry)
+			held.ReplacesEditedFiles = held.ReplacesEditedFiles || function.kind.ReplacesEditedFiles()
 		} else {
 			held.Reads = append(held.Reads, entry)
 		}

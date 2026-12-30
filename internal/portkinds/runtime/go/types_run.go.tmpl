@@ -105,7 +105,11 @@ func (Announcement) isAChange() {}
 type FailAfter struct{ Text string }
 
 func (FailAfter) isAChange() {}
+{{ if .ReplacesEditedFiles }}
+type OverwriteEditedFiles struct{ Overwrites bool }
 
+func (OverwriteEditedFiles) isAChange() {}
+{{ end }}
 type ShownChange struct {
 	Action string
 	Target string

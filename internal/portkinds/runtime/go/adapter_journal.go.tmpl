@@ -85,7 +85,9 @@ type plan struct {
 
 	record            *runtypes.FileContent
 	recorded, written map[place]recordedFile
-	unchangedOwners   []string
+	unchangedOwners   map[string]string
+
+	overwritesEditedFiles *bool
 }
 
 type journalLog struct {

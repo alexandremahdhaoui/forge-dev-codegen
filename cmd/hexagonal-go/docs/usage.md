@@ -496,6 +496,14 @@ the error lists the files of this owner.
 `removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
 stay as they are. Use this list for a command that works on one repository only. The
 command stops when another change of the same run would change a file of these owners.
+The error ends with the sentence in `UnchangedOwnersHint`, for example
+`Run notes sync without --only to move the file`. The hint is required beside
+`UnchangedOwners`.
+
+The command also stops when somebody edited a managed file, and the error names the
+command that moves the file away. Call `changes.OverwriteEditedFiles(input.Force)`
+in a command with the parameter `force`. The user can then overwrite the edited file
+with `--force`, and the list shows `change edited managed FILE` with each changed line.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the

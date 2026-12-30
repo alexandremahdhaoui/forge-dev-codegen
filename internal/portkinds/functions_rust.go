@@ -150,6 +150,8 @@ type runtimeData struct {
 	Schemas      []documenttypes.Type
 	Schema       documenttypes.Type
 	Command      runtimeCommand
+
+	ReplacesEditedFiles bool
 }
 
 type runtimeKind struct {
@@ -169,6 +171,8 @@ type runtimeCommand struct {
 	ChangeImports string
 	ReadImports   string
 	ReadModules   []string
+
+	ReplacesEditedFiles bool
 }
 
 type runtimeFunction struct {
@@ -341,6 +345,7 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 		}
 
 		data.Kinds = append(data.Kinds, held)
+		data.ReplacesEditedFiles = data.ReplacesEditedFiles || kind.ReplacesEditedFiles()
 
 		for _, state := range kind.languages[Rust].States {
 			data.States = append(data.States, state)
@@ -425,6 +430,7 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 		if function.kind.Undo != "" {
 			changes[kind], changes[kind+"Change"] = true, true
 			held.Changes = append(held.Changes, entry)
+			held.ReplacesEditedFiles = held.ReplacesEditedFiles || function.kind.ReplacesEditedFiles()
 
 			continue
 		}

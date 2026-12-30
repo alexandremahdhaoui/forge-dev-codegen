@@ -31,6 +31,9 @@ pub struct {{ .Name }}Change {
 pub enum Change {
     Announcement(String),
     FailAfter(String),
+{{- if .ReplacesEditedFiles }}
+    OverwriteEditedFiles(bool),
+{{- end }}
 {{- range .Changes }}
     {{ . }}({{ . }}Change),
 {{- end }}
