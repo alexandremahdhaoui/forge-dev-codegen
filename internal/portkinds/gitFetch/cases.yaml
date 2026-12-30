@@ -39,7 +39,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: no allowed key signed the commit HASH of main at SANDBOX/remote
+      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two"
 - name: a commit with an allowed signature is accepted
   calls:
     - given:
@@ -118,7 +118,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: no allowed key signed the commit HASH of main at SANDBOX/remote
+      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two"
       then:
         - run: "git -C directory/repository for-each-ref --format='%(refname:lstrip=2)' --points-at HEAD refs/sample-tool | cut -d / -f 1"
           prints: fetched
@@ -280,16 +280,16 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message "last two"
       takes: *main
-      answers: rewritten with 2 own commits
+      answers: rewritten with 1 own commits
       then:
         - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/known | diff - lost"
           prints: ""
     - takes: *main
-      answers: rewritten with 2 own commits
+      answers: rewritten with 1 own commits
     - given:
         - git -C remote branch --move main elsewhere
       takes: *main
-      answers: rewritten and gone with 3 own commits
+      answers: rewritten and gone with 1 own commits
     - given:
         - git -C remote branch --move elsewhere main
         - git -C directory/repository switch --quiet --force-create main "$(git -C remote rev-parse HEAD)"
@@ -306,16 +306,16 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message clean
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten with 0 own commits
     - given:
         - git -C directory/repository commit --quiet --allow-empty --message mine
         - git -C directory/repository fetch --quiet
       takes: *main
-      answers: rewritten with 2 own commits
+      answers: rewritten with 1 own commits
     - given:
         - git -C remote branch --move main elsewhere
       takes: *main
-      answers: rewritten and gone with 3 own commits
+      answers: rewritten and gone with 1 own commits
 - name: a new history without a common commit is rewritten also after a clone by hand
   calls:
     - given:
@@ -327,7 +327,7 @@
         - git -C remote commit --quiet --allow-empty --message clean
         - git -C remote branch --quiet --move --force clean main
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten with 0 own commits
 - name: a commit that came with a pull by hand and left the remote is rewritten
   calls:
     - given: *remote
@@ -339,12 +339,12 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message clean
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten with 0 own commits
     - given:
         - git -C directory/repository fetch --quiet
         - git -C directory/repository pack-refs --all
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten with 0 own commits
 - name: a commit that this computer pushed by hand and that left the remote is rewritten
   calls:
     - given:
@@ -356,7 +356,7 @@
         - git -C directory/repository push --quiet
         - git -C remote update-ref refs/heads/main main~1
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten with 0 own commits
 - name: own commits that a person pushed to a backup server stay own commits
   calls:
     - given: &clone
@@ -468,11 +468,11 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature, sign the commit with git commit --amend --only --allow-empty --no-edit --gpg-sign"
+      refuses: "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature, sign the commit with git commit --amend --only --allow-empty --no-edit -S"
     - given:
         - git -C directory/repository config gpg.format ssh
         - git -C directory/repository config user.signingkey "$PWD/key"
-        - cd directory/repository && git commit --amend --only --allow-empty --no-edit --gpg-sign
+        - cd directory/repository && git commit --amend --only --allow-empty --no-edit -S
       takes:
         path: repository
         address: SANDBOX/remote
@@ -484,67 +484,82 @@
         address: SANDBOX/other
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "the commit carries no signature, sign the 2 commits that the server does not have with git rebase --autostash --force-rebase --gpg-sign --root"
+      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH one\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: the commit carries no signature"
     - given:
-        - cd directory/repository && git rebase --autostash --force-rebase --gpg-sign --root
+        - git -C directory/repository commit --quiet --allow-empty --message three
+        - git -C directory/repository commit --quiet --allow-empty --message four
       takes:
         path: repository
-        address: SANDBOX/other
+        address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      answers: empty
-- name: the commands for several own commits without a signature keep the edits of the user and never touch a merge
+      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH four\nHASH three\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: the commit carries no signature"
+- name: the command that signs the last commit keeps an ignored file and an edit and a staged file and a merge
   calls:
     - given:
         - ln -s "$(command -v git)" program
         - ssh-keygen -q -t ed25519 -N "" -C sample -f key
         - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
         - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
+        - printf server > remote/local
+        - printf one > remote/file
+        - git -C remote add local file
+        - git -C remote commit --quiet --message one
         - git clone --quiet remote directory/repository
         - |
           cd directory/repository
           git config gpg.format ssh
           git config user.signingkey "$OLDPWD/key"
-          printf two > file
-          git add file
-          git commit --quiet --message two
-          printf three > file
-          git commit --quiet --all --message three
+          git switch --quiet --create topic
+          git commit --quiet --allow-empty --gpg-sign --message topic
+          git switch --quiet main
+          git commit --quiet --allow-empty --gpg-sign --message two
+          git merge --quiet --no-edit --gpg-sign topic
+          git rm --quiet --cached local
+          printf local > .gitignore
+          git add .gitignore
+          git commit --quiet --message three
+          printf mine > local
           printf edited > file
-      takes:
+          printf staged > staged
+          git add staged
+      takes: &signed
         path: repository
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "the commit carries no signature, sign the 2 commits that the server does not have with git rebase --autostash --force-rebase --gpg-sign HASH"
+      refuses: &amend "the commit carries no signature, sign the commit with git commit --amend --only --allow-empty --no-edit -S"
     - given:
-        - cd directory/repository && git rebase --autostash --force-rebase --gpg-sign "$(git rev-parse HEAD~2)"
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
+        - cd directory/repository && git commit --amend --only --allow-empty --no-edit -S
+      takes: *signed
       answers: fetched HASH
       then:
-        - run: "cat directory/repository/file"
-          prints: edited
-        - run: "git -C directory/repository log --format=%s"
-          prints: "three\ntwo\none"
+        - run: "cd directory/repository && cat local file staged"
+          prints: mineeditedstaged
+        - run: "git -C directory/repository status --short"
+          prints: " M file\nA  staged"
+        - run: "git -C directory/repository log --merges --format=%s"
+          prints: "Merge branch 'topic'"
     - given:
         - |
           cd directory/repository
-          git commit --quiet --all --message four
-          git switch --quiet --create topic HEAD~1
-          git commit --quiet --allow-empty --message five
+          git switch --quiet --create other HEAD~1
+          git commit --quiet --allow-empty --gpg-sign --message other
           git switch --quiet main
-          git merge --quiet --no-edit topic
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "the commit carries no signature, sign the 5 commits that the server does not have one by one, because one of them is a merge"
+          git stash --quiet
+          git merge --quiet --no-edit other
+          git stash pop --quiet --index
+      takes: *signed
+      refuses: *amend
+    - given:
+        - cd directory/repository && git commit --amend --only --allow-empty --no-edit -S
+      takes: *signed
+      answers: fetched HASH
+      then:
+        - run: "cd directory/repository && cat file staged"
+          prints: editedstaged
+        - run: "git -C directory/repository log --merges --format=%s"
+          prints: "Merge branch 'other'\nMerge branch 'topic'"
 - name: an address of the web shows no path in an error because the path can hold a token
   calls:
     - given:
@@ -607,7 +622,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: no allowed key signed the commit HASH of main at SANDBOX/remote
+      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two"
 - name: a signature of another format than ssh is refused by name also when its program accepts the signature
   calls:
     - given: &keyring
@@ -633,7 +648,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed the commit HASH of main at SANDBOX/remote: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
+      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
     - given:
         - git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message three
         - git -C directory/repository fetch --quiet

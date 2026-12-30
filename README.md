@@ -299,7 +299,8 @@ holds no `@`, no `?` and no `#`, so write `%40` for an `@` in a path. The genera
 function `has_a_user_or_a_password` in Rust and `HasAUserOrAPassword` in Go
 gives a controller the same rule. An error shows an address with `http` or `https`
 without its path, because a path can hold a token. `without_a_secret_path` in Rust
-and `WithoutASecretPath` in Go shorten an address in the same way.
+and `WithoutASecretPath` in Go shorten an address in the same way. An address that
+git changes with its setting `insteadOf` stays complete in the text of git.
 
 `gitFetch` gives one of four answers:
 
@@ -307,14 +308,14 @@ and `WithoutASecretPath` in Go shorten an address in the same way.
 |---|---|
 | `Fetched` with the commit | the branch exists at the address |
 | `Empty` | the address answers and has no such branch |
-| `Rewritten` with `is_gone` and `own_commits` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more. `own_commits` counts the commits of the checked out branch that the server does not have |
+| `Rewritten` with `is_gone` and `own_commits` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more. `own_commits` counts the commits of the checked out branch that this computer never saw on the server |
 | `Unreachable` with the reason | the address does not answer or refuses the login |
 
 `rewritten` means that the checked out branch holds a commit which this computer
 once saw on this address, and the branch on the server no longer holds this
-commit. A person who takes the new history gets out, for example with
-`git reset --hard origin/main` after a `git fetch`. A person who wants the old
-commits back pushes the branch with git. `gitFetch` compares the server with the
+commit. The answer changes when the checked out branch takes the new history of
+the server. A branch that is gone on the server comes back when a person pushes
+the branch by hand. `gitFetch` compares the server with the
 state of the last `gitFetch` or `gitPush`. When the server has the branch,
 `gitFetch` also compares the server with `refs/remotes` of each remote whose `url`
 is exactly the address. A new address for a remote, set with `git remote set-url`,

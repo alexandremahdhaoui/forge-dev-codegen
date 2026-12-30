@@ -4,7 +4,6 @@
 package runadapter
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +20,10 @@ const (
 	noSuchBranch  = 2
 )
 
-var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
+var (
+	errNoSignature     = errors.New("the commit carries no signature")
+	refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
+)
 
 func gitFetch(ctx context.Context, directory, program string, request runtypes.GitFetch) (runtypes.Fetched, error) {
 	g, err := newGitBelow(nil, directory, program, request.Path)
@@ -49,23 +51,18 @@ func gitFetch(ctx context.Context, directory, program string, request runtypes.G
 		return nil, err
 	}
 
-	isRewritten, err := holdsALostCommit(ctx, g, request, own, newest.Commit)
+	kept, err := withoutTheLostCommits(ctx, g, request, own, newest.Commit)
 	if err != nil {
 		return nil, err
 	}
 
-	if isRewritten {
-		return runtypes.FetchedRewritten{IsGone: !isThere, OwnCommits: len(own)}, nil
+	if len(kept) < len(own) {
+		return runtypes.FetchedRewritten{IsGone: !isThere, OwnCommits: len(kept)}, nil
 	}
 
 	if request.AllowedSigners != nil {
-		nextStep, err := howToSign(ctx, g, own, newest.Commit)
-		if err != nil {
-			return nil, err
-		}
-
 		here := "the checked out branch in " + texts.Quoted(g.repository)
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, own, here, *request.AllowedSigners, nextStep); err != nil {
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, own, here, *request.AllowedSigners); err != nil {
 			return nil, err
 		}
 
@@ -75,7 +72,7 @@ func gitFetch(ctx context.Context, directory, program string, request runtypes.G
 		}
 
 		there := texts.Quoted(request.Branch) + " at " + texts.Quoted(addresses.WithoutASecretPath(request.Address))
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, added, there, *request.AllowedSigners, ""); err != nil {
+		if err := refuseACommitWithoutAKnownSignature(ctx, g, added, there, *request.AllowedSigners); err != nil {
 			return nil, err
 		}
 	}
@@ -124,10 +121,10 @@ func fetchFrom(ctx context.Context, g git, address, branch string) (runtypes.Fet
 	}
 }
 
-func holdsALostCommit(ctx context.Context, g git, request runtypes.GitFetch, own []string, newest string) (bool, error) {
+func withoutTheLostCommits(ctx context.Context, g git, request runtypes.GitFetch, own []string, newest string) ([]string, error) {
 	known, err := g.knownCommit(ctx, request.Address, request.Branch)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
 	states := []string{known}
@@ -135,7 +132,7 @@ func holdsALostCommit(ctx context.Context, g git, request runtypes.GitFetch, own
 	if newest != "" {
 		ofTheRemotes, err := g.commitsOfTheRemotes(ctx, request.Address, request.Branch)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 
 		states = append(states, ofTheRemotes...)
@@ -144,47 +141,26 @@ func holdsALostCommit(ctx context.Context, g git, request runtypes.GitFetch, own
 	for _, state := range states {
 		lost, err := g.commitsWithout(ctx, state, newest)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 
-		if slices.ContainsFunc(own, func(commit string) bool { return slices.Contains(lost, commit) }) {
-			return true, g.remember(ctx, state, request.Address, request.Branch)
+		kept := slices.DeleteFunc(slices.Clone(own), func(commit string) bool { return slices.Contains(lost, commit) })
+		if len(kept) < len(own) {
+			return kept, g.remember(ctx, state, request.Address, request.Branch)
 		}
 	}
 
-	return false, nil
+	return own, nil
 }
 
-func howToSign(ctx context.Context, g git, own []string, newest string) (string, error) {
-	if len(own) < 2 {
-		return ", sign the commit with git commit --amend --only --allow-empty --no-edit --gpg-sign", nil
-	}
-
-	merges := []string{"rev-list", "--merges", "--max-count=1", "HEAD"}
-	if newest != "" {
-		merges = append(merges, "--not", newest)
-	}
-
-	merge, err := g.text(ctx, merges...)
-	if err != nil {
-		return "", err
-	}
-
-	commits := fmt.Sprintf("the %s that the server does not have", numberOfCommits(len(own)))
-	if merge != "" {
-		return ", sign " + commits + " one by one, because one of them is a merge", nil
-	}
-
-	start, err := g.commitAt(ctx, own[len(own)-1]+"^")
-	if err != nil {
-		return "", err
-	}
-
-	return ", sign " + commits + " with git rebase --autostash --force-rebase --gpg-sign " + cmp.Or(start, "--root"), nil
-}
-
-func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []string, place, signers, nextStep string) error {
+func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []string, place, signers string) error {
 	verify := append(slices.Clone(refuseOtherFormats), "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit")
+
+	var (
+		titles []string
+		newest string
+		reason error
+	)
 
 	for _, commit := range commits {
 		_, failed := g.bytes(ctx, append(slices.Clone(verify), commit)...)
@@ -192,22 +168,45 @@ func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, commits []s
 			continue
 		}
 
-		reason, err := anotherFormat(ctx, g, commit, nextStep)
+		title, err := g.bytes(ctx, "rev-list", "--max-count=1", "--no-commit-header", "--format=%H %s", commit)
 		if err != nil {
 			return err
 		}
 
-		if reason == nil {
-			reason = failed
-		}
+		titles = append(titles, strings.TrimRight(strings.ToValidUTF8(string(title), "\uFFFD"), "\n"))
 
-		return fmt.Errorf("no allowed key signed the commit %s of %s: %w", commit, place, reason)
+		if reason == nil {
+			newest, reason = commit, failed
+		}
 	}
 
-	return nil
+	if reason == nil {
+		return nil
+	}
+
+	another, err := anotherFormat(ctx, g, newest)
+	if err != nil {
+		return err
+	}
+
+	if another != nil {
+		reason = another
+	}
+
+	last, err := g.commitAt(ctx, "HEAD")
+	if err != nil {
+		return err
+	}
+
+	if len(titles) == 1 && newest == last && errors.Is(reason, errNoSignature) {
+		return fmt.Errorf("no allowed key signed the commit %s of %s: %w, sign the commit with git commit --amend --only --allow-empty --no-edit -S", newest, place, reason)
+	}
+
+	return fmt.Errorf("no allowed key signed these commits of %s:\n%s\nSign the commits, or switch off the check of signatures for this repository. The reason for the first commit: %w",
+		place, strings.Join(titles, "\n"), reason)
 }
 
-func anotherFormat(ctx context.Context, g git, commit, nextStep string) (reason, err error) {
+func anotherFormat(ctx context.Context, g git, commit string) (reason, err error) {
 	content, err := g.bytes(ctx, "cat-file", "commit", commit)
 	if err != nil {
 		return nil, err
@@ -231,6 +230,6 @@ func anotherFormat(ctx context.Context, g git, commit, nextStep string) (reason,
 		return nil, nil
 	}
 
-	return errors.New("the commit carries no signature" + nextStep), nil
+	return errNoSignature, nil
 }
 {{ end -}}

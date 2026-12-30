@@ -544,7 +544,7 @@ complete hash of a commit, and the branch must still have the commit that the la
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that the server does not have |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
 A person who takes the new history of the server ends the answer
@@ -553,7 +553,7 @@ commits that `gitFetch` does not notice.
 
 With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
 the address and every commit that only the checked out branch has needs a signature of
-one of these keys, also when the server is empty. The error names the first commit
+one of these keys, also when the server is empty. The error names each commit
 without an allowed signature. Pass the returned hash to the next call, because the
 branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
 seconds to end.
