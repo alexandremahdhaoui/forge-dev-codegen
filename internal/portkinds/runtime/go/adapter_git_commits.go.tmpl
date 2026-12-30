@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,8 +19,6 @@ import (
 )
 
 const executableInGit = "100755"
-
-var nameOfARun = regexp.MustCompile(`(?s)^\..+\.{{ .Tool }}-[0-9]{19}$`)
 
 var numberOfIndexes atomic.Int64
 
@@ -54,16 +51,6 @@ func regularFile(name, mode, blob string) (*fileInGit, error) {
 	default:
 		return nil, fmt.Errorf("%s is not a regular file, and {{ .Tool }} commits only regular files", texts.Quoted(name))
 	}
-}
-
-func hasTheNameOfARun(path string) bool {
-	for part := range strings.SplitSeq(path, "/") {
-		if nameOfARun.MatchString(part) {
-			return true
-		}
-	}
-
-	return false
 }
 
 func (g git) tree(ctx context.Context, commit string) (string, error) {

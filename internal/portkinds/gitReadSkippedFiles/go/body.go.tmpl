@@ -15,7 +15,7 @@ import (
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-func gitReadIgnoredFiles(ctx context.Context, directory, program string, request runtypes.GitReadIgnoredFiles) ([]string, error) {
+func gitReadSkippedFiles(ctx context.Context, directory, program string, request runtypes.GitReadSkippedFiles) ([]string, error) {
 	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
 		return nil, err
@@ -30,6 +30,6 @@ func gitReadIgnoredFiles(ctx context.Context, directory, program string, request
 		return nil, fmt.Errorf("inspecting %s: %w", texts.Quoted(place), reasonOf(err))
 	}
 
-	return g.ignoredFiles(ctx)
+	return g.filesOutsideOfACommit(ctx)
 }
 {{ end -}}
