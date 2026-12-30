@@ -34,7 +34,9 @@ const (
 	ValueHasWrongForm = "valueHasWrongForm"
 	ValueIsMissing    = "valueIsMissing"
 
-	MostListedMistakes = 100
+	MostListedMistakes    = 100
+	LongestListOfMistakes = 16_384
+	LongestNameInAMistake = 64
 
 	shortestNameOfAValue = 3
 )
@@ -85,12 +87,21 @@ var (
 	InternalServerError = standardError(http.StatusInternalServerError)
 	ServiceUnavailable  = standardError(http.StatusServiceUnavailable)
 
-	fieldsOfAnErrorAnswer    = []string{"detail", "errors", "instance", "status", "title", "type"}
-	ownErrorsOfAServer       = []string{RequestNotValid.Name, ValueHasWrongForm, ValueIsMissing}
-	statusesWithARetry       = []int{http.StatusTooManyRequests, http.StatusServiceUnavailable}
-	statusesAboutTheTicket   = []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden}
-	functionsOfAnErrorInRust = []string{"answer", "error_type"}
+	fieldsOfAnErrorAnswer  = []string{"detail", "errors", "instance", "status", "title", "type"}
+	ownErrorsOfAServer     = []string{RequestNotValid.Name, ValueHasWrongForm, ValueIsMissing}
+	statusesWithARetry     = []int{http.StatusTooManyRequests, http.StatusServiceUnavailable}
+	statusesAboutTheTicket = []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden}
 )
+
+var functionsOfAnErrorInRust = []string{"answer", "error_type", "from", "into_source", "login_refused", "unavailable", "with_hidden"}
+
+func FunctionOfAnErrorInRust(name string) (string, error) {
+	if !slices.Contains(functionsOfAnErrorInRust, name) {
+		return "", fmt.Errorf("the function %s of an error is not in the list of the names that an author cannot use", name)
+	}
+
+	return name, nil
+}
 
 func standardError(status int) StandardError {
 	title := titlesOfStatuses[status]

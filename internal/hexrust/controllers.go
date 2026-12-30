@@ -346,6 +346,7 @@ func (w *writer) renderController(alias, name string, data any, implementation b
 var controllerTemplates = template.Must(template.New("controllers").Funcs(template.FuncMap{
 	"quote":                 configgen.Quote,
 	"changesImplementation": changesImplementation,
+	"function":              controllers.FunctionOfAnErrorInRust,
 	"snake":                 rustname.Snake,
 }).Parse(`
 {{- define "controller" -}}
@@ -587,7 +588,7 @@ fn standard(http_status: u16, title: &'static str) -> ErrorAnswer {
 {{- end }}
 
 impl ControllerError {
-    pub fn error_type(&self) -> &'static str {
+    pub fn {{ function "error_type" }}(&self) -> &'static str {
         match self.0 {
 {{- if .Refuses }}
             Reason::Refused { error_type, .. } => error_type,
@@ -600,7 +601,7 @@ impl ControllerError {
     }
 {{- if .AnswersErrors }}
 
-    pub fn answer(&self) -> ErrorAnswer {
+    pub fn {{ function "answer" }}(&self) -> ErrorAnswer {
         match self.0 {
 {{- if .Refuses }}
             Reason::Refused { ref answer, .. } => answer.clone(),
@@ -614,7 +615,7 @@ impl ControllerError {
 {{- end }}
 {{- if .HidesSecrets }}
 
-    pub(super) fn with_hidden(self, {{ if or .Refuses .PortErrors }}secrets{{ else }}_{{ end }}: &crate::controller::HiddenSecrets) -> Self {
+    pub(super) fn {{ function "with_hidden" }}(self, {{ if or .Refuses .PortErrors }}secrets{{ else }}_{{ end }}: &crate::controller::HiddenSecrets) -> Self {
         match self.0 {
 {{- if .Refuses }}
             Reason::Refused {
@@ -649,7 +650,7 @@ impl ControllerError {
 {{- end }}
 {{- if .Login }}
 
-    pub(super) fn login_refused(reason: &str) -> Self {
+    pub(super) fn {{ function "login_refused" }}(reason: &str) -> Self {
         Self(Reason::Refused {
             error_type: "{{ .Unauthorized.Name }}",
 {{- if .AnswersErrors }}
@@ -685,10 +686,10 @@ impl ControllerError {
 {{- if .PortErrors }}
 
 pub trait PortError: std::error::Error + Send + Sync + 'static {
-    fn unavailable(&self) -> Option<&'static str>;
+    fn {{ function "unavailable" }}(&self) -> Option<&'static str>;
 {{- if .CallsInParallel }}
 
-    fn into_source(self) -> Box<dyn std::error::Error + Send + Sync>
+    fn {{ function "into_source" }}(self) -> Box<dyn std::error::Error + Send + Sync>
     where
         Self: Sized,
     {
@@ -698,7 +699,7 @@ pub trait PortError: std::error::Error + Send + Sync + 'static {
 }
 
 impl<E: PortError> From<E> for ControllerError {
-    fn from(error: E) -> Self {
+    fn {{ function "from" }}(error: E) -> Self {
         let message = error.unavailable();
 {{- if .CallsInParallel }}
 

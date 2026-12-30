@@ -17,10 +17,12 @@ package hexrust_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
 const (
@@ -37,6 +39,44 @@ func TestASecondDocumentInAFileOfTheRootIsRefused(t *testing.T) {
 
 		if _, err := generate(t, root, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), "the file holds a second document after ---, one file is one document") {
 			t.Errorf("%s with a second document gives %v", file, err)
+		}
+	}
+}
+
+func TestNoErrorOfAProgramTakesTheNameOfAFunctionThatTheGeneratorWrites(t *testing.T) {
+	const declared = "function_of_the_author"
+
+	root := copyOfTheProgram(t)
+	programtest.Set(t, root, specFile, "errors functionOfTheAuthor", "message: the text")
+
+	files, err := generate(t, root, cellsOfTheProgram...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	written := map[string]bool{}
+
+	for _, block := range regexp.MustCompile(`(?ms)^impl.* ControllerError \{$.*?^\}$`).FindAllString(files["src/controller/zz_generated_controller_error.rs"], -1) {
+		for _, function := range regexp.MustCompile(`(?m)^    (?:pub )?(?:pub\(\w+\) )?fn (\w+)`).FindAllStringSubmatch(block, -1) {
+			written[function[1]] = true
+		}
+	}
+
+	if !written[declared] || !written["login_refused"] || !written["with_hidden"] || !written["from"] {
+		t.Fatalf("the test finds only the functions %v", written)
+	}
+
+	for name := range written {
+		word := surface.Camel(name)
+		if name == declared || strings.Contains(programtest.Read(t, root, specFile), "\n  "+word+":\n") {
+			continue
+		}
+
+		changed := copyOfTheProgram(t)
+		programtest.Set(t, changed, specFile, "errors "+word, "message: the text")
+
+		if _, err := generate(t, changed, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), "the name is reserved, the generator writes the function "+name) {
+			t.Errorf("an error with the name %s gives %v", word, err)
 		}
 	}
 }
