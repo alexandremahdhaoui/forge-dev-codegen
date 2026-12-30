@@ -119,7 +119,8 @@ A method that only reads gets the same function through the key `failAfter: true
 The method gets the last argument `failures *failuretypes.Failures` and calls
 `failures.FailAfter(TEXT)`. The command prints the answer and then ends with the
 exit code 1 and the text. The guide of `hexagonal-rust` shows the key in
-`controllers.yaml`.
+`controllers.yaml`. When the method ends with an error, the command prints only
+this error and no text of `FailAfter`.
 
 ### Methods that only read
 

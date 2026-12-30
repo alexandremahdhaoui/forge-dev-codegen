@@ -363,7 +363,8 @@ are refused, for example a directory and a symbolic link to this directory.
 A controller can call `fail_after` in Rust or `FailAfter` in Go with a text.
 The command performs every change first and then ends with the exit code 1 and
 this text. For example, a command installs its files and then reports that an
-address did not answer. A preview ends in the same way after its list.
+address did not answer. A preview ends in the same way after its list. When the
+method ends with an error, the command prints only this error.
 
 The command stops before every change when somebody edited a file that the tool
 wrote. The error names a command such as `mv -n FILE FILE.backup`, which moves the

@@ -640,7 +640,8 @@ The method gets the last argument `failures: &mut Failures` from
 `crate::types::failures` and calls `failures.fail_after(TEXT)`. The command prints
 the answer and then ends with the exit code 1 and the text. A command with
 `selectedBy` prints only the text when one value selects one item and the answer
-holds no item. An error of the method still prints no answer. Only a command can
+holds no item. When the method ends with an error, the command prints only this
+error, without the answer and without a text of `fail_after`. Only a command can
 call a method with `failAfter: true`, and the generator refuses the key together
 with `changes: true`, `subject: true` or `stream`.
 

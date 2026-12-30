@@ -197,13 +197,18 @@ func wordsBetweenZeros(text string) []string {
 }
 
 func (g git) ignoredFiles(ctx context.Context) ([]string, error) {
-	names, err := g.text(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+	names, err := g.bytes(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
 	if err != nil {
 		return nil, err
 	}
 
 	files := []string{}
-	for _, name := range wordsBetweenZeros(names) {
+
+	for _, name := range wordsBetweenZeros(string(names)) {
+		if !utf8.ValidString(name) {
+			return nil, fmt.Errorf(`git ignores the file "%s" in %s, and its name is not written in UTF-8`, texts.Escape(name), texts.Quoted(g.repository))
+		}
+
 		files = append(files, strings.TrimRight(name, "/"))
 	}
 

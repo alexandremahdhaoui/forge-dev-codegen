@@ -1,7 +1,9 @@
 {{ .Header }}
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -438,9 +440,17 @@ impl<'a> Git<'a> {
     }
 
     pub fn ignored_files(&self) -> Result<Vec<String>, Cause> {
-        let names = self.text(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z"])?;
-        let names = names.split('\0').filter(|name| !name.is_empty());
-        Ok(names.map(|name| name.trim_end_matches('/').to_string()).collect())
+        let names = self.bytes(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z"])?;
+        let names = names.split(|byte| *byte == 0).filter(|name| !name.is_empty());
+        names.map(|name| self.name_of_an_ignored_file(name)).collect()
+    }
+
+    fn name_of_an_ignored_file(&self, name: &[u8]) -> Result<String, Cause> {
+        let text = std::str::from_utf8(name).map_err(|_| {
+            let (name, repository) = (OsStr::from_bytes(name), quoted_path(self.repository));
+            Cause::new(format!("git ignores the file {name:?} in {repository}, and its name is not written in UTF-8"))
+        })?;
+        Ok(text.trim_end_matches('/').to_string())
     }
 
     pub fn mark_of_the_user(&self, name: &str) -> Result<Option<&'static str>, Cause> {

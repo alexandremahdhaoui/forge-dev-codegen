@@ -38,6 +38,20 @@
           prints: "same"
         - run: "cd directory/repository && git add --all && git ls-files"
           prints: ".gitignore\nadded.key\nfile\nkept.log"
+- name: an ignored file with a name outside of utf 8 is refused by name
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf 'cache/\n' > .gitignore
+          mkdir cache
+          printf one > cache/good
+          printf one > "$(printf 'cache/caf\351')"
+      takes:
+        path: repository
+      refuses: "git ignores the file \"cache/caf\\xE9\" in SANDBOX/directory/repository, and its name is not written in UTF-8"
 - name: a repository without an ignored file answers an empty list
   calls:
     - given:
