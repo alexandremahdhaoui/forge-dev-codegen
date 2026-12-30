@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -22,6 +23,8 @@ var variablesOfAnotherRepository = []string{
 }
 
 var codesOfAnUnknownName = []int{1, 2}
+
+const lettersOfADirectory = 80
 
 type git struct {
 	program, repository string
@@ -74,19 +77,11 @@ func refuseABadAddress(address, repository string) error {
 		return err
 	}
 
-	if holdsASecret(address) {
+	if addresses.HasAUserOrAPassword(address) {
 		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", texts.Quoted(repository))
 	}
 
 	return nil
-}
-
-func holdsASecret(address string) bool {
-	scheme, rest, isURL := strings.Cut(address, "://")
-	host, _, _ := strings.Cut(rest, "/")
-	end := strings.LastIndex(host, "@")
-
-	return isURL && end >= 0 && (scheme != "ssh" || strings.Contains(host[:end], ":"))
 }
 
 func fetchedReference(address, branch string) string {
@@ -104,7 +99,11 @@ func referenceOfARemote(state, address, branch string) string {
 func inAReference(text string) string {
 	var escaped strings.Builder
 
-	for _, letter := range []byte(text) {
+	for at, letter := range []byte(text) {
+		if at > 0 && at%lettersOfADirectory == 0 {
+			escaped.WriteString("_/")
+		}
+
 		if letter < utf8.RuneSelf && (unicode.IsLetter(rune(letter)) || unicode.IsDigit(rune(letter))) {
 			escaped.WriteByte(letter)
 			continue
@@ -246,6 +245,28 @@ func numberOfCommits(count int) string {
 	}
 
 	return fmt.Sprintf("%d commits", count)
+}
+
+func (g git) head(ctx context.Context) (string, error) {
+	head, err := g.text(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return "", nil
+	}
+
+	return head, err
+}
+
+func (g git) commitsWithout(ctx context.Context, commits []string, others string) ([]string, error) {
+	arguments := append([]string{"rev-list", "--ignore-missing"}, commits...)
+	if others != "" {
+		arguments = append(arguments, "--not", others)
+	}
+
+	answer, err := g.text(ctx, arguments...)
+
+	return strings.Fields(answer), err
 }
 
 func (g git) countCommits(ctx context.Context, commit, known string) (int, error) {

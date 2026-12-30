@@ -107,11 +107,16 @@ func modulesOf(ports portkinds.CommandPorts, module string) (map[string]string, 
 		return nil, err
 	}
 
-	byPath := map[string]string{"mod.rs": "pub mod adapter;\npub mod port;\npub mod types;\n"}
+	byPath := map[string]string{}
 
 	for _, file := range files {
+		mounted := path.Join(file.Layer, "mod.rs")
+		if byPath[mounted] == "" {
+			byPath["mod.rs"] += "pub mod " + file.Layer + ";\n"
+		}
+
 		byPath[path.Join(file.Layer, file.Alias+".rs")] = file.Content
-		byPath[path.Join(file.Layer, "mod.rs")] += "pub mod " + file.Alias + ";\n"
+		byPath[mounted] += "pub mod " + file.Alias + ";\n"
 	}
 
 	if _, held := byPath["adapter/mod.rs"]; !held {

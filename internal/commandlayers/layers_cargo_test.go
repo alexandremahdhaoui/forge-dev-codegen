@@ -152,7 +152,7 @@ func writeLayeredCrate(t *testing.T, controller, driver string) string {
 		mounts[file.Layer] += "pub mod " + module + ";\npub use " + module + " as " + file.Alias + ";\n"
 	}
 
-	layers := []string{rustlayers.Adapter, rustlayers.Controller, rustlayers.Driver, rustlayers.Port, rustlayers.Types}
+	layers := []string{rustlayers.Adapter, rustlayers.Controller, rustlayers.Driver, rustlayers.Port, rustlayers.Types, rustlayers.Util}
 	for _, layer := range layers {
 		sampletool.WriteFile(t, filepath.Join(root, "src", layer, "mod.rs"), layerModule(t, layer, mounts[layer]))
 	}

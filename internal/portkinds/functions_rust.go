@@ -204,8 +204,13 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 		files = append(files, File{Layer: "adapter", Alias: "run_journal"})
 	}
 
-	for _, helper := range c.helpers(data) {
+	helpers := c.helpers(data)
+	for _, helper := range helpers {
 		files = append(files, File{Layer: "adapter", Alias: helper})
+	}
+
+	if slices.Contains(helpers, "run_git") {
+		files = append(files, File{Layer: "util", Alias: "addresses"})
 	}
 
 	for i := range files {

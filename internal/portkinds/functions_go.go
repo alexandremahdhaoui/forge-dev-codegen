@@ -188,8 +188,15 @@ func (c CommandPorts) GoFiles(program GoProgram) ([]File, error) {
 		}
 	}
 
-	for _, name := range c.goRuntimeFiles(data) {
+	names := c.goRuntimeFiles(data)
+	for _, name := range names {
 		if err := add(goRuntime, "adapter_"+name+".go.tmpl", placeOfGoAdapters, name); err != nil {
+			return nil, err
+		}
+	}
+
+	if slices.Contains(names, "git") {
+		if err := add(goRuntime, "util_addresses.go.tmpl", "internal/util/addresses", "addresses"); err != nil {
 			return nil, err
 		}
 	}

@@ -4,6 +4,7 @@ mod adapter;
 mod port;
 mod steps;
 mod types;
+mod util;
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -79,7 +80,7 @@ impl Controller {
                 }),
                 ["push", branch] => changes.git_push_in_data_dir(GitPush {
                     path: REPOSITORY.to_string(),
-                    commit: "HEAD".to_string(),
+                    commit: self.git(&["rev-parse", "HEAD"])?,
                     address: self.address()?,
                     branch: branch.to_string(),
                 }),
@@ -112,10 +113,14 @@ impl Controller {
     }
 
     fn address(&self) -> Result<String, Failure> {
+        self.git(&["config", "--get", "remote.origin.url"])
+    }
+
+    fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
         let output = Command::new("git")
             .arg("-C")
             .arg(self.settings.data_dir.join(REPOSITORY))
-            .args(["config", "--get", "remote.origin.url"])
+            .args(arguments)
             .output()?;
         Ok(String::from_utf8(output.stdout)?.trim().to_string())
     }

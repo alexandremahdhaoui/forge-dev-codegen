@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use {{ .CratePath }}adapter::run_names::{has_the_name_of_a_run, quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
+use {{ .CratePath }}util::addresses::has_a_user_or_a_password;
 
 const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
     "GIT_COMMON_DIR",
@@ -19,6 +20,10 @@ const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
 ];
 
 static NUMBER_OF_INDEXES: AtomicUsize = AtomicUsize::new(0);
+
+const LETTERS_OF_A_DIRECTORY: usize = 80;
+
+const COMMITS_OF_THE_TOOL: &str = "refs/{{ .Tool }}/made";
 
 const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
     ("rebase-apply/applying", "am"),
@@ -62,21 +67,13 @@ pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
 
 pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Cause> {
     refuse_an_option(address)?;
-    if holds_a_secret(address) {
+    if has_a_user_or_a_password(address) {
         return Err(Cause::new(format!(
             "the address for {} holds a user name or a password, use a credential helper of git",
             quoted_path(repository)
         )));
     }
     Ok(())
-}
-
-fn holds_a_secret(address: &str) -> bool {
-    let Some((scheme, rest)) = address.split_once("://") else {
-        return false;
-    };
-    let host = rest.split('/').next().unwrap_or_default();
-    host.rsplit_once('@').is_some_and(|(user, _)| scheme != "ssh" || user.contains(':'))
 }
 
 pub fn number_of_commits(count: usize) -> String {
@@ -96,12 +93,14 @@ fn known_reference(address: &str, branch: &str) -> String {
 
 fn reference_of_a_remote(state: &str, address: &str, branch: &str) -> String {
     let in_a_reference = |text: &str| -> String {
-        text.bytes()
+        let letters: Vec<String> = text
+            .bytes()
             .map(|byte| match byte.is_ascii_alphanumeric() {
                 true => char::from(byte).to_string(),
                 false => format!("_{byte:02X}"),
             })
-            .collect()
+            .collect();
+        letters.chunks(LETTERS_OF_A_DIRECTORY).map(<[String]>::concat).collect::<Vec<_>>().join("_/")
     };
     format!("refs/{{ .Tool }}/{state}/{}/{}", in_a_reference(address), in_a_reference(branch))
 }
@@ -227,6 +226,25 @@ impl<'a> Git<'a> {
         }
     }
 
+    pub fn head(&self) -> Result<Option<String>, Cause> {
+        let arguments = ["rev-parse", "--verify", "--quiet", "HEAD"];
+        let output = self.finish(&arguments)?;
+        match output.status.code() {
+            Some(0) => self.read(&arguments, output.stdout).map(Some),
+            Some(1) => Ok(None),
+            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+        }
+    }
+
+    pub fn commits_without(&self, commits: &[&str], others: Option<&str>) -> Result<Vec<String>, Cause> {
+        let mut arguments = vec!["rev-list", "--ignore-missing"];
+        arguments.extend(commits);
+        if let Some(others) = others {
+            arguments.extend(["--not", others]);
+        }
+        Ok(self.text(&arguments)?.lines().map(String::from).collect())
+    }
+
     pub fn count_commits(&self, commit: &str, known: Option<&str>) -> Result<usize, Cause> {
         let mut arguments = vec!["rev-list", "--count", commit];
         if let Some(known) = known {
@@ -245,7 +263,10 @@ impl<'a> Git<'a> {
             arguments.push("-S");
         }
         let output = run_programs::answer(self.command(&arguments)?).map_err(|source| self.failed(&arguments, source))?;
-        self.read(&arguments, output)
+        let commit = self.read(&arguments, output)?;
+        let entry = "commit: made by {{ .Tool }}";
+        self.bytes(&["update-ref", "--create-reflog", "-m", entry, COMMITS_OF_THE_TOOL, &commit])?;
+        Ok(commit)
     }
 
     pub fn differences(&self, from: &str, to: &str, paths: &[&str]) -> Result<Vec<Difference>, Cause> {

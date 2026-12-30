@@ -88,7 +88,14 @@ func (g git) commitTree(ctx context.Context, tree string, parents []string, mess
 		return "", err
 	}
 
-	return g.textOf(arguments, answer)
+	commit, err := g.textOf(arguments, answer)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = g.bytes(ctx, "update-ref", "--create-reflog", "-m", "commit: made by {{ .Tool }}", "refs/{{ .Tool }}/made", commit)
+
+	return commit, err
 }
 
 func (g git) differences(ctx context.Context, from, to string, paths ...string) ([]difference, error) {
