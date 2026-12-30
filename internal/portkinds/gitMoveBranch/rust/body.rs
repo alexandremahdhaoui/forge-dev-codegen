@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use {{ .CratePath }}adapter::run_files::Place;
-use {{ .CratePath }}adapter::run_git::{Difference, Git};
+use {{ .CratePath }}adapter::run_git::{number_of_commits, Difference, Git};
 use {{ .CratePath }}adapter::run_journal::{Plan, Restore, State, Tracked};
 use {{ .CratePath }}adapter::run_names::{path_below, quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
@@ -40,7 +40,8 @@ impl Restore for GitMoveBranchChange {
         let repository = quoted_path(&path);
         git.refuse_a_part_of_a_repository()?;
         git.refuse_an_open_merge()?;
-        let reference = git.branch(&git.checked_out_branch()?)?;
+        let name = git.checked_out_branch()?;
+        let reference = git.branch(&name)?;
         let old = git.commit("HEAD")?;
         let from = git.commit(&self.request.from)?;
         let new = git.commit(&self.request.to)?;
@@ -48,6 +49,10 @@ impl Restore for GitMoveBranchChange {
             return Err(Cause::new(format!("{new} does not contain the commit {old} of {reference}")));
         }
         git.refuse_a_commit_that_git_refuses(&new)?;
+        if old != new {
+            show_commits(&git, plan, &self.request.path, &old, &from)?;
+            show_merge(&git, plan, &format!("{}, branch {}", quoted(&self.request.path), quoted(&name)), &from, &new)?;
+        }
         replace_files(&git, plan, &path, &from, &new)?;
         let branch = GitBranch {
             program: self.program.clone(),
@@ -56,8 +61,6 @@ impl Restore for GitMoveBranchChange {
             message: self.request.message.clone(),
         };
         if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
-            let target = format!("{repository}: {} to {new}", quoted(&reference));
-            plan.show(ShownChange::without_content("move the branch in", target));
             for name in git.files_left_by_runs(&from)? {
                 let target = format!("{} out of the commit in {repository}", quoted(&name));
                 plan.show(ShownChange::without_content("leave", target));
@@ -82,6 +85,35 @@ impl Restore for GitMoveBranchChange {
         plan.change_state(programs, State::GitIndex(index), staged.into_bytes(), tree.into_bytes())?;
         Ok(())
     }
+}
+
+fn show_commits(git: &Git, plan: &mut Plan, path: &str, old: &str, from: &str) -> Result<(), Cause> {
+    let committed = git.differences(old, from, &[])?;
+    for Difference { name, before, after } in &committed {
+        let action = match (before, after) {
+            (None, _) => "commit new file",
+            (_, None) => "commit removed file",
+            _ => "commit",
+        };
+        plan.show(ShownChange::without_content(action, quoted(&format!("{path}/{name}"))));
+    }
+    if committed.is_empty() && old != from {
+        let target = format!("{} without a changed file", quoted(path));
+        plan.show(ShownChange::without_content("commit", target));
+    }
+    Ok(())
+}
+
+fn show_merge(git: &Git, plan: &mut Plan, target: &str, from: &str, new: &str) -> Result<(), Cause> {
+    if from == new {
+        return Ok(());
+    }
+    let commit_and_parents = git.text(&["rev-list", "--parents", "--max-count=1", new])?;
+    let is_own_merge = matches!(commit_and_parents.split(' ').collect::<Vec<_>>().as_slice(), [_, first, _, ..] if *first == from);
+    let count = git.count_commits(new, Some(from))? - usize::from(is_own_merge);
+    let target = format!("{} into {target}", number_of_commits(count));
+    plan.show(ShownChange::without_content("merge", target));
+    Ok(())
 }
 
 type Version = Option<Vec<u8>>;

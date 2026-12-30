@@ -52,7 +52,7 @@ pub struct Screen {
 struct Record {
 {{- if .Changes }}
     changes: Vec<String>,
-    is_unfinished: bool,
+    words: Option<&'static str>,
 {{- end }}
     warnings: Vec<String>,
 }
@@ -97,8 +97,8 @@ impl Screen {
 
         let mut lines = vec![reason];
 
-        if record.is_unfinished && !record.changes.is_empty() {
-            lines.push("The command stopped during these changes:".to_string());
+        if let (Some(words), false) = (record.words, record.changes.is_empty()) {
+            lines.push(words.to_string());
             lines.extend(record.changes);
         }
 
@@ -107,9 +107,9 @@ impl Screen {
         Err(lines.join("\n"))
     }
 
-    pub fn remember_the_end(&self, is_unfinished: bool) {
+    pub fn remember_the_end(&self, words: Option<&'static str>) {
         if let Some(record) = &self.record {
-            record.borrow_mut().is_unfinished = is_unfinished;
+            record.borrow_mut().words = words;
         }
     }
 {{- end }}
@@ -173,6 +173,12 @@ impl Screen {
         DriverError(self.hide(&parts.join(": ")))
     }
 {{- if .Changes }}
+
+    pub fn failure(&self, texts: &[String]) -> DriverError {
+        let lines: Vec<String> = self.hide(&texts.join("\n")).lines().map(printable).collect();
+
+        DriverError(lines.join("\n"))
+    }
 
     pub fn show(&self, change: &ShownChange) -> Result<(), DriverError> {
         if change.is_announcement() {

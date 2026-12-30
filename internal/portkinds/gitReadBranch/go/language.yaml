@@ -18,6 +18,7 @@ crates:
 helpers:
   - endings
   - git
+  - reasons
 owns:
   - os.StartProcess
   - os/exec.Command

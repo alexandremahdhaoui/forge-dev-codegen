@@ -32,6 +32,10 @@ impl {{ .Command.Name }}Changes {
     pub fn announce(&mut self, text: impl Into<String>) {
         self.changes.push(Change::Announcement(text.into()));
     }
+
+    pub fn fail_after(&mut self, text: impl Into<String>) {
+        self.changes.push(Change::FailAfter(text.into()));
+    }
 {{- range .Command.Changes }}
 
     pub fn {{ .Function }}(&mut self, request: {{ .Kind }}) {

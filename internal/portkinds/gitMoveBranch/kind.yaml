@@ -16,7 +16,8 @@ kind: gitMoveBranch
 undo: restore
 function: git_move_branch_in_{directory}
 shows:
-  - "move the branch in {directory}/"
+  - "commit "
+  - "merge "
 spec:
   directory:
     type: directory

@@ -79,6 +79,13 @@ fn holds_a_secret(address: &str) -> bool {
     host.rsplit_once('@').is_some_and(|(user, _)| scheme != "ssh" || user.contains(':'))
 }
 
+pub fn number_of_commits(count: usize) -> String {
+    match count {
+        1 => "1 commit".to_string(),
+        count => format!("{count} commits"),
+    }
+}
+
 pub fn fetched_reference(address: &str, branch: &str) -> String {
     reference_of_a_remote("fetched", address, branch)
 }
@@ -214,6 +221,15 @@ impl<'a> Git<'a> {
             Some(1) => Ok(Vec::new()),
             _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
         }
+    }
+
+    pub fn count_commits(&self, commit: &str, known: Option<&str>) -> Result<usize, Cause> {
+        let mut arguments = vec!["rev-list", "--count", commit];
+        if let Some(known) = known {
+            arguments.extend(["--not", known]);
+        }
+        let count = self.text(&arguments)?;
+        count.parse().map_err(|error| self.failed(&arguments, Cause::of("reading the answer", error)))
     }
 
     pub fn commit_tree(&self, tree: &str, parents: &[&str], message: &str, sign: bool) -> Result<String, Cause> {

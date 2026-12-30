@@ -17,8 +17,7 @@ use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
 {{- if .Impossibles }}
 
 pub trait Impossible: Send {
-    fn check(&self, programs: &Programs) -> Result<(), Cause>;
-    fn show(&self) -> ShownChange;
+    fn check(&self, programs: &Programs) -> Result<Option<ShownChange>, Cause>;
     fn send(&self, programs: &Programs) -> Result<(), Cause>;
 
     fn is_independent(&self) -> bool {
@@ -40,11 +39,12 @@ pub struct RunSystem {
 struct CheckedRunSystem {
     run: RunSystem,
     announcements: Vec<ShownChange>,
+    failures: Vec<String>,
 {{- if .Journal }}
     plan: Plan,
 {{- end }}
 {{- if .Impossibles }}
-    sends: Vec<Box<dyn Impossible>>,
+    sends: Vec<(ShownChange, Box<dyn Impossible>)>,
 {{- end }}
 }
 
@@ -142,12 +142,14 @@ impl Run for RunSystem {
         let mut plan = Plan::new(&self.state_dir).map_err(refused)?;
 {{- end }}
 {{- if .Impossibles }}
-        let mut sends: Vec<Box<dyn Impossible>> = Vec::new();
+        let mut sends: Vec<(ShownChange, Box<dyn Impossible>)> = Vec::new();
 {{- end }}
         let mut announcements = Vec::new();
+        let mut failures = Vec::new();
         for change in changes {
             match change {
                 Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
+                Change::FailAfter(text) => failures.push(text),
 {{- range .Keeps }}
                 Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,
 {{- end }}
@@ -156,8 +158,9 @@ impl Run for RunSystem {
 {{- end }}
 {{- range .Impossibles }}
                 Change::{{ . }}(change) => {
-                    change.check(&programs).map_err(refused)?;
-                    sends.push(Box::new(change));
+                    if let Some(shown) = change.check(&programs).map_err(refused)? {
+                        sends.push((shown, Box::new(change)));
+                    }
                 }
 {{- end }}
             }
@@ -165,6 +168,7 @@ impl Run for RunSystem {
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
             announcements,
+            failures,
 {{- if .Journal }}
             plan: plan.finish().map_err(refused)?,
 {{- end }}
@@ -206,9 +210,13 @@ impl CheckedRun for CheckedRunSystem {
         shown.extend_from_slice(self.plan.shown());
 {{- end }}
 {{- if .Impossibles }}
-        shown.extend(self.sends.iter().map(|send| send.show()));
+        shown.extend(self.sends.iter().map(|(shown, _)| shown.clone()));
 {{- end }}
         shown
+    }
+
+    fn failures(&self) -> Vec<String> {
+        self.failures.clone()
     }
 
     fn perform(self: Box<Self>) -> Result<RunReport, RunError> {
@@ -235,12 +243,11 @@ impl CheckedRun for CheckedRunSystem {
 }
 {{- if .Impossibles }}
 
-fn send_all(sends: &[Box<dyn Impossible>], programs: &Programs) -> Result<(), RunError> {
+fn send_all(sends: &[(ShownChange, Box<dyn Impossible>)], programs: &Programs) -> Result<(), RunError> {
     let mut failed: Vec<(String, Cause)> = Vec::new();
     let mut not_started = String::new();
     let mut is_stopped = false;
-    for send in sends {
-        let shown = send.show();
+    for (shown, send) in sends {
         let action = format!("{} {}", shown.action, shown.target);
         is_stopped = is_stopped || (!failed.is_empty() && !send.is_independent());
         if is_stopped {

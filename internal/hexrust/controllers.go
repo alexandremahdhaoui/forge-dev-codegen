@@ -812,6 +812,7 @@ pub trait ChangesController<Input: Send + Sync + 'static>: Send + Sync {
 #[cfg_attr(test, mockall::automock)]
 pub trait CheckedChanges: Send {
     fn show(&self) -> Vec<ShownChange>;
+    fn failures(&self) -> Vec<String>;
     fn perform(self: Box<Self>) -> Result<RunReport, ChangesError>;
 }
 
@@ -880,6 +881,10 @@ impl StateController for StateControllerImpl {
 impl CheckedChanges for CheckedList {
     fn show(&self) -> Vec<ShownChange> {
         self.0.show()
+    }
+
+    fn failures(&self) -> Vec<String> {
+        self.0.failures()
     }
 
     fn perform(self: Box<Self>) -> Result<RunReport, ChangesError> {

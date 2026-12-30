@@ -16,7 +16,7 @@ kind: gitPush
 undo: impossible
 function: git_push_in_{directory}
 shows:
-  - "push from {directory}/"
+  - "push "
 spec:
   directory:
     type: directory

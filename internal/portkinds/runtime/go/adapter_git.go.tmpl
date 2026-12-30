@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -232,6 +233,33 @@ func (g git) holds(ctx context.Context, ancestor, commit string) (bool, error) {
 	}
 
 	return err == nil, err
+}
+
+func numberOfCommits(count int) string {
+	if count == 1 {
+		return "1 commit"
+	}
+
+	return fmt.Sprintf("%d commits", count)
+}
+
+func (g git) countCommits(ctx context.Context, commit, known string) (int, error) {
+	arguments := []string{"rev-list", "--count", commit}
+	if known != "" {
+		arguments = append(arguments, "--not", known)
+	}
+
+	answer, err := g.text(ctx, arguments...)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := strconv.Atoi(answer)
+	if err != nil {
+		return 0, g.failed(arguments, fmt.Errorf("reading the answer: %w", err))
+	}
+
+	return count, nil
 }
 
 func (g git) sharedCommits(ctx context.Context, one, two string) ([]string, error) {

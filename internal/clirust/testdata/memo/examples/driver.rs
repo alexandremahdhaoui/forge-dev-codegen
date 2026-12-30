@@ -70,8 +70,16 @@ impl CheckedChanges for Fixed {
         match self.case.as_str() {
             "only an announcement" => vec![announcement],
             "announcement" => vec![announcement, self.change()],
-            "only the record" => Vec::new(),
+            "only the record" | "only a failure" => Vec::new(),
             _ => vec![self.change()],
+        }
+    }
+
+    fn failures(&self) -> Vec<String> {
+        match self.case.as_str() {
+            "failure" | "only a failure" => vec!["cannot fetch\n\u{1b}[31mthe disk".to_string(), "cannot push".to_string()],
+            "failed" => vec!["cannot fetch".to_string()],
+            _ => Vec::new(),
         }
     }
 

@@ -72,10 +72,21 @@ func (f fixed) Show() []runtypes.ShownChange {
 		return []runtypes.ShownChange{announcement}
 	case "announcement":
 		return []runtypes.ShownChange{announcement, change}
-	case "only the record":
+	case "only the record", "only a failure":
 		return nil
 	default:
 		return []runtypes.ShownChange{change}
+	}
+}
+
+func (f fixed) Failures() []string {
+	switch f.name {
+	case "failure", "only a failure":
+		return []string{"cannot fetch\n\x1b[31mthe disk", "cannot push"}
+	case "failed":
+		return []string{"cannot fetch"}
+	default:
+		return nil
 	}
 }
 

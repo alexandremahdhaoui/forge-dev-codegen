@@ -35,10 +35,10 @@
         to: next
         message: move
       shows:
+        - merge 1 commit into repository, branch main
         - "change tracked SANDBOX/directory/repository/file: one becomes two"
         - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
         - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
       then:
         - run: "git -C directory/repository status --short"
           prints: ""
@@ -54,6 +54,59 @@
         to: next
         message: move
       shows: []
+- name: the list names each committed file and the number of merged commits before the working files
+  calls:
+    - given: &shared
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+        - printf old > "directory/repository/old name"
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - git -C directory/repository branch theirs
+        - git -C directory/repository worktree add --quiet -b mine "$PWD/other"
+        - printf two > other/file
+        - rm "other/old name"
+        - printf new > other/added
+        - git -C other add --all
+        - git -C other commit --quiet --message mine
+        - cp other/file other/added directory/repository
+        - rm "directory/repository/old name"
+      takes:
+        path: repository
+        from: mine
+        to: mine
+        message: commit
+      shows:
+        - commit new file repository/added
+        - commit repository/file
+        - commit removed file "repository/old name"
+      then:
+        - run: "git -C directory/repository status --short"
+          prints: ""
+    - given:
+        - git -C other switch --quiet theirs
+        - git -C other commit --quiet --allow-empty --message first
+        - git -C other commit --quiet --allow-empty --message second
+        - printf note > other/note
+        - git -C other add note
+        - git -C other commit --quiet --message third
+        - git -C other switch --quiet mine
+        - git -C other commit --quiet --allow-empty --message "nothing changed"
+        - git -C other switch --quiet --create both
+        - git -C other merge --quiet --no-ff --message both theirs
+      takes:
+        path: repository
+        from: mine
+        to: both
+        message: merge
+      shows:
+        - commit repository without a changed file
+        - merge 3 commits into repository, branch main
+        - "create tracked SANDBOX/directory/repository/note: nothing becomes note"
+      then:
+        - run: "git -C directory/repository status --short"
+          prints: ""
 - name: a working file that was edited is refused
   calls:
     - given: *built
@@ -63,10 +116,10 @@
         to: next
         message: move
       shows:
+        - merge 1 commit into repository, branch main
         - "change tracked SANDBOX/directory/repository/file: one becomes two"
         - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
         - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
     - given:
         - "printf three > other/file"
         - "git -C other commit --quiet --all --message three"
@@ -185,10 +238,10 @@
         to: next
         message: move
       shows:
+        - merge 1 commit into repository, branch main
         - "change tracked SANDBOX/directory/repository/file: one becomes two"
         - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
         - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
         - "forget the staged version of file in SANDBOX/directory/repository: staged becomes nothing"
         - "forget the staged version of new in SANDBOX/directory/repository: new becomes nothing"
       then:
@@ -213,10 +266,10 @@
         to: next
         message: move
       shows:
+        - merge 1 commit into repository, branch main
         - "change tracked SANDBOX/directory/repository/file: one becomes two"
         - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
         - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
         - leave deep/.file.sample-tool-1798069249955111041 out of the commit in SANDBOX/directory/repository
       then:
         - run: "cat directory/repository/deep/.file.sample-tool-1798069249955111041"
@@ -244,8 +297,8 @@
         to: next
         message: move
       shows:
+        - merge 1 commit into repository, branch main
         - "create tracked \"SANDBOX/directory/repository/red\\u{1b}[31m name\": nothing becomes two"
-        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
 - name: a merge that a person did not finish is refused before the list
   calls:
     - given: *built
@@ -255,10 +308,10 @@
         to: next
         message: move
       shows:
+        - merge 1 commit into repository, branch main
         - "change tracked SANDBOX/directory/repository/file: one becomes two"
         - "remove tracked SANDBOX/directory/repository/removed: old becomes nothing"
         - "create tracked SANDBOX/directory/repository/script: nothing becomes run"
-        - "move the branch in SANDBOX/directory/repository: refs/heads/main to HASH"
     - given:
         - printf 'ours' > directory/repository/file
         - git -C directory/repository commit --quiet --all --message ours

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -96,6 +97,17 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 		return err
 	}
 
+	if old != wanted {
+		if err := showCommits(ctx, g, p, change.Request.Path, old, from); err != nil {
+			return err
+		}
+
+		into := texts.Quoted(change.Request.Path) + ", branch " + texts.Quoted(name)
+		if err := showMerge(ctx, g, p, into, from, wanted); err != nil {
+			return err
+		}
+	}
+
 	if err := replaceTheFiles(ctx, g, p, from, wanted); err != nil {
 		return err
 	}
@@ -108,6 +120,56 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 	index := &gitIndex{Program: g.program, Repository: g.repository, Reference: reference, OldCommit: old, NewCommit: wanted}
 
 	return replaceTheIndex(ctx, g, p, index, from)
+}
+
+func showCommits(ctx context.Context, g git, p *plan, path, old, from string) error {
+	committed, err := g.differences(ctx, old, from)
+	if err != nil {
+		return err
+	}
+
+	for _, changed := range committed {
+		action := "commit"
+
+		switch {
+		case changed.before == nil:
+			action = "commit new file"
+		case changed.after == nil:
+			action = "commit removed file"
+		}
+
+		p.shown = append(p.shown, runtypes.ShownChange{Action: action, Target: texts.Quoted(path + "/" + changed.name)})
+	}
+
+	if len(committed) == 0 && old != from {
+		p.shown = append(p.shown, runtypes.ShownChange{Action: "commit", Target: texts.Quoted(path) + " without a changed file"})
+	}
+
+	return nil
+}
+
+func showMerge(ctx context.Context, g git, p *plan, into, from, wanted string) error {
+	if from == wanted {
+		return nil
+	}
+
+	commitAndParents, err := g.text(ctx, "rev-list", "--parents", "--max-count=1", wanted)
+	if err != nil {
+		return err
+	}
+
+	count, err := g.countCommits(ctx, wanted, from)
+	if err != nil {
+		return err
+	}
+
+	if words := strings.Split(commitAndParents, " "); len(words) > 2 && words[1] == from {
+		count--
+	}
+
+	p.shown = append(p.shown, runtypes.ShownChange{Action: "merge", Target: numberOfCommits(count) + " into " + into})
+
+	return nil
 }
 
 func replaceTheFiles(ctx context.Context, g git, p *plan, from, to string) error {
@@ -233,14 +295,9 @@ func moveTheBranch(ctx context.Context, g git, p *plan, branch *gitBranch, from,
 		return err
 	}
 
-	repository := texts.Quoted(g.repository)
-	p.shown = append(p.shown, runtypes.ShownChange{
-		Action: "move the branch in", Target: repository + ": " + texts.Quoted(branch.Reference) + " to " + wanted,
-	})
-
 	left, err := g.filesLeftByRuns(ctx, from)
 	for _, name := range left {
-		p.shown = append(p.shown, runtypes.ShownChange{Action: "leave", Target: texts.Quoted(name) + " out of the commit in " + repository})
+		p.shown = append(p.shown, runtypes.ShownChange{Action: "leave", Target: texts.Quoted(name) + " out of the commit in " + texts.Quoted(g.repository)})
 	}
 
 	return err

@@ -30,6 +30,7 @@ pub struct {{ .Name }}Change {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Announcement(String),
+    FailAfter(String),
 {{- range .Changes }}
     {{ . }}({{ . }}Change),
 {{- end }}

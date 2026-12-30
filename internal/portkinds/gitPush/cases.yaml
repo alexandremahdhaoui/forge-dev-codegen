@@ -25,7 +25,7 @@
         address: SANDBOX/remote
         branch: main
       shows:
-        - "push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote"
+        - push 1 commit of repository, branch main
       then:
         - run: "git -C remote log --format=%s main"
           prints: one
@@ -36,11 +36,20 @@
         commit: HEAD
         address: SANDBOX/remote
         branch: main
+      shows: []
+    - given:
+        - git -C directory/repository commit --quiet --allow-empty --message two
+        - git -C directory/repository commit --quiet --allow-empty --message three
+      takes:
+        path: repository
+        commit: HEAD
+        address: SANDBOX/remote
+        branch: main
       shows:
-        - "push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote"
+        - push 2 commits of repository, branch main
       then:
         - run: "git -C remote log --format=%s main"
-          prints: one
+          prints: "three\ntwo\none"
 - name: a rejected push says that the files are written
   calls:
     - given: *remote
@@ -50,7 +59,7 @@
         address: SANDBOX/remote
         branch: main
       shows:
-        - "push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote"
+        - push 1 commit of repository, branch main
     - given:
         - "git clone --quiet remote other"
         - "git -C other commit --quiet --allow-empty --message two"
@@ -61,7 +70,7 @@
         commit: HEAD
         address: SANDBOX/remote
         branch: main
-      refuses: "the files are written and push from SANDBOX/directory/repository: HEAD to main on SANDBOX/remote failed, start the command again"
+      refuses: "the files are written and push 1 commit of repository, branch main failed, start the command again"
 - name: a bad address and an unknown commit and a bad branch are refused before any change
   calls:
     - given: *remote

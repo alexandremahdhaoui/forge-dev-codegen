@@ -10,13 +10,10 @@ use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{RunProgramChange, ShownChange};
 
 impl Impossible for RunProgramChange {
-    fn check(&self, _programs: &Programs) -> Result<(), Cause> {
+    fn check(&self, _programs: &Programs) -> Result<Option<ShownChange>, Cause> {
         let mut variables = self.request.environment.iter().rev();
         let directories = variables.find(|variable| variable.name == "PATH");
-        refuse_a_missing_program(&self.program, directories.map(|variable| OsStr::new(&variable.value)))
-    }
-
-    fn show(&self) -> ShownChange {
+        refuse_a_missing_program(&self.program, directories.map(|variable| OsStr::new(&variable.value)))?;
         let mut words = vec![quoted_path(&self.program)];
         words.extend(self.request.arguments.iter().map(|argument| quoted(argument)));
         let mut target = words.join(" ");
@@ -24,7 +21,7 @@ impl Impossible for RunProgramChange {
             let names: Vec<String> = self.request.environment.iter().map(|variable| quoted(&variable.name)).collect();
             target += &format!(", with the variables {}", names.join(", "));
         }
-        ShownChange::without_content("start", target)
+        Ok(Some(ShownChange::without_content("start", target)))
     }
 
     fn send(&self, programs: &Programs) -> Result<(), Cause> {

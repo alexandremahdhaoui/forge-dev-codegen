@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
@@ -15,26 +14,34 @@ import (
 
 type sendGitPush struct{ runtypes.GitPushChange }
 
-func (s sendGitPush) check(ctx context.Context, lock *os.File) error {
+func (s sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error) {
 	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := refuseABadAddress(s.Request.Address, g.repository); err != nil {
-		return err
+		return nil, err
 	}
 
-	_, _, err = s.commitAndReference(ctx, g)
+	commit, _, err := s.commitAndReference(ctx, g)
+	if err != nil {
+		return nil, err
+	}
 
-	return err
-}
+	known, err := g.knownCommit(ctx, s.Request.Address, s.Request.Branch)
+	if err != nil {
+		return nil, err
+	}
 
-func (s sendGitPush) show() runtypes.ShownChange {
-	repository := filepath.Join(s.Directory, s.Request.Path)
-	target := fmt.Sprintf("%s: %s to %s on %s", texts.Quoted(repository), texts.Quoted(s.Request.Commit), texts.Quoted(s.Request.Branch), texts.Quoted(s.Request.Address))
+	count, err := g.countCommits(ctx, commit, known)
+	if count == 0 || err != nil {
+		return nil, err
+	}
 
-	return runtypes.ShownChange{Action: "push from", Target: target}
+	target := fmt.Sprintf("%s of %s, branch %s", numberOfCommits(count), texts.Quoted(s.Request.Path), texts.Quoted(s.Request.Branch))
+
+	return &runtypes.ShownChange{Action: "push", Target: target}, nil
 }
 
 func (sendGitPush) isIndependent() bool { return true }
