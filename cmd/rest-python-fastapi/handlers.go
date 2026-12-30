@@ -86,23 +86,182 @@ and prints LISTENING <port> once bound. Answers /healthz and /readyz on
 {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 """
 
+import json
+import logging
 import os
+import re
+import secrets
 import socket
 import socketserver
 import sys
 import threading
 import time
+import traceback
+from contextvars import ContextVar
+from datetime import datetime, timezone
 
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
 from handlers import new_rest_handlers
 
+_LONGEST_BODY = 16_384 - 1_024
+_METHODS = {"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}
+_TRACE_PARENT = re.compile("00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 
-def _route(handlers, name: str):
+
+class _LoggedRequest:
+    def __init__(self, trace_parent: str) -> None:
+        sent = _TRACE_PARENT.fullmatch(trace_parent)
+        is_right = sent is not None and sent[1].strip("0") and sent[2].strip("0")
+        self.trace_id = sent[1] if is_right else secrets.token_hex(16)
+        self.span_id = secrets.token_hex(8)
+        self.request_id = secrets.token_hex(8)
+        self.operation = ""
+        self.route = ""
+
+
+_current: ContextVar[_LoggedRequest | None] = ContextVar("request", default=None)
+
+
+def _size_in_json(letter: str) -> int:
+    if letter in '"\\\n\r\t':
+        return 2
+    if letter < " " or letter in "\x7f\u2028\u2029\ufffd" or "\ud800" <= letter <= "\udfff":
+        return 6
+    return len(letter.encode())
+
+
+def _shortened(body: str) -> str:
+    size = 0
+
+    for at, letter in enumerate(body):
+        size += _size_in_json(letter)
+
+        if size > _LONGEST_BODY:
+            whole = len(body.encode(errors="surrogatepass"))
+            return f"{body[:at]}... cut, the whole text has {whole} bytes"
+
+    return body
+
+
+def _log(severity: str, body: str, duration_ms: float | None = None, attributes=None) -> None:
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    line = {
+        "time": now.replace("+00:00", "Z"),
+        "service": "{{ .Name }}",
+        "version": "{{ .Version }}",
+        "severityText": severity,
+        "body": _shortened(body),
+    }
+    all_attributes = dict(attributes or {})
+    request = _current.get()
+
+    if request is not None:
+        line["traceId"], line["spanId"] = request.trace_id, request.span_id
+        all_attributes["request.id"] = request.request_id
+
+        if request.operation:
+            all_attributes["operation"] = request.operation
+
+    if duration_ms is not None:
+        line["durationMs"] = duration_ms
+
+    if all_attributes:
+        line["attributes"] = dict(sorted(all_attributes.items()))
+
+    sys.stderr.write(json.dumps(line, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
+
+class _Lines(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.levelno >= logging.ERROR:
+            severity = "ERROR"
+        else:
+            severity = "WARN" if record.levelno >= logging.WARNING else "INFO"
+
+        body = record.getMessage().strip()
+
+        if record.exc_info and record.exc_info[1] is not None:
+            body += ": " + _text_of(record.exc_info[1])
+
+        _log(severity, body)
+
+
+def _text_of(error: BaseException) -> str:
+    cause = "".join(traceback.format_exception_only(error))
+    return cause + "".join(traceback.format_exception(error)).rstrip()
+
+
+def _log_a_crash(error: BaseException | None) -> None:
+    _log("ERROR", "a thread ended without a cause" if error is None else _text_of(error))
+
+
+def _write_json() -> None:
+    logging.basicConfig(handlers=[_Lines()], force=True)
+    sys.excepthook = lambda _kind, error, _trace: _log_a_crash(error)
+    threading.excepthook = lambda crash: _log_a_crash(crash.exc_value)
+
+
+class _LoggedApp:
+    def __init__(self, app: FastAPI) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started, status = time.monotonic(), 0
+        sent = dict(scope["headers"]).get(b"traceparent", b"")
+        request = _LoggedRequest(sent.decode("latin-1"))
+        _current.set(request)
+
+        async def send_with_id(message) -> None:
+            nonlocal status
+
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                headers = [*message.get("headers", []), (b"x-request-id", request.request_id.encode())]
+                message = {**message, "headers": headers}
+
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_id)
+        finally:
+            took = (time.monotonic() - started) * 1000
+            _log("INFO", "request ended", took, _attributes_of(scope, request.route, status))
+
+
+def _attributes_of(scope, route: str, status: int) -> dict[str, int | str]:
+    method = scope["method"]
+    attributes = {
+        "http.request.method": method if method in _METHODS else "_OTHER",
+        "operation": "unknown",
+        "url.scheme": scope["scheme"],
+    }
+
+    if route:
+        attributes["http.route"] = route
+
+    if status:
+        attributes["http.response.status_code"] = status
+
+    if status == 0 or status >= 500:
+        attributes["error.type"] = str(status or "_OTHER")
+
+    return attributes
+
+
+def _route(handlers, name: str, path: str):
     def endpoint(request: Request) -> Response:
+        logged = _current.get()
+        logged.operation, logged.route = name, path
         handler = handlers.get(name)
         if handler is None:
+            _log("ERROR", f"operation {name} is not implemented")
             return Response(
                 status_code=501,
                 content=f"operation {name} is not implemented",
@@ -116,13 +275,16 @@ def _route(handlers, name: str):
 
 def _add_routes(app: FastAPI, handlers) -> None:
 {{- range .Operations }}
-    app.add_api_route("{{ .Path }}", _route(handlers, "{{ .CamelName }}"), methods=["{{ .Method }}"])
+    app.add_api_route("{{ .Path }}", _route(handlers, "{{ .CamelName }}", "{{ .Path }}"), methods=["{{ .Method }}"])
 {{- end }}
 
 
 class _HealthServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        _log("ERROR", traceback.format_exc())
 
 
 def _head_of(connection: socket.socket) -> str:
@@ -184,17 +346,19 @@ def _start_health_checks(server: uvicorn.Server) -> None:
     try:
         checks = _HealthServer((host, int(port_s)), Checks)
     except (OSError, OverflowError, ValueError) as error:
-        raise SystemExit(
-            f"{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {error}"
-        ) from error
+        _log("ERROR", f"starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {error}")
+        raise SystemExit(1) from error
 
     threading.Thread(target=checks.serve_forever, daemon=True).start()
 
 
 def main() -> int:
+    _write_json()
     app = FastAPI()
     server = uvicorn.Server(
-        uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5)
+        uvicorn.Config(
+            _LoggedApp(app), log_config=None, log_level="warning", timeout_graceful_shutdown=5
+        )
     )
     _start_health_checks(server)
     _add_routes(app, new_rest_handlers())
@@ -205,13 +369,15 @@ def main() -> int:
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind((host or "127.0.0.1", int(port_s or 0)))
-    # Listen before announcing: a bound socket refuses connections until
-    # someone listens, and the announcement is a promise.
     sock.listen(2048)
 
     print(f"LISTENING {sock.getsockname()[1]}", flush=True)
 
-    server.run(sockets=[sock])
+    try:
+        server.run(sockets=[sock])
+    except KeyboardInterrupt:
+        return 0
+
     return 0 if server.started else 1
 
 

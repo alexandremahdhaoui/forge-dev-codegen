@@ -1,12 +1,12 @@
+import asyncio
+import logging
 import signal
 import threading
 import time
 
-from fastapi import Request
-
 
 class Config:
-    def __init__(self, app, log_level, timeout_graceful_shutdown):
+    def __init__(self, app, log_config, log_level, timeout_graceful_shutdown):
         self.app = app
         self.timeout_graceful_shutdown = timeout_graceful_shutdown
 
@@ -21,12 +21,26 @@ class Server:
         self.should_exit = True
 
     def answer(self, connection):
-        path = connection.recv(8192).split(b" ")[1].decode()
-        response = self.config.app.routes[path](Request({}))
-        body = response.content.encode()
-        head = f"HTTP/1.1 {response.status_code} OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
-        connection.sendall(head.encode() + body)
+        asyncio.run(self.run_asgi(connection))
         connection.close()
+
+    async def run_asgi(self, connection):
+        first, *lines = connection.recv(8192).split(b"\r\n\r\n")[0].split(b"\r\n")
+        method, path, _ = first.decode().split(" ")
+        headers = [(name.lower(), value.strip()) for name, _, value in (line.partition(b":") for line in lines)]
+        scope = {"type": "http", "method": method, "path": path, "scheme": "http", "headers": headers}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                names = b"".join(name + b": " + value + b"\r\n" for name, value in message["headers"])
+                connection.sendall(b"HTTP/1.1 %d OK\r\nConnection: close\r\n%s\r\n" % (message["status"], names))
+            else:
+                connection.sendall(message["body"])
+
+        try:
+            await self.config.app(scope, None, send)
+        except Exception as error:
+            logging.getLogger("uvicorn.error").error("Exception in ASGI application\n", exc_info=error)
 
     def run(self, sockets):
         signal.signal(signal.SIGTERM, self.stop)

@@ -23,11 +23,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
-	out, err := generate(GenerateInput{
-		Kind: "rest-api", Language: "python", Name: "words",
-		OpenapiSpec: "paths:\n  /words:\n    get:\n      operationId: words\n",
-	})
+func serverOfWords(t *testing.T, operations string) programtest.Server {
+	t.Helper()
+
+	out, err := generate(GenerateInput{Kind: "rest-api", Language: "python", Name: "words", Version: "0.1.0", OpenapiSpec: operations})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,11 +38,19 @@ func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
 
 	programtest.Write(t, root, out.Files[0].Path, out.Files[0].Content)
 
-	programtest.Server{
+	return programtest.Server{
 		Command: func() *exec.Cmd { return exec.Command("python3", filepath.Join(root, out.Files[0].Path)) },
 		Prefix:  "WORDS",
 		Hold:    programtest.SlowRequest("/words", "200 OK: slow"),
 
 		StartsSlowly: true,
-	}.Check(t)
+	}
+}
+
+func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
+	serverOfWords(t, "paths:\n  /words:\n    get:\n      operationId: words\n").Check(t)
+}
+
+func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
+	serverOfWords(t, programtest.OperationsOfTheLog).CheckTheLog(t)
 }
