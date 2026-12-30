@@ -278,6 +278,8 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 		timeLimit = 2 * time.Second
 		sends     = 2
 		margin    = 2 * time.Second
+
+		longestQuickEnd = 10 * time.Second
 	)
 
 	quick := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -311,6 +313,10 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 		quickEnd := time.Since(asked)
 		log := p.ended(t)
 		silentEnd := time.Since(asked)
+
+		if quickEnd > longestQuickEnd {
+			t.Errorf("the %s server with a quick collector stops after %s", p.language, quickEnd)
+		}
 
 		if silentEnd > quickEnd+sends*timeLimit+margin {
 			t.Errorf("the %s server without a collector stops after %s, and with a quick collector after %s", p.language, silentEnd, quickEnd)
