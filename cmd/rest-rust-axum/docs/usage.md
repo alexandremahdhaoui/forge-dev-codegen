@@ -52,9 +52,8 @@ a request that is not valid HTTP, 414 for an address longer than 65534 bytes and
 for more than 100 headers or too many bytes of headers.
 
 No handler gets the text of a request. The server still reads the whole text before the
-handler runs, because a client that has not sent its whole text can lose the answer. The
-server drops each part of the text at once and keeps only the number of bytes. The server
-refuses these texts and prints one line with the reason:
+handler runs. The server drops each part of the text at once and keeps only the number of
+bytes. The server refuses these texts and prints one line with the reason:
 
 | Text of the request | Answer |
 |---|---|
@@ -63,8 +62,10 @@ refuses these texts and prints one line with the reason:
 | The text is longer than 2097152 bytes | 413 |
 
 A `Content-Length` above 2097152 gets 413 before the server reads the text. A client with
-the header `Expect: 100-continue` therefore never sends such a text. A client that sends a
-refused text can lose the answer, because the server closes the connection.
+the header `Expect: 100-continue` therefore never sends such a text. After status 413 the
+server drops the rest of the text and closes the connection only when the text has arrived. A
+client that is still sending its text therefore gets its answer. The limit of 30 seconds
+counts for the rest of the text too.
 
 A client has 30 seconds for the headers of each request. After this time the server closes
 the connection without an answer and prints one line. The same happens to a new connection

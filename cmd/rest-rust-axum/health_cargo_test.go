@@ -62,7 +62,11 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 			programtest.CheckThatNoClientLosesTheAnswerToALongText(t, address)
 			programtest.SendManyLongTextsThatWaitForTheirLastLetter(t, address)
 			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 30*time.Second)
+			lateTexts := programtest.LateTextsOfTheWords(http.StatusRequestEntityTooLarge)
+			finishTheLateText := programtest.CheckTheEndOfALateTextWithoutAnEnd(t, address, lateTexts["a text above the limit"])
 			programtest.CheckTheAnswerToATextThatBreaksOff(t, address)
+			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
+			programtest.CheckTheLongestText(t, address)
 
 			const chunked = programtest.RequestWithAText + "Transfer-Encoding: chunked\r\n\r\n"
 
@@ -83,11 +87,13 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
 			finishTheReaders()
+			finishTheLateText()
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
 		Log: []string{
-			"refusing a request: the text is longer than the limit of 2097152 bytes",
+			programtest.LineAboutALongText,
+			"ending a connection: a request did not arrive within 30s",
 			"refusing a request: the text did not arrive within 30s",
 			"ending a connection: the headers of a request did not arrive within 30s",
 			programtest.LineAboutAReader,
