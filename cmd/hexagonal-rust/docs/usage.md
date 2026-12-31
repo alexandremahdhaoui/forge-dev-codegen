@@ -322,9 +322,11 @@ no row on its own. A test starts with rows through testenv-sqlite.
 Give each domain its own file. Several domains and several programs can write to the
 same sqlite file, but then the first start of the second one needs the setting.
 
-Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
-table `outbox` in the same transaction. The event says which fields changed and
-never holds a value of a field, except the key of the row:
+A program with a server has the table `outbox`. Each `put`, `update` and `delete` of the
+sqlite adapter adds one event to this table in the same transaction. A program without
+a server has no table `outbox`, because it has no part that can send the events. The
+event says which fields changed and never holds a value of a field, except the key of
+the row:
 
 ```json
 {"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}

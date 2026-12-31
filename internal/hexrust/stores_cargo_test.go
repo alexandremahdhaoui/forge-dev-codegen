@@ -100,11 +100,40 @@ func goReadsTheSameNumbers(t *testing.T, root string, numbers []float64) {
 	}
 }
 
-func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
+func copyOfTheStoresWithAServer(t *testing.T) string {
+	t.Helper()
+
+	root := copyOf(t, stores)
+	programtest.CopyOver(t, root, "testdata/stores_server")
+	programtest.Change(t, root, specFile, programtest.ErrorOfTheStores, programtest.ErrorOfTheStores+programtest.StatusOfTheError)
+
+	return root
+}
+
+func TestOnlyAProgramWithAServerHasATableForEvents(t *testing.T) {
 	t.Parallel()
 
 	root := copyOf(t, stores)
-	generateInto(t, root, "driver/idle")
+	for file, content := range programtest.Build(t, root) {
+		if strings.Contains(content, "outbox") {
+			t.Errorf("a program without a server writes events in %s", file)
+		}
+	}
+
+	if out, err := cargo(t, root, "clippy", "--", "-D", "warnings"); err != nil {
+		t.Errorf("cargo clippy: %v\n%s", err, out)
+	}
+
+	files := programtest.Build(t, copyOfTheStoresWithAServer(t))
+	mustHold(t, files, "src/adapter/zz_generated_stay_sqlite.rs", "INSERT INTO outbox")
+	mustHold(t, files, "src/adapter/zz_generated_sqlite.rs", "CREATE TABLE IF NOT EXISTS outbox")
+}
+
+func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
+	t.Parallel()
+
+	root := copyOfTheStoresWithAServer(t)
+	programtest.Build(t, root)
 	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(5)")
 	numbers := randomNumbers(t, root)
 

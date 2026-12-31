@@ -86,6 +86,8 @@ fn rejoined(v: {{ .Row }}, held: {{ .Held }}) -> {{ .Held }} {
 
 {{- define "transaction" }}{{ if .Publishes }}transaction{{ else }}_{{ end }}{{ end -}}
 
+{{- define "origin" }}{{ if .PutEventSQL }}transaction{{ else }}_{{ end }}{{ end -}}
+
 {{- define "present" }}
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -491,13 +493,13 @@ impl {{ $s.Struct }} {
     }
 
     fn write_row(
-        transaction: &Transaction,
+        {{ template "origin" $s }}: &Transaction,
         connection: &mut rusqlite::Connection,
         id: &str,
         row: impl FnOnce(Option<&str>) -> Result<{{ $s.Held }}, {{ $s.Name }}SqliteError>,
     ) -> Result<(), {{ $s.Name }}SqliteError> {
         let id = id.to_string();
-{{- else }}    fn put_row(transaction: &Transaction, connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
+{{- else }}    fn put_row({{ template "origin" $s }}: &Transaction, connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
 {{- template "sqlite_stamp" $s }}
         let id = v.{{ $s.KeyIdent }}.clone();
 {{- end }}
@@ -509,10 +511,12 @@ impl {{ $s.Struct }} {
 {{- template "sqlite_body" $s }}
 {{- end }}
         let tx = connection.savepoint().map_err(sql)?;
+{{- if or $s.HasSecret $s.PutEventSQL }}
         let before: Option<String> = tx
             .query_row("SELECT body FROM {{ $s.TableSQL }} WHERE {{ $s.RowSQL }}", [&id], |row| row.get(0))
             .optional()
             .map_err(sql)?;
+{{- end }}
 {{- if $s.HasSecret }}
         let v = &row(before.as_deref())?;
 {{- template "sqlite_stamp" $s }}
@@ -527,16 +531,18 @@ impl {{ $s.Struct }} {
 {{- else }}
         .map_err(sql)?;
 {{- end }}
+{{- if $s.PutEventSQL }}
         tx.execute(
             "{{ $s.PutEventSQL }}",
             (&id, transaction.action(), transaction.user_id(), &before, &after),
         )
         .map_err(sql)?;
+{{- end }}
         tx.commit().map_err(sql)?;
         Ok(())
     }
 
-    fn delete_row(transaction: &Transaction, connection: &mut rusqlite::Connection, id: &str) -> Result<(), {{ $s.Name }}SqliteError> {
+    fn delete_row({{ template "origin" $s }}: &Transaction, connection: &mut rusqlite::Connection, id: &str) -> Result<(), {{ $s.Name }}SqliteError> {
         let sql = |source| {{ $s.Name }}SqliteError::Sql {
             id: id.to_string(),
             source,
@@ -546,16 +552,18 @@ impl {{ $s.Struct }} {
             .query_row("SELECT body FROM {{ $s.TableSQL }} WHERE {{ $s.RowSQL }}", [id], |row| row.get(0))
             .optional()
             .map_err(sql)?;
-        let Some(before) = before else {
+        if before.is_none() {
             return Err({{ $s.Name }}SqliteError::Missing { key: id.to_string() });
-        };
+        }
         tx.execute("DELETE FROM {{ $s.TableSQL }} WHERE {{ $s.KeySQL }} = ?1", [id])
             .map_err(sql)?;
+{{- if $s.DeleteEventSQL }}
         tx.execute(
             "{{ $s.DeleteEventSQL }}",
             (id, transaction.action(), transaction.user_id(), &before),
         )
         .map_err(sql)?;
+{{- end }}
         tx.commit().map_err(sql)?;
         Ok(())
     }

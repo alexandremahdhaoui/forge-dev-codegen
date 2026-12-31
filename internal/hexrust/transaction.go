@@ -62,7 +62,7 @@ func (w *writer) addTransaction() error {
 		return nil
 	}
 
-	data := map[string]any{"Header": header, "Databases": viewsOf(storeddl.DatabasesOf(w.spec))}
+	data := map[string]any{"Header": header, "Databases": viewsOf(storeddl.DatabasesOf(w.spec, w.traces()))}
 
 	if err := w.render(transactionTemplates, rustlayers.Port, transactionModule, transactionModule, data); err != nil {
 		return err

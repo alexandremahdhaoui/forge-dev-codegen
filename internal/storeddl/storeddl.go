@@ -22,7 +22,7 @@ import (
 
 const (
 	outboxTableName = "outbox"
-	outboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"
+	OutboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"
 
 	randomUUID = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
 	timeInUTC  = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -100,12 +100,10 @@ type Shape struct {
 }
 
 func Table(shape Shape) string {
-	var b strings.Builder
-
-	b.WriteString("CREATE TABLE IF NOT EXISTS " + Identifier(shape.Snake) + " (" + Identifier(shape.Key) + " TEXT PRIMARY KEY, body TEXT NOT NULL);\n")
+	statements := []string{"CREATE TABLE IF NOT EXISTS " + Identifier(shape.Snake) + " (" + Identifier(shape.Key) + " TEXT PRIMARY KEY, body TEXT NOT NULL);"}
 
 	for _, properties := range shape.Uniques {
-		b.WriteString("CREATE UNIQUE INDEX IF NOT EXISTS " + Identifier(Index(shape.Snake, properties)) + " ON " + Identifier(shape.Snake) + " (" + extracts(properties) + ");\n")
+		statements = append(statements, "CREATE UNIQUE INDEX IF NOT EXISTS "+Identifier(Index(shape.Snake, properties))+" ON "+Identifier(shape.Snake)+" ("+extracts(properties)+");")
 	}
 
 	for _, properties := range shape.Pages {
@@ -113,12 +111,10 @@ func Table(shape Shape) string {
 			continue
 		}
 
-		b.WriteString("CREATE INDEX IF NOT EXISTS " + Identifier(PageIndex(shape.Snake, properties)) + " ON " + Identifier(shape.Snake) + " (" + extracts(properties) + ", " + OrderBy(shape.Order, shape.Key) + ");\n")
+		statements = append(statements, "CREATE INDEX IF NOT EXISTS "+Identifier(PageIndex(shape.Snake, properties))+" ON "+Identifier(shape.Snake)+" ("+extracts(properties)+", "+OrderBy(shape.Order, shape.Key)+");")
 	}
 
-	b.WriteString(outboxTable)
-
-	return b.String()
+	return strings.Join(statements, "\n")
 }
 
 func extracts(properties []string) string {

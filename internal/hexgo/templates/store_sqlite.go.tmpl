@@ -98,7 +98,7 @@ func (s *{{ .Var }}Sqlite) withBody(ctx context.Context, key string, work func(c
 	})
 }
 
-func {{ .Var }}Write(ctx context.Context, origin Origin, changes *sqliteChanges, before *string, row {{ .Held }}) error {
+func {{ .Var }}Write(ctx context.Context, {{ if .PutEventSQL }}origin{{ else }}_{{ end }} Origin, changes *sqliteChanges, {{ if .PutEventSQL }}before{{ else }}_{{ end }} *string, row {{ .Held }}) error {
 	key := row.{{ .KeyField }}
 {{- if .Stamped }}
 
@@ -120,10 +120,12 @@ func {{ .Var }}Write(ctx context.Context, origin Origin, changes *sqliteChanges,
 {{ end }}
 		return {{ .Var }}FailedStatement(key, err)
 	}
+{{- if .PutEventSQL }}
 
 	if _, err := changes.ExecContext(ctx, {{ quote .PutEventSQL }}, key, origin.Action, origin.UserID, before, after); err != nil {
 		return {{ .Var }}FailedStatement(key, err)
 	}
+{{- end }}
 
 	return nil
 }
@@ -209,10 +211,11 @@ func (s *{{ .Var }}Sqlite) Delete(ctx context.Context, {{ .KeyArgument }} string
 		}
 
 		_, err := changes.ExecContext(ctx, {{ quote .DeleteSQL }}, {{ .KeyArgument }})
+{{- if .DeleteEventSQL }}
 		if err == nil {
 			_, err = changes.ExecContext(ctx, {{ quote .DeleteEventSQL }}, {{ .KeyArgument }}, transaction.origin.Action, transaction.origin.UserID, *before)
 		}
-
+{{ end }}
 		if err != nil {
 			return {{ .Var }}FailedStatement({{ .KeyArgument }}, err)
 		}

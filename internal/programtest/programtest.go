@@ -17,6 +17,7 @@ package programtest
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
-const testsDirectory = "tests"
+const (
+	testsDirectory = "tests"
+
+	ErrorOfTheStores = "  roomIsTaken:\n"
+	StatusOfTheError = "    httpStatus: 409\n"
+)
 
 const license = `#
 # Copyright YEAR Alexandre Mahdhaoui
@@ -102,6 +108,23 @@ func CopyFiles(t *testing.T, program string, files ...string) string {
 	link(t, root)
 
 	return root
+}
+
+func CopyOver(t *testing.T, root, fixture string) {
+	t.Helper()
+
+	files := os.DirFS(fixture)
+
+	err := fs.WalkDir(files, ".", func(file string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			Write(t, root, file, Read(t, fixture, file))
+		}
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func link(t *testing.T, root string) {

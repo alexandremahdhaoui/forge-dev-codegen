@@ -1,0 +1,8 @@
+name: stores
+kind: rest
+openapi:
+  specPath: ../../../api/stores.v1.yaml
+layout:
+  calls:
+    fileOrder:
+      method: Clerk.file
