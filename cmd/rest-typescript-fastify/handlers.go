@@ -86,7 +86,7 @@ var fastifyTmpl = template.Must(template.New("fastify").Funcs(restapi.WordsOfErr
 // {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 
 import { randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, ServerResponse, type IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { inspect } from "node:util";
 
@@ -114,8 +114,6 @@ const titles: Record<number, string> = {
   {{ .HTTPStatus }}: "{{ .Title }}",
 {{- end }}
 };
-
-const methods = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
 
 const statusesOfBrokenHTTP: Record<string, number> = { ERR_HTTP_REQUEST_TIMEOUT: 408, HPE_HEADER_OVERFLOW: 431 };
 
@@ -167,13 +165,15 @@ function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   const [reply] = openRepliesOf(socket);
   const request = reply && requests.get(reply.request);
   const isAnswered = status === 408 && request === undefined;
-
-  const isRefused = error.code !== "ECONNRESET";
+  const hasEnded = error.code === "HPE_INVALID_EOF_STATE";
+  const isRefused = error.code !== "ECONNRESET" && !(hasEnded && request === undefined);
 
   if (status === 408) {
     logASlowRequest(request);
   } else if (isRefused) {
-    log("WARN", ` + "`refusing a request: ${error.message}`" + `, request);
+    const reason = hasEnded ? "the client ended the connection before the end of its text" : error.message;
+
+    log("WARN", ` + "`refusing a request: ${reason}`" + `, request);
   }
 
   if (socket.writable && isRefused && !isAnswered) {
@@ -191,6 +191,28 @@ function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   }
 
   socket.destroy();
+}
+
+function hasHadItsLastAnswer(socket: Socket): boolean {
+  return socket.writableEnded || openRepliesOf(socket).some((reply) => !reply.raw.shouldKeepAlive);
+}
+
+function replyToATunnel(request: IncomingMessage): ServerResponse {
+  const { socket } = request;
+  const reply = new ServerResponse(request);
+
+  if (request.url?.startsWith("/") !== true) {
+    request.url = "*";
+  }
+
+  socket.on("error", () => socket.destroy());
+  reply.shouldKeepAlive = false;
+  reply.assignSocket(socket);
+  reply.once("finish", () => {
+    socket.destroySoon();
+  });
+
+  return reply;
 }
 
 function closeOnlyAfterTheText(request: IncomingMessage): void {
@@ -372,7 +394,7 @@ function attributesOf(method: string, route: string, status: number): Attributes
   return attributes;
 }
 
-function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
+function logTheEnd(request: FastifyRequest, reply: FastifyReply): LoggedRequest {
   const startedAt = performance.now();
   const logged = loggedRequestAfter(request.headers.traceparent);
   const socket = request.raw.socket;
@@ -387,6 +409,8 @@ function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
 
     log("INFO", "request ended", logged, performance.now() - startedAt, attributesOf(request.method, logged.route, status));
   });
+
+  return logged;
 }
 
 async function startHealthChecks(isReady: () => boolean): Promise<void> {
@@ -438,19 +462,40 @@ async function main(): Promise<void> {
   });
   const served = new Map<string, string[]>();
 
+  const answer = (request: IncomingMessage, reply: ServerResponse): boolean => app.server.emit("request", request, reply);
+
   app.server.on("timeout", endASilentConnection);
+  app.server.on("checkExpectation", answer);
+  app.server.on("connect", (request: IncomingMessage) => answer(request, replyToATunnel(request)));
+  app.addHttpMethod("CONNECT");
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser("*", { parseAs: "buffer" }, (_request, _text, done) => {
+    done(null);
+  });
   app.addHook("onRequest", (request, reply, done) => {
-    closeOnlyAfterTheText(request.raw);
-    logTheEnd(request, reply);
-
-    if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
-      log("WARN", "refusing a request: the header Host is missing", requests.get(request));
-      void sendError(reply.header("connection", "close"), 400);
-
+    if (hasHadItsLastAnswer(request.raw.socket)) {
       return;
     }
 
-    done();
+    closeOnlyAfterTheText(request.raw);
+    delete request.headers["content-type"];
+
+    const logged = logTheEnd(request, reply);
+
+    queueMicrotask(() => {
+      if (logged.refusal > 0) {
+        return;
+      }
+
+      if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
+        log("WARN", "refusing a request: the header Host is missing", logged);
+        void sendError(reply.header("connection", "close"), 400);
+
+        return;
+      }
+
+      done();
+    });
   });
   app.setErrorHandler(sendRefusal);
   app.setNotFoundHandler((_, reply) => sendError(reply, 404));
@@ -471,7 +516,7 @@ async function main(): Promise<void> {
       sendError(reply.header("allow", allowed.join(",")), 405);
 
     app.route({
-      method: methods.filter((method) => !allowed.includes(method)),
+      method: knownMethods.filter((method) => !allowed.includes(method)),
       url,
       onRequest: refuse,
       handler: refuse,

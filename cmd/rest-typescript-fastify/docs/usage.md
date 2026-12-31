@@ -39,6 +39,9 @@ server closes the connection and prints one line. A request with complete header
 without an answer gets the status 408 first. The same limit counts for a new connection on
 which a client sends nothing.
 
+No handler gets the text of a request, so the server accepts a text with any `Content-Type`
+and also a text without this header. The server does not check that a text is right JSON.
+
 A text longer than 2097152 bytes gets 413, and the server prints one line. The server
 answers at once, drops the rest of the text and closes the connection only when the text has
 arrived. A client that is still sending its text therefore gets its answer. The limit of 30
@@ -75,6 +78,11 @@ answers first.
 
 A request with HTTP/1.1 and without the header `Host` also gets 400 in this form, and the
 log holds the line `refusing a request: the header Host is missing`.
+
+A client can end its connection before its text is complete. The request then gets 400, and the
+log holds the line
+`refusing a request: the client ended the connection before the end of its text`. A client that
+ends the connection inside of the headers gets no answer and no line.
 
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a

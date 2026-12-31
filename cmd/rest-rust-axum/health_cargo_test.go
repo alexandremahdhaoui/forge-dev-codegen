@@ -104,6 +104,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 
 	server.Check(t)
 	server.CheckTheLog(t)
+	server.CheckRareRequests(t)
 
 	checkAServerWithoutAFreeFileHandle(t, filepath.Join(target, "debug", "words"))
 }

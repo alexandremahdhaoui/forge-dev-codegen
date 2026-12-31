@@ -123,6 +123,8 @@ func serverOfWords(t *testing.T) programtest.Server {
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
 			programtest.CheckTheLongestText(t, address)
+			leaveSomeTunnels(t, address)
+			programtest.CheckTheAnswerToATextThatBreaksOff(t, address)
 			checkTheAnswersBeforeABrokenRequest(t, address)
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
@@ -143,6 +145,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			"refusing a request: Parse Error: Invalid method encountered",
 			"refusing a request: Parse Error: Invalid header token",
 			"refusing a request: Parse Error: Header overflow",
+			"refusing a request: the client ended the connection before the end of its text",
 			programtest.LineAboutALongText,
 		},
 
@@ -158,4 +161,32 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItEndsAlsoWhe
 func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
 	t.Parallel()
 	serverOfWords(t).CheckTheLog(t)
+}
+
+func TestTheServerTakesEveryTypeOfTextAndItsLogNamesTheAnswerToEachRareRequest(t *testing.T) {
+	t.Parallel()
+	serverOfWords(t).CheckRareRequests(t)
+}
+
+func leaveSomeTunnels(t *testing.T, address string) {
+	t.Helper()
+
+	for range 20 {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatalf("the server does not survive a client that leaves its tunnel: %v", err)
+		}
+
+		if err := client.(*net.TCPConn).SetLinger(0); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(client, "CONNECT a:80 HTTP/1.1\r\nHost: a:80\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := client.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

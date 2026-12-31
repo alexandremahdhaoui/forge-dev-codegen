@@ -88,3 +88,8 @@ func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
 	t.Parallel()
 	serverOfWords(t).CheckTheLog(t)
 }
+
+func TestTheServerTakesEveryTypeOfTextAndItsLogNamesTheAnswerToEachRareRequest(t *testing.T) {
+	t.Parallel()
+	serverOfWords(t).CheckRareRequests(t)
+}

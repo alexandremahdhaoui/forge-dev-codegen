@@ -35,7 +35,8 @@ lines of `logging.info` until `handlers.py` calls `logging.getLogger().setLevel(
 Libraries can then write lines with this level too, and these lines can hold an address with
 its parameters. Only a mistake that Python finds while it loads `handlers.py` stays plain text.
 
-No handler gets the text of a request. The server reads the complete text, throws it away and
+No handler gets the text of a request, so the server accepts a text with any `Content-Type`
+and also a text without this header. The server reads the complete text, throws it away and
 calls the handler after that. It answers some requests without a call of the handler and
 prints one line for each of them:
 

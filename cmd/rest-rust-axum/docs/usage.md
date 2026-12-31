@@ -51,7 +51,8 @@ generated code runs, and hyper has no setting for these answers. The answer is 4
 a request that is not valid HTTP, 414 for an address longer than 65534 bytes and 431
 for more than 100 headers or too many bytes of headers.
 
-No handler gets the text of a request. The server still reads the whole text before the
+No handler gets the text of a request, so the server accepts a text with any `Content-Type`
+and also a text without this header. The server still reads the whole text before the
 handler runs. The server drops each part of the text at once and keeps only the number of
 bytes. The server refuses these texts and prints one line with the reason:
 
