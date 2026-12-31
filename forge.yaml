@@ -296,6 +296,18 @@ build:
       - linux/amd64
       - linux/arm64
 
+  - name: gen-collector-gen
+    src: ./cmd/collector-gen
+    engine: forge://forge-dev
+
+  - name: collector-gen
+    src: ./cmd/collector-gen
+    dest: ./build/bin
+    engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
+
   - name: gen-testenv-sqlite
     src: ./cmd/testenv-sqlite
     engine: forge://forge-dev
@@ -437,6 +449,10 @@ build:
 
   - name: gen-demo-echo-chart
     src: ./demo/echo/chart
+    engine: forge://forge-dev
+
+  - name: gen-demo-collector
+    src: ./demo/collector
     engine: forge://forge-dev
 
   - name: gen-demo-tui-rust-tui

@@ -16,23 +16,19 @@ package weavertest
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/downloads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -41,7 +37,7 @@ const (
 	addressOfReleases = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/"
 	addressOfNames    = "https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/v1.46.0.tar.gz"
 	checksumOfNames   = "99c28b9b192ba62c64204b0475592e44294785919d32ea5f7c2ed92ce1abf665"
-	longestDownload   = 2 * time.Minute
+	directoryOfNames  = "semantic-conventions-1.46.0"
 	longestStart      = 30 * time.Second
 )
 
@@ -71,82 +67,6 @@ type logOfWeaver struct {
 	isListening bool
 }
 
-func download(address, checksum string) ([]byte, error) {
-	answer, err := (&http.Client{Timeout: longestDownload}).Get(address)
-	if err != nil {
-		return nil, fmt.Errorf("downloading %s: %w", address, err)
-	}
-
-	defer func() { _ = answer.Body.Close() }()
-
-	if answer.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("downloading %s: status %s", address, answer.Status)
-	}
-
-	content, err := io.ReadAll(answer.Body)
-	if err != nil {
-		return nil, fmt.Errorf("downloading %s: %w", address, err)
-	}
-
-	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != checksum {
-		return nil, fmt.Errorf("downloading %s: the checksum is %x and not %s", address, sum, checksum)
-	}
-
-	return content, nil
-}
-
-func unpacked(t *testing.T, address, checksum string) string {
-	t.Helper()
-
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cache = filepath.Join(cache, "forge-dev-codegen", "weavertest")
-	place := filepath.Join(cache, checksum)
-
-	if _, err := os.Stat(place); err == nil {
-		return place
-	}
-
-	content, err := download(address, checksum)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.MkdirAll(cache, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	unfinished, err := os.MkdirTemp(cache, "unfinished-")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = os.RemoveAll(unfinished) }()
-
-	format := "--gzip"
-	if strings.HasSuffix(address, ".xz") {
-		format = "--xz"
-	}
-
-	unpack := exec.Command("tar", "--extract", format, "--file", "-", "--strip-components", "1", "--directory", unfinished)
-	unpack.Stdin = bytes.NewReader(content)
-
-	if out, err := unpack.CombinedOutput(); err != nil {
-		t.Fatalf("unpacking %s: %v\n%s", address, err, out)
-	}
-
-	if err := os.Rename(unfinished, place); err != nil {
-		if _, isThere := os.Stat(place); isThere != nil {
-			t.Fatal(err)
-		}
-	}
-
-	return place
-}
-
 func program(t *testing.T) string {
 	t.Helper()
 
@@ -157,7 +77,7 @@ func program(t *testing.T) string {
 		t.Skipf("weavertest names no weaver for %s", platform)
 	}
 
-	return filepath.Join(unpacked(t, addressOfReleases+release.name+".tar.xz", release.checksum), "weaver")
+	return filepath.Join(downloads.Unpacked(t, addressOfReleases+release.name+".tar.xz", release.checksum), release.name, "weaver")
 }
 
 func registryOf(t *testing.T, measurements string) string {
@@ -170,7 +90,7 @@ func registryOf(t *testing.T, measurements string) string {
 		"stability: development\n"+
 		"dependencies:\n"+
 		"  - schema_url: https://opentelemetry.io/schemas/semconv-dev/1.46.0-dev\n"+
-		"    registry_path: "+filepath.Join(unpacked(t, addressOfNames, checksumOfNames), "model")+"\n")
+		"    registry_path: "+filepath.Join(downloads.Unpacked(t, addressOfNames, checksumOfNames), directoryOfNames, "model")+"\n")
 
 	return registry
 }

@@ -400,73 +400,11 @@ sqlite3 hotel.db "UPDATE outbox SET confirmedAt = NULL WHERE confirmedAt > '2026
 Check once that the events arrive after you change the address of the collector. The
 server cannot recognize a wrong server that answers each call with a JSON object.
 
-The collector can lose events after its confirmation, so write its settings yourself.
-These settings start the program `otelcol-contrib` 0.167.0 and keep the events. The
-server then needs the address `http://127.0.0.1:4318`:
-
-```yaml
-extensions:
-  file_storage:
-    directory: /var/lib/observability/queue
-    create_directory: true
-    fsync: true
-receivers:
-  otlp:
-    protocols:
-      http:
-        endpoint: 127.0.0.1:4318
-exporters:
-  file/lake:
-    path: /var/lib/observability/events/events.jsonl
-    create_directory: true
-    rotation:
-      max_megabytes: 100
-      max_backups: 1000
-  otlp_http/fast-store:
-    endpoint: http://fast-store.observability:4000/v1/otlp
-    sending_queue:
-      storage: file_storage
-    retry_on_failure:
-      max_elapsed_time: 0s
-service:
-  extensions:
-    - file_storage
-  pipelines:
-    logs:
-      receivers:
-        - otlp
-      exporters:
-        - file/lake
-        - otlp_http/fast-store
-    metrics:
-      receivers:
-        - otlp
-      exporters:
-        - otlp_http/fast-store
-    traces:
-      receivers:
-        - otlp
-      exporters:
-        - otlp_http/fast-store
-```
-
-The server sends its metrics and traces to the same address. The collector answers them
-with the status 404 without the last two pipelines, and the server then logs lost data.
-
-| Setting of the collector | What happens without it |
-|---|---|
-| `rotation` | the exporter `file` empties its file at each start |
-| `max_backups` | the exporter `file` keeps 100 old files and deletes the others. Move the old files away before their number reaches the limit |
-| `storage` with `fsync: true` | the queue lives in memory, so its events are gone when the collector dies |
-| `max_elapsed_time: 0s` | the collector drops the events of a server that is down for more than 5 minutes |
-| `file_storage` below `service.extensions` | the collector does not start |
-| no processor `batch` in the pipeline of the logs | the processor `batch` confirms events that it only holds in memory |
-
-The queue of the second store holds 1000 calls by default, and the key `queue_size` of
-`sending_queue` changes the number. The collector answers 503 when the queue is full, for
-example while the second store is down for a long time. No event gets lost, but the server
-sends the same events again and again, so the table `outbox` and the files of
-`file/lake` grow until the second store is back.
+With its default settings, the collector can lose events after its confirmation. The
+engine `collector-gen` writes settings that keep every event, and its guide
+`cmd/collector-gen/docs/usage.md` shows an example. The server needs the address of the
+key `addr`, for example `http://127.0.0.1:4318`, and sends its metrics and traces to the
+same address.
 
 A file of an older version has no table `outbox`, so the first start needs the setting
 `create-missing-tables`. The file keeps its table `audit` with the complete old rows.
