@@ -181,7 +181,7 @@ func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refuse
 			}
 		}
 		if !ok {
-			return fmt.Errorf("resolving token: set it with --token or DEMO_CLI_CONFIGGEN_TOKEN: %w", ErrMissingRequired)
+			return fmt.Errorf("missing token: set it with --token or DEMO_CLI_CONFIGGEN_TOKEN: %w", ErrMissingRequired)
 		}
 		c.Token = raw
 

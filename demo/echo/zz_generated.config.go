@@ -317,7 +317,7 @@ func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
 			raw, ok = file.texts["roomKey"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving roomKey: set it with --room-key, ECHO_ROOM_KEY or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing roomKey: set it with --room-key, ECHO_ROOM_KEY or the config file: %w", ErrMissingRequired)
 		}
 		if raw == "" {
 			return fmt.Errorf("resolving roomKey: the secret is empty")

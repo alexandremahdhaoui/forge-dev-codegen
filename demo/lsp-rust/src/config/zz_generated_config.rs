@@ -37,7 +37,7 @@ pub enum ConfigError {
 impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text = match self {
-            ConfigError::MissingRequired(k) => format!("resolving {k}"),
+            ConfigError::MissingRequired(k) => format!("missing {k}"),
             ConfigError::UnknownFlag(k) => format!("checking flag {k:?}"),
             ConfigError::Parse(m) => m.clone(),
             ConfigError::File(m) => format!("reading config file {m}"),

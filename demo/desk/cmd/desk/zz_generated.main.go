@@ -270,7 +270,7 @@ func buildAsk(_ context.Context, arguments []string) (*clidriver.AskDriver, desk
 
 	config, err := LoadDeskAskConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	screen := clidriver.NewScreen(false)
@@ -303,7 +303,7 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 
 	config, err := LoadDeskBorrowConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	screen := clidriver.NewScreen(false)
@@ -352,7 +352,7 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 
 	config, err := LoadDeskLinesConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	screen := clidriver.NewScreen(false)
@@ -400,7 +400,7 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 
 	config, err := LoadDeskOpenConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	screen := clidriver.NewScreen(false)
@@ -448,7 +448,7 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 
 	config, err := LoadDeskPreviewConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	logs.HideSecrets(texts.NewSecrets(config.Pin))
@@ -498,7 +498,7 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 
 	config, err := LoadDeskShowConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	screen := clidriver.NewScreen(false)
@@ -546,7 +546,7 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 
 	config, err := LoadDeskWriteConfig(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 	logs.HideSecrets(texts.NewSecrets(config.Pin))

@@ -224,7 +224,7 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			raw, ok = file.texts["engine"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving engine: set it with --engine, DESK_ENGINE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing engine: set it with --engine, DESK_ENGINE or the config file: %w", ErrMissingRequired)
 		}
 		c.Engine = raw
 
@@ -254,7 +254,7 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving engineDir: its default needs homeDir, set engineDir with --engine-dir, DESK_ENGINE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing engineDir: its default needs homeDir, set engineDir with --engine-dir, DESK_ENGINE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir
@@ -303,7 +303,7 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -328,7 +328,7 @@ func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 
@@ -625,7 +625,7 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -650,7 +650,7 @@ func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 
@@ -909,7 +909,7 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
@@ -942,7 +942,7 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -967,7 +967,7 @@ func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 
@@ -1227,7 +1227,7 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
@@ -1260,7 +1260,7 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -1285,7 +1285,7 @@ func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 
@@ -1640,7 +1640,7 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
@@ -1665,7 +1665,7 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw, ok = file.texts["pin"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
 		}
 		if raw == "" {
 			return fmt.Errorf("resolving pin: the secret is empty")
@@ -1727,7 +1727,7 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -1791,7 +1791,7 @@ func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 
@@ -2058,7 +2058,7 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
@@ -2091,7 +2091,7 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -2116,7 +2116,7 @@ func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 
@@ -2471,7 +2471,7 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing noteDir: its default needs homeDir, set noteDir with --note-dir, DESK_NOTE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/notes"
@@ -2496,7 +2496,7 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw, ok = file.texts["pin"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing pin: set it with --pin, DESK_PIN or the config file: %w", ErrMissingRequired)
 		}
 		if raw == "" {
 			return fmt.Errorf("resolving pin: the secret is empty")
@@ -2558,7 +2558,7 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			}
 
 			if c.HomeDir == "" {
-				return fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+				return fmt.Errorf("missing stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
 			}
 
 			raw = c.HomeDir + "/.local/state/desk"
@@ -2622,7 +2622,7 @@ func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
 			raw, ok = file.texts["title"]
 		}
 		if !ok {
-			return fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+			return fmt.Errorf("missing title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
 		}
 		c.Title = raw
 

@@ -28,5 +28,5 @@ func planWriteFile(_ context.Context, p *plan, change runtypes.WriteFileChange) 
 		return err
 	}
 
-	return p.write(target, change.Request.Known, runtypes.FileContent{Mode: change.Request.Mode, Content: change.Request.Content})
+	return p.change(target, change.Request.Known, &runtypes.FileContent{Mode: change.Request.Mode, Content: change.Request.Content})
 }

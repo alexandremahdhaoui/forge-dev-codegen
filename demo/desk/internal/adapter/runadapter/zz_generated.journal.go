@@ -97,7 +97,8 @@ type plan struct {
 	isForced          *bool
 	left              map[string]string
 
-	replacedDirectories map[string]bool
+	replacedDirectories   map[string]bool
+	removesInstalledFiles bool
 }
 
 type journalLog struct {
@@ -204,9 +205,11 @@ func (p *plan) places() []place {
 	return places
 }
 
-func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.FileContent) error {
-	if err := refuseAModeThatNoFileNeeds(target, wanted.Mode); err != nil {
-		return err
+func (p *plan) change(target place, known, wanted *runtypes.FileContent) error {
+	if wanted != nil {
+		if err := refuseAModeThatNoFileNeeds(target, wanted.Mode); err != nil {
+			return err
+		}
 	}
 
 	file, err := p.fileToChange(requestedChange{place: target})
@@ -223,7 +226,7 @@ func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.
 		return editedSinceTheRead(target.String())
 	}
 
-	p.changeFile("", *file, current, &wanted)
+	p.changeFile("", *file, current, wanted)
 
 	return nil
 }
@@ -798,7 +801,41 @@ func (j journal) clean(log journalLog) ([]string, error) {
 		}
 	}
 
+	if err := j.removeEmptyDirectoriesOfTheState(log); err != nil {
+		return kept, err
+	}
+
 	return kept, j.forget(log, donePart)
+}
+
+func (j journal) removeEmptyDirectoriesOfTheState(log journalLog) error {
+	stateDir, err := realDirectory(j.stateDir)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range log.Files {
+		if file.New != "" {
+			continue
+		}
+
+		target, err := file.Place.withOneSpelling()
+		if err != nil {
+			return err
+		}
+
+		for _, directory := range directoriesAbove(target) {
+			if !strings.HasPrefix(directory.path(), stateDir+string(filepath.Separator)) {
+				break
+			}
+
+			if err := removeDirectoryIfEmpty(directory); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 func (j journal) discard(log journalLog) ([]string, error) {

@@ -343,7 +343,7 @@ func (r *reader) explainEmptyWord() string {
 
 	key := arguments[list].Key
 
-	return fmt.Sprintf("loading the configuration: reading %s from the argument %s: parsing %s %s: an entry among the words is empty", key, key, key, shown)
+	return fmt.Sprintf("reading %s from the argument %s: parsing %s %s: an entry among the words is empty", key, key, key, shown)
 }
 
 func (r *reader) placeOf(words []string, at int) string {

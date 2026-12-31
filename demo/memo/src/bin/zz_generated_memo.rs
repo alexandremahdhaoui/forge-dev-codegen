@@ -539,7 +539,7 @@ async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut mem
 }
 
 fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
-    let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
+    let config = memo::config::MemoPreviewConfig::load(arguments)?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
     memo::types::logs::hide_secrets(secrets.texts());
     log_panics();
@@ -569,7 +569,7 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
 }
 
 fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
-    let config = memo::config::MemoShowConfig::load(arguments).context("loading the configuration")?;
+    let config = memo::config::MemoShowConfig::load(arguments)?;
 
     let injection = config.inject_errors.then(|| {
         eprintln!("{}", memo::types::logs::warn(format_args!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true")));
@@ -636,7 +636,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
 }
 
 fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
-    let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
+    let config = memo::config::MemoWriteConfig::load(arguments)?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
     memo::types::logs::hide_secrets(secrets.texts());
     log_panics();
@@ -669,7 +669,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     memo::types::logs::write_as(json_line);
     log_panics();
 
-    let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
+    let config = memo::config::MemoServeConfig::load(arguments)?;
 
     let health = memo::driver::health::HealthDriver::start(&config.health_addr, || std::process::exit(1))
         .context("starting the health checks, which read --health-addr, MEMO_HEALTH_ADDR or the config file")?;

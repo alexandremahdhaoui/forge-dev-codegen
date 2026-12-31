@@ -216,7 +216,7 @@ const CASES: &[Case] = &[
         run: &["show", "friday"],
         stdin: "",
         stdout: "",
-        stderr: "memo: loading the configuration: resolving memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file\n",
+        stderr: "memo: missing memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file\n",
         exit: 1,
         changed: &[],
         modes: &[],

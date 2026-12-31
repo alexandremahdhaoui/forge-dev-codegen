@@ -14,9 +14,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::PathBuf;
+use std::fs::{DirBuilder, File, Metadata, OpenOptions, TryLockError};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -67,26 +67,31 @@ impl RunSystem {
         }
         let refused = |source| RunError::Refused { source };
         refuse_a_relative_path(&self.state_dir).map_err(refused)?;
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.state_dir)
-            .map_err(|error| refused(Cause::of(format!("creating {}", quoted_path(&self.state_dir)), error)))?;
         let path = self.state_dir.join("lock");
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .read(true)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|error| refused(Cause::of(format!("opening {}", quoted_path(&path)), error)))?;
-        match lock_when_no_preview_reads(&file) {
-            Ok(()) => {
-                *held = Some(file);
-                Ok(())
+        loop {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&self.state_dir)
+                .map_err(|error| refused(Cause::of(format!("creating {}", quoted_path(&self.state_dir)), error)))?;
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .read(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(|error| refused(Cause::of(format!("opening {}", quoted_path(&path)), error)))?;
+            match lock_when_no_preview_reads(&file) {
+                Ok(()) if is_still_at(&file, &path) => {
+                    *held = Some(file);
+                    return Ok(());
+                }
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => return Err(RunError::Busy),
+                Err(TryLockError::Error(error)) => {
+                    return Err(refused(Cause::of(format!("locking {}", quoted_path(&path)), error)))
+                }
             }
-            Err(TryLockError::WouldBlock) => Err(RunError::Busy),
-            Err(TryLockError::Error(error)) => Err(refused(Cause::of(format!("locking {}", quoted_path(&path)), error))),
         }
     }
 
@@ -109,6 +114,11 @@ fn lock_when_no_preview_reads(file: &File) -> Result<(), TryLockError> {
             result => return result,
         }
     }
+}
+
+fn is_still_at(file: &File, path: &Path) -> bool {
+    let number = |facts: &Metadata| (facts.dev(), facts.ino());
+    matches!((file.metadata(), path.metadata()), (Ok(held), Ok(there)) if number(&held) == number(&there))
 }
 
 impl Run for RunSystem {

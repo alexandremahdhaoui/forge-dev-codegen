@@ -194,7 +194,7 @@ fn run(command: &str, arguments: &[String], format: &str) -> anyhow::Result<i32>
 }
 
 fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
-    let config = menu::config::MenuDishesConfig::load(arguments).context("loading the configuration")?;
+    let config = menu::config::MenuDishesConfig::load(arguments)?;
 
     let archive_settings = ArchiveSettings {
         archive_dir: directory("archiveDir", &config.archive_dir)?,
@@ -220,7 +220,7 @@ fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
 }
 
 fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
-    let config = menu::config::MenuGuestsConfig::load(arguments).context("loading the configuration")?;
+    let config = menu::config::MenuGuestsConfig::load(arguments)?;
 
     let menu_settings = MenuSettings {
         menu_dir: directory("menuDir", &config.menu_dir)?,
@@ -238,7 +238,7 @@ fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
 }
 
 fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
-    let config = menu::config::MenuMenusConfig::load(arguments).context("loading the configuration")?;
+    let config = menu::config::MenuMenusConfig::load(arguments)?;
 
     let archive_settings = ArchiveSettings {
         archive_dir: directory("archiveDir", &config.archive_dir)?,
@@ -264,7 +264,7 @@ fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
 }
 
 fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
-    let config = menu::config::MenuLspConfig::load(arguments).context("loading the configuration")?;
+    let config = menu::config::MenuLspConfig::load(arguments)?;
 
     let menu_settings = MenuSettings {
         menu_dir: directory("menuDir", &config.menu_dir)?,
@@ -304,7 +304,7 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
 }
 
 fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
-    let config = menu::config::MenuLintConfig::load(arguments).context("loading the configuration")?;
+    let config = menu::config::MenuLintConfig::load(arguments)?;
 
     let menu_settings = MenuSettings {
         menu_dir: directory("menuDir", &config.menu_dir)?,
