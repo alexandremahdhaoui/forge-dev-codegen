@@ -474,13 +474,21 @@ func otherProgram(t *testing.T, path string, statements ...string) *sql.Conn {
 	return connection
 }
 
+func isBusy(t *testing.T, err error) {
+	t.Helper()
+
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{
+		Type: "serviceUnavailable", Title: "Service Unavailable", IsStandard: true, HTTPStatus: 503, Message: "the database is busy, try again",
+	})
+}
+
 func isBusyAndUnchanged(t *testing.T, hotel hotel, release func()) {
 	t.Helper()
 
 	_, err := hotel.frontDesk.Book(t.Context(), booking("ada", "101"))
 
 	release()
-	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "serviceUnavailable", Message: "the database is busy, try again"})
+	isBusy(t, err)
 	fails(t, err, "database is locked")
 	same(t, must[*storestypes.Guest](t)(hotel.guests.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
 	must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
@@ -540,7 +548,7 @@ func TestAMethodThatOnlyReadsEndsWithABusyDatabaseDuringALongCommitOfAnotherProg
 
 	_, err := staysOfAReader(t, hotel)
 
-	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "serviceUnavailable", Message: "the database is busy, try again"})
+	isBusy(t, err)
 }
 
 func TestAMethodEndsWithABusyDatabaseWhileAnotherMethodWorksForALongTime(t *testing.T) {

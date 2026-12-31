@@ -1,0 +1,18 @@
+binary: stores
+drivers:
+  rest:
+    enabled: true
+    limits:
+      openRequests: 256
+      requestTimeLimit: 30s
+ports:
+  Observability:
+    default: observability_directory
+    adapters:
+      observability_collector:
+        adapterPolicy:
+          defaultOperation:
+            timeLimit: 5s
+storage:
+  hotel:
+    default: sqlite

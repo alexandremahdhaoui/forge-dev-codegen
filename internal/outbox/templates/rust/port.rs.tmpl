@@ -1,0 +1,21 @@
+{{ .Header }}
+
+use crate::types::observability::Event;
+use crate::types::outbox::Waiting;
+
+#[derive(Debug, thiserror::Error)]
+#[error("{action} the table outbox of the sqlite file {file:?}")]
+pub struct OutboxError {
+    pub action: &'static str,
+    pub file: String,
+    #[source]
+    pub source: Box<dyn std::error::Error + Send + Sync>,
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait Outbox: Send + Sync {
+    fn file(&self) -> String;
+    fn next(&self, after: i64, limit: usize) -> Result<Vec<Event>, OutboxError>;
+    fn confirm(&self, positions: &[i64]) -> Result<(), OutboxError>;
+    fn waiting(&self) -> Result<Waiting, OutboxError>;
+}

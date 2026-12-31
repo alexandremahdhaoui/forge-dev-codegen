@@ -142,7 +142,7 @@ func (d *SqliteDatabases) start(ctx context.Context, path string, isNew bool) (*
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}
 
-	database, err := connectionTo(file, "_pragma=secure_delete(ON)")
+	database, err := connectionTo(file, "_pragma=secure_delete(ON)&_pragma=synchronous(EXTRA)")
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
 	}

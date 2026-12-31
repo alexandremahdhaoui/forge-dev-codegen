@@ -1397,9 +1397,9 @@ pub struct MemoServeConfig {
     pub observability: String,
     /// Longest time of one call of observability_collector together with all repeated calls
     pub observability_collector_default_operation_time_limit: i64,
-    /// The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318
+    /// The url of the OpenTelemetry collector that receives metrics, traces and events, such as http://collector:4318
     pub observability_collector_url: String,
-    /// The directory that receives the files metrics.jsonl and traces.jsonl, which grow with each request
+    /// The directory that receives the files metrics.jsonl, traces.jsonl and events.jsonl, which grow with each request
     pub observability_directory_path: String,
     /// The host and port the http driver binds
     pub rest_addr: String,

@@ -1,0 +1,22 @@
+{{ .Header }}
+
+use std::time::Duration;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Waiting {
+    pub count: i64,
+    pub oldest: String,
+    pub has_expired: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub is_error: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Round {
+    pub pause: Duration,
+    pub lines: Vec<Line>,
+}

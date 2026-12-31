@@ -1,0 +1,332 @@
+{{ .Header }}
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use crate::controller::OutboxController;
+use crate::port::observability::{Observability, ObservabilityError};
+use crate::port::outbox::{Outbox, OutboxError};
+use crate::types::observability::{Attributes, Event, Instrument, Measurement};
+use crate::types::outbox::{Line, Round, Waiting};
+
+const EVENTS_OF_ONE_CALL: usize = 512;
+const PAUSE_BETWEEN_LOOKS: Duration = Duration::from_secs(5);
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+const PAUSE_BETWEEN_REPORTS: Duration = Duration::from_secs(60 * 60);
+
+pub struct OutboxControllerPorts {
+    pub observability: Arc<dyn Observability>,
+    pub outbox: Arc<dyn Outbox>,
+}
+
+pub struct OutboxControllerImpl {
+    ports: OutboxControllerPorts,
+    state: Mutex<State>,
+}
+
+struct State {
+    after_refused: i64,
+    next_try_of_refused: SystemTime,
+    next_count: SystemTime,
+    counted: i64,
+    pause_after_failure: Duration,
+    next_report: SystemTime,
+}
+
+#[derive(Default)]
+struct Delivery {
+    is_full: bool,
+    refused: Vec<Event>,
+    reason: String,
+    failure: Option<Failure>,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum Failure {
+    #[error(transparent)]
+    Outbox(#[from] OutboxError),
+    #[error(transparent)]
+    Unsent(ObservabilityError),
+    #[error("measuring the number of waiting events")]
+    Measure(#[source] ObservabilityError),
+}
+
+impl OutboxControllerImpl {
+    pub fn new(ports: OutboxControllerPorts) -> Self {
+        Self {
+            ports,
+            state: Mutex::new(State {
+                after_refused: 0,
+                next_try_of_refused: SystemTime::UNIX_EPOCH,
+                next_count: SystemTime::UNIX_EPOCH,
+                counted: 0,
+                pause_after_failure: Duration::ZERO,
+                next_report: SystemTime::UNIX_EPOCH,
+            }),
+        }
+    }
+
+    fn deliver(&self, state: &mut State) -> Delivery {
+        let events = match self
+            .ports
+            .outbox
+            .next(state.after_refused, EVENTS_OF_ONE_CALL)
+        {
+            Ok(events) if events.is_empty() => return Delivery::default(),
+            Ok(events) => events,
+            Err(error) => return Delivery::failed(error.into()),
+        };
+        let is_full = events.len() == EVENTS_OF_ONE_CALL;
+
+        match self.ports.observability.send_events(&events) {
+            Ok(()) => Delivery {
+                is_full,
+                failure: self.confirm(&events).err(),
+                ..Delivery::default()
+            },
+            Err(error) if is_refusal(&error) => self.deliver_one_by_one(state, is_full, events),
+            Err(error) => Delivery::failed(Failure::Unsent(error)),
+        }
+    }
+
+    fn deliver_one_by_one(
+        &self,
+        state: &mut State,
+        is_full: bool,
+        events: Vec<Event>,
+    ) -> Delivery {
+        let mut sent = Delivery::default();
+        let mut accepted = Vec::new();
+
+        for event in events {
+            let alone = std::slice::from_ref(&event);
+
+            match self.ports.observability.send_events(alone) {
+                Ok(()) => accepted.push(event),
+                Err(error) if is_refusal(&error) => {
+                    state.after_refused = event.position;
+                    sent.reason = chain_of(&error);
+                    sent.refused.push(event);
+                }
+                Err(error) => {
+                    sent.failure = Some(Failure::Unsent(error));
+                    break;
+                }
+            }
+        }
+
+        sent.is_full = is_full && sent.failure.is_none() && !accepted.is_empty();
+
+        let unconfirmed = self.confirm(&accepted).err();
+        sent.failure = sent.failure.or(unconfirmed);
+
+        sent
+    }
+
+    fn confirm(&self, events: &[Event]) -> Result<(), Failure> {
+        if events.is_empty() {
+            return Ok(());
+        }
+
+        let positions: Vec<i64> = events.iter().map(|event| event.position).collect();
+
+        Ok(self.ports.outbox.confirm(&positions)?)
+    }
+
+    fn count(&self, state: &mut State, now: SystemTime) -> Result<Waiting, Failure> {
+        let waiting = self.ports.outbox.waiting()?;
+        let is_first = state.next_count == SystemTime::UNIX_EPOCH;
+        state.next_count = now + PAUSE_BETWEEN_LOOKS;
+
+        if waiting.count != state.counted || is_first {
+            self.ports
+                .observability
+                .measure(&Measurement {
+                    time: now,
+                    name: {{ quote .Metric }},
+                    instrument: Instrument::UpDownCounter,
+                    unit: "{event}",
+                    value: (waiting.count - state.counted) as f64,
+                    attributes: Attributes::new(),
+                })
+                .map_err(Failure::Measure)?;
+            state.counted = waiting.count;
+        }
+
+        Ok(waiting)
+    }
+
+    fn fail(
+        &self,
+        state: &mut State,
+        now: SystemTime,
+        round: &mut Round,
+        failure: &Failure,
+        waiting: &Waiting,
+    ) {
+        let is_new = state.pause_after_failure.is_zero();
+        state.pause_after_failure =
+            (state.pause_after_failure * 2).clamp(PAUSE_BETWEEN_LOOKS, LONGEST_PAUSE);
+        round.pause = state.pause_after_failure;
+
+        if let Failure::Unsent(ObservabilityError::Events { retry_after, .. }) = failure {
+            round.pause = round.pause.max(PAUSE_BETWEEN_REPORTS.min(*retry_after));
+        }
+
+        if !is_new && now < state.next_report {
+            return;
+        }
+
+        state.next_report = now + PAUSE_BETWEEN_REPORTS;
+        round.lines.push(Line {
+            is_error: true,
+            text: format!(
+                "the events of {:?} wait, because this failed: {}. {} The program tries again and deletes no event before a confirmation",
+                self.ports.outbox.file(),
+                chain_of(failure),
+                sentence_about(waiting)
+            ),
+        });
+    }
+
+    fn line_about_refused(&self, sent: &Delivery) -> Option<Line> {
+        let first = sent.refused.first()?;
+
+        Some(Line {
+            is_error: true,
+            text: format!(
+                "{} events of {:?} got refused, and the first one has the id {:?}: {}. They stay in the table outbox, and the program sends them again within one hour and after each start",
+                sent.refused.len(),
+                self.ports.outbox.file(),
+                first.id,
+                sent.reason
+            ),
+        })
+    }
+}
+
+impl OutboxController for OutboxControllerImpl {
+    fn send(&self, now: SystemTime) -> Round {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut round = Round {
+            pause: PAUSE_BETWEEN_LOOKS,
+            lines: Vec::new(),
+        };
+
+        if now >= state.next_try_of_refused {
+            state.after_refused = 0;
+        }
+
+        let none_is_refused = state.after_refused == 0;
+
+        let sent = self.deliver(&mut state);
+
+        if let Some(line) = self.line_about_refused(&sent) {
+            if none_is_refused {
+                state.next_try_of_refused = now + PAUSE_BETWEEN_REPORTS;
+            }
+
+            round.lines.push(line);
+        }
+
+        if sent.is_full {
+            round.pause = Duration::ZERO;
+        }
+
+        if sent.failure.is_none()
+            && sent.is_full
+            && state.pause_after_failure.is_zero()
+            && now < state.next_count
+        {
+            return round;
+        }
+
+        let (waiting, uncounted) = match self.count(&mut state, now) {
+            Ok(waiting) => (waiting, None),
+            Err(failure) => (Waiting::default(), Some(failure)),
+        };
+        let mut failure = sent.failure.or(uncounted);
+
+        if failure.is_none() && waiting.has_expired {
+            failure = self.ports.outbox.confirm(&[]).err().map(Failure::from);
+        }
+
+        if let Some(failure) = failure {
+            self.fail(&mut state, now, &mut round, &failure, &waiting);
+
+            return round;
+        }
+
+        if !state.pause_after_failure.is_zero() {
+            state.pause_after_failure = Duration::ZERO;
+            round.lines.push(Line {
+                is_error: false,
+                text: format!(
+                    "sending the events of {:?} works again. {}",
+                    self.ports.outbox.file(),
+                    sentence_about(&waiting)
+                ),
+            });
+        }
+
+        round
+    }
+
+    fn rest(&self) -> Vec<Line> {
+        match self.ports.outbox.waiting() {
+            Err(error) => vec![Line {
+                is_error: true,
+                text: format!(
+                    "counting the events that wait for the next start: {}",
+                    chain_of(&error)
+                ),
+            }],
+            Ok(waiting) if waiting.count == 0 => Vec::new(),
+            Ok(waiting) => vec![Line {
+                is_error: false,
+                text: format!(
+                    "the program stops before it sent all events of {:?}. {} The next start sends them",
+                    self.ports.outbox.file(),
+                    sentence_about(&waiting)
+                ),
+            }],
+        }
+    }
+}
+
+impl Delivery {
+    fn failed(failure: Failure) -> Self {
+        Self {
+            failure: Some(failure),
+            ..Self::default()
+        }
+    }
+}
+
+fn is_refusal(error: &ObservabilityError) -> bool {
+    matches!(
+        error,
+        ObservabilityError::Events {
+            is_refused: true,
+            ..
+        }
+    )
+}
+
+fn sentence_about(waiting: &Waiting) -> String {
+    if waiting.count == 0 {
+        return "No event waits.".to_string();
+    }
+
+    format!(
+        "{} events wait, and the oldest one is from {}.",
+        waiting.count, waiting.oldest
+    )
+}
+
+fn chain_of(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {}", chain_of(source)),
+        None => error.to_string(),
+    }
+}

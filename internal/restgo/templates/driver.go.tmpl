@@ -237,7 +237,11 @@ func (d *Driver) Serve(ctx context.Context) error {
 	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit)
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
+	go func() {
+		defer logs.EndAfterACrash()
+
+		ended <- server.Serve(clients{Listener: d.listener, line: line})
+	}()
 
 	select {
 	case err := <-ended:

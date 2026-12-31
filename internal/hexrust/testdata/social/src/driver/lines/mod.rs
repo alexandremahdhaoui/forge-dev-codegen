@@ -62,6 +62,8 @@ impl LineDriver {
     }
 
     pub async fn bind(&mut self) -> Result<(), LineDriverError> {
+        assert_ne!(self.config.addr, "crash", "the main part crashes");
+
         let bound = TcpListener::bind(&self.config.addr).await;
         self.listener = Some(bound.map_err(|error| self.failed(error))?);
 

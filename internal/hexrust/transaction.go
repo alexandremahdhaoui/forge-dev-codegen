@@ -62,7 +62,8 @@ func (w *writer) addTransaction() error {
 		return nil
 	}
 
-	data := map[string]any{"Header": header, "Databases": viewsOf(storeddl.DatabasesOf(w.spec))}
+	withEvents := w.domainsWithEvents()
+	data := map[string]any{"Header": header, "Databases": viewsOf(storeddl.DatabasesOf(w.spec, withEvents)), "KeepsEvents": len(withEvents) > 0}
 
 	if err := w.render(transactionTemplates, rustlayers.Port, transactionModule, transactionModule, data); err != nil {
 		return err
@@ -490,6 +491,18 @@ impl SqliteDatabases {
 
         Ok(database)
     }
+{{- if .KeepsEvents }}
+
+    pub fn files(&self) -> Vec<(String, SqliteDatabase)> {
+        let mut files: Vec<_> = locked(&self.0)
+            .iter()
+            .map(|(file, database)| (file.display().to_string(), database.clone()))
+            .collect();
+        files.sort_by(|one, other| one.0.cmp(&other.0));
+
+        files
+    }
+{{- end }}
 }
 
 fn quoted(tables: &[&str]) -> String {
@@ -564,7 +577,7 @@ fn waiting(mut connection: Connection) -> rusqlite::Result<Connection> {
 
 fn overwriting_connection(path: &str) -> rusqlite::Result<Connection> {
     let connection = waiting(Connection::open(path)?)?;
-    connection.execute_batch("PRAGMA secure_delete = ON")?;
+    connection.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = EXTRA")?;
 
     let journal_mode = |statement| connection.query_row(statement, [], |row| row.get::<_, String>(0));
 

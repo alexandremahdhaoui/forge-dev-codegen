@@ -181,6 +181,27 @@ func combinations(ctx context.Context, port observabilityadapter.Observability) 
 	return nil
 }
 
+func events(ctx context.Context, port observabilityadapter.Observability) error {
+	err := port.SendEvents(ctx, []observabilitytypes.Event{
+		{
+			ID: "id-1", Position: 1204, Time: at(1766685600123),
+			Text: `{"time":"2025-12-25T18:00:00.123Z","object":"Stay","objectId":"a \"b\" <ü>","changedFields":["checkedOutAt","room"]}`,
+		},
+		{ID: "id-2", Position: 1205, Time: at(1766685601000), Text: `{"time":"2025-12-25T18:00:01.000Z","object":"Guest"}`},
+	})
+
+	unsent, isUnsent := errors.AsType[*observabilityadapter.UnsentEvents](err)
+
+	switch {
+	case !isUnsent:
+		return err
+	case unsent.IsRefused:
+		return fmt.Errorf("the port says refused: %w", err)
+	default:
+		return fmt.Errorf("the port says try again after %d ms: %w", unsent.RetryAfter.Milliseconds(), err)
+	}
+}
+
 func wrongSpan(ctx context.Context, port observabilityadapter.Observability, name string) error {
 	wrong := span("", nil)
 
@@ -237,6 +258,8 @@ func closeInTime(port observabilityadapter.Observability, timeLimit string) erro
 
 func run(ctx context.Context, name string, port observabilityadapter.Observability) error {
 	switch name {
+	case "events":
+		return events(ctx, port)
 	case "flood":
 		return flood(ctx, port)
 	case "combinations":

@@ -320,7 +320,7 @@ static PROGRAM: Program = Program {
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318 [env: MEMO_OBSERVABILITY_COLLECTOR_URL] [required when observability is observability_collector]",
+            help: "The url of the OpenTelemetry collector that receives metrics, traces and events, such as http://collector:4318 [env: MEMO_OBSERVABILITY_COLLECTOR_URL] [required when observability is observability_collector]",
         },
         Flag {
             name: "observability-directory-path",
@@ -328,7 +328,7 @@ static PROGRAM: Program = Program {
             value: "DIRECTORY",
             switch: false,
             secret: false,
-            help: "The directory that receives the files metrics.jsonl and traces.jsonl, which grow with each request [env: MEMO_OBSERVABILITY_DIRECTORY_PATH] [default: observability]",
+            help: "The directory that receives the files metrics.jsonl, traces.jsonl and events.jsonl, which grow with each request [env: MEMO_OBSERVABILITY_DIRECTORY_PATH] [default: observability]",
         },
         Flag {
             name: "rest-addr",
@@ -460,6 +460,17 @@ fn log_requests(running: &std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>) {
     }
 }
 
+async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T {
+    let mut server = std::pin::pin!(server);
+
+    std::future::poll_fn(|context| {
+        let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.as_mut().poll(context)));
+
+        polled.unwrap_or_else(|_| std::process::exit(1))
+    })
+    .await
+}
+
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
@@ -468,10 +479,19 @@ fn now() -> (std::time::SystemTime, std::time::Instant) {
     (std::time::SystemTime::now(), std::time::Instant::now())
 }
 
-fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>) {
-    let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
+struct LastData {
+    events: Option<memo::driver::outbox::OutboxDriver>,
+    observability: Arc<dyn Observability + Send + Sync>,
+}
 
-    if let Err(error) = ended {
+fn close(last_data: &std::sync::Mutex<LastData>) {
+    let mut last_data = last_data.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    if let Some(events) = last_data.events.take() {
+        events.stop();
+    }
+
+    if let Err(error) = last_data.observability.close() {
         eprintln!("{}", memo::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
 }
@@ -501,7 +521,7 @@ async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut mem
         "preview" => run_preview(arguments, secrets),
         "show" => run_show(arguments),
         "write" => run_write(arguments, force, secrets),
-        "serve" => run_serve(arguments).await,
+        "serve" => end_after_a_crash(run_serve(arguments)).await,
         other => bail!("running {other:?}: memo has no such command"),
     }
 }
@@ -639,7 +659,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
-    let health = memo::driver::health::HealthDriver::start(&config.health_addr)
+    let health = memo::driver::health::HealthDriver::start(&config.health_addr, || std::process::exit(1))
         .context("starting the health checks, which read --health-addr, MEMO_HEALTH_ADDR or the config file")?;
 
     let injection = config.inject_errors.then(|| {
@@ -713,11 +733,24 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
     let running = Arc::<std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>>::default();
     let unfinished = running.clone();
-    let observability = Arc::new(std::sync::Mutex::new(observability));
-    let last_data = observability.clone();
+    let outboxes = memo::adapter::outbox_sqlite::OutboxInSqlite::all_of(&sqlite_database)?;
+    let senders = outboxes.into_iter().map(|outbox| {
+        let ports = memo::controller::OutboxControllerPorts {
+            observability: observability.clone(),
+            outbox: Arc::new(outbox),
+        };
+
+        Arc::new(memo::controller::OutboxControllerImpl::new(ports)) as Arc<dyn memo::controller::OutboxController>
+    });
+    let events = memo::driver::outbox::OutboxDriver::start(senders.collect(), now, || std::process::exit(1)).context("starting the part that sends the events")?;
+    let last_data = Arc::new(std::sync::Mutex::new(LastData {
+        events: Some(events),
+        observability,
+    }));
+    let data_after_the_limit = last_data.clone();
     let stopped = stop_after_a_signal(move || {
         log_requests(&unfinished);
-        close(&last_data);
+        close(&data_after_the_limit);
     }).context("preparing the signals that stop memo")?;
     let mut servers = tokio::task::JoinSet::new();
 
@@ -769,7 +802,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         }
     }
 
-    tokio::task::block_in_place(|| close(&observability));
+    tokio::task::block_in_place(|| close(&last_data));
     result?;
 
     Ok(0)

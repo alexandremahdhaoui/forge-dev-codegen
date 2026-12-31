@@ -34,7 +34,9 @@ const (
 	timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
 	longestLine          = 16_384
 	longestBody          = longestLine - 1_024
-	exitCodeOfACrash     = 2
+
+	crashOfACommand = 2
+	crashOfAServer  = 1
 )
 
 var (
@@ -98,7 +100,12 @@ func EndAfterACrash() {
 	}
 
 	Errorf(context.Background(), "panic: %v\n\n%s", crash, debug.Stack())
-	os.Exit(exitCodeOfACrash)
+
+	if isAServer := asJSON.Load() != nil; isAServer {
+		os.Exit(crashOfAServer)
+	}
+
+	os.Exit(crashOfACommand)
 }
 
 func write(ctx context.Context, severity slog.Level, body string) {

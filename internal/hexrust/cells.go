@@ -72,6 +72,10 @@ func checkCell(at int, listed []string) error {
 		return program.HealthIsTaken(Generator)
 	}
 
+	if cell == rustlayers.Driver+"/"+outboxDriver {
+		return errors.New("hexagonal-rust writes the driver outbox itself, it sends the events of the sqlite files, so choose another name")
+	}
+
 	if slices.Contains(listed[:at], cell) {
 		return errors.New("it is listed twice")
 	}

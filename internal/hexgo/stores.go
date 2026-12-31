@@ -344,7 +344,7 @@ func (w *writer) addStores() error {
 	}
 	files := map[string]string{"transaction": "transaction", "values": "store_values"}
 
-	for _, database := range storeddl.DatabasesOf(w.spec) {
+	for _, database := range storeddl.DatabasesOf(w.spec, w.domainsWithEvents()) {
 		shared.Databases = append(shared.Databases, domainView{database})
 	}
 
@@ -383,7 +383,7 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 	}
 
 	v := storeView{
-		Statements: storeddl.StatementsOf(w.spec, store),
+		Statements: storeddl.StatementsOf(w.spec, store, w.domainsWithEvents()),
 		Header:     header, Port: store.Name, Var: goname.Unexported(store.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace),
 		Held: w.goType(named(row.Name)), Row: w.goType(named(answered)), HasSecret: row.HoldsSecret(),
 		HidesRow: len(w.spec.PathsOfPersonalData(row)) > 0,

@@ -3,6 +3,7 @@
 package observabilityadapter
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"time"
 
 	"{{ .Module }}/internal/types/observabilitytypes"
@@ -18,10 +21,13 @@ import (
 const timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
 
 type portOfDirectory struct {
+	path    string
 	service string
 	version string
 	metrics lines
 	traces  lines
+
+	oneWriter sync.Mutex
 }
 
 type lines struct{ file *os.File }
@@ -49,6 +55,15 @@ type spanLine struct {
 	Attributes   observabilitytypes.Attributes `json:"attributes"`
 }
 
+type eventLine struct {
+	ID       string          `json:"id"`
+	Position int64           `json:"position"`
+	Service  string          `json:"service"`
+	Version  string          `json:"version"`
+	Kind     string          `json:"kind"`
+	Event    json.RawMessage `json:"event"`
+}
+
 func NewDirectory(_ context.Context, config DirectoryConfig) (Observability, error) {
 	if config.Path == "" {
 		return nil, errors.New("the path of the directory for metrics and traces is empty")
@@ -68,7 +83,7 @@ func NewDirectory(_ context.Context, config DirectoryConfig) (Observability, err
 		return nil, errors.Join(err, metrics.file.Close())
 	}
 
-	return &portOfDirectory{service: config.Service, version: config.Version, metrics: metrics, traces: traces}, nil
+	return &portOfDirectory{path: config.Path, service: config.Service, version: config.Version, metrics: metrics, traces: traces}, nil
 }
 
 func (port *portOfDirectory) Measure(_ context.Context, measurement observabilitytypes.Measurement) error {
@@ -112,7 +127,86 @@ func (port *portOfDirectory) Trace(_ context.Context, span observabilitytypes.Sp
 	})
 }
 
+func (port *portOfDirectory) SendEvents(_ context.Context, events []observabilitytypes.Event) error {
+	var text bytes.Buffer
+
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+
+	for _, event := range events {
+		if err := encoder.Encode(eventLine{
+			ID: event.ID, Position: event.Position, Service: port.service, Version: port.version, Kind: kindOfTheEvents, Event: json.RawMessage(event.Text),
+		}); err != nil {
+			return &UnsentEvents{IsRefused: true, Cause: fmt.Errorf("encoding the event %q: %w", event.ID, err)}
+		}
+	}
+
+	port.oneWriter.Lock()
+	defer port.oneWriter.Unlock()
+
+	if err := keepOnTheDisk(filepath.Join(port.path, "events.jsonl"), text.Bytes()); err != nil {
+		return &UnsentEvents{Cause: err}
+	}
+
+	return nil
+}
+
 func (*portOfDirectory) Close() error { return nil }
+
+func keepOnTheDisk(path string, text []byte) error {
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("opening %q: %w", path, err)
+	}
+
+	if err := errors.Join(addWholeLines(file, text), file.Close()); err != nil {
+		return fmt.Errorf("adding events to %q: %w", path, err)
+	}
+
+	return nil
+}
+
+func keepTheNameOnTheDisk(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(directory.Sync(), directory.Close())
+}
+
+func addWholeLines(file *os.File, text []byte) error {
+	held, err := file.Stat()
+	if err != nil {
+		return err
+	}
+
+	end := held.Size()
+	if end > 0 {
+		last := []byte{0}
+		if _, err := file.ReadAt(last, end-1); err != nil {
+			return err
+		}
+
+		if last[0] != '\n' {
+			text = append([]byte{'\n'}, text...)
+		}
+	}
+
+	if _, err := file.Write(text); err != nil {
+		return err
+	}
+
+	if err := file.Sync(); err != nil || end > 0 {
+		return err
+	}
+
+	return keepTheNameOnTheDisk(file.Name())
+}
 
 func openLines(directory, name string) (lines, error) {
 	path := filepath.Join(directory, name)

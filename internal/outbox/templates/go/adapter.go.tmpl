@@ -1,0 +1,125 @@
+{{ .Header }}
+
+package storeadapter
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"{{ .Module }}/internal/types/observabilitytypes"
+	"{{ .Module }}/internal/types/outboxtypes"
+)
+
+type Outbox interface {
+	File() string
+	Next(ctx context.Context, after int64, limit int) ([]observabilitytypes.Event, error)
+	Confirm(ctx context.Context, positions []int64) error
+	Waiting(ctx context.Context) (outboxtypes.Waiting, error)
+}
+
+type outboxInSqlite struct {
+	file     string
+	database *SqliteDatabase
+}
+
+func (d *SqliteDatabases) Outboxes(ctx context.Context) ([]Outbox, error) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+
+	outboxes := []Outbox{}
+
+	for _, file := range slices.Sorted(maps.Keys(d.files)) {
+		outbox := &outboxInSqlite{file: file, database: d.files[file]}
+		if err := outbox.database.Create(ctx, {{ quote .Table }}); err != nil {
+			return nil, outbox.failed("preparing", err)
+		}
+
+		outboxes = append(outboxes, outbox)
+	}
+
+	return outboxes, nil
+}
+
+func (o *outboxInSqlite) File() string { return o.file }
+
+func (o *outboxInSqlite) Next(ctx context.Context, after int64, limit int) ([]observabilitytypes.Event, error) {
+	events := []observabilitytypes.Event{}
+
+	err := o.read(ctx, func(ctx context.Context, held *sqliteChanges) (failure error) {
+		rows, err := held.QueryContext(ctx, {{ quote .Next }}, after, limit)
+		if err != nil {
+			return err
+		}
+
+		defer func() { failure = errors.Join(failure, rows.Close()) }()
+
+		for rows.Next() {
+			event, milliseconds := observabilitytypes.Event{}, int64(0)
+			if err := rows.Scan(&event.Position, &event.ID, &event.Text, &milliseconds); err != nil {
+				return err
+			}
+
+			event.Time = time.UnixMilli(milliseconds)
+			events = append(events, event)
+		}
+
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, o.failed("reading", err)
+	}
+
+	return events, nil
+}
+
+func (o *outboxInSqlite) Confirm(ctx context.Context, positions []int64) error {
+	confirmed, err := json.Marshal(positions)
+	if err != nil {
+		return o.failed("confirming", err)
+	}
+
+	err = o.database.run(ctx, nil, func(ctx context.Context, _ *Transaction, changes *sqliteChanges) error {
+		if _, err := changes.ExecContext(ctx, {{ quote .Confirm }}, string(confirmed)); err != nil {
+			return err
+		}
+
+		_, err := changes.ExecContext(ctx, {{ quote .DeleteExpired }})
+
+		return err
+	})
+	if err != nil {
+		return o.failed("confirming", err)
+	}
+
+	return nil
+}
+
+func (o *outboxInSqlite) Waiting(ctx context.Context) (outboxtypes.Waiting, error) {
+	waiting := outboxtypes.Waiting{}
+
+	err := o.read(ctx, func(ctx context.Context, held *sqliteChanges) error {
+		return held.QueryRowContext(ctx, {{ quote .Waiting }}).Scan(&waiting.Count, &waiting.Oldest, &waiting.HasExpired)
+	})
+	if err != nil {
+		return waiting, o.failed("reading", err)
+	}
+
+	return waiting, nil
+}
+
+func (o *outboxInSqlite) read(ctx context.Context, work func(ctx context.Context, held *sqliteChanges) error) error {
+	_, err := Run(NewReadOnlyTransaction(), func(transaction *Transaction) (struct{}, error) {
+		return struct{}{}, o.database.run(ctx, transaction, func(ctx context.Context, _ *Transaction, held *sqliteChanges) error { return work(ctx, held) })
+	})
+
+	return err
+}
+
+func (o *outboxInSqlite) failed(action string, cause error) error {
+	return fmt.Errorf("%s the table outbox of the sqlite file %s: %w", action, quoted(o.file), cause)
+}

@@ -95,7 +95,7 @@ func TestAToolWithAServerGetsTheCommandServeAndEachCommandGetsItsOwnKeys(t *test
 		}
 	}
 
-	for _, want := range []string{`"show" => run_show(arguments),`, `"serve" => run_serve(arguments).await,`, `memo::config::MemoShowConfig::load(arguments)`} {
+	for _, want := range []string{`"show" => run_show(arguments),`, `"serve" => end_after_a_crash(run_serve(arguments)).await,`, `memo::config::MemoShowConfig::load(arguments)`} {
 		if !strings.Contains(files[mainOfTheTool], want) {
 			t.Errorf("main misses %s\n%s", want, files[mainOfTheTool])
 		}

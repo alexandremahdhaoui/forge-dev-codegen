@@ -1,0 +1,81 @@
+{{ .Header }}
+
+package outboxdriver
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"{{ .Module }}/internal/controller/outboxcontroller"
+	"{{ .Module }}/internal/types/outboxtypes"
+	"{{ .Module }}/internal/util/logs"
+)
+
+const longestStop = 5 * time.Second
+
+type Driver struct {
+	stopping chan struct{}
+	cancel   context.CancelFunc
+	senders  sync.WaitGroup
+}
+
+func Start(ctx context.Context, controllers []outboxcontroller.Controller) *Driver {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	d := &Driver{stopping: make(chan struct{}), cancel: cancel}
+
+	for _, controller := range controllers {
+		d.senders.Go(func() {
+			defer logs.EndAfterACrash()
+
+			d.send(ctx, controller)
+		})
+	}
+
+	return d
+}
+
+func (d *Driver) Stop() {
+	close(d.stopping)
+
+	limit := time.AfterFunc(longestStop, d.cancel)
+	defer limit.Stop()
+
+	d.senders.Wait()
+	d.cancel()
+}
+
+func (d *Driver) send(ctx context.Context, controller outboxcontroller.Controller) {
+	for isRunning := true; isRunning; {
+		pause := sendOnce(ctx, controller)
+
+		select {
+		case <-d.stopping:
+			isRunning = false
+		case <-time.After(pause):
+		}
+	}
+
+	for ctx.Err() == nil && sendOnce(ctx, controller) == 0 {
+	}
+
+	afterTheLimit := context.WithoutCancel(ctx)
+	write(afterTheLimit, controller.Rest(afterTheLimit))
+}
+
+func sendOnce(ctx context.Context, controller outboxcontroller.Controller) time.Duration {
+	round := controller.Send(ctx, time.Now())
+	write(ctx, round.Lines)
+
+	return round.Pause
+}
+
+func write(ctx context.Context, lines []outboxtypes.Line) {
+	for _, line := range lines {
+		if line.IsError {
+			logs.Errorf(ctx, "%s", line.Text)
+		} else {
+			logs.Infof(ctx, "%s", line.Text)
+		}
+	}
+}

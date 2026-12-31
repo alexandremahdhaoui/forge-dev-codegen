@@ -36,7 +36,11 @@ func Start(ctx context.Context, address string) (*Driver, error) {
 
 	line := fmt.Sprintf("ending a health check: it took longer than %s", longestWait)
 
-	go func() { _ = server.Serve(clients{Listener: listener, line: line}) }()
+	go func() {
+		defer logs.EndAfterACrash()
+
+		_ = server.Serve(clients{Listener: listener, line: line})
+	}()
 
 	return d, nil
 }

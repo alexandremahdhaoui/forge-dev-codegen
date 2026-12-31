@@ -33,6 +33,7 @@ files:
   - src/adapter/zz_generated_memory.rs
   - src/adapter/zz_generated_observability_collector.rs
   - src/adapter/zz_generated_observability_directory.rs
+  - src/adapter/zz_generated_outbox_sqlite.rs
   - src/adapter/zz_generated_read_file.rs
   - src/adapter/zz_generated_run_files.rs
   - src/adapter/zz_generated_run_journal.rs
@@ -54,6 +55,8 @@ files:
   - src/controller/zz_generated_memo_controller_impl.rs
   - src/controller/zz_generated_observability_controller.rs
   - src/controller/zz_generated_observability_controller_impl.rs
+  - src/controller/zz_generated_outbox_controller.rs
+  - src/controller/zz_generated_outbox_controller_impl.rs
   - src/controller/zz_generated_port_errors.rs
   - src/controller/zz_generated_show_controller.rs
   - src/controller/zz_generated_show_controller_impl.rs
@@ -62,12 +65,14 @@ files:
   - src/driver/health/mod.rs
   - src/driver/injection/mod.rs
   - src/driver/mod.rs
+  - src/driver/outbox/mod.rs
   - src/lib.rs
   - src/port/mod.rs
   - src/port/zz_generated_failure.rs
   - src/port/zz_generated_memo_store.rs
   - src/port/zz_generated_memo_store_read_only.rs
   - src/port/zz_generated_observability.rs
+  - src/port/zz_generated_outbox.rs
   - src/port/zz_generated_run.rs
   - src/port/zz_generated_show_reads.rs
   - src/port/zz_generated_transaction.rs
@@ -79,6 +84,7 @@ files:
   - src/types/zz_generated_memo.rs
   - src/types/zz_generated_mood.rs
   - src/types/zz_generated_observability.rs
+  - src/types/zz_generated_outbox.rs
   - src/types/zz_generated_request_ids.rs
   - src/types/zz_generated_run.rs
   - src/types/zz_generated_show_ports.rs

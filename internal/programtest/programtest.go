@@ -17,6 +17,7 @@ package programtest
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
-const testsDirectory = "tests"
+const (
+	testsDirectory = "tests"
+
+	ErrorOfTheStores = "  roomIsTaken:\n"
+	StatusOfTheError = "    httpStatus: 409\n"
+)
 
 const license = `#
 # Copyright YEAR Alexandre Mahdhaoui
@@ -104,6 +110,23 @@ func CopyFiles(t *testing.T, program string, files ...string) string {
 	return root
 }
 
+func CopyOver(t *testing.T, root, fixture string) {
+	t.Helper()
+
+	files := os.DirFS(fixture)
+
+	err := fs.WalkDir(files, ".", func(file string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			Write(t, root, file, Read(t, fixture, file))
+		}
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func link(t *testing.T, root string) {
 	t.Helper()
 
@@ -145,6 +168,17 @@ func Change(t *testing.T, root, file, old, replacement string) {
 	}
 
 	Write(t, root, file, strings.Replace(content, old, replacement, 1))
+}
+
+func RemoveTheBookingFromTheServer(t *testing.T, root, cell string) {
+	t.Helper()
+
+	const document = "api/stores.v1.yaml"
+
+	Change(t, root, cell, "    bookRoom:\n      method: FrontDesk.book\n", "")
+
+	orders, _, _ := strings.Cut(Read(t, root, document), "  /stays:\n")
+	Write(t, root, document, orders)
 }
 
 func Set(t *testing.T, root, file, path, value string) {

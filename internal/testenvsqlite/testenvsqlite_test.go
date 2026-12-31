@@ -255,8 +255,7 @@ func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
 	}
 
 	want := "CREATE TABLE IF NOT EXISTS \"row\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
-		"CREATE INDEX IF NOT EXISTS \"row_page_by_place\" ON \"row\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
-		"CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);\n"
+		"CREATE INDEX IF NOT EXISTS \"row_page_by_place\" ON \"row\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n"
 
 	if got := Script(stores[0], nil); got != want {
 		t.Errorf("testenv-sqlite seeds:\n got %q\nwant %q", got, want)
@@ -415,7 +414,7 @@ func TestTheScriptOfADomainCreatesTheTablesOfAllItsStoresWithTheirRows(t *testin
 		t.Fatalf("databases: %+v", databases)
 	}
 
-	if want := Script(greeting.Store, greeting.Rows) + Script(reply.Store, nil); databases[0].Script != want {
+	if want := Script(greeting.Store, greeting.Rows) + Script(reply.Store, nil) + storeddl.OutboxTable + "\n"; databases[0].Script != want {
 		t.Errorf("got  %s\nwant %s", databases[0].Script, want)
 	}
 }
@@ -426,7 +425,7 @@ func TestPlanWithoutVectorsYieldsEmptyTables(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(databases[0].Tables[0].Rows) != 0 || databases[0].Script != storeddl.Table(storeddl.Shape{Snake: "player_score", Key: "id"})+"\n" {
+	if len(databases[0].Tables[0].Rows) != 0 || databases[0].Script != storeddl.Table(storeddl.Shape{Snake: "player_score", Key: "id"})+"\n"+storeddl.OutboxTable+"\n" {
 		t.Errorf("databases: %+v", databases)
 	}
 }

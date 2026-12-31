@@ -45,7 +45,7 @@ fn main() {
 }
 
 async fn run_program() {
-    if let Err(error) = run().await {
+    if let Err(error) = end_after_a_crash(run()).await {
         eprintln!("{}", demo_tui_rust::types::logs::error_of_the_program("demo-tui-rust", &error_chain(&*error)));
         std::process::exit(1);
     }
@@ -121,6 +121,17 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     Ok(async move {
         interrupt.recv().await;
     })
+}
+
+async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T {
+    let mut server = std::pin::pin!(server);
+
+    std::future::poll_fn(|context| {
+        let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.as_mut().poll(context)));
+
+        polled.unwrap_or_else(|_| std::process::exit(1))
+    })
+    .await
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {

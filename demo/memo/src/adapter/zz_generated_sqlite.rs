@@ -42,7 +42,8 @@ pub struct Domain {
 pub const DOMAIN_MEMOS: Domain = Domain {
     tables: &["memo", "outbox", ],
     schema: r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"#,
+CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL, confirmedAt TEXT);
+CREATE INDEX IF NOT EXISTS outbox_confirmed_at ON outbox (confirmedAt);"#,
     flag_that_creates_the_tables: "--memos-storage-sqlite-create-missing-tables",
 };
 
@@ -169,6 +170,16 @@ impl SqliteDatabases {
 
         Ok(database)
     }
+
+    pub fn files(&self) -> Vec<(String, SqliteDatabase)> {
+        let mut files: Vec<_> = locked(&self.0)
+            .iter()
+            .map(|(file, database)| (file.display().to_string(), database.clone()))
+            .collect();
+        files.sort_by(|one, other| one.0.cmp(&other.0));
+
+        files
+    }
 }
 
 fn quoted(tables: &[&str]) -> String {
@@ -243,7 +254,7 @@ fn waiting(mut connection: Connection) -> rusqlite::Result<Connection> {
 
 fn overwriting_connection(path: &str) -> rusqlite::Result<Connection> {
     let connection = waiting(Connection::open(path)?)?;
-    connection.execute_batch("PRAGMA secure_delete = ON")?;
+    connection.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = EXTRA")?;
 
     let journal_mode = |statement| connection.query_row(statement, [], |row| row.get::<_, String>(0));
 

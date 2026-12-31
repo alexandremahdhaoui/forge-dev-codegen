@@ -16,6 +16,7 @@ package hexgo_test
 
 import (
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +88,43 @@ func TestWhatAnOperatorCannotUseIsRefusedByName(t *testing.T) {
 				t.Errorf("got  %v\nwant %s", err, test.want)
 			}
 		})
+	}
+}
+
+func TestACrashOfAnOperatorOutsideOfAReconciliationEndsWithTheExitCodeOne(t *testing.T) {
+	t.Parallel()
+
+	const main = "cmd/website/zz_generated.main.go"
+
+	root, bin := goprogramtest.Copy(t, website), filepath.Join(t.TempDir(), "website")
+
+	for _, cell := range []string{"cmd/website", "internal/types/v1types", "internal/controller/reconcilercontroller"} {
+		generated, err := filepath.Glob(filepath.Join(website, cell, "zz_generated.*.go"))
+		if err != nil || len(generated) == 0 {
+			t.Fatalf("%s holds the generated files %v and the error is %v", cell, generated, err)
+		}
+
+		for _, file := range generated {
+			place := filepath.Join(cell, filepath.Base(file))
+			goprogramtest.Write(t, root, place, goprogramtest.Read(t, website, place))
+		}
+	}
+
+	files, err := goprogramtest.GenerateRoot(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for file, content := range files {
+		goprogramtest.Write(t, root, file, content)
+	}
+
+	goprogramtest.Change(t, root, main, "	log := zap.New()\n", "	log := zap.New()\n	if len(config.HealthAddr) > 0 {\n		panic(\"the operator crashes\")\n	}\n")
+	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/website")
+
+	_, stderr, code := play(t, bin, t.TempDir(), "")
+	if code != 1 || !strings.HasPrefix(stderr, "panic: the operator crashes\n\ngoroutine ") {
+		t.Errorf("a crash ends with %d and prints\n%s\nwant 1, the text of the crash and the stack", code, stderr)
 	}
 }
 

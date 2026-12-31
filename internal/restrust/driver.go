@@ -61,6 +61,7 @@ type driverView struct {
 	WireImports []string
 	Auth        bool
 	HasStream   bool
+	AnswersJSON bool
 	UsesPath    bool
 	ChecksPath  bool
 	UsesQuery   bool
@@ -356,6 +357,7 @@ func (v *driverView) answer(op restapi.Operation, call wire.BoundCall, converter
 	}
 
 	if !op.Stream {
+		v.AnswersJSON = true
 		route.Return = "(StatusCode, Json<" + target + ">)"
 		route.Answer = "(" + statusExpr(op.Status) + ", Json(" + code + "))"
 
@@ -419,7 +421,11 @@ use axum::extract::rejection::JsonRejection;
 {{ if .UsesPath -}}
 use axum::extract::rejection::PathRejection;
 {{ end -}}
+{{ if or .Bodies .AnswersJSON -}}
 use axum::extract::{Json, State};
+{{- else -}}
+use axum::extract::State;
+{{- end }}
 {{ if .Auth -}}
 use axum::http::HeaderMap;
 {{ end -}}
