@@ -425,7 +425,9 @@ mod connection {
         async fn accept(&mut self) -> (TimedStream, SocketAddr) {
             let (stream, address) = Listener::accept(&mut self.0).await;
 
-            (TimedStream::new(stream, LONGEST_WAIT_FOR_HEADERS), address)
+            let now = || (std::time::SystemTime::now(), std::time::Instant::now());
+
+            (TimedStream::new(stream, LONGEST_WAIT_FOR_HEADERS, now), address)
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {
