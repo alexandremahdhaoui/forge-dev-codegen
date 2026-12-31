@@ -708,12 +708,19 @@ impl ActiveRequest {
             ids.belong_to(operation);
         }
 
+        let open = logged.as_ref().map(Arc::downgrade);
+        let log_the_end = Arc::new(move || {
+            if let Some(logged) = open.as_ref().and_then(std::sync::Weak::upgrade) {
+                logged.log_the_end();
+            }
+        });
+
         let active = Self {
             operation,
             method: method.to_string(),
             observability_controller: state.observability_controller.clone(),
             now: state.now,
-            unanswered: Arc::new(RunningRequest::new(operation, &state.running)),
+            unanswered: Arc::new(RunningRequest::new(operation, log_the_end, &state.running)),
             _logged: logged,
         };
 
@@ -812,10 +819,8 @@ impl LoggedRequest {
             parent_span_id: self.ids.parent_span_id.clone(),
         }
     }
-}
 
-impl Drop for LoggedRequest {
-    fn drop(&mut self) {
+    fn log_the_end(&self) {
         let request = self.until_now();
         let mut attributes = request.attributes();
 
@@ -825,6 +830,12 @@ impl Drop for LoggedRequest {
 
         let _kept = keep(Some(self.ids.clone()));
         eprintln!("{}", logs::ended(format_args!("request ended"), request.duration, attributes));
+    }
+}
+
+impl Drop for LoggedRequest {
+    fn drop(&mut self) {
+        self.log_the_end();
     }
 }
 
@@ -985,7 +996,7 @@ impl HttpDriver {
         self.stop = Some(stop);
     }
 
-    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+    pub fn list_running_in(&mut self, running: Running) {
         self.state.running = running;
     }
 

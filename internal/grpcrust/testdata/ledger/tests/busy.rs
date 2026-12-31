@@ -89,7 +89,9 @@ async fn serve(measures: Arc<dyn MeasureController>) -> String {
     serve_and_list(measures, Arc::default()).await
 }
 
-async fn serve_and_list(measures: Arc<dyn MeasureController>, running: Arc<Mutex<Vec<&'static str>>>) -> String {
+type LogTheEnd = Arc<dyn Fn() + Send + Sync>;
+
+async fn serve_and_list(measures: Arc<dyn MeasureController>, running: Arc<Mutex<Vec<(&'static str, LogTheEnd)>>>) -> String {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let config = GrpcDriverConfig {
         addr: "127.0.0.1:0".to_string(),
@@ -256,7 +258,7 @@ async fn a_server_lists_a_call_until_its_method_ends() {
         client(endpoint).measure(message())
     });
 
-    assert!(within(LONGEST_ANSWER, || *running.lock().unwrap() == ["Measure"]).await);
+    assert!(within(LONGEST_ANSWER, || running.lock().unwrap().iter().map(|(operation, _)| *operation).eq(["Measure"])).await);
     assert!(within(LONGEST_ANSWER, || running.lock().unwrap().is_empty()).await);
 }
 

@@ -74,19 +74,26 @@ const (
     }
 }`
 
-	RunningRequest = `type Running = Arc<std::sync::Mutex<Vec<&'static str>>>;
+	LogTheEnd = `type LogTheEnd = Arc<dyn Fn() + Send + Sync>;`
+
+	RunningRequest = LogTheEnd + `
+
+type Running = Arc<std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>>;
 
 struct RunningRequest {
-    operation: &'static str,
+    log_the_end: LogTheEnd,
     running: Running,
 }
 
 impl RunningRequest {
-    fn new(operation: &'static str, running: &Running) -> Self {
-        running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(operation);
+    fn new(operation: &'static str, log_the_end: LogTheEnd, running: &Running) -> Self {
+        running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((operation, log_the_end.clone()));
 
         Self {
-            operation,
+            log_the_end,
             running: running.clone(),
         }
     }
@@ -96,7 +103,7 @@ impl Drop for RunningRequest {
     fn drop(&mut self) {
         let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(at) = running.iter().rposition(|operation| *operation == self.operation) {
+        if let Some(at) = running.iter().position(|(_, log_the_end)| Arc::ptr_eq(log_the_end, &self.log_the_end)) {
             running.swap_remove(at);
         }
     }

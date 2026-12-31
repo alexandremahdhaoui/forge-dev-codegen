@@ -398,8 +398,8 @@ const STATUSES: [&str; 17] = [
 
 ` + wire.LogALoss + `
 
-struct RecordedCall {
-    observability_controller: Arc<dyn ` + observability.Controller + `>,
+#[derive(Clone)]
+struct OpenCall {
     now: fn() -> (SystemTime, Instant),
     started_at: SystemTime,
     started: Instant,
@@ -408,15 +408,9 @@ struct RecordedCall {
     ids: Arc<RequestIds>,
 }
 
-impl RecordedCall {
-    fn end_with(&mut self, status: tonic::Code) {
-        self.status = Some(status);
-    }
-}
-
-impl Drop for RecordedCall {
-    fn drop(&mut self) {
-        let call = Call {
+impl OpenCall {
+    fn until_now(&self) -> Call {
+        Call {
             started_at: self.started_at,
             duration: (self.now)().1.saturating_duration_since(self.started),
             operation: self.operation,
@@ -427,11 +421,35 @@ impl Drop for RecordedCall {
             trace_id: self.ids.trace_id.clone(),
             span_id: self.ids.span_id.clone(),
             parent_span_id: self.ids.parent_span_id.clone(),
-        };
+        }
+    }
 
+    fn log_the_end(&self) {
+        let call = self.until_now();
         let _kept = keep(Some(self.ids.clone()));
-        log_a_loss(call.operation.unwrap_or("an unknown rpc"), self.observability_controller.record_call(&call));
+
         eprintln!("{}", logs::ended(format_args!("request ended"), call.duration, call.attributes()));
+    }
+}
+
+struct RecordedCall {
+    observability_controller: Arc<dyn ` + observability.Controller + `>,
+    open: OpenCall,
+}
+
+impl RecordedCall {
+    fn end_with(&mut self, status: tonic::Code) {
+        self.open.status = Some(status);
+    }
+}
+
+impl Drop for RecordedCall {
+    fn drop(&mut self) {
+        let call = self.open.until_now();
+        let _kept = keep(Some(self.open.ids.clone()));
+
+        log_a_loss(call.operation.unwrap_or("an unknown rpc"), self.observability_controller.record_call(&call));
+        self.open.log_the_end();
     }
 }
 
@@ -451,12 +469,14 @@ impl LoggedService {
 
         RecordedCall {
             observability_controller: self.observability_controller.clone(),
-            now: self.now,
-            started_at,
-            started,
-            operation,
-            status: None,
-            ids: Arc::new(RequestIds::after(trace_parent, self.random_number)),
+            open: OpenCall {
+                now: self.now,
+                started_at,
+                started,
+                operation,
+                status: None,
+                ids: Arc::new(RequestIds::after(trace_parent, self.random_number)),
+            },
         }
     }
 }
@@ -477,9 +497,10 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
     fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
         let called = request.uri().path().rsplit('/').next();
         let operation = OPERATIONS.into_iter().find(|operation| Some(*operation) == called);
-        let running = operation.map(|operation| RunningRequest::new(operation, &self.running));
         let mut record = self.record(operation, request.headers());
-        let ids = record.ids.clone();
+        let open = record.open.clone();
+        let ids = open.ids.clone();
+        let running = operation.map(|operation| RunningRequest::new(operation, Arc::new(move || open.log_the_end()), &self.running));
 
         if let Some(operation) = operation {
             ids.belong_to(operation);
@@ -488,14 +509,15 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
         let answer = tonic::codegen::Service::call(&mut self.service, request);
 
         Box::pin(with_ids(Some(ids.clone()), async move {
+            let _running = running;
             let mut response = answer.await?;
             let status = response
                 .headers()
                 .get("grpc-status")
                 .map_or(tonic::Code::Ok, |code| tonic::Code::from_bytes(code.as_bytes()));
 
-            if let (Some(running), tonic::Code::OutOfRange) = (&running, status) {
-                eprintln!("{}", logs::warn(format_args!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation)));
+            if let (Some(operation), tonic::Code::OutOfRange) = (operation, status) {
+                eprintln!("{}", logs::warn(format_args!("refusing {operation}: the message is longer than the limit of {LONGEST_MESSAGE} bytes")));
             }
 
             record.end_with(status);
@@ -539,7 +561,7 @@ impl GrpcDriver {
         }
     }
 
-    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+    pub fn list_running_in(&mut self, running: Running) {
         self.running = running;
     }
 

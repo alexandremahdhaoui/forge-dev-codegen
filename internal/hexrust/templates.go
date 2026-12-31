@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
 var functions = template.FuncMap{
@@ -176,9 +177,12 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 {{- define "stop" }}
 {{ stopSource }}
 {{- if .AnswersRequests }}
-fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
-    for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
+` + wire.LogTheEnd + `
+
+fn log_requests(running: &std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>) {
+    for (operation, log_the_end) in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
         eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal")));
+        log_the_end();
     }
 }
 {{ end }}
@@ -339,7 +343,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
 {{- define "serve" }}
 {{- if .AnswersRequests }}
-    let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+    let running = Arc::<std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>>::default();
     let unfinished = running.clone();
 {{- end }}
 {{- if .Traces }}
