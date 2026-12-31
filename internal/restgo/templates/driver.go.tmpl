@@ -39,6 +39,7 @@ const (
 	longestBody     = 2 << 20
 	longestStop     = 5 * time.Second
 	pauseOfAStream  = 15 * time.Second
+	longestStream   = 100 * 365 * 24 * time.Hour
 
 	jsonContent = "application/json"
 
@@ -248,6 +249,8 @@ func (d *Driver) Serve(ctx context.Context) error {
 		Listener: d.listener,
 		tooSlow:  fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit),
 		tooLong:  fmt.Sprintf("refusing a request: its headers are longer than the limit of %d bytes", longestHeaders),
+
+		longestWaitForAReader: d.config.RequestTimeLimit,
 	}
 	d.stop = ctx
 	ended := make(chan error, 1)
@@ -775,6 +778,9 @@ func streamOf[T any](events <-chan T, write func(T) any) stream {
 		pause := time.NewTicker(pauseOfAStream)
 
 		defer pause.Stop()
+		defer func() { _ = connection.SetWriteDeadline(time.Time{}) }()
+
+		_ = connection.SetWriteDeadline(time.Now().Add(longestStream))
 
 		for frame := ""; ; {
 			if _, err := io.WriteString(w, frame); err != nil || connection.Flush() != nil || r.Method == http.MethodHead {
