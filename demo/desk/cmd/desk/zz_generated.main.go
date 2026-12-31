@@ -317,7 +317,7 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 			return nil, input, screen.Explain(fmt.Errorf("reading the parameter other_desk_system_default_operation_time_limit: the time is not above 0"))
 		}
 
-		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk, TimeLimit: config.OtherDeskSystemDefaultOperationTimeLimit})
+		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk, TimeLimit: config.OtherDeskSystemDefaultOperationTimeLimit, ProgramVersion: version})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building OtherDesk: unknown adapter, expected other_desk_system. The value is not shown because it may contain a secret"))
 	}

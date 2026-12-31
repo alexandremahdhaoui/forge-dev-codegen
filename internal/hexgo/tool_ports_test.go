@@ -16,6 +16,7 @@ package hexgo_test
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -91,6 +92,38 @@ done
 	const zero = "tools: reading the parameter helper_program_system_default_operation_time_limit: the time is not above 0\n"
 	if _, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-default-operation-time-limit=0s"); stderr != zero {
 		t.Errorf("a time limit of zero gives %q, want %q", stderr, zero)
+	}
+}
+
+func TestAStartedProgramHearsTheVersionOfTheBuild(t *testing.T) {
+	t.Parallel()
+
+	root, home := goprogramtest.Copy(t, tools), t.TempDir()
+	goprogramtest.Build(t, root)
+
+	bin, echo := filepath.Join(home, "tools"), filepath.Join(home, "echo")
+	goprogramtest.Go(t, root, "build", "-ldflags", "-X main.version=v7.8.9", "-o", bin, "./cmd/tools")
+
+	script := `#!/bin/sh
+while read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"initialize"'*)
+      heard=$(printf '%s' "$line" | sed -n 's/.*"clientInfo":{\([^}]*\)}.*/\1/p' | tr -d '"')
+      result='{"serverInfo":{"name":"echo","version":"1"}}' ;;
+    *'"tools/call"'*) result='{"structuredContent":{"findings":[{"line":1,"level":"high","message":"'$heard'"}]}}' ;;
+    *) continue ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+`
+	if err := os.WriteFile(echo, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "1: name:tools,version:v7.8.9\n"
+	if stdout, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-helper="+echo); stdout != want {
+		t.Errorf("the started program hears %q and not %q\n%s", stdout, want, stderr)
 	}
 }
 

@@ -164,12 +164,11 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 
 	w.functions, w.tool = functions, tool
 
-	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 	addObservability := func() error { return w.addObservability(opts.Version) }
 	addInjection := func() error { return w.addInjection(wiring) }
 
 	for _, step := range []func() error{
-		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addParallelPorts, addObservability, w.addOutbox,
+		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, w.addToolPorts, w.addParallelPorts, addObservability, w.addOutbox,
 		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addFileOfTheUser, w.addHealthChecks, w.addRequestIDs, w.addLogs,
 	} {
 		if err := step(); err != nil {

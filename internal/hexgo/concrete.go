@@ -187,16 +187,16 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 			return fmt.Errorf("adapter %q: the struct of the adapter gets this name, and the name has a meaning in Go or names an imported package, choose another name", a.Name)
 		}
 
-		adapter := viewOfAdapter(a)
-		if err := refuseAFieldThatHidesFormat(adapter.Config); err != nil {
+		declaredAdapter := viewOfAdapter(a)
+		if err := refuseAFieldThatHidesFormat(declaredAdapter.Config); err != nil {
 			return fmt.Errorf("adapter %q: config: %w", a.Name, err)
 		}
 
-		if slices.ContainsFunc(adapter.Config, func(f typeField) bool { return f.Name == programVersion }) {
-			return fmt.Errorf("adapter %q: config: a field gets the Go name %s, and the generator adds this field with the version of the program, choose another name", a.Name, programVersion)
+		adapter, err := withProgramVersion(declaredAdapter)
+		if err != nil {
+			return err
 		}
 
-		adapter.Config = append(adapter.Config, typeField{Name: programVersion, Type: "string"})
 		view.Adapters = append(view.Adapters, adapter)
 	}
 
@@ -231,14 +231,27 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 		}
 
 		w.provideAdapter(declared.Name, a, view)
-
-		name := rustname.AdapterName(declared.Name, a.Name)
-		built := w.built[name]
-		built.Constants = []assignment{{Name: programVersion, Value: versionOfTheBuild}}
-		w.built[name] = built
+		w.passProgramVersion(declared.Name, a.Name)
 	}
 
 	return nil
+}
+
+func withProgramVersion(adapter concreteAdapter) (concreteAdapter, error) {
+	if slices.ContainsFunc(adapter.Config, func(f typeField) bool { return f.Name == programVersion }) {
+		return concreteAdapter{}, fmt.Errorf("adapter %q: config: a field gets the Go name %s, and the generator adds this field with the version of the program, choose another name", adapter.Name, programVersion)
+	}
+
+	adapter.Config = append(adapter.Config, typeField{Name: programVersion, Type: "string"})
+
+	return adapter, nil
+}
+
+func (w *writer) passProgramVersion(port, adapter string) {
+	name := rustname.AdapterName(port, adapter)
+	built := w.built[name]
+	built.Constants = []assignment{{Name: programVersion, Value: versionOfTheBuild}}
+	w.built[name] = built
 }
 
 func viewOfAdapter(declared controllers.ConcreteAdapter) concreteAdapter {

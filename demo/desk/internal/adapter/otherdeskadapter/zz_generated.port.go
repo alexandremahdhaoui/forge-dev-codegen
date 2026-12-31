@@ -52,6 +52,7 @@ func (e *OtherDeskError) Error() string {
 func (e *OtherDeskError) Unwrap() error { return e.Cause }
 
 type SystemConfig struct {
-	Desk      string
-	TimeLimit time.Duration
+	Desk           string
+	TimeLimit      time.Duration
+	ProgramVersion string
 }

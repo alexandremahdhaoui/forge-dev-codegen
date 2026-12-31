@@ -76,8 +76,8 @@ type conversation struct {
 	isStopped bool
 }
 
-func callTool(ctx context.Context, program, tool string, input map[string]any, timeLimit time.Duration) (toolAnswer, error) {
-	answer, err := answerOfTool(ctx, program, tool, input, timeLimit)
+func callTool(ctx context.Context, config SystemConfig, tool string, input map[string]any) (toolAnswer, error) {
+	answer, err := answerOfTool(ctx, config, tool, input)
 
 	var ended *OtherDeskError
 	if errors.As(err, &ended) && ended.Failure == OtherDeskTooSlow {
@@ -87,18 +87,18 @@ func callTool(ctx context.Context, program, tool string, input map[string]any, t
 	return answer, err
 }
 
-func answerOfTool(ctx context.Context, program, tool string, input map[string]any, timeLimit time.Duration) (toolAnswer, error) {
-	limited, stop := context.WithTimeoutCause(ctx, timeLimit, errTooSlow)
+func answerOfTool(ctx context.Context, config SystemConfig, tool string, input map[string]any) (toolAnswer, error) {
+	limited, stop := context.WithTimeoutCause(ctx, config.TimeLimit, errTooSlow)
 	defer stop()
 
-	c, err := startProgram(limited, program, tool, timeLimit)
+	c, err := startProgram(limited, config.Desk, tool, config.TimeLimit)
 	if err != nil {
 		return toolAnswer{}, err
 	}
 
 	defer c.close()
 
-	server, err := c.greet(limited)
+	server, err := c.greet(limited, config.ProgramVersion)
 	if err != nil {
 		return toolAnswer{}, err
 	}
@@ -192,11 +192,11 @@ func (c *conversation) failed(failure OtherDeskFailure, cause error) error {
 	return &OtherDeskError{Failure: failure, Tool: c.tool, Program: c.program, Cause: cause}
 }
 
-func (c *conversation) greet(ctx context.Context) (string, error) {
+func (c *conversation) greet(ctx context.Context, ownVersion string) (string, error) {
 	answer, reason, err := c.ask(ctx, "initialize", map[string]any{
 		"protocolVersion": protocolOfTools,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "desk", "version": "0.1.0"},
+		"clientInfo":      map[string]any{"name": "desk", "version": ownVersion},
 	})
 
 	var early *OtherDeskError

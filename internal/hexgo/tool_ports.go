@@ -30,7 +30,6 @@ type toolPort struct {
 	concreteView
 
 	Client   string
-	Version  string
 	Texts    string
 	Logs     string
 	Program  string
@@ -49,9 +48,9 @@ type toolCall struct {
 	Read   string
 }
 
-func (w *writer) addToolPorts(version string) error {
+func (w *writer) addToolPorts() error {
 	for _, declared := range w.spec.ToolPorts {
-		if err := w.addToolPort(declared, version); err != nil {
+		if err := w.addToolPort(declared); err != nil {
 			return fmt.Errorf("%s port %q: %w", controllers.ToolKind, declared.Name, err)
 		}
 	}
@@ -59,7 +58,7 @@ func (w *writer) addToolPorts(version string) error {
 	return nil
 }
 
-func (w *writer) addToolPort(declared controllers.ToolPort, version string) error {
+func (w *writer) addToolPort(declared controllers.ToolPort) error {
 	if declared.Name == reservedPort {
 		return errReservedPort
 	}
@@ -70,11 +69,17 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 	}
 
 	adapter := controllers.ConcreteAdapter{Name: controllers.ToolAdapter, Config: declared.Config}
+
+	view, err := withProgramVersion(viewOfAdapter(adapter))
+	if err != nil {
+		return err
+	}
+
 	port := toolPort{
 		concreteView: concreteView{
-			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()), Adapter: viewOfAdapter(adapter),
+			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()), Adapter: view,
 		},
-		Client: w.binary, Version: version, Texts: w.packageOf("internal/util/texts"), Logs: w.packageOf(logsPlace), Program: goname.Exported(declared.Program),
+		Client: w.binary, Texts: w.packageOf("internal/util/texts"), Logs: w.packageOf(logsPlace), Program: goname.Exported(declared.Program),
 		Failures:  []string{"NotStarted", "NoTool", "Refused", "TooSlow", "Ended", "WrongAnswer"},
 		jsonTypes: w.newJSONTypes(), JSONValues: w.packageOf(jsonValuesPlace),
 	}
@@ -113,6 +118,7 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
 	w.provideAdapter(declared.Name, adapter, port.concreteView, declared.Operations()...)
+	w.passProgramVersion(declared.Name, adapter.Name)
 
 	return nil
 }

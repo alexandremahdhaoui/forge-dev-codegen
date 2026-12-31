@@ -62,8 +62,8 @@ type conversation struct {
 	isStopped bool
 }
 
-func callTool(ctx context.Context, program, tool string, input map[string]any, timeLimit time.Duration) (toolAnswer, error) {
-	answer, err := answerOfTool(ctx, program, tool, input, timeLimit)
+func callTool(ctx context.Context, config {{ .Adapter.Exported }}Config, tool string, input map[string]any) (toolAnswer, error) {
+	answer, err := answerOfTool(ctx, config, tool, input)
 
 	var ended *{{ .Port }}Error
 	if errors.As(err, &ended) && ended.Failure == {{ .Port }}TooSlow {
@@ -73,18 +73,18 @@ func callTool(ctx context.Context, program, tool string, input map[string]any, t
 	return answer, err
 }
 
-func answerOfTool(ctx context.Context, program, tool string, input map[string]any, timeLimit time.Duration) (toolAnswer, error) {
-	limited, stop := context.WithTimeoutCause(ctx, timeLimit, errTooSlow)
+func answerOfTool(ctx context.Context, config {{ .Adapter.Exported }}Config, tool string, input map[string]any) (toolAnswer, error) {
+	limited, stop := context.WithTimeoutCause(ctx, config.TimeLimit, errTooSlow)
 	defer stop()
 
-	c, err := startProgram(limited, program, tool, timeLimit)
+	c, err := startProgram(limited, config.{{ .Program }}, tool, config.TimeLimit)
 	if err != nil {
 		return toolAnswer{}, err
 	}
 
 	defer c.close()
 
-	server, err := c.greet(limited)
+	server, err := c.greet(limited, config.ProgramVersion)
 	if err != nil {
 		return toolAnswer{}, err
 	}
@@ -178,11 +178,11 @@ func (c *conversation) failed(failure {{ .Port }}Failure, cause error) error {
 	return &{{ .Port }}Error{Failure: failure, Tool: c.tool, Program: c.program, Cause: cause}
 }
 
-func (c *conversation) greet(ctx context.Context) (string, error) {
+func (c *conversation) greet(ctx context.Context, ownVersion string) (string, error) {
 	answer, reason, err := c.ask(ctx, "initialize", map[string]any{
 		"protocolVersion": protocolOfTools,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": {{ quote .Client }}, "version": {{ quote .Version }}},
+		"clientInfo":      map[string]any{"name": {{ quote .Client }}, "version": ownVersion},
 	})
 
 	var early *{{ .Port }}Error

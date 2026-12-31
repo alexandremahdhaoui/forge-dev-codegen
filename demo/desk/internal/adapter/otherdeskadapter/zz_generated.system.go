@@ -36,7 +36,7 @@ func (port *portOfSystem) Lines(ctx context.Context, givenTitle string) (desktyp
 		"title": givenTitle,
 	}
 
-	answer, err := callTool(ctx, port.config.Desk, "lines", input, port.config.TimeLimit)
+	answer, err := callTool(ctx, port.config, "lines", input)
 	if err != nil {
 		var none desktypes.Lines
 
