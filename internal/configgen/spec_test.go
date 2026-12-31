@@ -86,9 +86,9 @@ verbose:
 
 	want := map[string]configgen.Key{
 		"count":           {Name: "count", Type: configgen.TypeInt, Flag: "count", Env: "DEMO_CLI_COUNT", Default: "2"},
-		"greeting":        {Name: "greeting", Type: configgen.TypeString, Flag: "greeting", Env: "DEMO_CLI_GREETING", Default: "hello", Doc: "The greeting."},
+		"greeting":        {Name: "greeting", Type: configgen.TypeString, Flag: "greeting", Env: "DEMO_CLI_GREETING", Default: "hello", Doc: "The greeting.", Help: "The greeting."},
 		"shutdownTimeout": {Name: "shutdownTimeout", Type: configgen.TypeDuration, Flag: "shutdown-timeout", Env: "DEMO_CLI_SHUTDOWN_TIMEOUT", Default: "1500ms"},
-		"token":           {Name: "token", Type: configgen.TypeString, Flag: "token", Env: "DEMO_CLI_TOKEN", Doc: "The required value.", Required: true},
+		"token":           {Name: "token", Type: configgen.TypeString, Flag: "token", Env: "DEMO_CLI_TOKEN", Doc: "The required value.", Help: "The required value.", Required: true},
 		"verbose":         {Name: "verbose", Type: configgen.TypeBool, Flag: "verbose", Env: "DEMO_CLI_VERBOSE", Default: "false"},
 	}
 

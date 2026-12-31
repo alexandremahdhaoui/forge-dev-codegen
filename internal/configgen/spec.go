@@ -80,6 +80,7 @@ type Key struct {
 	Fields         []string
 	OptionalFields []string
 	Doc            string
+	Help           string
 	Required       bool
 	RequiredWhen   *Condition
 	Secret         bool
@@ -574,6 +575,7 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 		Flag:       p.XFlag,
 		Env:        p.XEnv,
 		Doc:        OneLine(p.Description),
+		Help:       strings.TrimSpace(p.Description),
 		Required:   required,
 		Secret:     p.XSecret,
 		Shortest:   shortest,

@@ -304,6 +304,19 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 		}
 	})
 
+	t.Run("the help keeps the lines of a description below each other", func(t *testing.T) {
+		for _, program := range []string{both.inGo, both.inRust} {
+			got := both.run(t, program, []string{"seats", "--help"})
+			before, _, _ := strings.Cut(got.out, "Guests that come")
+			margin := strings.Repeat(" ", len(before)-strings.LastIndex(before, "\n")-1)
+			want := " [default: some]\n" + margin + "none     Nobody comes\n" + margin + "endless  The door stays open\n"
+
+			if !strings.Contains(got.out, want) {
+				t.Errorf("%s misses %q\n%s", program, want, got.out)
+			}
+		}
+	})
+
 	t.Run("a command that only reads gets the path as typed and the bytes of a file or of the standard input", func(t *testing.T) {
 		absolute := filepath.Join(both.home, "a.txt")
 		goprogramtest.Write(t, both.home, "a.txt", "dear \xffa")

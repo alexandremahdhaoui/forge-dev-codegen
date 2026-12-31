@@ -93,15 +93,21 @@ func holdsSeveralValues(key configgen.Key) bool {
 }
 
 func helpOf(key configgen.Key, howToRepeat string) string {
-	help := []string{key.Doc}
+	lines := strings.Split(key.Help, "\n")
+	first := []string{lines[0]}
 
 	if holdsSeveralValues(key) {
-		help = append(help, howToRepeat)
+		first = append(first, howToRepeat)
 	}
 
-	help = append(help, "[env: "+key.Env+"]", originOf(key))
+	first = append(first, "[env: "+key.Env+"]", originOf(key))
+	lines[0] = strings.Join(slices.DeleteFunc(first, func(part string) bool { return part == "" }), " ")
 
-	return withoutControls(strings.Join(slices.DeleteFunc(help, func(part string) bool { return part == "" }), " "))
+	for i, line := range lines {
+		lines[i] = withoutControls(line)
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func originOf(key configgen.Key) string {

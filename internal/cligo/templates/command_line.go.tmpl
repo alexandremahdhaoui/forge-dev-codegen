@@ -502,7 +502,9 @@ func writeRows(text *strings.Builder, rows [][2]string) {
 		width = max(width, utf8.RuneCountInString(row[0]))
 	}
 
+	below := "\n" + strings.Repeat(" ", width+4)
+
 	for _, row := range rows {
-		fmt.Fprintf(text, "  %-*s  %s\n", width, row[0], row[1])
+		fmt.Fprintf(text, "  %-*s  %s\n", width, row[0], strings.ReplaceAll(row[1], "\n", below))
 	}
 }

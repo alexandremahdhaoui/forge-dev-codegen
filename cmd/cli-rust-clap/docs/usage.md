@@ -432,7 +432,7 @@ wins over the default.
 | `enum` | the texts that a string accepts, the Rust type is an enum |
 | `format` | `directory`, `duration`, `file` or `program` |
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
-| `description` | the text of `--help`, always required |
+| `description` | the text of `--help`, always required, and a text with several lines keeps its lines |
 | `shortFlag` | one letter for a short form of the flag |
 | `x-env` | another name for the environment variable |
 | `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |

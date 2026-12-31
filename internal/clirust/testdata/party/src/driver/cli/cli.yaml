@@ -7,7 +7,10 @@ parameters:
       - endless
     default: some
     shortFlag: c
-    description: Guests that come
+    description: |
+      Guests that come
+      none     Nobody comes
+      endless  The door stays open
   withSide:
     type: boolean
     default: false
