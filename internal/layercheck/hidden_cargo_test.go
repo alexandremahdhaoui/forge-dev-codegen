@@ -186,7 +186,14 @@ func TestAForbiddenUseFailsAlsoBesideADeniedLint(t *testing.T) {
 }
 
 func TestTheFeaturesAreReadAsTOMLAndNotAsText(t *testing.T) {
-	root := crate(t, strings.ReplaceAll(rustlayers.CargoFeatures(), " = ", "="), useOfTheAdapter)
+	const spaced = " = "
+
+	features := rustlayers.CargoFeatures()
+	if !strings.Contains(features, spaced) {
+		t.Fatalf("the features hold no %q, so this test changes nothing\n%s", spaced, features)
+	}
+
+	root := crate(t, strings.ReplaceAll(features, spaced, "="), useOfTheAdapter)
 
 	failures, err := Check(context.Background(), root)
 	if err != nil || len(failures) == 0 {
