@@ -20,10 +20,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"runtime/debug"
+	"slices"
 	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	"example.org/desk/internal/util/texts"
@@ -41,6 +42,13 @@ var (
 	secrets atomic.Pointer[texts.Secrets]
 )
 
+type group map[string]any
+
+type ownLines struct {
+	groups []string
+	held   group
+}
+
 func HideSecrets(added texts.Secrets) {
 	for {
 		known, all := secrets.Load(), added
@@ -56,10 +64,9 @@ func HideSecrets(added texts.Secrets) {
 
 func WriteJSON(service, version string) {
 	handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: named})
-	logger := slog.New(handler).With("service", service, "version", version)
 
-	asJSON.Store(logger)
-	slog.SetDefault(logger)
+	asJSON.Store(slog.New(handler).With("service", service, "version", version))
+	slog.SetDefault(slog.New(ownLines{}))
 	slog.SetLogLoggerLevel(slog.LevelError)
 }
 
@@ -95,6 +102,10 @@ func EndAfterACrash() {
 }
 
 func write(ctx context.Context, severity slog.Level, body string) {
+	writeWith(ctx, severity, body, group{})
+}
+
+func writeWith(ctx context.Context, severity slog.Level, body string, attributes group, more ...slog.Attr) {
 	logger := asJSON.Load()
 	if logger == nil {
 		_, _ = fmt.Fprintln(os.Stderr, withoutSecrets(body))
@@ -102,7 +113,79 @@ func write(ctx context.Context, severity slog.Level, body string) {
 		return
 	}
 
-	logger.LogAttrs(ctx, severity, body)
+	logger.LogAttrs(ctx, severity, body, append(more, slog.Group("attributes", attributes.sorted()...))...)
+}
+
+func (g group) sorted() []any {
+	all := []any{}
+
+	for _, name := range slices.Sorted(maps.Keys(g)) {
+		if inner, isGroup := g[name].(group); isGroup {
+			all = append(all, slog.Group(name, inner.sorted()...))
+		} else {
+			all = append(all, slog.Any(name, g[name]))
+		}
+	}
+
+	return all
+}
+
+func (g group) with(groups []string, added []slog.Attr) group {
+	all := group{}
+	maps.Copy(all, g)
+
+	if len(groups) > 0 {
+		inner, _ := all[groups[0]].(group)
+		all[groups[0]] = inner.with(groups[1:], added)
+
+		return all
+	}
+
+	for _, a := range added {
+		value := a.Value.Resolve()
+
+		switch {
+		case a.Equal(slog.Attr{}):
+		case value.Kind() != slog.KindGroup:
+			all[a.Key] = value
+		case a.Key == "":
+			all = all.with(nil, value.Group())
+		default:
+			all = all.with([]string{a.Key}, value.Group())
+		}
+	}
+
+	return all
+}
+
+func (o ownLines) Enabled(_ context.Context, severity slog.Level) bool {
+	return severity >= slog.LevelInfo
+}
+
+func (o ownLines) Handle(ctx context.Context, line slog.Record) error {
+	added := []slog.Attr{}
+
+	line.Attrs(func(a slog.Attr) bool {
+		added = append(added, a)
+
+		return true
+	})
+
+	writeWith(ctx, line.Level, line.Message, o.held.with(o.groups, added))
+
+	return nil
+}
+
+func (o ownLines) WithAttrs(added []slog.Attr) slog.Handler {
+	return ownLines{groups: o.groups, held: o.held.with(o.groups, added)}
+}
+
+func (o ownLines) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return o
+	}
+
+	return ownLines{groups: append(slices.Clone(o.groups), name), held: o.held}
 }
 
 func named(groups []string, a slog.Attr) slog.Attr {
@@ -112,19 +195,13 @@ func named(groups []string, a slog.Attr) slog.Attr {
 		return a
 	}
 
-	switch held := a.Value.Any().(type) {
-	case time.Time:
-		if a.Key == slog.TimeKey {
-			a.Value = slog.StringValue(held.UTC().Format(timeWithMilliseconds))
-		}
-	case slog.Level:
-		if a.Key == slog.LevelKey {
-			a.Key = "severityText"
-		}
-	case string:
-		if a.Key == slog.MessageKey {
-			a.Key = "body"
-		}
+	switch a.Key {
+	case slog.TimeKey:
+		a.Value = slog.StringValue(a.Value.Time().UTC().Format(timeWithMilliseconds))
+	case slog.LevelKey:
+		a.Key = "severityText"
+	case slog.MessageKey:
+		a.Key = "body"
 	}
 
 	return a
