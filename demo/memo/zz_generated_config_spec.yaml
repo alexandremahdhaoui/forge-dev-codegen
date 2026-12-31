@@ -139,7 +139,7 @@ components:
           - serve
           x-env: MEMO_OBSERVABILITY
           x-flag: observability
-        observability_collector_time_limit:
+        observability_collector_default_operation_time_limit:
           default: 5s
           description: Longest time of one call of observability_collector together
             with all repeated calls
@@ -147,8 +147,8 @@ components:
           type: string
           x-commands:
           - serve
-          x-env: MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT
-          x-flag: observability-collector-time-limit
+          x-env: MEMO_OBSERVABILITY_COLLECTOR_DEFAULT_OPERATION_TIME_LIMIT
+          x-flag: observability-collector-default-operation-time-limit
         observability_collector_url:
           description: The url of the OpenTelemetry collector that receives metrics
             and traces, such as http://collector:4318

@@ -90,7 +90,7 @@ func TestARuleOfASchemaThatTheEngineDoesNotCheckIsRefusedByName(t *testing.T) {
 		"an unknown format in an unnamed one": {castle, "type: object\nproperties:\n  mail:\n    type: string\n    format: email", `reading components.schemas.Player.properties.castle.properties.mail: format is "email" on a string` + known},
 		"an unknown format in a choice":       {castle, "anyOf:\n  - type: string\n    format: email", `reading components.schemas.Player.properties.castle.anyOf.0: format is "email" on a string` + known},
 		"an unknown format in a list":         {player + " friends items format", "email", `reading components.schemas.Player.properties.friends.items: format is "email" on a string` + known},
-		"an unknown format in a map":          {player + " badges additionalProperties format", "time", `reading components.schemas.Player.properties.badges.additionalProperties: format is "time" on a string` + known},
+		"an unknown format in a map":          {player + " badges additionalProperties items format", "time", `reading components.schemas.Player.properties.badges.additionalProperties.items: format is "time" on a string` + known},
 		"the length of a list":                {player + " friends maxItems", "3", `reading components.schemas.Player.properties.friends: the schema holds maxItems` + ignore},
 		"an unknown key in a choice":          {castle, "type: string\nallOf:\n  - maxItems: 3", `reading components.schemas.Player.properties.castle.allOf.0: the schema holds maxItems` + ignore},
 		"an unknown key in a shared one":      {"components parameters", "Page:\n  name: page\n  in: query\n  schema:\n    type: integer\n    default: 3", `reading components.parameters.Page.schema: the schema holds default` + ignore},

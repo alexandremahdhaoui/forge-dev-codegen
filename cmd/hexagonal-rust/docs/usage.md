@@ -377,7 +377,7 @@ The first store call waits up to 5 seconds for another method of the program, an
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
 `the database is busy, try again` and nothing has changed. The error has the type
-`unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+`serviceUnavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
 
 Read a file, call a server or compute a long result before the first store call,
 because other methods wait during the transaction.
@@ -648,12 +648,14 @@ with `changes: true`, `subject: true` or `stream`.
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
-`httpStatus` is the status that a REST server answers, and a gRPC server turns the
-status into its code. A program without such a server has no `httpStatus`. The
-function `error_type` gives the name of the entry, here `chatIsUnknown`. The
-operator `?` turns the error of a port into a `ControllerError` with the type
-`internalError`, and the error keeps every cause. The guide of rest-rust lists the
-names that no entry can have, because a server gives these errors itself.
+Each value of `message`, such as `{reference}`, also stands in its own field of the
+error answer. `httpStatus` is the status that a REST server answers, and a gRPC
+server turns the status into its code. `retryAfter` is optional and tells a client
+when it can try again. A program without such a server has neither `httpStatus` nor
+`retryAfter`. The function `error_type` gives the name of the entry, here
+`chatIsUnknown`. The operator `?` turns the error of a port into a `ControllerError`
+with the type `internalServerError`, and the error keeps every cause. The guide of
+rest-rust describes the error answers and lists the names that no entry can have.
 
 ### Ports of a kind
 
@@ -753,13 +755,13 @@ unknown key id. A token that is signed with a new key is therefore refused until
 next load, and the program logs one line with the time until this load. After a
 failed load, the adapter waits 60 seconds before the next one. Until a load works
 again, each login fails with the text
-`the login server is not available, try again` and the type `unavailable`. A REST
-server answers 503 and never 401, because 401 tells a client that its token is
+`the login server is not available, try again` and the type `serviceUnavailable`. A
+REST server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
-The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in `wiring.yaml`.
-`timeLimit` is the longest time of one load of the keys:
+The adapter `jwks` needs `defaultOperation` with a `timeLimit` in its `adapterPolicy` in
+`wiring.yaml`. `timeLimit` is the longest time of one load of the keys:
 
 ```yaml
 binary: notes
@@ -769,7 +771,8 @@ ports:
     adapters:
       google_verifier_jwks:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 ```
 
 The adapter `secret` waits for no answer, so `google_verifier_secret` has no entry below
@@ -777,7 +780,7 @@ The adapter `secret` waits for no answer, so `google_verifier_secret` has no ent
 `google_verifier_secret`, because an operator can change the choice.
 
 `timeLimit` has no default. An operator changes the value with
-`--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
+`--google-verifier-jwks-default-operation-time-limit`. When a load takes longer, the program logs one
 line with the name of the port and the limit.
 
 A key of the configuration is required only while the wiring picks its adapter.
@@ -1125,10 +1128,11 @@ ports:
     adapters:
       forge_program_system:
         adapterPolicy:
-          timeLimit: 20s
+          defaultOperation:
+            timeLimit: 20s
 ```
 
-An operator changes the value with `--forge-program-system-time-limit`. When the time is
+An operator changes the value with `--forge-program-system-default-operation-time-limit`. When the time is
 over, the adapter ends the program, and the call fails with `TooSlow`. The adapter also
 logs one line, such as
 `calling the tool lint of /usr/bin/forge: no answer came within the timeLimit of 20s`.
@@ -1240,8 +1244,8 @@ fn call_in_parallel(&self, inputs: Vec<Visit>) -> Vec<Result<Booking, GuestsErro
   entry gets lost. The flag of this example is `--guests-threads-max-concurrent-calls`.
 - All other calls go on after one call fails. `GuestsError` keeps the error of the
   method, so `?` and `ControllerError::from` give back the same `error_type()`.
-- A call that crashes undoes its rows and gives the type `internalError`. All other
-  calls go on, and the place of the crash stands on stderr. A program with
+- A call that crashes undoes its rows and gives the type `internalServerError`. All
+  other calls go on, and the place of the crash stands on stderr. A program with
   `panic = "abort"` in `Cargo.toml` ends at the first crash, so keep the default
   `panic = "unwind"`.
 - Two calls that change the same store run one after the other from their first use of
@@ -1262,13 +1266,14 @@ decisions with the generated mock, such as `MockGuests`.
 `secret` accepts one secret text from the configuration. The adapter `client`
 asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
-field of the reply. A refused ticket is an error with the type `loginRefused`.
+field of the reply. A refused ticket is an error with the type `unauthorized`.
 
 The adapter `client` refuses the ticket when the other program answers with one of
-its declared errors, with `requestNotValid` or with `loginRefused`. The answer
-`unavailable` of the other program gives the type `unavailable`. Every other error
-of the other program, such as `pathNotFound` for a wrong address, gives the type
-`internalError`, because the ticket is not the cause.
+its declared errors, with `requestNotValid` or with a standard error of the status
+400, 401 or 403. The answer `serviceUnavailable` of the other program gives the type
+`serviceUnavailable`. Every other standard error of the other program, such as
+`notFound` for a wrong address, gives the type `internalServerError`, because the
+ticket is not the cause.
 
 The adapter `secret` compares both values in constant time with the crate
 `aws-lc-rs`. The time of the comparison can still show the length of the secret,
@@ -1287,14 +1292,16 @@ ports:
     adapters:
       identity_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
   Observability:
     default: observability_directory
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -1323,9 +1330,12 @@ name of the adapter. The client in the directory `identity_client` has the name
 `guests_threads` for the port `Guests` with the adapter `threads`. An adapter without
 rules has no entry.
 
-An `adapterPolicy` has two keys:
+An `adapterPolicy` has two keys. `defaultOperation` holds the numbers that count for each
+single operation of the adapter, and its only key is `timeLimit`. An operation is one
+function of the other program, for example `findBill` of a payment server.
+`maxConcurrentCalls` counts for all operations of the adapter together:
 
-| Adapter | `timeLimit` | `maxConcurrentCalls` |
+| Adapter | `defaultOperation` | `maxConcurrentCalls` |
 |---|---|---|
 | client for REST or gRPC | required | optional |
 | client for UDP with a method that waits for an answer | required | optional |
@@ -1339,7 +1349,7 @@ An `adapterPolicy` has two keys:
 is one number with a unit, such as `500ms`, `5s` or `2m`. There is no default, so the
 generator, the linter and the editor report a missing `timeLimit` with its line. A call
 that takes longer fails, and the program logs one line with the call and the limit. The
-adapter `threads` refuses `timeLimit`, because nothing can stop a call that already runs.
+adapter `threads` refuses `defaultOperation`, because nothing can stop a call that already runs.
 The clients of the called method have their own `timeLimit`.
 
 `maxConcurrentCalls` is the largest number of calls that run at the same time. In a
@@ -1353,8 +1363,43 @@ stream occupies no place, because the call ends when the server accepts the stre
 method of a UDP client without an answer occupies no place either.
 
 Every number in `wiring.yaml` is the default of a setting. An operator changes the two
-numbers of the example with `--identity-client-time-limit` and
+numbers of the example with `--identity-client-default-operation-time-limit` and
 `--identity-client-max-concurrent-calls`. A key that is not in `wiring.yaml` has no flag.
+
+The generator writes the final numbers of each operation into
+`zz_generated.adapter_policies.yaml` beside `wiring.yaml`. Commit the file, and a review
+shows each changed number. A program of your own can read the file too. A part of the file
+for the example:
+
+```yaml
+formatVersion: 1
+ports:
+  IdentityClient:
+    adapters:
+      identity_client:
+        maxConcurrentCalls: 20
+        operations:
+          VerifyTicket:
+            mayBeRepeated: true
+            retries:
+              exponentialBackoff:
+                initialDelay: 100ms
+                largestDelays:
+                - 100ms
+                - 200ms
+              maxRetries: 2
+            timeLimit: 5s
+program: hello
+```
+
+`formatVersion` is the version of the form of the file. `mayBeRepeated` is `true` when the
+client repeats a failed call of the operation. A client for REST repeats a `GET` with one
+answer, a client for gRPC repeats an rpc with `idempotency_level = NO_SIDE_EFFECTS`, and
+no other adapter repeats a call. `maxRetries` is the largest number of repeated calls after
+the first call, and `largestDelays` lists the pause before each repeated call. No setting
+changes `maxRetries` and the pauses. A method of a UDP client without an answer is not in
+the file, because such a method never waits. The file does not know the values that an
+operator sets on a running machine.
 
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the
@@ -1410,7 +1455,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
 ```
 
 | Adapter | Writes to | Setting |
@@ -1546,7 +1592,9 @@ line goes to stderr.
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
-| 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
+| 5 seconds | sqlite and memory databases | a method fails with the type `serviceUnavailable` when the database is busy for this time | the cause of the error |
+| 100 wrong values and 16384 bytes | REST server | the list `errors` in the answer to a wrong request ends before it exceeds one of these numbers | nothing in the log, because `detail` of the answer counts all wrong values |
+| 64 letters | REST server and client | a longer name in the place of a wrong value ends with `...` after this number of letters | nothing in the log, because the mark `...` shows the cut |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
 | 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |
@@ -1632,7 +1680,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | every `type` that the other server gives, such as `memoIsUnknown` or `unavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
+| client of another program | the name of every error that the other server gives, such as `memoIsUnknown` or `serviceUnavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names
@@ -1707,7 +1755,7 @@ writes the loader from this file.
 | `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
-| `<adapter>_time_limit` | the time limit of an adapter that waits for an answer, `timeLimit` in the `adapterPolicy` gives the default |
+| `<adapter>_default_operation_time_limit` | the time limit of each operation of an adapter that waits for an answer, `defaultOperation.timeLimit` in the `adapterPolicy` gives the default |
 | `<adapter>_max_concurrent_calls` | the limit of calls at the same time, `maxConcurrentCalls` in the `adapterPolicy` gives the default. The key exists only when the wiring has the number |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |

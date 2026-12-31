@@ -200,7 +200,7 @@ func TestAWishThatCannotComeTrueIsRefusedByName(t *testing.T) {
 		wish("a", `{"port": "MemoStore.put", "delay": "0s", "calls": "every"}`):                             `the delay \"0s\" is no time`,
 		wish("a", `{"port": "MemoStore.put", "delay": "1s", "calls": "every", "times": 1}`):                 "unknown field `times`",
 	} {
-		if code, body := post(t, address, "a", sent); code != http.StatusBadRequest || !strings.HasPrefix(body, `{"message":"reading the injection: `) || !strings.HasSuffix(body, `","status":400,"type":"requestNotValid"}`) || !strings.Contains(body, want) {
+		if code, body := post(t, address, "a", sent); code != http.StatusBadRequest || !strings.HasPrefix(body, `{"detail":"reading the injection: `) || !strings.HasSuffix(body, `","status":400,"title":"Request not valid","type":"/errors/requestNotValid"}`) || !strings.Contains(body, want) {
 			t.Errorf("%s gives %d %s\nwant %s", sent, code, body, want)
 		}
 	}

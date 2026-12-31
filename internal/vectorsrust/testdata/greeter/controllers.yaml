@@ -117,7 +117,7 @@ errors:
     message: the greeting belongs to another person
   greetingIsUnknown:
     httpStatus: 404
-    message: 'no greeting has the id "{id}"'
+    message: 'no greeting has the id "{greetingId}"'
   nameIsRefused:
     httpStatus: 422
     message: the name is refused

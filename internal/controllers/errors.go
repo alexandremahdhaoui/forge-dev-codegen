@@ -37,17 +37,17 @@ const (
 	lastStatusOfAnError  = 599
 )
 
-var functionsOfAnError = []string{"error_type", "http_status"}
-
 type DeclaredError struct {
 	Name       string
 	Message    string
 	HTTPStatus int
+	RetryAfter int
 }
 
 type declaredError struct {
-	HTTPStatus *int   `json:"httpStatus"`
-	Message    string `json:"message"`
+	HTTPStatus *int    `json:"httpStatus"`
+	Message    string  `json:"message"`
+	RetryAfter *string `json:"retryAfter"`
 }
 
 func (s *Spec) readErrors(d document) error {
@@ -82,6 +82,16 @@ func errorOf(name string, raw json.RawMessage) (DeclaredError, error) {
 	}
 
 	declared := DeclaredError{Name: name, Message: d.Message}
+
+	if d.RetryAfter != nil {
+		seconds, err := secondsOf(*d.RetryAfter)
+		if err != nil {
+			return DeclaredError{}, err
+		}
+
+		declared.RetryAfter = seconds
+	}
+
 	if d.HTTPStatus == nil {
 		return declared, nil
 	}
@@ -93,22 +103,6 @@ func errorOf(name string, raw json.RawMessage) (DeclaredError, error) {
 	declared.HTTPStatus = *d.HTTPStatus
 
 	return declared, nil
-}
-
-func refuseAReservedName(name string) error {
-	snake := rustname.Snake(name)
-
-	if slices.Contains(functionsOfAnError, snake) {
-		return fmt.Errorf("the name is reserved, the generator writes the function %s", snake)
-	}
-
-	for own := range ServerErrors() {
-		if rustname.Snake(own) == snake {
-			return fmt.Errorf("the name is reserved, a server gives the error %s itself", own)
-		}
-	}
-
-	return nil
 }
 
 func (e DeclaredError) Values() []string {

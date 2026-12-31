@@ -4,4 +4,5 @@ ports:
     adapters:
       forge_program_system:
         adapterPolicy:
-          timeLimit: 25s
+          defaultOperation:
+            timeLimit: 25s

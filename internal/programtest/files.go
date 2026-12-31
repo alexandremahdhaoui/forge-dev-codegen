@@ -27,6 +27,7 @@ import (
 )
 
 const (
+	HighestMemory        = "VmHWM:"
 	TimeWithoutAFreeFile = 3 * time.Second
 
 	clientsWithoutAFile = 20
@@ -35,6 +36,25 @@ const (
 	fieldOfSystemTime   = 15
 	ticksPerSecond      = 100
 )
+
+func Megabytes(t *testing.T, process int, kind string) int {
+	t.Helper()
+
+	status, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(process), "status"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, rest, _ := strings.Cut(string(status), kind)
+	number, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+
+	kilobytes, err := strconv.Atoi(number)
+	if err != nil {
+		t.Fatalf("the process %d has no number after %s: %v", process, kind, err)
+	}
+
+	return kilobytes / 1024
+}
 
 func CPUWithoutAFreeFile(t *testing.T, process int, addresses ...string) time.Duration {
 	t.Helper()

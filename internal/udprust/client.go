@@ -67,6 +67,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		Sessions: c.hello != "",
 	}
 	converter := wire.Mirror(grpcrust.MessagesIn(c.module, c.spec), func(name string) string { return "crate::" + module + "::" + name })
+	operations := []string{}
 
 	for _, r := range c.service.Rpcs {
 		rpc := clientRpc{
@@ -85,7 +86,11 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 			}
 		}
 
-		v.Waits = v.Waits || !rpc.IsSilent
+		if !rpc.IsSilent {
+			v.Waits = true
+			operations = append(operations, r.Name)
+		}
+
 		v.Rpcs = append(v.Rpcs, rpc)
 		v.Types = append(v.Types, rpc.Request, rpc.Reply)
 	}
@@ -116,6 +121,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	manifest.Provides.Ports = []cellmanifest.Port{port}
 	manifest.Provides.Adapters = []cellmanifest.Adapter{{
 		Name: c.name, Type: v.Struct, Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true, Config: config,
+		Operations: cellmanifest.OperationsThatRunOnce(operations...),
 	}}
 
 	return files, manifest, err

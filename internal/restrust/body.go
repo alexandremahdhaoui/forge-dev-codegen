@@ -15,7 +15,6 @@
 package restrust
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -41,9 +40,10 @@ type propertyView struct {
 func shapeConst(name string) string { return rustname.Upper(name) + "_BODY" }
 
 type shapes struct {
-	Bodies          []bodyView
-	Helpers         []string
-	ChecksParameter bool
+	Bodies  []bodyView
+	Helpers []string
+
+	patterns []string
 }
 
 func (v *shapes) shapeOf(ft restapi.FieldType) string {
@@ -58,11 +58,7 @@ func (v *shapes) shapeOf(ft restapi.FieldType) string {
 	case "number":
 		shape = shapeOfNumber(ft.Bounds)
 	case "string":
-		shape = shapeOfText(ft.Bounds)
-
-		v.Helpers = append(v.Helpers, checksOfFormats[ft.Bounds.Format].helpers...)
-		slices.Sort(v.Helpers)
-		v.Helpers = slices.Compact(v.Helpers)
+		shape = v.shapeOfText(ft.Bounds)
 	case "array":
 		shape = "Shape::List(&" + v.shapeOf(*ft.Item) + ")"
 	case "map":
@@ -76,31 +72,6 @@ func (v *shapes) shapeOf(ft restapi.FieldType) string {
 	}
 
 	return shape
-}
-
-func (v *shapes) checkOfAParameter(name, ident, kind string, bounds restapi.Bounds, optional bool) []string {
-	shape := v.shapeOf(restapi.FieldType{Kind: kind, Bounds: bounds})
-	if shape == "Shape::Text" || shape == "Shape::Integer" {
-		return nil
-	}
-
-	v.ChecksParameter = true
-
-	value, borrowed := ident, ident
-	if optional {
-		value = "value"
-	}
-
-	if kind == "string" {
-		value, borrowed = value+".as_str()", "&"+ident
-	}
-
-	line := fmt.Sprintf("check_parameter(%q, %s, &%s)?;", name, value, shape)
-	if optional {
-		line = "if let Some(value) = " + borrowed + " { " + line + " }"
-	}
-
-	return []string{line}
 }
 
 func (v *shapes) needBody(name string, fieldsByType map[string][]restapi.Field) {
@@ -128,12 +99,109 @@ func (v *shapes) needBody(name string, fieldsByType map[string][]restapi.Field) 
 	v.Bodies[at].Properties = properties
 }
 
-func readsBody(name string) string {
-	return fmt.Sprintf("let body: %s = read_body(running.operation, body, &Shape::Object(&%s))?;", restapi.WireName(name), shapeConst(name))
+const bodyTemplate = `
+{{- define "mistakes" }}
+const MOST_LISTED_MISTAKES: usize = {{ mostListedMistakes }};
+
+const LONGEST_LIST_OF_MISTAKES: usize = {{ longestListOfMistakes }};
+
+const LONGEST_NAME: usize = {{ longestNameInAMistake }};
+
+const MUST_BE_PRESENT: &str = "{{ mustBePresent }}";
+
+#[allow(dead_code)]
+enum PlaceOfAValue<'a> {
+    Body,
+    Entry(&'a PlaceOfAValue<'a>, usize),
+    Named(&'a PlaceOfAValue<'a>, &'a str),
+    Parameter(&'a str),
 }
 
-const bodyTemplate = `
+impl PlaceOfAValue<'_> {
+    fn pointer(&self) -> String {
+        match self {
+            Self::Body => String::new(),
+            Self::Entry(outside, at) => outside.pointer() + "/" + &at.to_string(),
+            Self::Named(outside, name) => with_name(outside.pointer(), name),
+            Self::Parameter(name) => format!("/{name}"),
+        }
+    }
+}
+
+fn with_name(mut pointer: String, name: &str) -> String {
+    let shown = match name.char_indices().nth(LONGEST_NAME) {
+        Some((end, _)) => [&name[..end], "..."].concat(),
+        None => name.to_string(),
+    };
+
+    pointer.push('/');
+
+    for letter in shown.bytes() {
+        match letter {
+            b'~' => pointer.push_str("~0"),
+            b'/' => pointer.push_str("~1"),
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => pointer.push(char::from(letter)),
+            _ if b"-._!$&'()*+,;=:@?".contains(&letter) => pointer.push(char::from(letter)),
+            _ => pointer.push_str(&format!("%{letter:02X}")),
+        }
+    }
+
+    pointer
+}
+
+#[derive(Default)]
+struct Mistakes {
+    count: usize,
+    length: usize,
+    listed: Vec<serde_json::Value>,
+}
+
+impl Mistakes {
+    fn add(&mut self, place: &PlaceOfAValue<'_>, must: &str) {
+        let is_cut = self.listed.len() < self.count || self.listed.len() == MOST_LISTED_MISTAKES;
+        self.count += 1;
+
+        if is_cut {
+            return;
+        }
+
+        let error_type = match must {
+            MUST_BE_PRESENT => "{{ valueIsMissing }}",
+            _ => "{{ valueHasWrongForm }}",
+        };
+        let pointer = place.pointer();
+        let detail = match pointer.strip_prefix('/') {
+            Some(path) => format!("The value {path} {must}."),
+            None => format!("The body {must}."),
+        };
+
+        let mistake = match place {
+            PlaceOfAValue::Parameter(name) => serde_json::json!({"type": error_type, "detail": detail, "parameter": name}),
+            _ => serde_json::json!({"type": error_type, "detail": detail, "pointer": format!("#{pointer}")}),
+        };
+
+        self.length += mistake.to_string().len();
+
+        if self.length <= LONGEST_LIST_OF_MISTAKES {
+            self.listed.push(mistake);
+        }
+    }
+}
+{{ end -}}
+
 {{- define "shapes" }}
+{{- range .Patterns }}
+{{ . }}
+{{- end }}
+{{- if .Patterns }}
+
+fn compiled(pattern: &str) -> Regex {
+    RegexBuilder::new(pattern)
+        .size_limit(usize::MAX)
+        .build()
+        .expect("rest-rust compiled the pattern at generation")
+}
+{{- end }}
 {{- range .Bodies }}
 {{ if .HoldsLimitOfANumber }}
 #[allow(clippy::approx_constant)]
@@ -149,19 +217,20 @@ static {{ .Const }}: &[Property] = &[
 ];
 {{- end }}
 
+type Rule = (&'static str, fn(&str) -> bool);
+
 #[allow(dead_code)]
 enum Shape {
     Any,
     Between(f64, f64, &'static str),
     Flag,
-    Format(&'static str, fn(&str) -> bool),
     Integer,
     List(&'static Shape),
     Map(&'static Shape),
     Number,
     Object(&'static &'static [Property]),
     OrNull(&'static Shape),
-    Text,
+    Text(&'static [Rule]),
     Within(i64, i64, &'static str),
 }
 
@@ -173,125 +242,125 @@ struct Property {
 }
 
 impl Shape {
-    fn fault(&self, value: &serde_json::Value, place: &str) -> Option<(String, &'static str)> {
+    fn check(&self, value: &serde_json::Value, place: &PlaceOfAValue<'_>, found: &mut Mistakes) {
         use serde_json::Value;
 
-        let fault = match (self, value) {
-            (Self::Any, _)
-            | (Self::Flag, Value::Bool(_))
-            | (Self::Number, Value::Number(_))
-            | (Self::OrNull(_), Value::Null)
-            | (Self::Text, Value::String(_)) => return None,
-            (Self::Integer, Value::Number(number)) if number.is_i64() => return None,
-            (Self::Format(fault, is_right), Value::String(text)) => {
-                if is_right(text) {
-                    return None;
-                }
-
-                fault
-            }
-            (Self::Within(floor, ceiling, fault), Value::Number(number)) if number.is_i64() => {
+        let must = match (self, value) {
+            (Self::Any, _) | (Self::Flag, Value::Bool(_)) | (Self::Number, Value::Number(_)) | (Self::OrNull(_), Value::Null) => return,
+            (Self::Integer, Value::Number(number)) if number.is_i64() => return,
+            (Self::Text(rules), Value::String(text)) => match rules.iter().find(|(_, holds)| !holds(text)) {
+                Some((must, _)) => must,
+                None => return,
+            },
+            (Self::Within(floor, ceiling, must), Value::Number(number)) if number.is_i64() => {
                 if number.as_i64().is_some_and(|number| (*floor..=*ceiling).contains(&number)) {
-                    return None;
+                    return;
                 }
 
-                fault
+                must
             }
-            (Self::Between(lowest, highest, fault), Value::Number(number)) => {
+            (Self::Between(lowest, highest, must), Value::Number(number)) => {
                 if number.as_f64().is_some_and(|number| (*lowest..=*highest).contains(&number)) {
-                    return None;
+                    return;
                 }
 
-                fault
+                must
             }
-            (Self::OrNull(shape), _) => return shape.fault(value, place),
+            (Self::OrNull(shape), _) => return shape.check(value, place, found),
             (Self::List(item), Value::Array(held)) => {
-                return held.iter().find_map(|value| item.fault(value, &format!("{place}[]")));
+                for (at, value) in held.iter().enumerate() {
+                    item.check(value, &PlaceOfAValue::Entry(place, at), found);
+                }
+
+                return;
             }
             (Self::Map(item), Value::Object(held)) => {
-                return held.values().find_map(|value| item.fault(value, &format!("{place}.*")));
+                for (name, value) in held {
+                    item.check(value, &PlaceOfAValue::Named(place, name), found);
+                }
+
+                return;
             }
             (Self::Object(properties), Value::Object(held)) => {
-                return properties.iter().find_map(|property| property.fault(held.get(property.name), place));
+                for property in properties.iter() {
+                    let place = PlaceOfAValue::Named(place, property.name);
+
+                    match held.get(property.name) {
+                        Some(value) => property.shape.check(value, &place, found),
+                        None if property.required => found.add(&place, MUST_BE_PRESENT),
+                        None => {}
+                    }
+                }
+
+                return;
             }
-            (Self::Flag, _) => "the value is not a boolean",
-            (Self::Integer | Self::Within(..), _) => "the value is not an integer",
-            (Self::List(_), _) => "the value is not a list",
-            (Self::Map(_) | Self::Object(_), _) => "the value is not an object",
-            (Self::Number | Self::Between(..), _) => "the value is not a number",
-            (Self::Format(..) | Self::Text, _) => "the value is not a text",
+            (Self::Flag, _) => "{{ mustBeAFlag }}",
+            (Self::Integer | Self::Within(..), _) => "{{ mustBeAnInteger }}",
+            (Self::List(_), _) => "{{ mustBeAList }}",
+            (Self::Map(_) | Self::Object(_), _) => "{{ mustBeAnObject }}",
+            (Self::Number | Self::Between(..), _) => "{{ mustBeANumber }}",
+            (Self::Text(_), _) => "{{ mustBeAText }}",
         };
 
-        Some((if place.is_empty() { "body" } else { place }.to_string(), fault))
-    }
-}
-
-impl Property {
-    fn fault(&self, value: Option<&serde_json::Value>, object: &str) -> Option<(String, &'static str)> {
-        let place = if object.is_empty() {
-            self.name.to_string()
-        } else {
-            format!("{object}.{}", self.name)
-        };
-
-        match value {
-            Some(value) => self.shape.fault(value, &place),
-            None if self.required => Some((place, "the property is required")),
-            None => None,
-        }
+        found.add(place, must);
     }
 }
 {{- range .Helpers }}
 
 {{ . }}
 {{- end }}
-{{- if .Bodies }}
-
-fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &Shape) -> Result<W, String> {
-    if let Some((place, fault)) = shape.fault(&value, "") {
-        return Err(format!("validating {place:?}: {fault}"));
-    }
-
-    serde_json::from_value(value).map_err(|_| "validating \"body\": the value does not fit its schema".to_string())
-}
-{{- end }}
-{{- if .ChecksParameter }}
-
-fn check_parameter(name: &str, value: impl Into<serde_json::Value>, shape: &Shape) -> Result<(), Rejection> {
-    match shape.fault(&value.into(), name) {
-        Some((place, fault)) => Err(not_valid(format!("validating {place:?}: {fault}"))),
-        None => Ok(()),
-    }
-}
-{{- end }}
 {{ end -}}
 
 {{- define "read_body" }}
 const LONGEST_TEXT: usize = 2_097_152;
 
-fn read_body<W: serde::de::DeserializeOwned>(
-    operation: &str,
-    body: Result<Json<serde_json::Value>, JsonRejection>,
-    shape: &Shape,
-) -> Result<W, Rejection> {
-    let Json(value) = body.map_err(|rejection| {
-        let (status, error_type, fault) = match rejection {
-            JsonRejection::MissingJsonContentType(_) => {
-                ({{ ofTheServer "contentTypeNotJson" }}, "the header content-type is not application/json")
+impl Mistakes {
+    fn body(&mut self, operation: &str, body: Result<Json<serde_json::Value>, JsonRejection>, shape: &Shape) -> Result<serde_json::Value, Rejection> {
+        let must = match body {
+            Ok(Json(value)) => {
+                shape.check(&value, &PlaceOfAValue::Body, self);
+
+                return Ok(value);
             }
-            JsonRejection::JsonSyntaxError(_) => ({{ ofTheServer "requestNotValid" }}, "the text is no JSON"),
-            other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            Err(JsonRejection::MissingJsonContentType(_)) => return Err(standard_error({{ standard "unsupportedMediaType" }})),
+            Err(other) if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
                 eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
 
-                ({{ ofTheServer "bodyTooLarge" }}, "the text cannot be read")
+                return Err(standard_error({{ standard "contentTooLarge" }}));
             }
-            _ => ({{ ofTheServer "requestNotValid" }}, "the text cannot be read"),
+            Err(JsonRejection::JsonSyntaxError(_)) => "{{ mustBeJSON }}",
+            Err(_) => "{{ mustBeReadable }}",
         };
 
-        reject(status, error_type, format!("validating \"body\": {fault}"))
-    })?;
+        self.add(&PlaceOfAValue::Body, must);
 
-    read_value(value, shape).map_err(not_valid)
+        Ok(serde_json::Value::Null)
+    }
+}
+
+fn fitting<W: serde::de::DeserializeOwned>(body: serde_json::Value) -> Result<W, Rejection> {
+    serde_json::from_value(body).map_err(|_| {
+        let mut found = Mistakes::default();
+        found.add(&PlaceOfAValue::Body, "{{ mustFit }}");
+
+        found.rejection()
+    })
+}
+{{ end -}}
+
+{{- define "read_answer" }}
+fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &Shape) -> Result<W, String> {
+    let mut found = Mistakes::default();
+    shape.check(&value, &PlaceOfAValue::Body, &mut found);
+
+    if found.count > 0 {
+        return Err(match sentences_of(&found.listed)[..] {
+            [] => "{{ placeIsTooLong }}".to_string(),
+            ref sentences => sentences.join(" "),
+        });
+    }
+
+    serde_json::from_value(value).map_err(|_| "The body {{ mustFit }}.".to_string())
 }
 {{ end -}}
 `

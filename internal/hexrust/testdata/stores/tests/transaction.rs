@@ -362,7 +362,7 @@ fn a_failed_commit_in_sqlite_undoes_the_writes_in_memory_too() {
 fn assert_busy_and_unchanged(hotel: &Hotel) {
     let refused = hotel.front_desk.book(booking("ada", "101")).unwrap_err();
 
-    assert_eq!(refused.error_type(), "unavailable");
+    assert_eq!(refused.error_type(), "serviceUnavailable");
     assert_eq!(refused.to_string(), "the database is busy, try again");
     assert!(std::error::Error::source(&refused).is_some());
 }
@@ -406,7 +406,7 @@ fn a_method_that_only_reads_ends_with_a_busy_database_during_a_long_commit_of_an
     let transaction = Arc::new(Transaction::read_only());
     let refused = hotel.stays_in_transaction.in_transaction(&transaction).page_by_room("101", None, None).unwrap_err();
 
-    assert_eq!(ControllerError::from(refused).error_type(), "unavailable");
+    assert_eq!(ControllerError::from(refused).error_type(), "serviceUnavailable");
 }
 
 #[test]

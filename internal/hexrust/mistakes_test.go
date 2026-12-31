@@ -17,10 +17,12 @@ package hexrust_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
 const (
@@ -41,10 +43,48 @@ func TestASecondDocumentInAFileOfTheRootIsRefused(t *testing.T) {
 	}
 }
 
+func TestNoErrorOfAProgramTakesTheNameOfAFunctionThatTheGeneratorWrites(t *testing.T) {
+	const declared = "function_of_the_author"
+
+	root := copyOfTheProgram(t)
+	programtest.Set(t, root, specFile, "errors functionOfTheAuthor", "message: the text")
+
+	files, err := generate(t, root, cellsOfTheProgram...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	written := map[string]bool{}
+
+	for _, block := range regexp.MustCompile(`(?ms)^impl.* ControllerError \{$.*?^\}$`).FindAllString(files["src/controller/zz_generated_controller_error.rs"], -1) {
+		for _, function := range regexp.MustCompile(`(?m)^    (?:pub )?(?:pub\(\w+\) )?fn (\w+)`).FindAllStringSubmatch(block, -1) {
+			written[function[1]] = true
+		}
+	}
+
+	if !written[declared] || !written["login_refused"] || !written["with_hidden"] || !written["from"] {
+		t.Fatalf("the test finds only the functions %v", written)
+	}
+
+	for name := range written {
+		word := surface.Camel(name)
+		if name == declared || strings.Contains(programtest.Read(t, root, specFile), "\n  "+word+":\n") {
+			continue
+		}
+
+		changed := copyOfTheProgram(t)
+		programtest.Set(t, changed, specFile, "errors "+word, "message: the text")
+
+		if _, err := generate(t, changed, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), "the name is reserved, the generator writes the function "+name) {
+			t.Errorf("an error with the name %s gives %v", word, err)
+		}
+	}
+}
+
 func TestTwoOwnersOfOneKeyAreRefusedByName(t *testing.T) {
 	root := copyOfTheProgram(t)
 	programtest.Set(t, root, clientFile, "provides adapters 0", "name: driver\ntype: IdentityWordClient\nmodule: adapter::identity_client\nimplements: IdentityClient\nconfig:\n  lines:\n    type: string\n    required: true\n  time_limit:\n    type: duration\n    wiring: timeLimit")
-	programtest.Set(t, root, wiringFile, "ports IdentityClient", "adapters:\n  driver:\n    adapterPolicy:\n      timeLimit: 5s")
+	programtest.Set(t, root, wiringFile, "ports IdentityClient", "adapters:\n  driver:\n    adapterPolicy:\n      defaultOperation:\n        timeLimit: 5s")
 
 	const want = `both spell the config key "driver_lines", rename one so each key has one owner`
 	if _, err := generate(t, root, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), want) {
@@ -60,8 +100,9 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		adapter  = "provides adapters 0"
 		endpoint = adapter + " config endpoint"
 
-		policy    = "ports.IdentityClient.adapters.identity_client.adapterPolicy"
-		timeLimit = "ports IdentityClient adapters identity_client adapterPolicy timeLimit"
+		policy    = "ports.IdentityClient.adapters.identity_client.adapterPolicy.defaultOperation"
+		operation = "ports IdentityClient adapters identity_client adapterPolicy defaultOperation"
+		timeLimit = operation + " timeLimit"
 
 		openRequests = "provides drivers 0 config open_requests"
 		limited      = "type: integer\nwiring: openRequests"
@@ -101,16 +142,21 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a time limit in both places":         {wiringFile, "ports IdentityClient timeLimit", "5s", `unknown key "timeLimit" below ports.IdentityClient, write timeLimit below ` + policy},
 		"an empty time limit in an old place": {wiringFile, "ports IdentityClient", "timeLimit: null", `unknown key "timeLimit" below ports.IdentityClient, write timeLimit below ` + policy},
 		"a time limit without a policy":       {wiringFile, "ports IdentityClient adapters identity_client", "timeLimit: 5s", `unknown key "timeLimit", the keys are binary`},
+		"a time limit without an operation":   {wiringFile, "ports IdentityClient adapters identity_client adapterPolicy", "timeLimit: 5s", `unknown key "timeLimit", the keys are binary`},
+		"another key of an operation":         {wiringFile, operation + " maxConcurrentCalls", "5", `unknown key "maxConcurrentCalls", the keys are binary`},
+		"an operation without a key":          {wiringFile, operation, "{}", `adapter "identity_client" of port "IdentityClient": defaultOperation has no value, write a value or remove the key`},
+		"an operation without a value":        {wiringFile, operation, "null", `adapter "identity_client" of port "IdentityClient": defaultOperation has no value, write a value or remove the key`},
+		"an operation that is a time":         {wiringFile, operation, "5s", `key "` + policy + `" holds a text, it takes a map`},
 		"a time limit of zero":                {wiringFile, timeLimit, "0s", `adapter "identity_client" of port "IdentityClient": timeLimit is "0s", write a time of at least 1ms such as 5s or 500ms`},
 		"a time limit below zero":             {wiringFile, timeLimit, "-5s", `timeLimit is "-5s", write a time of at least 1ms`},
 		"a time limit below one millisecond":  {wiringFile, timeLimit, "10us", `timeLimit is "10us", write a time of at least 1ms`},
 		"a time limit with two units":         {wiringFile, timeLimit, "1m30s", `timeLimit is "1m30s", write a time of at least 1ms`},
 		"a time limit without a unit":         {wiringFile, timeLimit, "5", `key "` + policy + `.timeLimit" holds a number, it takes a text`},
 		"a time limit without a value":        {wiringFile, timeLimit, "null", `adapter "identity_client" of port "IdentityClient": timeLimit has no value, write a value or remove the key`},
-		"a time limit of a verifier":          {wiringFile, "ports TicketVerifier adapters", "ticket_verifier_client:\n  adapterPolicy:\n    timeLimit: 5s", `adapter "ticket_verifier_client" of port "TicketVerifier" waits for no answer, so timeLimit limits nothing, remove timeLimit`},
+		"a time limit of a verifier":          {wiringFile, "ports TicketVerifier adapters", "ticket_verifier_client:\n  adapterPolicy:\n    defaultOperation:\n      timeLimit: 5s", `adapter "ticket_verifier_client" of port "TicketVerifier" waits for no answer, so timeLimit limits nothing, remove defaultOperation`},
 		"a limit that the client has not":     {wiringFile, "ports IdentityClient adapters identity_client adapterPolicy maxConcurrentCalls", "5", `adapter "identity_client" of port "IdentityClient" takes no maxConcurrentCalls, remove maxConcurrentCalls`},
 		"a limit of calls with a default":     {clientFile, adapter + " config max_concurrent_calls", "type: integer\nwiring: maxConcurrentCalls\ndefault: 5", `config field "max_concurrent_calls" of adapter "identity_client" in cell "identity_client" has wiring: maxConcurrentCalls. The key wiring belongs only to the field max_concurrent_calls with wiring: maxConcurrentCalls and type: integer and to the field time_limit`},
-		"a time limit in an unused port":      {wiringFile, "ports NobodyClient", "adapters:\n  nobody_client:\n    adapterPolicy:\n      timeLimit: 5s", `wiring port "NobodyClient": no controller and no adapter consumes this port`},
+		"a time limit in an unused port":      {wiringFile, "ports NobodyClient", "adapters:\n  nobody_client:\n    adapterPolicy:\n      defaultOperation:\n        timeLimit: 5s", `wiring port "NobodyClient": no controller and no adapter consumes this port`},
 		"a client with a needless default":    {wiringFile, "ports IdentityClient default", "identity_client", `wiring port "IdentityClient": identity_client is its only adapter, so default chooses nothing, remove default`},
 		"a time limit with a hidden default":  {clientFile, adapter + " config time_limit default", "2000", `config field "time_limit" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit. The key wiring belongs only to the field max_concurrent_calls with wiring: maxConcurrentCalls and type: integer and to the field time_limit with wiring: timeLimit and type: duration, and a field with wiring has no default and no required`},
 		"a time limit with another name":      {clientFile, adapter + " config time_limit", "=> deadline", `config field "deadline" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit. The key wiring belongs only to the field max_concurrent_calls`},
@@ -131,7 +177,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"an injection without a default":      {wiringFile, "injectErrors", "{}", "injectErrors names no default, write default: false"},
 		"an injection with another key":       {wiringFile, "injectErrors enabled", "true", `reading the wiring: unknown key "enabled", the keys are binary`},
 		"an injection that is on by default":  {wiringFile, "injectErrors default", "true", "injectErrors has default: true, and a program must never fail on request"},
-		"an adapter described in the wiring":  {wiringFile, "ports TicketVerifier adapter", "{}", `reading the wiring: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys maxConcurrentCalls and timeLimit`},
+		"an adapter described in the wiring":  {wiringFile, "ports TicketVerifier adapter", "{}", `reading the wiring: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit`},
 		"a wiring without a binary":           {wiringFile, "binary", "", "binary is empty, it names the binary main lands in"},
 		"a prefix that is empty":              {wiringFile, "envPrefix", `""`, `reading the wiring: envPrefix is empty, remove the key and binary gives the prefix`},
 		"a prefix without a value":            {wiringFile, "envPrefix", "null", `reading the wiring: envPrefix is empty, remove the key and binary gives the prefix`},

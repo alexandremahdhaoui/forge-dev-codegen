@@ -34,18 +34,9 @@ var checksOfFormats = map[string]checkOfAFormat{
 	"uuid":      {name: "is_uuid", helpers: []string{isUUID}},
 }
 
-func shapeOfText(b restapi.Bounds) string {
-	fault := b.FaultOfTheFormat()
-	if fault == "" {
-		return "Shape::Text"
-	}
-
-	return fmt.Sprintf("Shape::Format(%q, %s)", fault, checksOfFormats[b.Format].name)
-}
-
 func shapeOfInteger(b restapi.Bounds) string {
-	fault := b.FaultOfTheRange()
-	if fault == "" {
+	must := b.MustOfTheRange()
+	if must == "" {
 		return "Shape::Integer"
 	}
 
@@ -60,18 +51,18 @@ func shapeOfInteger(b restapi.Bounds) string {
 		to = "i64::MAX"
 	}
 
-	return fmt.Sprintf("Shape::Within(%s, %s, %q)", from, to, fault)
+	return fmt.Sprintf("Shape::Within(%s, %s, %q)", from, to, must)
 }
 
 func shapeOfNumber(b restapi.Bounds) string {
-	fault := b.FaultOfTheNumbers()
-	if fault == "" {
+	must := b.MustOfTheNumbers()
+	if must == "" {
 		return "Shape::Number"
 	}
 
 	lowest, highest := b.IntervalOfNumbers()
 
-	return fmt.Sprintf("Shape::Between(%s, %s, %q)", numberInRust(lowest), numberInRust(highest), fault)
+	return fmt.Sprintf("Shape::Between(%s, %s, %q)", numberInRust(lowest), numberInRust(highest), must)
 }
 
 func numberInRust(number float64) string {

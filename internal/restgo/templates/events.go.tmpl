@@ -14,7 +14,7 @@ import (
 	"unicode"
 )
 
-func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) (T, error)) (<-chan T, error) {
+func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) T) (<-chan T, error) {
 	var stream io.ReadCloser
 
 	ctx, end := context.WithCancelCause(ctx)

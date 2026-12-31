@@ -15,10 +15,11 @@
 // limitations under the License.
 
 use axum::extract::Request;
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, Next};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router};
+use axum::Router;
 
 use crate::types::injection::{wish_of, Carried, HEADER};
 
@@ -35,9 +36,14 @@ async fn carry(request: Request, next: Next) -> Response {
     match sent.as_deref().map(wish_of).transpose() {
         Ok(wish) => Carried::new(wish, next.run(request)).await,
         Err(error) => {
-            let answer = serde_json::json!({"type": "requestNotValid", "status": 400, "message": error.to_string()});
+            let answer = serde_json::json!({
+                "type": "/errors/requestNotValid",
+                "title": "Request not valid",
+                "status": StatusCode::BAD_REQUEST.as_u16(),
+                "detail": error.to_string(),
+            });
 
-            (StatusCode::BAD_REQUEST, Json(answer)).into_response()
+            (StatusCode::BAD_REQUEST, [(CONTENT_TYPE, "application/problem+json")], answer.to_string()).into_response()
         }
     }
 }

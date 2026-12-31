@@ -256,7 +256,7 @@ func (v concreteView) HoldsSecret() bool {
 	return slices.ContainsFunc(v.Adapters, concreteAdapter.HoldsSecret)
 }
 
-func (w *writer) provideAdapter(port string, declared controllers.ConcreteAdapter, view concreteView) {
+func (w *writer) provideAdapter(port string, declared controllers.ConcreteAdapter, view concreteView, operations ...cellmanifest.Operation) {
 	config, fields := map[string]cellmanifest.ConfigField{}, map[string]string{}
 
 	for name, field := range declared.Config {
@@ -265,7 +265,9 @@ func (w *writer) provideAdapter(port string, declared controllers.ConcreteAdapte
 	}
 
 	name := rustname.AdapterName(port, declared.Name)
-	w.adapters = append(w.adapters, cellmanifest.Adapter{Name: name, Type: view.Adapter.Exported, Module: "adapter", Implements: port, Config: config, Fallible: true})
+	w.adapters = append(w.adapters, cellmanifest.Adapter{
+		Name: name, Type: view.Adapter.Exported, Module: "adapter", Implements: port, Config: config, Fallible: true, Operations: operations,
+	})
 	w.built[name] = builtAdapter{Package: view.Package, New: view.Adapter.Exported, Config: config, Fields: fields}
 }
 

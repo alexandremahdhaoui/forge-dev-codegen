@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod common;
+mod errors;
 
 use std::io::{Read, Write};
 use std::sync::Arc;
@@ -154,7 +155,7 @@ async fn a_text_in_the_path_never_reaches_another_path() {
     }
 
     for id in [".", ".."] {
-        let message = format!("validating \"noteId\": the value \"{id}\" is not allowed in a path");
+        let message = format!("The value noteId must not be \"{id}\" in a path.");
         refused(bob.find_note(find(id)).unwrap_err(), "requestNotValid", &message);
     }
 }
@@ -203,43 +204,103 @@ async fn a_ticket_is_checked_before_the_controller_runs() {
     let url = serve().await;
 
     let unknown = client(&url, "wrong").write_note(write("1")).unwrap_err();
-    refused(unknown, "loginRefused", "verifying the ticket: refused: it is unknown");
+    refused(unknown, "unauthorized", "Unauthorized");
 
     let broken = client(&url, "broken").write_note(write("1")).unwrap_err();
-    assert!(matches!(&broken, NotesClientError::Runtime { message, .. } if message == "internal error"), "{broken:?}");
+    assert!(matches!(&broken, NotesClientError::Runtime { message, .. } if message == "Internal Server Error"), "{broken:?}");
 
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
     let another = client(&url, "ticket-of-ada").drop_note(DropNoteRequest { note_id: "bob-1".to_string() }).unwrap_err();
     refused(another, "noteIsOfAnother", "the note belongs to another person");
 
-    let without = reqwest::Client::new().delete(format!("{url}/notes/bob-1")).send().await.unwrap();
-    assert_eq!(without.status().as_u16(), 401);
-    assert_eq!(
-        without.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "type": "loginMissing", "status": 401, "message": "missing bearer token in the authorization header" })
-    );
+    for (ticket, challenge) in [(None, "Bearer"), (Some("wrong"), r#"Bearer error="invalid_token""#)] {
+        let request = reqwest::Client::new().delete(format!("{url}/notes/bob-1"));
+        let response = match ticket {
+            Some(ticket) => request.bearer_auth(ticket),
+            None => request,
+        }
+        .send()
+        .await
+        .unwrap();
+
+        assert_eq!(response.status().as_u16(), 401);
+        assert_eq!(response.headers()["www-authenticate"], challenge);
+        assert_eq!(response.json::<serde_json::Value>().await.unwrap(), standard(401, "Unauthorized"));
+    }
+}
+
+fn standard(status: u16, title: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "about:blank", "title": title, "status": status })
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_error_has_its_own_status_and_its_name_as_the_type() {
     let url = serve().await;
 
-    for (reason, status, error_type, message) in [
-        ("invalid", 422, "reasonIsInvalid", "the reason is invalid"),
-        ("stale", 409, "reasonIsStale", "the reason is stale"),
-        ("many", 429, "reasonsAreTooMany", "too many reasons"),
-        ("other", 501, "reasonIsMissing", "no code handles the reason"),
+    for (reason, status, error_type, title, message, retry_after) in [
+        ("invalid", 422, "reasonIsInvalid", "Reason is invalid", "the reason is invalid", None),
+        ("stale", 409, "reasonIsStale", "Reason is stale", "the reason is stale", None),
+        ("many", 429, "reasonsAreTooMany", "Reasons are too many", "too many reasons", Some("90")),
+        ("other", 501, "reasonIsMissing", "Reason is missing", "no code handles the reason", None),
     ] {
         let response = reqwest::Client::new().post(format!("{url}/refusals?reason={reason}")).send().await.unwrap();
 
         assert_eq!(response.status().as_u16(), status);
+        assert_eq!(response.headers()["content-type"], "application/problem+json");
+        assert_eq!(response.headers().get("retry-after").map(|seconds| seconds.to_str().unwrap()), retry_after);
         assert_eq!(
             response.json::<serde_json::Value>().await.unwrap(),
-            serde_json::json!({ "type": error_type, "status": status, "message": message })
+            serde_json::json!({ "type": format!("/errors/{error_type}"), "title": title, "status": status, "detail": message })
         );
 
         refused(client(&url, "").refuse(RefuseRequest { reason: reason.to_string() }).unwrap_err(), error_type, message);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_values_of_an_error_stand_beside_its_type() {
+    let url = serve().await;
+    let response = reqwest::Client::new().get(format!("{url}/notes/a%22b")).send().await.unwrap();
+
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({
+            "type": "/errors/noteIsUnknown",
+            "title": "Note is unknown",
+            "status": 404,
+            "detail": "no note has the id \"a\"b\"",
+            "noteId": "a\"b",
+        })
+    );
+}
+
+const PROBLEM: &str = "application/problem+json; charset=utf-8";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_reads_the_error_answers_of_any_server_that_follows_the_standard() {
+    let own = r#"{"type":"https://api.example.org/errors/noteIsOld","title":"Note is old","detail":"the note is old","age":7}"#;
+    let listed = r#"{"type":"/errors/requestNotValid","detail":"2 values of the request are wrong.","errors":[{"detail":"The value a is required."},{"other":1},{"detail":"The value b must be a text."}]}"#;
+
+    for (status, content_type, body, wanted) in [
+        ("409 Conflict", PROBLEM, own, Some(("https://api.example.org/errors/noteIsOld", "the note is old"))),
+        ("404 Not Found", PROBLEM, r#"{"type":"about:blank","title":"Not Found"}"#, Some(("notFound", "Not Found"))),
+        ("403 Forbidden", "APPLICATION/PROBLEM+JSON", r#"{"title":"No"}"#, Some(("forbidden", "No"))),
+        ("410 Gone", PROBLEM, "{}", Some(("gone", "410 Gone"))),
+        ("400 Bad Request", PROBLEM, listed, Some(("requestNotValid", "2 values of the request are wrong. The value a is required. The value b must be a text."))),
+        ("499 Unknown", PROBLEM, r#"{"title":"Closed"}"#, None),
+        ("409 Conflict", "application/json", own, None),
+        ("409 Conflict", PROBLEM, "[]", None),
+    ] {
+        let length = body.len();
+        let answer = format!("HTTP/1.1 {status}\r\nconnection: close\r\ncontent-type: {content_type}\r\ncontent-length: {length}\r\n\r\n{body}");
+        let (url, _) = server_with(vec![Box::leak(answer.into_boxed_str())]);
+        let error = client(&url, "").find_note(find("1")).unwrap_err();
+
+        match wanted {
+            Some((error_type, message)) => refused(error, error_type, message),
+            None => assert!(matches!(error, NotesClientError::Runtime { source: None, .. }), "{status} {body} gives {error:?}"),
+        }
     }
 }
 
@@ -252,13 +313,10 @@ async fn a_busy_database_has_the_status_503_and_keeps_its_details_in_the_program
     let response = reqwest::Client::new().get(format!("{url}/notes/bob-1")).send().await.unwrap();
 
     assert_eq!(response.status().as_u16(), 503);
-    assert_eq!(
-        response.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "type": "unavailable", "status": 503, "message": "the database is busy, try again" })
-    );
+    assert_eq!(response.json::<serde_json::Value>().await.unwrap(), standard(503, "Service Unavailable"));
 
     let busy = client(&url, "ticket-of-bob").write_note(write("1")).unwrap_err();
-    refused(busy, "unavailable", "the database is busy, try again");
+    refused(busy, "serviceUnavailable", "Service Unavailable");
 
     drop(transaction);
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
@@ -268,11 +326,12 @@ async fn a_busy_database_has_the_status_503_and_keeps_its_details_in_the_program
 async fn a_wrong_parameter_is_refused_by_name() {
     let url = serve().await;
 
-    for (method, path, status, message) in [
-        ("GET", "/notes/%FF", 400, r#"validating "noteId": the value is not valid UTF-8"#),
-        ("GET", "/authors/%C3/notes", 400, r#"validating "author": the value is not valid UTF-8"#),
-        ("GET", "/authors/bob/notes?limit=many", 400, r#"validating "limit": the value is not an integer"#),
-        ("POST", "/refusals", 400, r#"validating "reason": the query parameter is required"#),
+    for (method, path, mistakes) in [
+        ("GET", "/notes/%FF", &[("noteId", "must be valid UTF-8")][..]),
+        ("GET", "/authors/%C3/notes", &[("author", "must be valid UTF-8")]),
+        ("GET", "/authors/bob/notes?limit=many", &[("limit", "must be an integer")]),
+        ("GET", "/authors/bob/notes?limit=many&after=%FF", &[("after", "must be valid UTF-8"), ("limit", "must be an integer")]),
+        ("POST", "/refusals", &[("reason", "is required")]),
     ] {
         let response = reqwest::Client::new()
             .request(method.parse().unwrap(), format!("{url}{path}"))
@@ -280,11 +339,7 @@ async fn a_wrong_parameter_is_refused_by_name() {
             .await
             .unwrap();
 
-        assert_eq!(response.status().as_u16(), status);
-        assert_eq!(
-            response.json::<serde_json::Value>().await.unwrap(),
-            serde_json::json!({ "type": "requestNotValid", "status": status, "message": message })
-        );
+        assert_eq!((response.status().as_u16(), response.json().await.unwrap()), errors::wrong(mistakes));
     }
 }
 
@@ -310,6 +365,18 @@ async fn a_rejection_whose_body_cannot_be_read_fails_by_name_and_never_answers_a
         }
         other => panic!("wanted a failure that names the rejection body, got {other:?}"),
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_shortens_a_long_name_of_a_wrong_answer() {
+    let note = serde_json::json!({ "id": "1", "author": "bob", "links": { "a".repeat(60_000): 1 }, "text": "hey", "pages": 1, "tone": "calm" }).to_string();
+    let answer = format!("HTTP/1.1 201 Created\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{note}", note.len());
+    let (url, _) = server_with(vec![Box::leak(answer.into_boxed_str())]);
+
+    let error = client(&url, "ticket").write_note(write("1")).unwrap_err();
+    let wanted = format!("reading the answer: The value links/{}... must be a text.", "a".repeat(64));
+
+    assert!(matches!(&error, NotesClientError::Runtime { message, .. } if *message == wanted), "{error:?}");
 }
 
 const BUSY: &str = "HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 4\r\n\r\nbusy";

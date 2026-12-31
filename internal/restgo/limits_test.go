@@ -160,9 +160,11 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 	unread := request("POST", "/notes", strings.Repeat("a", 100_000), "Authorization: Bearer another")
 	unread = strings.Replace(unread, "Content-Length: 100000", "Content-Length: 200000", 1)
 
+	const refused = `verifying the ticket: refused: the offered string does not match the configured secret`
+
 	drops := map[*program]string{
-		inGo: `\A(ending a health check: it took longer than 1s\n){2}\z`,
-		inRust: `\Aending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
+		inGo: `\A` + refused + `\n(ending a health check: it took longer than 1s\n){2}\z`,
+		inRust: `\A"` + refused + `"\nending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
 			`ending a health check: it took longer than 1s\n` +
 			`ending a health check: its request is longer than 8192 bytes\n\z`,
 	}
@@ -203,7 +205,7 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 func linesOfAStop(t *testing.T, p *program) string {
 	t.Helper()
 
-	startWithABlockedLogin(t, p, "--google-verifier-jwks-time-limit=10m")
+	startWithABlockedLogin(t, p, "--google-verifier-jwks-default-operation-time-limit=10m")
 
 	tooLong := request("PUT", player, bodyWith(longestBody+1))
 	if answer := send(t, p.players, tooLong); !strings.HasPrefix(answer, "413 ") {
@@ -261,9 +263,8 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
 	const (
-		answer = `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available, try again\"}"`
-		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
-		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
+		line = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
+		zero = "players: reading the parameter google_verifier_jwks_default_operation_time_limit: the time is not above 0\n"
 	)
 
 	silent := programtest.SilentServer(t)
@@ -272,7 +273,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 		t.Run(p.language, func(t *testing.T) {
 			t.Parallel()
 
-			p.start(t, "--google-verifier-jwks-url=http://"+silent, fmt.Sprintf("--google-verifier-jwks-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+			p.start(t, "--google-verifier-jwks-url=http://"+silent, fmt.Sprintf("--google-verifier-jwks-default-operation-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
 
 			login := dial(t, p.players)
 			defer func() { _ = login.Close() }()
@@ -286,11 +287,11 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 			}
 
 			for scheme, limit := range map[string]time.Duration{"http": 500 * time.Millisecond, "https": 11 * time.Second} {
-				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-time-limit="+limit.String())
+				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-default-operation-time-limit="+limit.String())
 
 				asked := time.Now()
-				if got := askForALogin(t, p.players); !strings.HasPrefix(got, answer) {
-					t.Errorf("a login over %s gets %s, want %s", scheme, got, answer)
+				if got := askForALogin(t, p.players); !strings.HasPrefix(got, serviceUnavailable) {
+					t.Errorf("a login over %s gets %s, want %s", scheme, got, serviceUnavailable)
 				}
 
 				if took := time.Since(asked); took < limit {
@@ -303,7 +304,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 				}
 			}
 
-			command := p.command(t, "--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
+			command := p.command(t, "--google-verifier-jwks-default-operation-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
@@ -373,13 +374,13 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	fromGo, fromRust := answersOfAFullServer(t, inGo), answersOfAFullServer(t, inRust)
 
 	for what, start := range map[string]string{
-		"a request above the limit":              `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"too many open requests, try again\"}"`,
+		"a request above the limit":              serviceUnavailable,
 		"a request with a wrong text":            "503 ",
 		"a path without an operation":            "404 ",
 		"a server with a limit of its own":       "200 ",
 		"/healthz while every request is in use": programtest.HealthyAnswer,
 		"/readyz while every request is in use":  programtest.HealthyAnswer,
-		"the open request":                       `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available`,
+		"the open request":                       serviceUnavailable,
 		"a request whose text ended later":       "200 OK",
 		"a request beside an open stream":        "200 ",
 	} {
@@ -410,22 +411,68 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	}
 }
 
-func (p *program) megabytes(t *testing.T) int {
+func compareTheCostOfAWrongRequest(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	status := string(must(os.ReadFile(fmt.Sprintf("/proc/%d/status", p.process.Pid))))
-	_, resident, _ := strings.Cut(status, "VmRSS:")
-	number, _, _ := strings.Cut(strings.TrimSpace(resident), " ")
+	const (
+		longestErrorAnswer = 20_000
+		longestLog         = 1_000
+		mostMegabytes      = 300
+		day                = `"2026-12-25"`
+	)
 
-	return must(strconv.Atoi(number)) / 1024
+	badges := func(name string, days ...string) string {
+		return `"` + name + `":[` + strings.Join(days, ",") + `]`
+	}
+
+	manyNames := make([]string, 0, 90)
+	for i := range 90 {
+		manyNames = append(manyNames, badges(strings.Repeat("a", 20_000)+strconv.Itoa(i), `"x"`))
+	}
+
+	for name, sent := range map[string]string{
+		"wrong texts below a long name":          badges(strings.Repeat("a", 1_900_000), slices.Repeat([]string{`"x"`}, 100)...),
+		"wrong texts below a long name in signs": badges(strings.Repeat("é", 950_000), slices.Repeat([]string{`"x"`}, 100)...),
+		"many right texts below a long name":     badges(strings.Repeat("a", 1_000_000), append(slices.Repeat([]string{day}, 70_000), `"x"`)...),
+		"many wrong texts below a long name":     badges(strings.Repeat("a", 1_000_000), slices.Repeat([]string{`"x"`}, 250_000)...),
+		"many long names":                        strings.Join(manyNames, ","),
+	} {
+		answers := map[*program]string{}
+
+		for _, p := range []*program{inGo, inRust} {
+			p.start(t)
+
+			answers[p] = send(t, p.players, request("PUT", player, `{"alias":"Linus","homes":[],"badges":{`+sent+`}}`))
+
+			used, log := p.megabytes(t, programtest.HighestMemory), len(must(os.ReadFile(p.stderr)))
+			if !strings.HasPrefix(answers[p], "400 ") || len(answers[p]) > 2*longestErrorAnswer || used > mostMegabytes || log > longestLog {
+				t.Errorf("%s answers %s with %d letters, %d megabytes and %d bytes in the log: %s", p.language, name, len(answers[p]), used, log, shorten(answers[p]))
+			}
+
+			t.Logf("%s answers %s with %d letters and %d megabytes", p.language, name, len(answers[p]), used)
+		}
+
+		if answers[inGo] != answers[inRust] {
+			t.Errorf("%s\nGo   %s\nRust %s", name, shorten(answers[inGo]), shorten(answers[inRust]))
+		}
+	}
+}
+
+func (p *program) megabytes(t *testing.T, kind string) int {
+	t.Helper()
+
+	return programtest.Megabytes(t, p.process.Pid, kind)
 }
 
 func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (before, most, after int) {
 	t.Helper()
 
-	const clients = 300
+	const (
+		clients = 300
+		now     = "VmRSS:"
+	)
 
-	before = p.megabytes(t)
+	before = p.megabytes(t, now)
 	answered, release := make(chan string, clients), make(chan struct{})
 
 	var running sync.WaitGroup
@@ -449,13 +496,13 @@ func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (be
 			t.Errorf("%s answers an unfinished text with %q, want %q", p.language, line, answer)
 		}
 
-		most = max(most, p.megabytes(t))
+		most = max(most, p.megabytes(t, now))
 	}
 
 	close(release)
 	running.Wait()
 
-	return before, most, p.megabytes(t)
+	return before, most, p.megabytes(t, now)
 }
 
 type unreadText struct {

@@ -31,8 +31,8 @@ import (
 
 const (
 	startLineOfTheInjection = "players: a test can make the ports of this program fail, because GAME_INJECT_ERRORS is true\n"
-	refusalOfAWish          = `400 "{\"message\":\"reading the injection: `
-	endOfARefusal           = `\",\"status\":400,\"type\":\"requestNotValid\"}"`
+	refusalOfAWish          = `400 "{\"detail\":\"reading the injection: `
+	endOfARefusal           = `\",\"status\":400,\"title\":\"Request not valid\",\"type\":\"/errors/requestNotValid\"}" Content-Type="application/problem+json"`
 	newNote                 = `{"links":{},"text":"wished","tone":"calm"}`
 	wishedNote              = "/notes/guest-wished"
 )
@@ -110,6 +110,10 @@ func (p *program) logAfter(t *testing.T, earlier string) string {
 }
 
 func plainText(log string) string {
+	if text, err := strconv.Unquote(strings.TrimSpace(log)); err == nil {
+		return text + "\n"
+	}
+
 	debugText := debugTextOfRust.FindStringSubmatch(log)
 	if debugText == nil {
 		return log
@@ -169,7 +173,7 @@ func compareTheInjection(t *testing.T, inGo, inRust *program) {
 			continue
 		}
 
-		names := []string{"failure", "unavailable", "placeIsUnknown", ""}
+		names := []string{"failure", "serviceUnavailable", "placeIsUnknown", ""}
 		if !strings.HasPrefix(call, "PlacesClient.") {
 			names = inGo.namesAfter(t, "its errors are ", wish("a", ruleFor(call, `"error": "none", "when": "beforeCall", "calls": "every"`)))
 		}
@@ -260,7 +264,7 @@ func compareTheInjectionIntoClients(t *testing.T, inGo, inRust *program) {
 			t.Errorf("%s without a wish for it gives %s after the requests %q", operation, told, requests)
 		}
 
-		for _, name := range []string{"failure", "unavailable", "noteIsUnknown", ""} {
+		for _, name := range []string{"failure", "serviceUnavailable", "noteIsUnknown", ""} {
 			for _, when := range []string{"beforeCall", "afterCall"} {
 				told, requests := play(operation, name, when)
 				if !strings.Contains(told, "with a cause") || (requests == "") != (when == "beforeCall") {
