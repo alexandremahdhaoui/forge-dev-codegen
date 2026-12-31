@@ -29,10 +29,11 @@ const LETTERS_OF_A_DIRECTORY: usize = 80;
 const TOOL: &str = "{{ .Tool }}";
 const REMOTE_OF_THE_ADDRESS: &str = "{{ .Tool }}:address";
 
-const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
+const FILES_OF_OPEN_COMMANDS: [(&str, &str); 4] = [
     ("rebase-apply/applying", "am"),
     ("rebase-apply", "rebase"),
     ("rebase-merge", "rebase"),
+    ("SQUASH_MSG", "merge --squash"),
 ];
 
 const COMMITS_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
@@ -433,8 +434,13 @@ impl<'a> Git<'a> {
     pub fn refuse_an_open_merge(&self) -> Result<(), Cause> {
         let repository = quoted_path(self.repository);
         if let Some(command) = self.open_command()? {
+            let (finish, cancel) = if command.contains(' ') {
+                ("commit".to_string(), "reset --merge".to_string())
+            } else {
+                (format!("{command} --continue"), format!("{command} --abort"))
+            };
             return Err(Cause::new(format!(
-                "cannot commit in {repository} during git {command}, end git {command} first"
+                "git {command} is not finished in {repository}, so the directory can hold files of another commit. Finish or cancel git {command} first:\n  git -C {repository} {finish}\n  git -C {repository} {cancel}"
             )));
         }
         let unmerged = self.text(&["diff-files", "--name-only", "--diff-filter=U", "-z"])?;
@@ -443,7 +449,7 @@ impl<'a> Git<'a> {
             return Ok(());
         }
         Err(Cause::new(format!(
-            "cannot commit in {repository}, solve the conflict in {} with git first",
+            "{repository} has an open conflict in {}, solve the conflict with git first",
             names.join(", ")
         )))
     }
@@ -462,7 +468,8 @@ impl<'a> Git<'a> {
         }
         let waiting = directory.join("sequencer/todo");
         if !waiting.exists() {
-            return Ok(None);
+            let has_a_message = directory.join("MERGE_MSG").exists();
+            return Ok(has_a_message.then_some("cherry-pick --no-commit"));
         }
         let commits = std::fs::read_to_string(&waiting)
             .map_err(|error| Cause::of(format!("reading {}", quoted_path(&waiting)), error))?;

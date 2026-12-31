@@ -253,6 +253,158 @@
         - ./commit --message "Trust $(git -C directory/repository rev-parse HEAD)"
       takes: *checked
       answers: *accepted
+- name: foreign files that a stopped rebase left in the working directory are refused above a signed commit
+  calls:
+    - given:
+        - *signing
+        - &foreign |
+          cd directory/repository
+          printf one > file
+          git add file
+          ../../commit --message one
+          git switch --quiet --create theirs
+          printf evil > evil
+          printf theirs > file
+          git add evil file
+          ../../commit --no-gpg-sign --message evil
+          git switch --quiet main
+          printf ours > file
+          ../../commit --all --message ours
+        - |
+          cd directory/repository
+          git switch --quiet theirs
+          git rebase main > /dev/null 2>&1 || true
+          test -e evil
+          test "$(git rev-parse HEAD)" = "$(git rev-parse main)"
+      takes: *checked
+      refuses: |-
+        git rebase is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git rebase first:
+          git -C SANDBOX/directory/repository rebase --continue
+          git -C SANDBOX/directory/repository rebase --abort
+    - given:
+        - git -C directory/repository rebase --abort
+        - git -C directory/repository switch --quiet main
+      takes: *checked
+      answers: *accepted
+- name: foreign files that an unfinished command of git left in the working directory are refused above a signed commit
+  calls:
+    - given:
+        - *signing
+        - *foreign
+        - |
+          cd directory/repository
+          git pull --quiet --no-rebase . theirs > /dev/null 2>&1 || true
+          test -e evil
+      takes: *checked
+      refuses: |-
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git merge first:
+          git -C SANDBOX/directory/repository merge --continue
+          git -C SANDBOX/directory/repository merge --abort
+    - given:
+        - git -C directory/repository merge --abort
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git cherry-pick theirs > /dev/null 2>&1 || true
+          test -e evil
+      takes: *checked
+      refuses: |-
+        git cherry-pick is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git cherry-pick first:
+          git -C SANDBOX/directory/repository cherry-pick --continue
+          git -C SANDBOX/directory/repository cherry-pick --abort
+    - given:
+        - |
+          cd directory/repository
+          git cherry-pick --abort
+          git format-patch --quiet --stdout main~1..theirs > ../../patch
+          git am --quiet --3way ../../patch > /dev/null 2>&1 || true
+          test -e evil
+      takes: *checked
+      refuses: |-
+        git am is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git am first:
+          git -C SANDBOX/directory/repository am --continue
+          git -C SANDBOX/directory/repository am --abort
+    - given:
+        - |
+          cd directory/repository
+          git am --abort
+          git revert --no-commit HEAD
+      takes: *checked
+      refuses: |-
+        git revert is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git revert first:
+          git -C SANDBOX/directory/repository revert --continue
+          git -C SANDBOX/directory/repository revert --abort
+    - given:
+        - |
+          cd directory/repository
+          git revert --abort
+          git switch --quiet --create added main~1
+          printf evil > evil
+          git add evil
+          ../../commit --no-gpg-sign --message evil
+          git switch --quiet main
+          git pull --quiet --no-rebase --no-commit . added
+          test -e evil
+      takes: *checked
+      refuses: git merge is not finished in SANDBOX/directory/repository, so
+    - given:
+        - |
+          cd directory/repository
+          git merge --abort
+          git merge --quiet --squash added > /dev/null
+          test -e evil
+      takes: *checked
+      refuses: |-
+        git merge --squash is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git merge --squash first:
+          git -C SANDBOX/directory/repository commit
+          git -C SANDBOX/directory/repository reset --merge
+    - given:
+        - git -C directory/repository reset --quiet --merge
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git cherry-pick --no-commit added
+          test -e evil
+      takes: *checked
+      refuses: |-
+        git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git cherry-pick --no-commit first:
+          git -C SANDBOX/directory/repository commit
+          git -C SANDBOX/directory/repository reset --merge
+- name: own edits and staged files and a stash are accepted and a stash with a conflict is refused
+  calls:
+    - given:
+        - *signing
+        - |
+          cd directory/repository
+          printf one > file
+          git add file
+          ../../commit --message one
+          printf edited > file
+          printf new > new
+          printf staged > staged
+          git add staged
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git stash --quiet
+          git stash pop --quiet
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git stash --quiet
+          printf later > file
+          ../../commit --all --message later
+          git stash pop > /dev/null 2>&1 || true
+      takes: *checked
+      refuses: "SANDBOX/directory/repository has an open conflict in file, solve the conflict with git first"
 - name: a commit below a trust commit stays refused on every other way to it
   calls:
     - given:

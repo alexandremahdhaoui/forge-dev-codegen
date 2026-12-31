@@ -20,6 +20,7 @@ pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request:
     if let Some(Place { repository, link }) = repository_of_the_signers(directory, &repository, signers)? {
         return Ok(Verified::SignersInRepository { repository, link });
     }
+    git.refuse_an_open_merge()?;
     let Some(commit) = git.commit_at("HEAD")? else {
         return Ok(Verified::NoCommit);
     };

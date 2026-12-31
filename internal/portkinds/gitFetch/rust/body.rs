@@ -31,6 +31,7 @@ pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request:
     let signers = signers.as_deref();
     if let Some(path) = signers {
         refuse_signers_in_a_repository(directory, &repository, path)?;
+        git.refuse_an_open_merge()?;
     }
     let newest = match fetch(&git, address, &remote, &reference, &fetched_reference(&remote.address, branch))? {
         Remote::Newest(commit) => Some(commit),

@@ -387,6 +387,15 @@ branch does not contain this commit. `gitVerifyCommit` checks the checked out co
 a network. Call one of them before `gitBuildCommit` and `gitBuildMerge` with `sign: true`,
 because a new signed commit must stand on a trusted one.
 
+A signature covers a commit and not the files in the working directory. A `git pull` that stops
+with a conflict places the files of the other commit there, and the checked out commit is still
+the old one. So `gitVerifyCommit`, `gitFetch` with `allowed_signers`, `gitBuildCommit` and
+`gitMoveBranch` refuse a repository with an unfinished `git merge`, `git rebase`,
+`git cherry-pick`, `git revert` or `git am`, and also a repository with an open conflict. The
+functions also refuse `git merge --squash`, `git pull --squash` and `git cherry-pick --no-commit`
+until the next commit. The error shows the commands that finish or cancel the work. Own edits,
+staged files and new files are accepted.
+
 The first check of a long history takes time, for example 5 seconds for 200 commits on
 one processor core. The tool writes a message to stderr after 3 seconds. The file
 `TOOL-good-signatures` in the directory `.git` remembers each commit with a good signature,
@@ -409,6 +418,8 @@ or that the commit belongs to this repository. The rule does not notice these ca
 - A person pushes a signed commit of another repository.
 - An expired key signs a commit with an old date. Delete the line of a key that you no longer use.
 - `git rebase` with automatic signatures signs a commit of another person again with your key.
+- A person takes files of another commit into the working directory, and git keeps no mark of it.
+  Examples are `git merge --quit`, `git checkout COMMIT -- FILE`, `git restore --source` and `git apply`.
 
 The list of changes names the work of git with these lines:
 

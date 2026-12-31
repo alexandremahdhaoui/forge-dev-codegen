@@ -42,6 +42,10 @@ func gitFetch(ctx context.Context, directory, program, signersDirectory string, 
 		if signers, err = signersOutsideOfARepository(directory, signersDirectory, g.repository, *request.AllowedSigners); err != nil {
 			return nil, err
 		}
+
+		if err := g.refuseAnOpenMerge(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	fetched, err := fetchFrom(ctx, g, request.Address, remote, reference, fetchedReference(remote.address, request.Branch))

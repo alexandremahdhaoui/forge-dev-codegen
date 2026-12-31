@@ -618,7 +618,9 @@ server does not answer or is empty. `gitVerifyCommit` checks the checked out com
 network and returns `runtypes.VerifiedNoCommit`, `runtypes.VerifiedNotSigned`,
 `runtypes.VerifiedSigned` with the hash, the date and the key, or
 `runtypes.VerifiedSignersInRepository` when the list of keys stands inside of a repository.
-`gitFetch` returns an error for such a list. Both functions use the same
+`gitFetch` returns an error for such a list. Both functions return an error during an
+unfinished merge, rebase, cherry-pick, revert or `git am`, because the working directory can
+then hold files of another commit. Both functions use the same
 rule for trusted commits. The README of forge-dev-codegen explains the rule, the trust commit
 and the cases that the rule does not notice. Call one of the two functions before
 `gitBuildCommit` and `gitBuildMerge` with `Sign: true`, because a new signed commit must

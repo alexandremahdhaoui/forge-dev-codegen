@@ -30,6 +30,10 @@ func gitVerifyCommit(ctx context.Context, directory, program, signersDirectory s
 		return runtypes.VerifiedSignersInRepository{Repository: place.repository, Link: place.link}, nil
 	}
 
+	if err := g.refuseAnOpenMerge(ctx); err != nil {
+		return nil, err
+	}
+
 	commit, err := g.commitAt(ctx, "HEAD")
 	if err != nil {
 		return nil, err

@@ -163,6 +163,39 @@
         - git -C directory/repository verify-commit HEAD 2> /dev/null || git -C directory/repository -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit HEAD
       takes: *checked
       answers: *refused_here
+- name: foreign files of an unfinished merge are refused above a signed commit also without the server
+  calls:
+    - given:
+        - *signing
+        - printf one > remote/file
+        - git -C remote add file
+        - git -C remote commit --quiet --message one
+        - *clone_signing
+        - |
+          printf evil > remote/evil
+          printf theirs > remote/file
+          git -C remote add evil
+          git -C remote commit --quiet --all --no-gpg-sign --message evil
+          cd directory/repository
+          printf ours > file
+          git commit --quiet --all --message ours
+          git pull --quiet --no-rebase > /dev/null 2>&1 || true
+          test -e evil
+          mv ../../remote ../../away
+      takes: *checked
+      refuses: &unfinished_merge |-
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git merge first:
+          git -C SANDBOX/directory/repository merge --continue
+          git -C SANDBOX/directory/repository merge --abort
+    - given:
+        - mv away remote
+      takes: *checked
+      refuses: *unfinished_merge
+    - takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
 - name: a missing file with the allowed signers is refused and a relative path starts in the directory of the signers
   calls:
     - given:
