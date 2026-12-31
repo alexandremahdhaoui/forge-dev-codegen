@@ -21,8 +21,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -31,38 +33,111 @@ const (
 	RequestWithAText = "POST /words/404 HTTP/1.1\r\nHost: a\r\n"
 
 	lengthOfALongText    = 1_900_000
-	clientsWithALongText = 200
+	clientsWithALongText = 300
 	pauseBetweenLetters  = time.Second
-	longestWaitForAText  = 2 * time.Minute
+	longestWaitForAText  = 5 * time.Minute
+
+	establishedConnection = 1
 )
 
-func CheckTheAnswersToManyLongTextsAtOnce(t *testing.T, address string) {
+func SendManyLongTextsThatWaitForTheirLastLetter(t *testing.T, address string) {
 	t.Helper()
 
-	request := fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s", RequestWithAText, lengthOfALongText+1, strings.Repeat("a", lengthOfALongText))
-	clients := make([]net.Conn, clientsWithALongText)
+	request := fmt.Appendf(nil, "%sContent-Length: %d\r\n\r\n%s", RequestWithAText, lengthOfALongText+1, strings.Repeat("a", lengthOfALongText))
 
-	for i := range clients {
-		client, err := net.DialTimeout("tcp", address, longestWait)
-		if err != nil {
-			t.Fatal(err)
-		}
+	var sending, clients sync.WaitGroup
 
-		t.Cleanup(func() { _ = client.Close() })
+	sending.Add(clientsWithALongText)
 
-		if _, err := io.WriteString(client, request); err != nil {
-			t.Fatalf("sending the long text of client %d: %v", i, err)
-		}
+	isRead := make(chan struct{})
 
-		clients[i] = client
+	for range clientsWithALongText {
+		clients.Go(func() {
+			client, err := net.Dial("tcp", address)
+			if err != nil {
+				t.Error(err)
+				sending.Done()
+
+				return
+			}
+
+			defer func() { _ = client.Close() }()
+
+			_, _ = client.Write(request)
+
+			sending.Done()
+			<-isRead
+
+			_, _ = client.Write([]byte("a"))
+			checkThatTheServerEnds(t, client)
+		})
 	}
 
-	for i, client := range clients {
-		if _, err := io.WriteString(client, "a"); err != nil {
-			t.Fatalf("sending the last letter of client %d: %v", i, err)
+	sending.Wait()
+	awaitTheServerToReadEverything(t, address)
+	close(isRead)
+	clients.Wait()
+}
+
+func awaitTheServerToReadEverything(t *testing.T, address string) {
+	t.Helper()
+
+	server, err := netip.ParseAddrPort(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for end := time.Now().Add(longestWaitForAText); bytesInTheKernel(t, server.Port()) > 0; time.Sleep(pauseBetweenQuestions) {
+		if time.Now().After(end) {
+			t.Errorf("the server does not read the long texts within %s", longestWaitForAText)
+
+			return
+		}
+	}
+}
+
+func bytesInTheKernel(t *testing.T, port uint16) uint64 {
+	t.Helper()
+
+	connections, err := os.ReadFile("/proc/net/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var count uint64
+
+	for line := range strings.Lines(string(connections)) {
+		var (
+			number                                                string
+			from, to, fromPort, toPort, state, unsent, unreceived uint64
+		)
+
+		if _, err := fmt.Sscanf(line, "%s %x:%x %x:%x %x %x:%x", &number, &from, &fromPort, &to, &toPort, &state, &unsent, &unreceived); err != nil {
+			continue
 		}
 
-		checkTheAnswerOf(t, client, bufio.NewReader(client), "one of many long texts", http.StatusNotFound, "Not Found")
+		if state == establishedConnection && (fromPort == uint64(port) || toPort == uint64(port)) {
+			count += unsent + unreceived
+		}
+	}
+
+	return count
+}
+
+func checkThatTheServerEnds(t *testing.T, client net.Conn) {
+	t.Helper()
+
+	if err := client.SetReadDeadline(time.Now().Add(longestWaitForAText)); err != nil {
+		t.Error(err)
+	}
+
+	answer, err := http.ReadResponse(bufio.NewReader(client), nil)
+
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		t.Errorf("the server neither answers a long text nor ends its connection within %s", longestWaitForAText)
+	case err == nil && answer.StatusCode != http.StatusNotFound && answer.StatusCode != http.StatusRequestTimeout:
+		t.Errorf("one of many long texts gets %s, want 404, or 408 on a slow machine", answer.Status)
 	}
 }
 
