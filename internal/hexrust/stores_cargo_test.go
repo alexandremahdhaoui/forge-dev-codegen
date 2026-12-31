@@ -20,6 +20,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,7 +111,7 @@ func copyOfTheStoresWithAServer(t *testing.T) string {
 	return root
 }
 
-func TestOnlyAProgramWithAServerHasATableForEvents(t *testing.T) {
+func TestOnlyADomainThatAServerUsesHasATableForEvents(t *testing.T) {
 	t.Parallel()
 
 	root := copyOf(t, stores)
@@ -124,9 +125,34 @@ func TestOnlyAProgramWithAServerHasATableForEvents(t *testing.T) {
 		t.Errorf("cargo clippy: %v\n%s", err, out)
 	}
 
-	files := programtest.Build(t, copyOfTheStoresWithAServer(t))
-	mustHold(t, files, "src/adapter/zz_generated_stay_sqlite.rs", "INSERT INTO outbox")
-	mustHold(t, files, "src/adapter/zz_generated_sqlite.rs", "CREATE TABLE IF NOT EXISTS outbox")
+	storesWithEvents := func(root string) []string {
+		names := []string{}
+
+		for file, content := range programtest.Build(t, root) {
+			if strings.HasSuffix(file, ".rs") && strings.Contains(content, "INSERT INTO outbox") {
+				names = append(names, strings.TrimPrefix(file, "src/adapter/zz_generated_"))
+			}
+		}
+
+		return slices.Sorted(slices.Values(names))
+	}
+
+	records := []string{"badge_sqlite.rs", "order_sqlite.rs", "sample_sqlite.rs"}
+	root = copyOfTheStoresWithAServer(t)
+
+	if files := storesWithEvents(root); !slices.Contains(files, records[1]) || !slices.Contains(files, "stay_sqlite.rs") {
+		t.Errorf("a program whose server uses both domains writes events only in %v", files)
+	}
+
+	programtest.RemoveTheBookingFromTheServer(t, root, "src/driver/rest/forge-dev.yaml")
+
+	if files := storesWithEvents(root); !slices.Equal(files, records) {
+		t.Errorf("a server of the domain records writes events in %v, want %v", files, records)
+	}
+
+	if out, err := cargo(t, root, "clippy", "--", "-D", "warnings"); err != nil {
+		t.Errorf("cargo clippy of a server of the domain records: %v\n%s", err, out)
+	}
 }
 
 func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
@@ -144,7 +170,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 
 	goReadsTheSameNumbers(t, root, numbers)
 
-	for name, count := range map[string]string{"allowed_values": "3", "deleted_text": "3", "every_row": "7", "feed": "2", "keyed": "13", "missing_tables": "9", "numbers": "1", "order": "7", "personal_data": "7", "private": "5", "secret": "10", "transaction": "19", "verifier": "26", "write_lock": "3"} {
+	for name, count := range map[string]string{"allowed_values": "3", "deleted_text": "3", "every_row": "7", "feed": "2", "keyed": "13", "missing_tables": "9", "numbers": "1", "order": "7", "outbox": "11", "personal_data": "7", "private": "5", "secret": "10", "transaction": "19", "verifier": "26", "write_lock": "3"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)

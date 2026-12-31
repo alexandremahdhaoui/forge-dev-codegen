@@ -195,10 +195,22 @@ fn now() -> (std::time::SystemTime, std::time::Instant) {
     (std::time::SystemTime::now(), std::time::Instant::now())
 }
 
-fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>) {
-    let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
+struct LastData {
+{{- if .SendsEvents }}
+    events: Option<{{ .Crate }}::driver::outbox::OutboxDriver>,
+{{- end }}
+    observability: Arc<dyn Observability + Send + Sync>,
+}
 
-    if let Err(error) = ended {
+fn close(last_data: &std::sync::Mutex<LastData>) {
+    let {{ if .SendsEvents }}mut {{ end }}last_data = last_data.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+{{- if .SendsEvents }}
+
+    if let Some(events) = last_data.events.take() {
+        events.stop();
+    }
+{{ end }}
+    if let Err(error) = last_data.observability.close() {
         eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
 }
@@ -347,15 +359,32 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let unfinished = running.clone();
 {{- end }}
 {{- if .Traces }}
-    let observability = Arc::new(std::sync::Mutex::new(observability));
-    let last_data = observability.clone();
+{{- if .SendsEvents }}
+    let outboxes = {{ .Crate }}::adapter::outbox_sqlite::OutboxInSqlite::all_of(&sqlite_database)?;
+    let senders = outboxes.into_iter().map(|outbox| {
+        let ports = {{ .Crate }}::controller::OutboxControllerPorts {
+            observability: observability.clone(),
+            outbox: Arc::new(outbox),
+        };
+
+        Arc::new({{ .Crate }}::controller::OutboxControllerImpl::new(ports)) as Arc<dyn {{ .Crate }}::controller::OutboxController>
+    });
+    let events = {{ .Crate }}::driver::outbox::OutboxDriver::start(senders.collect(), now).context("starting the part that sends the events")?;
+{{- end }}
+    let last_data = Arc::new(std::sync::Mutex::new(LastData {
+{{- if .SendsEvents }}
+        events: Some(events),
+{{- end }}
+        observability,
+    }));
+    let data_after_the_limit = last_data.clone();
 {{- end }}
     let stopped = stop_after_a_signal({{ if or .AnswersRequests .Traces }}move || {
 {{- if .AnswersRequests }}
         log_requests(&unfinished);
 {{- end }}
 {{- if .Traces }}
-        close(&last_data);
+        close(&data_after_the_limit);
 {{- end }}
     }{{ else }}|| {}{{ end }}).context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
@@ -436,7 +465,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         }
     }
 
-    tokio::task::block_in_place(|| close(&observability));
+    tokio::task::block_in_place(|| close(&last_data));
     result?;
 {{- else }}
 

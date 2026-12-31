@@ -62,7 +62,8 @@ func (w *writer) addTransaction() error {
 		return nil
 	}
 
-	data := map[string]any{"Header": header, "Databases": viewsOf(storeddl.DatabasesOf(w.spec, w.traces()))}
+	withEvents := w.domainsWithEvents()
+	data := map[string]any{"Header": header, "Databases": viewsOf(storeddl.DatabasesOf(w.spec, withEvents)), "KeepsEvents": len(withEvents) > 0}
 
 	if err := w.render(transactionTemplates, rustlayers.Port, transactionModule, transactionModule, data); err != nil {
 		return err
@@ -490,6 +491,18 @@ impl SqliteDatabases {
 
         Ok(database)
     }
+{{- if .KeepsEvents }}
+
+    pub fn files(&self) -> Vec<(String, SqliteDatabase)> {
+        let mut files: Vec<_> = locked(&self.0)
+            .iter()
+            .map(|(file, database)| (file.display().to_string(), database.clone()))
+            .collect();
+        files.sort_by(|one, other| one.0.cmp(&other.0));
+
+        files
+    }
+{{- end }}
 }
 
 fn quoted(tables: &[&str]) -> String {

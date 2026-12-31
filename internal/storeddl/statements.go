@@ -45,7 +45,7 @@ type Statements struct {
 	uniques [][]string
 }
 
-func StatementsOf(spec controllers.Spec, store controllers.Store, hasEvents bool) Statements {
+func StatementsOf(spec controllers.Spec, store controllers.Store, domainsWithEvents []string) Statements {
 	row, _ := spec.Type(store.Row)
 
 	s := Statements{
@@ -73,7 +73,7 @@ func StatementsOf(spec controllers.Spec, store controllers.Store, hasEvents bool
 	s.PutSQL = "INSERT INTO " + s.TableSQL + " (" + s.KeySQL + ", body) VALUES (?1, ?2) ON CONFLICT(" + s.KeySQL + ") DO UPDATE SET body = excluded.body"
 	s.DeleteSQL = "DELETE FROM " + s.TableSQL + " WHERE " + s.KeySQL + " = ?1"
 
-	if hasEvents {
+	if slices.Contains(domainsWithEvents, store.Domain) {
 		s.PutEventSQL, s.DeleteEventSQL = EventOfPut(store.Prefix()), EventOfDelete(store.Prefix())
 	}
 
@@ -130,7 +130,7 @@ type Database struct {
 	FlagThatCreatesTheTables string
 }
 
-func DatabasesOf(spec controllers.Spec, hasEvents bool) []Database {
+func DatabasesOf(spec controllers.Spec, domainsWithEvents []string) []Database {
 	databases := []Database{}
 
 	for _, domain := range spec.Domains() {
@@ -146,12 +146,12 @@ func DatabasesOf(spec controllers.Spec, hasEvents bool) []Database {
 
 		for _, name := range domain.Stores {
 			store, _ := spec.Store(name)
-			statements := StatementsOf(spec, store, hasEvents)
+			statements := StatementsOf(spec, store, domainsWithEvents)
 			database.Tables = append(database.Tables, statements.Snake)
 			schemas = append(schemas, statements.Schema)
 		}
 
-		if hasEvents {
+		if slices.Contains(domainsWithEvents, domain.Name) {
 			database.Tables = append(database.Tables, outboxTableName)
 			schemas = append(schemas, OutboxTable)
 		}

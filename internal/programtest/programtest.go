@@ -170,6 +170,17 @@ func Change(t *testing.T, root, file, old, replacement string) {
 	Write(t, root, file, strings.Replace(content, old, replacement, 1))
 }
 
+func RemoveTheBookingFromTheServer(t *testing.T, root, cell string) {
+	t.Helper()
+
+	const document = "api/stores.v1.yaml"
+
+	Change(t, root, cell, "    bookRoom:\n      method: FrontDesk.book\n", "")
+
+	orders, _, _ := strings.Cut(Read(t, root, document), "  /stays:\n")
+	Write(t, root, document, orders)
+}
+
 func Set(t *testing.T, root, file, path, value string) {
 	t.Helper()
 

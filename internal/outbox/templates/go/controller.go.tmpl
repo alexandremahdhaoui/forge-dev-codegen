@@ -1,0 +1,241 @@
+{{ .Header }}
+
+package outboxcontroller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"{{ .Module }}/internal/adapter/observabilityadapter"
+	"{{ .Module }}/internal/adapter/storeadapter"
+	"{{ .Module }}/internal/types/observabilitytypes"
+	"{{ .Module }}/internal/types/outboxtypes"
+)
+
+const (
+	eventsOfOneCall     = 512
+	pauseBetweenLooks   = 5 * time.Second
+	longestPause        = time.Minute
+	pauseBetweenReports = time.Hour
+)
+
+type Controller interface {
+	Send(ctx context.Context, now time.Time) outboxtypes.Round
+	Rest(ctx context.Context) []outboxtypes.Line
+}
+
+type ControllerPorts struct {
+	Observability observabilityadapter.Observability
+	Outbox        storeadapter.Outbox
+}
+
+type controller struct {
+	ports ControllerPorts
+
+	afterRefused      int64
+	nextTryOfRefused  time.Time
+	nextCount         time.Time
+	counted           int64
+	pauseAfterFailure time.Duration
+	nextReport        time.Time
+}
+
+type delivery struct {
+	isFull  bool
+	refused []observabilitytypes.Event
+	reason  error
+}
+
+func New(ports ControllerPorts) Controller { return &controller{ports: ports} }
+
+func (c *controller) Send(ctx context.Context, now time.Time) outboxtypes.Round {
+	round := outboxtypes.Round{Pause: pauseBetweenLooks}
+
+	if !now.Before(c.nextTryOfRefused) {
+		c.afterRefused = 0
+	}
+
+	sent, failure := c.deliver(ctx)
+	if ctx.Err() != nil {
+		return round
+	}
+
+	if len(sent.refused) > 0 {
+		c.nextTryOfRefused = now.Add(pauseBetweenReports)
+		round.Lines = append(round.Lines, c.lineAboutRefused(sent))
+	}
+
+	if sent.isFull {
+		round.Pause = 0
+	}
+
+	if failure == nil && sent.isFull && c.pauseAfterFailure == 0 && now.Before(c.nextCount) {
+		return round
+	}
+
+	waiting, err := c.count(ctx, now)
+	if failure == nil {
+		failure = err
+	}
+
+	if failure == nil && waiting.HasExpired {
+		failure = c.ports.Outbox.Confirm(ctx, []int64{})
+	}
+
+	if failure != nil {
+		return c.fail(now, round, failure, waiting)
+	}
+
+	if c.pauseAfterFailure > 0 {
+		c.pauseAfterFailure = 0
+		round.Lines = append(round.Lines, outboxtypes.Line{Text: fmt.Sprintf("sending the events of %q works again. %s", c.ports.Outbox.File(), sentenceAbout(waiting))})
+	}
+
+	return round
+}
+
+func (c *controller) Rest(ctx context.Context) []outboxtypes.Line {
+	waiting, err := c.ports.Outbox.Waiting(ctx)
+
+	switch {
+	case err != nil:
+		return []outboxtypes.Line{ {{- "{" }}IsError: true, Text: fmt.Sprintf("counting the events that wait for the next start: %v", err)}}
+	case waiting.Count == 0:
+		return nil
+	default:
+		return []outboxtypes.Line{ {{- "{" }}Text: fmt.Sprintf("the program stops before it sent all events of %q. %s The next start sends them", c.ports.Outbox.File(), sentenceAbout(waiting))}}
+	}
+}
+
+func (c *controller) deliver(ctx context.Context) (delivery, error) {
+	events, err := c.ports.Outbox.Next(ctx, c.afterRefused, eventsOfOneCall)
+	if err != nil || len(events) == 0 {
+		return delivery{}, err
+	}
+
+	sent := delivery{isFull: len(events) == eventsOfOneCall}
+
+	err = c.ports.Observability.SendEvents(ctx, events)
+	if err == nil {
+		return sent, c.confirm(ctx, events)
+	}
+
+	if !isRefusal(err) {
+		return delivery{}, err
+	}
+
+	return c.deliverOneByOne(ctx, sent, events)
+}
+
+func (c *controller) deliverOneByOne(ctx context.Context, sent delivery, events []observabilitytypes.Event) (delivery, error) {
+	accepted := []observabilitytypes.Event{}
+
+	var failure error
+
+	for _, event := range events {
+		err := c.ports.Observability.SendEvents(ctx, []observabilitytypes.Event{event})
+
+		switch {
+		case err == nil:
+			accepted = append(accepted, event)
+		case isRefusal(err):
+			sent.refused, sent.reason, c.afterRefused = append(sent.refused, event), err, event.Position
+		default:
+			failure = err
+		}
+
+		if failure != nil {
+			break
+		}
+	}
+
+	sent.isFull = sent.isFull && failure == nil && len(accepted) > 0
+
+	return sent, errors.Join(failure, c.confirm(ctx, accepted))
+}
+
+func (c *controller) confirm(ctx context.Context, events []observabilitytypes.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	positions := make([]int64, 0, len(events))
+	for _, event := range events {
+		positions = append(positions, event.Position)
+	}
+
+	return c.ports.Outbox.Confirm(ctx, positions)
+}
+
+func (c *controller) count(ctx context.Context, now time.Time) (outboxtypes.Waiting, error) {
+	waiting, err := c.ports.Outbox.Waiting(ctx)
+	if err != nil {
+		return waiting, err
+	}
+
+	isFirst := c.nextCount.IsZero()
+	c.nextCount = now.Add(pauseBetweenLooks)
+
+	if waiting.Count == c.counted && !isFirst {
+		return waiting, nil
+	}
+
+	if err := c.ports.Observability.Measure(ctx, observabilitytypes.Measurement{
+		Time:       now,
+		Name:       {{ quote .Metric }},
+		Instrument: observabilitytypes.UpDownCounter,
+		Unit:       "{event}",
+		Value:      float64(waiting.Count - c.counted),
+		Attributes: observabilitytypes.Attributes{},
+	}); err != nil {
+		return waiting, fmt.Errorf("measuring the number of waiting events: %w", err)
+	}
+
+	c.counted = waiting.Count
+
+	return waiting, nil
+}
+
+func (c *controller) fail(now time.Time, round outboxtypes.Round, failure error, waiting outboxtypes.Waiting) outboxtypes.Round {
+	isNew := c.pauseAfterFailure == 0
+	c.pauseAfterFailure = min(max(2*c.pauseAfterFailure, pauseBetweenLooks), longestPause)
+	round.Pause = c.pauseAfterFailure
+
+	if unsent, isUnsent := errors.AsType[*observabilityadapter.UnsentEvents](failure); isUnsent {
+		round.Pause = max(round.Pause, min(unsent.RetryAfter, pauseBetweenReports))
+	}
+
+	if !isNew && now.Before(c.nextReport) {
+		return round
+	}
+
+	c.nextReport = now.Add(pauseBetweenReports)
+	round.Lines = append(round.Lines, outboxtypes.Line{IsError: true, Text: fmt.Sprintf(
+		"the events of %q wait, because this failed: %v. %s The program tries again and deletes no event before a confirmation", c.ports.Outbox.File(), failure, sentenceAbout(waiting),
+	)})
+
+	return round
+}
+
+func (c *controller) lineAboutRefused(sent delivery) outboxtypes.Line {
+	return outboxtypes.Line{IsError: true, Text: fmt.Sprintf(
+		"%d events of %q got refused, and the first one has the id %q: %v. They stay in the table outbox, and the program sends them again in one hour and after each start",
+		len(sent.refused), c.ports.Outbox.File(), sent.refused[0].ID, sent.reason,
+	)}
+}
+
+func isRefusal(err error) bool {
+	unsent, isUnsent := errors.AsType[*observabilityadapter.UnsentEvents](err)
+
+	return isUnsent && unsent.IsRefused
+}
+
+func sentenceAbout(waiting outboxtypes.Waiting) string {
+	if waiting.Count == 0 {
+		return "No event waits."
+	}
+
+	return fmt.Sprintf("%d events wait, and the oldest one is from %s.", waiting.Count, waiting.Oldest)
+}

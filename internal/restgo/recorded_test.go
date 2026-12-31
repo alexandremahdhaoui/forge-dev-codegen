@@ -357,7 +357,7 @@ func checkTheMeasurements(t *testing.T, inGo, inRust *program) {
 
 	for _, p := range []*program{inGo, inRust} {
 		weaver := weavertest.Start(t, p.measurements)
-		p.start(t, "--observability=observability_collector", "--observability-collector-url="+weaver.URL)
+		p.startWithEvents(t, filepath.Join(t.TempDir(), "notes.db"), weaver.URL)
 
 		for _, sent := range requestsForPlayers() {
 			send(t, p.players, sent)
@@ -369,7 +369,7 @@ func checkTheMeasurements(t *testing.T, inGo, inRust *program) {
 
 		p.end(t)
 
-		for _, fault := range weaver.Faults(t, "http.server.request.duration", "http.server.active_requests") {
+		for _, fault := range weaver.Faults(t, "http.server.request.duration", "http.server.active_requests", "outbox.events") {
 			t.Errorf("the %s server: %s", p.language, fault)
 		}
 	}

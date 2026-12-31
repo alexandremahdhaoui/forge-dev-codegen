@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/outbox"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -44,6 +45,7 @@ type mainServer struct {
 	Drivers       []mainDriver
 	HealthSources string
 	Traces        bool
+	SendsEvents   bool
 	Injection     *mainInjection
 }
 
@@ -154,7 +156,7 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 		return nil, err
 	}
 
-	s := &mainServer{Name: program.ServeCommand, About: server.About, Flags: server.Flags, HealthSources: p.HealthSources(), Secrets: secretsOf(keys), Traces: w.traces()}
+	s := &mainServer{Name: program.ServeCommand, About: server.About, Flags: server.Flags, HealthSources: p.HealthSources(), Secrets: secretsOf(keys), Traces: w.traces(), SendsEvents: p.SendsEvents}
 
 	s.Loader = "Load" + goname.Exported(w.binary) + "Config"
 	if tool.Name != "" {
@@ -207,6 +209,10 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 	}
 
 	imports[w.packageOf(healthPlace)], imports[w.packageOf("internal/util/texts")] = true, true
+
+	if s.SendsEvents {
+		imports[w.packageOf(outbox.GoController)], imports[w.packageOf(outbox.GoDriver)] = true, true
+	}
 
 	return s, nil
 }

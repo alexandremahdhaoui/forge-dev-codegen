@@ -227,20 +227,15 @@ fn keep_on_the_disk(path: &Path, text: &[u8]) -> std::io::Result<()> {
     file.write_all(&[separator, text].concat())?;
     file.sync_all()?;
 
-    if end == 0 {
-        keep_the_name_on_the_disk(path)?;
+    #[cfg(unix)]
+    {
+        let has_a_new_name = end == 0;
+
+        if has_a_new_name {
+            File::open(path.with_file_name("."))?.sync_all()?;
+        }
     }
 
-    Ok(())
-}
-
-#[cfg(unix)]
-fn keep_the_name_on_the_disk(path: &Path) -> std::io::Result<()> {
-    File::open(path.with_file_name("."))?.sync_all()
-}
-
-#[cfg(not(unix))]
-fn keep_the_name_on_the_disk(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 

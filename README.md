@@ -80,6 +80,15 @@ vectors-rust. The stage `demo-lsp-rust-e2e` runs the language server of the demo
 inside bubblewrap. `demo/menu.nvim` holds the generated plugin of the demo, and
 the stage `demo-menu-nvim` runs the plugin in a real Neovim.
 
+The stage `unit` kills a Go server and a Rust server many times and checks that a
+collector receives every event. The long form of this test also kills a real collector.
+Run the long form before a release that changes the sender of the events, with the path
+of the program `otelcol-contrib`:
+
+```sh
+go test ./internal/restgo -run 'TestGoAndRustAnswerEveryRequestInTheSameWay/outbox/many' -v -timeout 60m -events=3000 -collector=/path/to/otelcol-contrib
+```
+
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer
 (`internal/concerns`), so two cells naming one concern cannot drift.

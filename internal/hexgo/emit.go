@@ -167,7 +167,7 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	addInjection := func() error { return w.addInjection(wiring) }
 
 	for _, step := range []func() error{
-		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addParallelPorts, addObservability,
+		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addParallelPorts, addObservability, w.addOutbox,
 		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addFileOfTheUser, w.addHealthChecks, w.addRequestIDs, w.addLogs,
 	} {
 		if err := step(); err != nil {
@@ -212,7 +212,7 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	return w.addMain(planned, opts.Version, tool)
 }
 
-func (w *writer) planOf(opts Options, wiring program.Wiring) (program.Plan, error) {
+func (w *writer) merged() cellmanifest.Merged {
 	merged := cellmanifest.Merged{Ports: map[string]cellmanifest.PortEntry{}, Drivers: map[string]cellmanifest.DriverEntry{}}
 	if w.tool.Name != "" {
 		merged.Tool = &cellmanifest.ToolEntry{Tool: w.tool}
@@ -230,12 +230,16 @@ func (w *writer) planOf(opts Options, wiring program.Wiring) (program.Plan, erro
 		merged.Drivers[driver.Name] = cellmanifest.DriverEntry{Cell: driver.Name, Driver: driver}
 	}
 
+	return merged
+}
+
+func (w *writer) planOf(opts Options, wiring program.Wiring) (program.Plan, error) {
 	spec := w.spec
 	spec.Settings = spec.SettingsOf(w.binary, w.tool.Parameters)
 
 	return program.New(program.Input{
 		Generator: Generator, Version: opts.Version, Description: opts.Description,
-		Spec: spec, Functions: w.functions, Wiring: wiring, Merged: merged, Injected: w.namesOfInjectedPorts(),
+		Spec: spec, Functions: w.functions, Wiring: wiring, Merged: w.merged(), Injected: w.namesOfInjectedPorts(),
 	})
 }
 

@@ -143,6 +143,10 @@ func buildGo(t *testing.T) *program {
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
 
+	const sender = "internal/controller/outboxcontroller/zz_generated.controller.go"
+	goprogramtest.Change(t, root, sender, "pauseBetweenLooks   = 5 * time.Second", "pauseBetweenLooks   = 50 * time.Millisecond")
+	goprogramtest.Change(t, root, sender, "longestPause        = time.Minute", "longestPause        = 200 * time.Millisecond")
+
 	goprogramtest.Write(t, root, "cmd/probe/main.go", goprogramtest.Read(t, "testdata/probe", "probe.go"))
 
 	built := t.TempDir()
@@ -164,6 +168,10 @@ func buildRust(t *testing.T) *program {
 
 	pause := fmt.Sprintf("PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(%d)", pauseBetweenFetches/time.Second)
 	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", pause)
+
+	const sender = "src/controller/zz_generated_outbox_controller_impl.rs"
+	programtest.Change(t, root, sender, "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_secs(5)", "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_millis(50)")
+	programtest.Change(t, root, sender, "LONGEST_PAUSE: Duration = Duration::from_secs(60)", "LONGEST_PAUSE: Duration = Duration::from_millis(200)")
 
 	goprogramtest.Write(t, root, "src/bin/probe.rs", goprogramtest.Read(t, "testdata/probe", "probe.rs"))
 
@@ -309,7 +317,7 @@ func theUserOfTheTicketReachesTheOutbox(t *testing.T, p *program, printer string
 		}
 	}
 
-	events, err := exec.Command(printer, database).CombinedOutput()
+	events, err := exec.Command(printer, database, "SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY position").CombinedOutput()
 
 	const want = `{"object":"Note","objectId":"` + guest + `-bread","change":"created","action":"Note.write","userId":"` + guest + `"}
 {"object":"Note","objectId":"` + guest + `-bread","change":"deleted","action":"Note.remove","userId":"` + guest + `"}
@@ -405,6 +413,10 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		for _, p := range []*program{inGo, inRust} {
 			theUserOfTheTicketReachesTheOutbox(t, p, printer)
 		}
+
+		t.Run("many deaths", func(t *testing.T) { noDeathLosesAnEvent(t, inGo, inRust, printer) })
+		t.Run("a stop", func(t *testing.T) { aStopSendsTheLastEvents(t, inGo, inRust, printer) })
+		t.Run("a stop without a collector", func(t *testing.T) { aStopNamesTheEventsThatWait(t, inGo, inRust, printer) })
 	})
 	t.Run("the severity of each event", checkThatEachEventWasSeen)
 }

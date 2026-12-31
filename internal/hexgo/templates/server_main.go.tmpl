@@ -129,6 +129,22 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 		return fmt.Errorf("starting {{ $.Binary }}: every driver is disabled, enable at least one of {{ .DriverNames }}")
 	}
 
+{{- if .SendsEvents }}
+
+	outboxes, err := sqliteDatabases.Outboxes(ctx)
+	if err != nil {
+		return err
+	}
+
+	senders := []outboxcontroller.Controller{}
+	for _, outbox := range outboxes {
+		senders = append(senders, outboxcontroller.New(outboxcontroller.ControllerPorts{Observability: observabilityPort, Outbox: outbox}))
+	}
+
+	events := outboxdriver.Start(ctx, senders)
+	defer events.Stop()
+{{- end }}
+
 	health.ReadyUntil(ctx)
 
 	ended := make(chan error, len(servers))

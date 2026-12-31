@@ -104,26 +104,39 @@ func copyOfTheStoresWithAServer(t *testing.T) string {
 	return root
 }
 
-func TestOnlyAProgramWithAServerHasATableForEvents(t *testing.T) {
-	filesWithEvents := func(root string) []string {
-		files := []string{}
+func TestOnlyADomainThatAServerUsesHasATableForEvents(t *testing.T) {
+	storesWith := func(root, text string) []string {
+		names := []string{}
 
 		for file, content := range goprogramtest.Build(t, root) {
-			if strings.HasSuffix(file, ".go") && strings.Contains(content, "outbox") {
-				files = append(files, file)
+			if strings.HasSuffix(file, ".go") && strings.Contains(content, text) {
+				names = append(names, strings.TrimPrefix(file, "internal/adapter/storeadapter/zz_generated."))
 			}
 		}
 
-		return files
+		return slices.Sorted(slices.Values(names))
 	}
 
-	if files := filesWithEvents(copyOfTheStores(t)); len(files) > 0 {
+	if files := storesWith(copyOfTheStores(t), "outbox"); len(files) > 0 {
 		t.Errorf("a program without a server writes events in %v", files)
 	}
 
-	if files := filesWithEvents(copyOfTheStoresWithAServer(t)); !slices.Contains(files, "internal/adapter/storeadapter/zz_generated.stay_store_sqlite.go") {
-		t.Errorf("a program with a server writes events only in %v", files)
+	const writes = "INSERT INTO outbox"
+
+	records := []string{"badge_store_sqlite.go", "order_store_sqlite.go", "sample_store_sqlite.go"}
+	root := copyOfTheStoresWithAServer(t)
+
+	if files := storesWith(root, writes); !slices.Contains(files, records[1]) || !slices.Contains(files, "stay_store_sqlite.go") {
+		t.Errorf("a program whose server uses both domains writes events only in %v", files)
 	}
+
+	programtest.RemoveTheBookingFromTheServer(t, root, "internal/driver/restdriver/forge-dev.yaml")
+
+	if files := storesWith(root, writes); !slices.Equal(files, records) {
+		t.Errorf("a server of the domain records writes events in %v, want %v", files, records)
+	}
+
+	goprogramtest.Go(t, root, "build", "./...")
 }
 
 func TestATypeWithTheNameOfTheFunctionThatMakesAStoredRowIsRefused(t *testing.T) {

@@ -22,7 +22,18 @@ import (
 
 const (
 	outboxTableName = "outbox"
-	OutboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"
+	OutboxTable     = "CREATE TABLE IF NOT EXISTS " + outboxTableName + " (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL, confirmedAt TEXT);\n" +
+		"CREATE INDEX IF NOT EXISTS outbox_confirmed_at ON " + outboxTableName + " (confirmedAt);"
+
+	NextEvents = "SELECT position, id, iif(json_valid(event), json(event), json_quote(event))," +
+		" iif(json_valid(event), CAST(round(coalesce(unixepoch(event ->> 'time', 'subsec'), 0) * 1000) AS INTEGER), 0)" +
+		" FROM " + outboxTableName + " WHERE confirmedAt IS NULL AND position > ?1 ORDER BY position LIMIT ?2"
+	ConfirmEvents = "UPDATE " + outboxTableName + " SET confirmedAt = " + timeInUTC + " WHERE position IN (SELECT value FROM json_each(?1))"
+	WaitingEvents = "SELECT count(*), coalesce((SELECT iif(json_valid(event), event ->> 'time', NULL) FROM " + outboxTableName +
+		" WHERE confirmedAt IS NULL ORDER BY position LIMIT 1), 'an unknown time'), EXISTS (SELECT 1 " + expired + ") FROM " + outboxTableName + " WHERE confirmedAt IS NULL"
+	DeleteExpiredEvents = "DELETE FROM " + outboxTableName + " WHERE position IN (SELECT position " + expired + " LIMIT 1024)"
+
+	expired = "FROM " + outboxTableName + " WHERE confirmedAt < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-24 hours')"
 
 	randomUUID = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
 	timeInUTC  = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"

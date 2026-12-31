@@ -281,8 +281,8 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `outbox` in a new file and in
-a file without any table. The program refuses to start with a file that holds other
+The program creates the tables and the indexes of the domain in a new file and in a file
+without any table. The program refuses to start with a file that holds other
 tables and lacks a table of the domain:
 
 ```text
@@ -322,11 +322,12 @@ no row on its own. A test starts with rows through testenv-sqlite.
 Give each domain its own file. Several domains and several programs can write to the
 same sqlite file, but then the first start of the second one needs the setting.
 
-A program with a server has the table `outbox`. Each `put`, `update` and `delete` of the
-sqlite adapter adds one event to this table in the same transaction. A program without
-a server has no table `outbox`, because it has no part that can send the events. The
-event says which fields changed and never holds a value of a field, except the key of
-the row:
+A domain has the table `outbox` exactly when a server of the same program uses the
+domain, because only a server sends events. Each `put`, `update` and `delete` of the
+sqlite adapter then adds one event to this table in the same transaction, also when a
+command makes the change. The changes of every other domain give no event. The event
+says which fields changed and never holds a value of a field, except the key of the
+row:
 
 ```json
 {"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}
@@ -341,16 +342,94 @@ belongs to a person, and never a name or an email address. The generator refuses
 key with `personalData: true`. A key without this mark is not checked.
 
 `change` is `created`, `updated` or `deleted`. A write that changes no field adds
-no event. No program sends or deletes the events yet, so the table grows.
+no event.
 
-The table `outbox` has the columns `position`, `id` and `event`. `position` is a number
-that grows with each event of the file, and no number comes a second time after an event
-was deleted. Two events of one method can have the same `time`, so read and send the
-events in the order of `position`, and send the number with each event:
+The table `outbox` has the columns `position`, `id`, `event` and `confirmedAt`.
+`position` is a number that grows with each event of the file, and no number comes a
+second time after an event was deleted. Two events of one method can have the same
+`time`, so `position` gives their order. `confirmedAt` is empty until the server sent
+the event and got a confirmation.
+
+#### How the server sends the events
+
+A program with a server sends each event of its sqlite files through the port
+`Observability`. A person writes no code and no setting for this:
+
+| Adapter of `Observability` | Where the events go | What confirms an event |
+|---|---|---|
+| `observability_directory` | one JSON line for each event in the file `events.jsonl`, next to `metrics.jsonl` | the line is on the disk |
+| `observability_collector` | log records of OpenTelemetry in JSON to the path `/v1/logs` of the collector | the collector answers with the status 200, the content type `application/json` and a JSON object that names no refused event |
+
+One line of `events.jsonl`:
+
+```json
+{"id":"0b9f2d0e-6a55-4c0e-9f59-6f3c1d1f7a10","position":7,"service":"hotel","version":"1.4.0","kind":"audit","event":{"time":"2026-12-31T09:15:02.114Z","object":"Stay","objectId":"0f8fad5b-d9cb-469f-a165-70867728950e","change":"updated","changedFields":["room"],"action":"Stay.move"}}
+```
+
+A log record has the `eventName` `audit`, the JSON text of the event as its `body`, and
+the attributes `log.record.uid` with the id and `position` with the number.
+
+The server looks for new events every 5 seconds and sends at most 512 events in one
+call. The server sends the last events when it stops, and waits at most 5 seconds for
+them.
+
+| What happens | What the server does |
+|---|---|
+| the collector is down, slow or answers with another status | the events wait in the table. The pauses grow from 5 seconds to one minute, and a `Retry-After` of the collector counts up to one hour |
+| the address belongs to another server | the events wait, because the answer is not the one of a collector |
+| the collector refuses the events with the status 400, 413 or 422, or names refused events in its answer | the server sends the events of this call one by one. The refused events stay in the table, and the server sends them again after one hour and after each start |
+| the server or the collector dies | the next start sends every event without a confirmation |
+
+Count each `id` once when you read the events. The same event can stand several times in
+`events.jsonl` and in the files of the collector, because the server sends an event again
+when the answer got lost. The `id` stays the same each time.
+
+The log has one line when the sending fails, one line for each hour of the failure and
+one line when the sending works again. The metric `outbox.events` is the number of
+events that wait in all files of the server.
+
+The server deletes an event 24 hours after its confirmation, and never deletes an event
+without a confirmation. Send all events of the last hours again when the collector lost
+its data within these 24 hours:
 
 ```sh
-sqlite3 hotel.db "SELECT json_set(event, '$.position', position) FROM outbox ORDER BY position"
+sqlite3 hotel.db "UPDATE outbox SET confirmedAt = NULL WHERE confirmedAt > '2026-12-31T06:00:00.000Z'"
 ```
+
+Check once that the events arrive after you change the address of the collector. The
+server cannot recognize a wrong server that answers each call with a JSON object.
+
+The collector can lose events after its confirmation. Write these settings into the file
+of the collector yourself:
+
+```yaml
+extensions:
+  file_storage:
+    directory: /var/lib/observability/queue
+    create_directory: true
+    fsync: true
+exporters:
+  file/lake:
+    path: /var/lib/observability/events/events.jsonl
+    create_directory: true
+    rotation:
+      max_megabytes: 100
+      max_backups: 1000
+  otlphttp/fast-store:
+    endpoint: http://fast-store.observability:4000/v1/otlp
+    sending_queue:
+      storage: file_storage
+    retry_on_failure:
+      max_elapsed_time: 0s
+```
+
+| Setting of the collector | What happens without it |
+|---|---|
+| `rotation` | the exporter `file` empties its file at each start |
+| `max_backups` | the exporter `file` keeps 100 old files and deletes the others. Move the old files away before their number reaches the limit |
+| `storage` with `fsync: true` | the queue lives in memory, so its events are gone when the collector dies |
+| `max_elapsed_time: 0s` | the collector drops the events of a server that is down for more than 5 minutes |
+| no processor `batch` in the pipeline of the logs | the processor `batch` confirms events that it only holds in memory |
 
 A file of an older version has no table `outbox`, so the first start needs the setting
 `create-missing-tables`. The file keeps its table `audit` with the complete old rows.
@@ -1543,7 +1622,7 @@ ports:
 
 | Adapter | Writes to | Setting |
 |---|---|---|
-| `observability_directory` | the files `metrics.jsonl` and `traces.jsonl` | `observability_directory_path`, the directory of the files. The default is `observability` |
+| `observability_directory` | the files `metrics.jsonl` and `traces.jsonl`, and `events.jsonl` with the events of the sqlite files | `observability_directory_path`, the directory of the files. The default is `observability` |
 | `observability_collector` | the OpenTelemetry collector over OTLP and HTTP | `observability_collector_url`, such as `http://collector:4318`. The setting is required and has no default |
 
 With `default: observability_directory` a server starts without any setting for
@@ -1581,6 +1660,7 @@ the files of a container are lost with the container. Helm refuses a release wit
 | `rpc.server.call.duration` | histogram in seconds | `operation`, `rpc.system.name`, `rpc.method`, `rpc.status_code`, `error.type` |
 | `udp.server.message.duration` | histogram in seconds | `operation`, `error.type` |
 | `udp.server.sessions` | counter that goes up and down | none |
+| `outbox.events` | counter that goes up and down | none |
 
 `operation` is the `operationId` of the OpenAPI document or the name of the rpc in the
 proto document. A request without an operation has the operation `unknown` and no

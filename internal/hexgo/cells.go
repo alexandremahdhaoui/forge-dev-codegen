@@ -43,7 +43,7 @@ const (
 var (
 	driverCell     = regexp.MustCompile(`^driver/[a-z][a-z0-9]*driver$`)
 	clientCell     = regexp.MustCompile(`^adapter/[a-z][a-z0-9]*clientadapter$`)
-	cellsOfTheRoot = []string{"driver/healthdriver", "driver/operatordriver"}
+	cellsOfTheRoot = []string{"driver/healthdriver", "driver/operatordriver", "driver/outboxdriver"}
 )
 
 func CellsFromLayout(layout map[string]any) ([]string, error) {

@@ -23,3 +23,50 @@ paths:
       responses:
         "204":
           description: The order stands in the records
+  /stays:
+    post:
+      operationId: bookRoom
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Booking"
+      responses:
+        "201":
+          description: The stay
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stay"
+components:
+  schemas:
+    Booking:
+      type: object
+      required:
+        - guestId
+        - guestName
+        - room
+        - stayId
+      properties:
+        guestId:
+          type: string
+        guestName:
+          type: string
+        room:
+          type: string
+        stayId:
+          type: string
+    Stay:
+      type: object
+      required:
+        - id
+        - guestId
+        - room
+      properties:
+        id:
+          type: string
+        guestId:
+          type: string
+        room:
+          type: string

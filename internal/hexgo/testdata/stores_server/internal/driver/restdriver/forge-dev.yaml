@@ -20,3 +20,5 @@ layout:
   calls:
     fileOrder:
       method: Clerk.file
+    bookRoom:
+      method: FrontDesk.book
