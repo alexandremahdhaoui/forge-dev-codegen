@@ -437,14 +437,17 @@ fn json_line(line: &memo::types::logs::Line) -> String {
     memo::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
 }
 
-fn log_a_panic(panic: &std::panic::PanicHookInfo<'_>) {
-    let trace = std::backtrace::Backtrace::capture();
-    let trace = match trace.status() {
-        std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
-        _ => String::new(),
-    };
+fn log_panics(secrets: memo::controller::HiddenSecrets) {
+    std::panic::set_hook(Box::new(move |panic| {
+        let trace = std::backtrace::Backtrace::capture();
+        let trace = match trace.status() {
+            std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
+            _ => String::new(),
+        };
+        let text = secrets.in_text(&format!("{panic}{trace}"));
 
-    eprintln!("{}", memo::types::logs::error(format_args!("{panic}{trace}")));
+        eprintln!("{}", memo::types::logs::error(format_args!("{text}")));
+    }));
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -586,7 +589,7 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
 
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     memo::types::logs::write_as(json_line);
-    std::panic::set_hook(Box::new(log_a_panic));
+    log_panics(memo::controller::HiddenSecrets::default());
 
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
