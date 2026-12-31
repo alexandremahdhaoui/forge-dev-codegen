@@ -314,6 +314,13 @@ static PROGRAM: Program = Program {
             secret: false,
             help: "Largest number of requests that the rest server works on at the same time [env: MEMO_REST_OPEN_REQUESTS] [default: 256]",
         },
+        Flag {
+            name: "rest-request-time-limit",
+            value: "DURATION",
+            switch: false,
+            secret: false,
+            help: "Longest time until a request to the rest server has arrived completely [env: MEMO_REST_REQUEST_TIME_LIMIT] [default: 30s]",
+        },
             ],
             force: None,
         },
@@ -682,6 +689,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             config: memo::driver::rest::HttpDriverConfig {
                 addr: config.rest_addr.clone(),
                 open_requests: u32::try_from(config.rest_open_requests).ok().filter(|limit| *limit > 0).context("reading the parameter rest_open_requests: the number is not from 1 to 4294967295")?,
+                request_time_limit: u64::try_from(config.rest_request_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter rest_request_time_limit: the time is not above 0")?,
             },
             random_number,
             now,
