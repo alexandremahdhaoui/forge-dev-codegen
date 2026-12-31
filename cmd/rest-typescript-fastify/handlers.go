@@ -278,7 +278,7 @@ function sizeInJSON(letter: string): number {
     return 2;
   }
 
-  return /[\x00-\x1f\x7f\u2028\u2029\ufffd]|^[\ud800-\udfff]$/.test(letter) ? 6 : Buffer.byteLength(letter);
+  return letter < " " || /[\x7f\u2028\u2029\ufffd]|^[\ud800-\udfff]$/.test(letter) ? 6 : Buffer.byteLength(letter);
 }
 
 function shortened(body: string): string {
