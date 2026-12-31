@@ -25,9 +25,9 @@ use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::Extension;
 use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpStream;
 
 use super::RunningRequest;
+use crate::types::logs;
 
 const MOST_UNREAD_BYTES: usize = 262_144;
 
@@ -42,8 +42,11 @@ struct Methods {
     unsent: Vec<Arc<RunningRequest>>,
 }
 
-#[derive(Clone, Default)]
-pub struct Connection(Arc<Mutex<Methods>>);
+#[derive(Clone)]
+pub struct Connection {
+    methods: Arc<Mutex<Methods>>,
+    pub requests: Requests,
+}
 
 pub struct RunningMethod {
     connection: Connection,
@@ -52,8 +55,14 @@ pub struct RunningMethod {
 
 impl Connection {
     fn methods(&self) -> MutexGuard<'_, Methods> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.methods.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+pub fn began(extensions: &axum::http::Extensions, now: Clock) -> std::time::Instant {
+    extensions
+        .get::<ConnectInfo<Connection>>()
+        .map_or_else(|| now().1, |ConnectInfo(connection)| connection.requests.arrival().began)
 }
 
 pub fn keep_open(connection: OfTheRequest, request: Arc<RunningRequest>) -> Option<RunningMethod> {
@@ -75,8 +84,181 @@ impl Drop for RunningMethod {
     }
 }
 
+struct Arrival {
+    open: usize,
+    began: std::time::Instant,
+}
+
+pub type Clock = fn() -> (std::time::SystemTime, std::time::Instant);
+
+#[derive(Clone)]
+pub struct Requests {
+    arrival: std::sync::Arc<std::sync::Mutex<Arrival>>,
+    now: Clock,
+}
+
+pub struct OpenRequest(Requests);
+
+impl Requests {
+    fn new(now: Clock) -> Self {
+        let arrival = Arrival { open: 0, began: now().1 };
+
+        Self {
+            arrival: std::sync::Arc::new(std::sync::Mutex::new(arrival)),
+            now,
+        }
+    }
+
+    fn arrival(&self) -> std::sync::MutexGuard<'_, Arrival> {
+        self.arrival.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn are_open(&self) -> bool {
+        self.arrival().open > 0
+    }
+
+    fn waits_since(&self) -> std::time::Instant {
+        let arrival = self.arrival();
+
+        if arrival.open > 0 {
+            (self.now)().1
+        } else {
+            arrival.began
+        }
+    }
+
+    fn begin_to_wait(&self) {
+        let mut arrival = self.arrival();
+
+        if arrival.open == 0 {
+            arrival.began = (self.now)().1;
+        }
+    }
+
+    pub fn open(&self) -> OpenRequest {
+        self.arrival().open += 1;
+
+        OpenRequest(self.clone())
+    }
+}
+
+impl Drop for OpenRequest {
+    fn drop(&mut self) {
+        let mut arrival = self.0.arrival();
+        arrival.open -= 1;
+        arrival.began = (self.0.now)().1;
+    }
+}
+
+pub struct TimedStream {
+    stream: tokio::net::TcpStream,
+    limit: std::time::Duration,
+    requests: Requests,
+    has_started: bool,
+    end: Pin<Box<tokio::time::Sleep>>,
+}
+
+impl TimedStream {
+    pub fn new(stream: tokio::net::TcpStream, limit: std::time::Duration, now: Clock) -> Self {
+        Self {
+            stream,
+            limit,
+            requests: Requests::new(now),
+            has_started: true,
+            end: Box::pin(tokio::time::sleep(limit)),
+        }
+    }
+
+    pub fn requests(&self) -> Requests {
+        self.requests.clone()
+    }
+
+    fn wait_for_a_request(&mut self) {
+        self.has_started = false;
+        self.requests.begin_to_wait();
+    }
+
+    fn poll_end(&mut self, context: &mut Context<'_>) -> Poll<()> {
+        let latest = tokio::time::Instant::from(self.requests.waits_since() + self.limit);
+
+        if self.end.deadline() != latest {
+            self.end.as_mut().reset(latest);
+        }
+
+        std::future::Future::poll(self.end.as_mut(), context)
+    }
+}
+
+impl AsyncRead for TimedStream {
+    fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let client = self.get_mut();
+        let before = buffer.filled().len();
+        let read = Pin::new(&mut client.stream).poll_read(context, buffer);
+
+        if client.requests.are_open() {
+            client.has_started = false;
+
+            return read;
+        }
+
+        if read.is_ready() {
+            if !client.has_started && buffer.filled().len() > before {
+                client.has_started = true;
+                client.requests.begin_to_wait();
+            }
+
+            return read;
+        }
+
+        ready!(client.poll_end(context));
+
+        if std::mem::take(&mut client.has_started) {
+            let line = logs::warn(format_args!("ending a connection: the headers of a request did not arrive within {:?}", client.limit));
+
+            eprintln!("{line}");
+        }
+
+        Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
+    }
+}
+
+impl AsyncWrite for TimedStream {
+    fn poll_write(self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        let client = self.get_mut();
+        client.wait_for_a_request();
+
+        Pin::new(&mut client.stream).poll_write(context, bytes)
+    }
+
+    fn poll_write_vectored(self: Pin<&mut Self>, context: &mut Context<'_>, parts: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
+        let client = self.get_mut();
+        client.wait_for_a_request();
+
+        Pin::new(&mut client.stream).poll_write_vectored(context, parts)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let client = self.get_mut();
+        let flushed = ready!(Pin::new(&mut client.stream).poll_flush(context));
+
+        if client.poll_end(context).is_ready() {
+            context.waker().wake_by_ref();
+        }
+
+        Poll::Ready(flushed)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(context)
+    }
+}
+
 pub struct Client {
-    stream: TcpStream,
+    stream: TimedStream,
     connection: Connection,
     has_left: bool,
     is_sending: bool,
@@ -169,7 +351,7 @@ impl AsyncWrite for Client {
         ready!(end.as_mut().poll(context));
 
         if client.discarded > 0 {
-            let line = crate::types::logs::warn(format_args!(
+            let line = logs::warn(format_args!(
                 "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
                 client.discarded
             ));
@@ -214,17 +396,26 @@ impl Accepting {
     }
 }
 
-pub struct Clients(pub Accepting);
+pub struct Clients {
+    pub accepting: Accepting,
+    pub limit: std::time::Duration,
+    pub now: Clock,
+}
 
 impl Listener for Clients {
     type Io = Client;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Client, SocketAddr) {
-        let (stream, address) = std::future::poll_fn(|context| self.0.poll_accept(context)).await;
+        let (stream, address) = std::future::poll_fn(|context| self.accepting.poll_accept(context)).await;
+        let stream = TimedStream::new(stream, self.limit, self.now);
+        let connection = Connection {
+            methods: Arc::default(),
+            requests: stream.requests(),
+        };
         let client = Client {
             stream,
-            connection: Connection::default(),
+            connection,
             has_left: false,
             is_sending: false,
             discarded: 0,
@@ -235,7 +426,7 @@ impl Listener for Clients {
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.0.listener.local_addr()
+        self.accepting.listener.local_addr()
     }
 }
 

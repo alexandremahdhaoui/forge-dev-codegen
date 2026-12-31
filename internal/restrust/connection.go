@@ -31,9 +31,9 @@ use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::Extension;
 use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpStream;
 
 use super::RunningRequest;
+use crate::types::logs;
 
 const MOST_UNREAD_BYTES: usize = 262_144;
 
@@ -48,8 +48,11 @@ struct Methods {
     unsent: Vec<Arc<RunningRequest>>,
 }
 
-#[derive(Clone, Default)]
-pub struct Connection(Arc<Mutex<Methods>>);
+#[derive(Clone)]
+pub struct Connection {
+    methods: Arc<Mutex<Methods>>,
+    pub requests: Requests,
+}
 
 pub struct RunningMethod {
     connection: Connection,
@@ -58,9 +61,23 @@ pub struct RunningMethod {
 
 impl Connection {
     fn methods(&self) -> MutexGuard<'_, Methods> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.methods.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+{{- if .Bodies }}
+
+pub fn began(extensions: &axum::http::Extensions, now: Clock) -> std::time::Instant {
+    extensions
+        .get::<ConnectInfo<Connection>>()
+        .map_or_else(|| now().1, |ConnectInfo(connection)| connection.requests.arrival().began)
+}
+{{- end }}
+{{- if .HasStream }}
+
+pub fn open_until_the_end(connection: &OfTheRequest) -> Option<OpenRequest> {
+    connection.as_ref().map(|Extension(ConnectInfo(connection))| connection.requests.open())
+}
+{{- end }}
 
 pub fn keep_open(connection: OfTheRequest, request: Arc<RunningRequest>) -> Option<RunningMethod> {
     let Extension(ConnectInfo(connection)) = connection?;
@@ -81,8 +98,10 @@ impl Drop for RunningMethod {
     }
 }
 
+` + wire.TimedStream + `
+
 pub struct Client {
-    stream: TcpStream,
+    stream: TimedStream,
     connection: Connection,
     has_left: bool,
     is_sending: bool,
@@ -175,7 +194,7 @@ impl AsyncWrite for Client {
         ready!(end.as_mut().poll(context));
 
         if client.discarded > 0 {
-            let line = crate::types::logs::warn(format_args!(
+            let line = logs::warn(format_args!(
                 "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
                 client.discarded
             ));
@@ -189,17 +208,26 @@ impl AsyncWrite for Client {
 
 ` + wire.Accepting + `
 
-pub struct Clients(pub Accepting);
+pub struct Clients {
+    pub accepting: Accepting,
+    pub limit: std::time::Duration,
+    pub now: Clock,
+}
 
 impl Listener for Clients {
     type Io = Client;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Client, SocketAddr) {
-        let (stream, address) = std::future::poll_fn(|context| self.0.poll_accept(context)).await;
+        let (stream, address) = std::future::poll_fn(|context| self.accepting.poll_accept(context)).await;
+        let stream = TimedStream::new(stream, self.limit, self.now);
+        let connection = Connection {
+            methods: Arc::default(),
+            requests: stream.requests(),
+        };
         let client = Client {
             stream,
-            connection: Connection::default(),
+            connection,
             has_left: false,
             is_sending: false,
             discarded: 0,
@@ -210,7 +238,7 @@ impl Listener for Clients {
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.0.listener.local_addr()
+        self.accepting.listener.local_addr()
     }
 }
 

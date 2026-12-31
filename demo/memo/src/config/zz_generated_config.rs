@@ -367,6 +367,8 @@ struct MemoFile {
     rest_addr: Option<String>,
     #[serde(rename = "restOpenRequests", deserialize_with = "present")]
     rest_open_requests: Option<String>,
+    #[serde(rename = "restRequestTimeLimit", deserialize_with = "present")]
+    rest_request_time_limit: Option<String>,
     #[serde(rename = "stateDir", deserialize_with = "present")]
     state_dir: Option<String>,
     #[serde(rename = "tags", deserialize_with = "present")]
@@ -455,7 +457,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqliteCreateMissingTables", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorDefaultOperationTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memosStorage", "memosStorageMemoryCapacity", "memosStorageSqliteCreateMissingTables", "memosStorageSqlitePath", "mood", "observability", "observabilityCollectorDefaultOperationTimeLimit", "observabilityCollectorUrl", "observabilityDirectoryPath", "restAddr", "restOpenRequests", "restRequestTimeLimit", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -526,6 +528,11 @@ impl MemoFile {
             raw.trim()
                 .parse::<i64>()
                 .map_err(|_| refuse(format!("entry \"restOpenRequests\": {}", hidden("rest_open_requests", "int"))))?;
+        }
+
+        if let Some(raw) = &file.rest_request_time_limit {
+            parse_duration_ms(raw).map_err(|_| hidden("rest_request_time_limit", "duration"))
+                .map_err(|error| refuse(format!("entry \"restRequestTimeLimit\": {error}")))?;
         }
 
         if file.state_dir.as_ref().is_some_and(String::is_empty) {
@@ -1398,6 +1405,8 @@ pub struct MemoServeConfig {
     pub rest_addr: String,
     /// Largest number of requests that the rest server works on at the same time
     pub rest_open_requests: i64,
+    /// Longest time until a request to the rest server has arrived completely
+    pub rest_request_time_limit: i64,
 }
 
 impl std::fmt::Debug for MemoServeConfig {
@@ -1416,6 +1425,7 @@ impl std::fmt::Debug for MemoServeConfig {
             .field("observability_directory_path", &self.observability_directory_path)
             .field("rest_addr", &self.rest_addr)
             .field("rest_open_requests", &self.rest_open_requests)
+            .field("rest_request_time_limit", &self.rest_request_time_limit)
             .finish()
     }
 }
@@ -1440,6 +1450,7 @@ impl MemoServeConfig {
         known.insert("observability-directory-path", false);
         known.insert("rest-addr", false);
         known.insert("rest-open-requests", false);
+        known.insert("rest-request-time-limit", false);
         known.insert("state-dir", false);
 
         let flags = parse_flags(args, &known)?;
@@ -1683,6 +1694,22 @@ impl MemoServeConfig {
                 .map(Some)
                 .map_err(|_| from.refuse(&flags, hidden("rest_open_requests", "int")))
         });
+        let value_rest_request_time_limit = gather(&mut refused, || {
+            let from = Source {
+                key: "rest_request_time_limit",
+                flag: "rest-request-time-limit",
+                variable: "MEMO_REST_REQUEST_TIME_LIMIT",
+                argument: false,
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.rest_request_time_limit.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "30s".to_string(),
+            };
+
+            parse_duration_ms(&raw).map(Some).map_err(|_| from.refuse(&flags, hidden("rest_request_time_limit", "duration")))
+        });
         gather(&mut refused, || {
             let from = Source {
                 key: "stateDir",
@@ -1746,6 +1773,7 @@ impl MemoServeConfig {
             Some(observability_directory_path),
             Some(rest_addr),
             Some(rest_open_requests),
+            Some(rest_request_time_limit),
         ) = (
             refused.is_empty(),
             value_driver_rest,
@@ -1761,6 +1789,7 @@ impl MemoServeConfig {
             value_observability_directory_path,
             value_rest_addr,
             value_rest_open_requests,
+            value_rest_request_time_limit,
         ) else {
             return Err(together(refused));
         };
@@ -1779,12 +1808,13 @@ impl MemoServeConfig {
             observability_directory_path,
             rest_addr,
             rest_open_requests,
+            rest_request_time_limit,
         })
     }
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 13] = [
+        let mut pairs: [String; 14] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
@@ -1798,6 +1828,7 @@ impl MemoServeConfig {
             format!("{}:\"{}\"", "\"observability_directory_path\"", json_escape(&self.observability_directory_path)),
             format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)),
             format!("{}:{}", "\"rest_open_requests\"", self.rest_open_requests),
+            format!("{}:{}", "\"rest_request_time_limit\"", self.rest_request_time_limit),
         ];
         pairs.sort();
 

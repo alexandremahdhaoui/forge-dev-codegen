@@ -35,6 +35,7 @@ fn config(addr: &str) -> GrpcDriverConfig {
     GrpcDriverConfig {
         addr: addr.to_string(),
         open_requests: 256,
+        request_time_limit: std::time::Duration::from_secs(30),
     }
 }
 

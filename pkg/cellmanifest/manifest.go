@@ -183,6 +183,9 @@ const (
 	OpenRequestsKey   = "openRequests"
 	StorageKey        = "storage"
 
+	RequestTimeLimitField = "request_time_limit"
+	RequestTimeLimitKey   = "requestTimeLimit"
+
 	MaxConcurrentCallsField = "max_concurrent_calls"
 	MaxConcurrentCallsKey   = "maxConcurrentCalls"
 )
@@ -198,6 +201,13 @@ func OpenRequests(server string) ConfigField {
 	return ConfigField{
 		Type: FieldTypeInteger, Wiring: OpenRequestsKey,
 		Description: "Largest number of requests that the " + server + " server works on at the same time",
+	}
+}
+
+func RequestTimeLimit(server string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeDuration, Wiring: RequestTimeLimitKey,
+		Description: "Longest time until a request to the " + server + " server has arrived completely",
 	}
 }
 
@@ -485,7 +495,9 @@ func (d Driver) validate(cell string) error {
 		return fmt.Errorf("%s takes the parameter %s, and only a driver with a command takes parameters", owner, d.Parameters[0])
 	}
 
-	return errors.Join(validateConfig(owner, d.Config), refuseAnotherLimit(owner, d.Config, map[string]ConfigField{OpenRequestsField: OpenRequests(d.Name)}))
+	return errors.Join(validateConfig(owner, d.Config), refuseAnotherLimit(owner, d.Config, map[string]ConfigField{
+		OpenRequestsField: OpenRequests(d.Name), RequestTimeLimitField: RequestTimeLimit(d.Name),
+	}))
 }
 
 func (a Adapter) validate(cell string) error {

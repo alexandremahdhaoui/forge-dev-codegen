@@ -24,6 +24,7 @@ async fn driver() -> (HttpDriver, String) {
     let config = HttpDriverConfig {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
+        request_time_limit: Duration::from_secs(30),
     };
     let mut driver = HttpDriver::new(HttpDriverParts {
         config,

@@ -148,15 +148,46 @@ type WiringDriver struct {
 }
 
 type WiringLimits struct {
-	OpenRequests *int64 `json:"openRequests,omitempty"`
+	OpenRequests     *int64  `json:"openRequests,omitempty"`
+	RequestTimeLimit *string `json:"requestTimeLimit,omitempty"`
 }
 
-func (l WiringLimits) validate(driver string) error {
-	if l.OpenRequests == nil || isALimit(*l.OpenRequests) {
-		return nil
+var examplesOfLimits = map[string]string{cellmanifest.OpenRequestsKey: "256", cellmanifest.RequestTimeLimitKey: "30s"}
+
+func (l WiringLimits) values() map[string]any {
+	values := map[string]any{}
+
+	if l.OpenRequests != nil {
+		values[cellmanifest.OpenRequestsKey] = *l.OpenRequests
 	}
 
-	return refusal.At(fmt.Errorf("driver %q: openRequests is %d, write a number from 1 to %d such as 256", driver, *l.OpenRequests, uint32(math.MaxUint32)), "drivers", driver, "limits", cellmanifest.OpenRequestsKey)
+	if l.RequestTimeLimit != nil {
+		values[cellmanifest.RequestTimeLimitKey] = *l.RequestTimeLimit
+	}
+
+	return values
+}
+
+func placeOfALimit(driver, key string) []any { return []any{"drivers", driver, "limits", key} }
+
+func (l WiringLimits) validate(driver string) error {
+	mistakes := []error{}
+
+	if number := l.OpenRequests; number != nil && !isALimit(*number) {
+		mistakes = append(mistakes, refusal.At(
+			fmt.Errorf("driver %q: openRequests is %d, write a number from 1 to %d such as 256", driver, *number, uint32(math.MaxUint32)),
+			placeOfALimit(driver, cellmanifest.OpenRequestsKey)...,
+		))
+	}
+
+	if limit := l.RequestTimeLimit; limit != nil && !isATime(*limit) {
+		mistakes = append(mistakes, refusal.At(
+			fmt.Errorf("driver %q: requestTimeLimit is %q, write a time of at least 1ms such as 30s or 500ms", driver, *limit),
+			placeOfALimit(driver, cellmanifest.RequestTimeLimitKey)...,
+		))
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func ParseWiring(doc []byte) (Wiring, error) {
@@ -283,15 +314,15 @@ func dotted(place []any) string {
 
 func checkKeysOfLimits(driver string, limits any) error {
 	given, isMap := limits.(map[string]any)
-	if err := unknownIn(given, cellmanifest.OpenRequestsKey); err != nil {
+	if err := unknownIn(given, cellmanifest.OpenRequestsKey, cellmanifest.RequestTimeLimitKey); err != nil {
 		return err
 	}
 
-	if limits != nil && !isMap || given[cellmanifest.OpenRequestsKey] != nil {
+	if limits != nil && !isMap || given[cellmanifest.OpenRequestsKey] != nil || given[cellmanifest.RequestTimeLimitKey] != nil {
 		return nil
 	}
 
-	return fmt.Errorf("driver %q: limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits", driver)
+	return fmt.Errorf("driver %q: limits is empty. Write openRequests and requestTimeLimit for a driver that answers HTTP or gRPC requests, or remove limits", driver)
 }
 
 func unknownIn(held map[string]any, known ...string) error {
@@ -299,7 +330,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit", key), key))
 		}
 	}
 

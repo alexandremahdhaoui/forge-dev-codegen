@@ -257,6 +257,7 @@ async fn {{ .Name }}() {
         config: {{ $driver }}::HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 1,
+            request_time_limit: std::time::Duration::from_secs(30),
         },
         random_number: || 1,
         now: support::no_time,
@@ -342,6 +343,7 @@ async fn {{ .Name }}() {
         config: {{ $driver }}::GrpcDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 1,
+            request_time_limit: std::time::Duration::from_secs(30),
         },
         random_number: || 1,
         now: support::no_time,

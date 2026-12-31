@@ -94,8 +94,9 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
 		Metrics: observability.MetricsOfGRPC(), Operations: surface,
 		Config: map[string]cellmanifest.ConfigField{
-			"addr":                         {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
-			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
+			"addr":                             {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
+			cellmanifest.OpenRequestsField:     cellmanifest.OpenRequests(c.name),
+			cellmanifest.RequestTimeLimitField: cellmanifest.RequestTimeLimit(c.name),
 		},
 	}}
 
@@ -126,7 +127,6 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 	}
 
 	handler := c.rpc(r)
-	handler.Parameter = "_request"
 
 	sources := make([]wire.Source, 0, len(request.Fields))
 	for _, f := range request.Fields {
@@ -134,7 +134,6 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 	}
 
 	if len(sources) > 0 {
-		handler.Parameter = "request"
 		handler.Lines = []string{"let message = request.into_inner();"}
 	}
 
@@ -291,6 +290,7 @@ fn key_of(value: &str) -> String {
 pub struct GrpcDriverConfig {
     pub addr: String,
     pub open_requests: u32,
+    pub request_time_limit: std::time::Duration,
 }
 
 fn readable(address: &str) -> &str {
@@ -328,20 +328,41 @@ const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `
 
 #[derive(Clone)]
 struct GrpcService {
-    open_requests: u32,
-    free: Arc<tokio::sync::Semaphore>,
 {{- range .Controllers }}
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
 }
 
-impl GrpcService {
-    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, tonic::Status> {
+#[derive(Clone)]
+struct Places {
+    open_requests: u32,
+    free: Arc<tokio::sync::Semaphore>,
+}
+
+impl Places {
+    fn take(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, tonic::Status> {
         self.free.try_acquire().map_err(|_| {
             eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
             tonic::Status::unavailable("{{ .ServiceUnavailable.Title }}")
         })
+    }
+}
+
+#[derive(Clone, Default)]
+struct Arrival(Arc<tokio::sync::Notify>);
+
+impl Arrival {
+    fn of<T>(request: &tonic::Request<T>) {
+        if let Some(Self(arrival)) = request.extensions().get() {
+            arrival.notify_one();
+        }
+    }
+
+    async fn is_later_than(&self, limit: std::time::Duration) {
+        if tokio::time::timeout(limit, self.0.notified()).await.is_ok() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 
@@ -460,6 +481,8 @@ impl Drop for RecordedCall {
 #[derive(Clone)]
 struct LoggedService {
     service: pb::{{ .ServerModule }}::{{ .Service }}Server<GrpcService>,
+    places: Places,
+    request_time_limit: std::time::Duration,
     running: Running,
     random_number: fn() -> u64,
     now: fn() -> (SystemTime, Instant),
@@ -498,7 +521,7 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
         std::task::Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+    fn call(&mut self, mut request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
         let called = request.uri().path().rsplit('/').next();
         let operation = OPERATIONS.into_iter().find(|operation| Some(*operation) == called);
         let mut record = self.record(operation, request.headers());
@@ -510,11 +533,26 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
             ids.belong_to(operation);
         }
 
+        let places = self.places.clone();
+        let limit = self.request_time_limit;
+        let arrival = Arrival::default();
+        request.extensions_mut().insert(arrival.clone());
         let answer = tonic::codegen::Service::call(&mut self.service, request);
 
         Box::pin(with_ids(Some(ids.clone()), async move {
             let _running = running;
-            let mut response = answer.await?;
+            let mut response = match operation.map(|operation| places.take(operation)).transpose() {
+                Ok(_place) => tokio::select! {
+                    biased;
+                    answered = answer => answered?,
+                    () = arrival.is_later_than(limit) => {
+                        eprintln!("{}", logs::warn(format_args!("refusing {}: the message did not arrive within {limit:?}", operation.unwrap_or("an unknown rpc"))));
+
+                        tonic::Status::deadline_exceeded("{{ .RequestTimeout.Title }}").into_http()
+                    }
+                },
+                Err(refusal) => refusal.into_http(),
+            };
             let status = response
                 .headers()
                 .get("grpc-status")
@@ -549,8 +587,6 @@ impl GrpcDriver {
     pub fn new(parts: GrpcDriverParts) -> Self {
         Self {
             service: GrpcService {
-                open_requests: parts.config.open_requests,
-                free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
 {{- range .Controllers }}
                 {{ .Ident }}: parts.{{ .Ident }},
 {{- end }}
@@ -621,6 +657,11 @@ impl GrpcDriver {
             .max_concurrent_streams(self.config.open_requests.saturating_mul(2))
             .add_service(LoggedService {
                 service: pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service).max_decoding_message_size(LONGEST_MESSAGE),
+                places: Places {
+                    open_requests: self.config.open_requests,
+                    free: Arc::new(tokio::sync::Semaphore::new(self.config.open_requests as usize)),
+                },
+                request_time_limit: self.config.request_time_limit,
                 running: self.running,
                 random_number: self.random_number,
                 now: self.now,
@@ -646,8 +687,8 @@ impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
 {{- range $i, $rpc := .Rpcs }}
 {{- if $i }}
 {{ end }}
-    async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
-        let _open = self.open("{{ .Name }}")?;
+    async fn {{ .Ident }}(&self, request: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
+        Arrival::of(&request);
 {{- range .Lines }}
         {{ . }}
 {{- end }}

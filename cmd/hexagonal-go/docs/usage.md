@@ -186,6 +186,7 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
 ```
 
 The server records metrics and traces through the port `Observability`. With the

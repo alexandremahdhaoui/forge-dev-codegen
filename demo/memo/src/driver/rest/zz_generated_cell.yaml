@@ -30,6 +30,10 @@ provides:
           same time
         type: integer
         wiring: openRequests
+      request_time_limit:
+        description: Longest time until a request to the rest server has arrived completely
+        type: duration
+        wiring: requestTimeLimit
     drains: true
     metrics:
     - http.server.request.duration
