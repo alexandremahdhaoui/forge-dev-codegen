@@ -70,6 +70,8 @@ of the operation. A status below 400 answers the text of the handler as plain te
 A request that is not valid HTTP and a request with an unknown method such as `FOO` get
 400 in this form. A request with more than 16 KB of headers gets 431 in this form. The log
 holds one line with the reason, such as `refusing a request: Parse Error: Header overflow`.
+A client that sent right requests before the broken one on the same connection gets their
+answers first.
 
 A request with HTTP/1.1 and without the header `Host` also gets 400 in this form, and the
 log holds the line `refusing a request: the header Host is missing`.

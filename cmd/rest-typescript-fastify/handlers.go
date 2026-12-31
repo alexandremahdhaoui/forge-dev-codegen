@@ -133,7 +133,11 @@ function sendError(reply: FastifyReply, status: number, detail = ""): FastifyRep
   return reply.status(status).type("{{ contentTypeOfAnError }}").send(textOfError(status, detail));
 }
 
-const awaitedTexts = new WeakMap<object, LoggedRequest>();
+const openReplies = new WeakMap<object, FastifyReply[]>();
+
+function openRepliesOf(socket: object): FastifyReply[] {
+  return openReplies.get(socket) ?? [];
+}
 
 function logASlowRequest(request: LoggedRequest | undefined): void {
   const what = request === undefined ? "ending a connection: a request" : "refusing a request: the text";
@@ -142,9 +146,26 @@ function logASlowRequest(request: LoggedRequest | undefined): void {
 }
 
 function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
+  const lastRight = openRepliesOf(socket).filter((reply) => reply.request.raw.complete).at(-1);
+
+  if (lastRight === undefined) {
+    answerBrokenHTTP(error, socket);
+
+    return;
+  }
+
+  lastRight.raw.once("close", () => {
+    if (!socket.destroyed) {
+      answerBrokenHTTP(error, socket);
+    }
+  });
+}
+
+function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
   const status = statusesOfBrokenHTTP[error.code] ?? 400;
   const text = textOfError(status, "");
-  const request = awaitedTexts.get(socket);
+  const [reply] = openRepliesOf(socket);
+  const request = reply && requests.get(reply.request);
   const isAnswered = status === 408 && request === undefined;
 
   const isRefused = error.code !== "ECONNRESET";
@@ -357,10 +378,10 @@ function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
   const socket = request.raw.socket;
 
   requests.set(request, logged);
-  awaitedTexts.set(socket, logged);
+  openReplies.set(socket, [...openRepliesOf(socket), reply]);
   reply.header("x-request-id", logged.requestId);
   reply.raw.once("close", () => {
-    awaitedTexts.delete(socket);
+    openReplies.set(socket, openRepliesOf(socket).filter((open) => open !== reply));
 
     const status = reply.raw.headersSent ? reply.raw.statusCode : logged.refusal;
 

@@ -108,6 +108,51 @@ func checkThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string) 
 	}
 }
 
+func checkTheAnswersBeforeABrokenRequest(t *testing.T, address string) {
+	t.Helper()
+
+	const right = "GET /words HTTP/1.1\r\nHost: a\r\n\r\n"
+
+	for name, broken := range map[string]string{
+		"an unknown method": "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n",
+		"a broken text":     programtest.RequestWithAText + "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nno length\r\n",
+	} {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = client.Close() })
+
+		if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(client, right+right+broken); err != nil {
+			t.Fatal(err)
+		}
+
+		text := bufio.NewReader(client)
+
+		for place, status := range []int{http.StatusOK, http.StatusOK, http.StatusBadRequest} {
+			answer, err := http.ReadResponse(text, nil)
+			if err != nil {
+				t.Errorf("%s after two right requests: answer %d does not arrive: %v", name, place+1, err)
+
+				break
+			}
+
+			if _, err := io.Copy(io.Discard, answer.Body); err != nil || answer.StatusCode != status {
+				t.Errorf("%s after two right requests: answer %d is %s with the error %v, want %d", name, place+1, answer.Status, err, status)
+			}
+		}
+
+		if _, err := text.ReadByte(); !errors.Is(err, io.EOF) {
+			t.Errorf("%s after two right requests: the connection ends with %v, want an end without an error", name, err)
+		}
+	}
+}
+
 func checkTheEndOfARefusedTextWithoutAnEnd(t *testing.T, address string) (finish func()) {
 	t.Helper()
 
@@ -174,6 +219,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			checkThatTheServerReadsTheTextAfterItsAnswer(t, address)
+			checkTheAnswersBeforeABrokenRequest(t, address)
 			programtest.CheckTheRawAnswer(t, address, fmt.Sprintf("%sContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%q", programtest.RequestWithAText, 2<<20, strings.Repeat("a", 2<<20-len(`""`))), 404, "Not Found")
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
