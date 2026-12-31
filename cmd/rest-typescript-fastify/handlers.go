@@ -143,19 +143,28 @@ function logASlowRequest(request: LoggedRequest | undefined): void {
   log("WARN", ` + "`${what} did not arrive within ${longestWaitForARequest / 1000}s`" + `, request);
 }
 
-function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
+function afterTheAnswersToRightRequests(socket: Socket, act: () => void): void {
   const lastRight = openRepliesOf(socket).filter((reply) => reply.request.raw.complete).at(-1);
 
   if (lastRight === undefined) {
-    answerBrokenHTTP(error, socket);
+    act();
 
     return;
   }
 
   lastRight.raw.once("close", () => {
     if (!socket.destroyed) {
-      answerBrokenHTTP(error, socket);
+      act();
     }
+  });
+}
+
+function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
+  const broken = openRepliesOf(socket).find((reply) => !reply.request.raw.complete);
+
+  Object.assign((broken && requests.get(broken.request)) ?? {}, { isBroken: true });
+  afterTheAnswersToRightRequests(socket, () => {
+    answerBrokenHTTP(error, socket);
   });
 }
 
@@ -166,7 +175,7 @@ function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   const request = reply && requests.get(reply.request);
   const isAnswered = status === 408 && request === undefined;
   const hasEnded = error.code === "HPE_INVALID_EOF_STATE";
-  const isRefused = error.code !== "ECONNRESET" && !(hasEnded && request === undefined);
+  const isRefused = status === 408 || (error.code.startsWith("HPE_") && !(hasEnded && request === undefined));
 
   if (status === 408) {
     logASlowRequest(request);
@@ -176,7 +185,7 @@ function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void
     log("WARN", ` + "`refusing a request: ${reason}`" + `, request);
   }
 
-  if (socket.writable && isRefused && !isAnswered) {
+  if (socket.writable && isRefused && !isAnswered && reply?.raw.headersSent !== true) {
     const lines = [
       ` + "`HTTP/1.1 ${status} ${titles[status]}`" + `,
       "content-type: {{ contentTypeOfAnError }}",
@@ -197,22 +206,35 @@ function hasHadItsLastAnswer(socket: Socket): boolean {
   return socket.writableEnded || openRepliesOf(socket).some((reply) => !reply.raw.shouldKeepAlive);
 }
 
-function replyToATunnel(request: IncomingMessage): ServerResponse {
+function answerATunnel(request: IncomingMessage, answer: (request: IncomingMessage, reply: ServerResponse) => void): void {
   const { socket } = request;
-  const reply = new ServerResponse(request);
 
   if (request.url?.startsWith("/") !== true) {
     request.url = "*";
   }
 
-  socket.on("error", () => socket.destroy());
-  reply.shouldKeepAlive = false;
-  reply.assignSocket(socket);
-  reply.once("finish", () => {
-    socket.destroySoon();
+  socket.on("error", () => {
+    socket.destroy();
   });
+  socket.on("timeout", () => {
+    endASilentConnection(socket);
+  });
+  afterTheAnswersToRightRequests(socket, () => {
+    const reply = new ServerResponse(request);
 
-  return reply;
+    reply.shouldKeepAlive = false;
+    reply.once("finish", () => {
+      socket.destroySoon();
+    });
+
+    try {
+      reply.assignSocket(socket);
+      answer(request, reply);
+    } catch (cause) {
+      log("ERROR", inspect(cause));
+      socket.destroy();
+    }
+  });
 }
 
 function closeOnlyAfterTheText(request: IncomingMessage): void {
@@ -297,6 +319,7 @@ const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "P
 type Attributes = Record<string, number | string>;
 
 interface LoggedRequest {
+  isBroken: boolean;
   operation: string;
   refusal: number;
   requestId: string;
@@ -311,6 +334,7 @@ function loggedRequestAfter(traceParent: unknown): LoggedRequest {
   const sent = /^00-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/.exec(String(traceParent));
 
   return {
+    isBroken: false,
     operation: "",
     refusal: 0,
     requestId: randomBytes(8).toString("hex"),
@@ -405,7 +429,7 @@ function logTheEnd(request: FastifyRequest, reply: FastifyReply): LoggedRequest 
   reply.raw.once("close", () => {
     openReplies.set(socket, openRepliesOf(socket).filter((open) => open !== reply));
 
-    const status = reply.raw.headersSent ? reply.raw.statusCode : logged.refusal;
+    const status = logged.refusal === 0 && reply.raw.headersSent ? reply.raw.statusCode : logged.refusal;
 
     log("INFO", "request ended", logged, performance.now() - startedAt, attributesOf(request.method, logged.route, status));
   });
@@ -466,7 +490,9 @@ async function main(): Promise<void> {
 
   app.server.on("timeout", endASilentConnection);
   app.server.on("checkExpectation", answer);
-  app.server.on("connect", (request: IncomingMessage) => answer(request, replyToATunnel(request)));
+  app.server.on("connect", (request: IncomingMessage) => {
+    answerATunnel(request, answer);
+  });
   app.addHttpMethod("CONNECT");
   app.removeAllContentTypeParsers();
   app.addContentTypeParser("*", { parseAs: "buffer" }, (_request, _text, done) => {
@@ -483,7 +509,7 @@ async function main(): Promise<void> {
     const logged = logTheEnd(request, reply);
 
     queueMicrotask(() => {
-      if (logged.refusal > 0) {
+      if (logged.isBroken) {
         return;
       }
 

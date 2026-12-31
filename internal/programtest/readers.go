@@ -19,6 +19,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,6 +57,7 @@ func CheckTheReadersOfALargeText(t *testing.T, address string, longestSilence ti
 	checks := []func(){
 		askWithoutReading(t, address, "", longestSilence),
 		askWithoutReading(t, address, lastRequest, longestSilence),
+		askWithoutReading(t, address, "\r\n"+strings.TrimSuffix(requestForATunnel, "\r\n"), longestSilence),
 		readALargeTextSlowly(t, address, longestSilence+timeOfTheRest),
 	}
 

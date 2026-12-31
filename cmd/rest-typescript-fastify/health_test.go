@@ -124,6 +124,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
 			programtest.CheckTheLongestText(t, address)
 			leaveSomeTunnels(t, address)
+			checkTheAnswersToHalfOfALongTextBehindALargeAnswer(t, address)
 			programtest.CheckTheAnswerToATextThatBreaksOff(t, address)
 			checkTheAnswersBeforeABrokenRequest(t, address)
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
@@ -188,5 +189,33 @@ func leaveSomeTunnels(t *testing.T, address string) {
 		if err := client.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func checkTheAnswersToHalfOfALongTextBehindALargeAnswer(t *testing.T, address string) {
+	t.Helper()
+
+	client := programtest.AskForALargeText(t, address, "")
+	if err := client.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := io.WriteString(client, programtest.RequestWithAText+"Content-Length: 9000000\r\n\r\na"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Second)
+
+	said, err := io.ReadAll(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := strings.Count(string(said), "HTTP/1.1 "); got != 2 || !strings.Contains(string(said), "HTTP/1.1 413 ") {
+		t.Errorf("half of a long text behind a large answer gets %d answers in all, want the large answer and one with the status 413\n%.200s", got, said[max(0, len(said)-600):])
 	}
 }

@@ -16,6 +16,8 @@ package programtest
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -28,15 +30,16 @@ import (
 )
 
 const (
-	noAnswer = 0
-
 	requestThatCreates = "POST /words/201 HTTP/1.1\r\nHost: a\r\n"
 	requestBehind      = "POST /words/202 HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n"
+	requestThatCrashes = "GET /crash HTTP/1.1\r\nHost: a\r\n\r\n"
+	requestForATunnel  = "CONNECT a:80 HTTP/1.1\r\nHost: a:80\r\n" + lastRequest + "\r\n"
+	unknownTransfer    = "Host: a\r\nTransfer-Encoding: foo\r\n\r\n"
 )
 
 type rareRequest struct {
 	name, text string
-	status     int
+	statuses   []int
 	isCutOff   bool
 }
 
@@ -44,6 +47,7 @@ func requestsWithEveryType() []rareRequest {
 	const text = `{"text":"a"}`
 
 	typed := func(name string) string { return "Content-Type: " + name + "\r\n" }
+	created := []int{http.StatusCreated}
 	all := []rareRequest{}
 
 	for _, sent := range []struct{ name, headers, text string }{
@@ -64,33 +68,45 @@ func requestsWithEveryType() []rareRequest {
 			length = fmt.Sprintf("Content-Length: %d\r\n", len(sent.text))
 		}
 
-		all = append(all, rareRequest{name: sent.name, text: requestThatCreates + lastRequest + sent.headers + length + "\r\n" + sent.text, status: http.StatusCreated})
+		all = append(all, rareRequest{name: sent.name, text: requestThatCreates + lastRequest + sent.headers + length + "\r\n" + sent.text, statuses: created})
 	}
 
 	parts := fmt.Sprintf("Transfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", len(text), text)
 
-	return append(all, rareRequest{name: "JSON in parts without a type", text: requestThatCreates + lastRequest + parts, status: http.StatusCreated})
+	return append(all, rareRequest{name: "JSON in parts without a type", text: requestThatCreates + lastRequest + parts, statuses: created})
 }
 
 func requestsWithRareHeads() []rareRequest {
-	const unknownTransfer = "Host: a\r\nTransfer-Encoding: foo\r\n\r\n"
+	return []rareRequest{
+		{name: "an unknown transfer to an operation", text: "GET /words/404 HTTP/1.1\r\n" + unknownTransfer, statuses: []int{400}},
+		{name: "an unknown transfer to an unknown path", text: "GET /other HTTP/1.1\r\n" + unknownTransfer, statuses: []int{400}},
+		{name: "an unknown transfer of a text", text: "POST /words/201 HTTP/1.1\r\n" + unknownTransfer + "a", statuses: []int{400}},
+		{name: "an unknown expectation", text: requestThatCreates + lastRequest + "Expect: foo\r\nContent-Length: 1\r\n\r\na", statuses: []int{201}},
+		{name: "an unknown expectation at an unknown path", text: "GET /other HTTP/1.1\r\nHost: a\r\n" + lastRequest + "Expect: foo\r\n\r\n", statuses: []int{404}},
+		{name: "a question about the whole server", text: "OPTIONS * HTTP/1.1\r\nHost: a\r\n" + lastRequest + "\r\n", statuses: []int{404}},
+		{name: "a text with a broken type", text: requestThatCreates + lastRequest + "Content-Type: json\r\nContent-Length: 1\r\n\r\na", statuses: []int{201}},
+		{name: "a tunnel to another host", text: requestForATunnel, statuses: []int{404}},
+		{name: "a tunnel to the path of an operation", text: "CONNECT /words HTTP/1.1\r\nHost: a\r\n" + lastRequest + "\r\n", statuses: []int{405}},
+		{name: "half of a first line", text: "GET /wo", isCutOff: true},
+		{name: "half of the headers", text: "GET /words HTTP/1.1\r\nHos", isCutOff: true},
+	}
+}
 
+func requestsBehindOthers() []rareRequest {
 	long := fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s", requestThatCreates, longestText+1, strings.Repeat("a", longestText+1))
+	short := requestThatCreates + "Content-Length: 1\r\n\r\na"
 
 	return []rareRequest{
-		{name: "an unknown transfer to an operation", text: "GET /words/404 HTTP/1.1\r\n" + unknownTransfer, status: http.StatusBadRequest},
-		{name: "an unknown transfer to an unknown path", text: "GET /other HTTP/1.1\r\n" + unknownTransfer, status: http.StatusBadRequest},
-		{name: "an unknown transfer of a text", text: "POST /words/201 HTTP/1.1\r\n" + unknownTransfer + "a", status: http.StatusBadRequest},
-		{name: "an unknown expectation", text: requestThatCreates + lastRequest + "Expect: foo\r\nContent-Length: 1\r\n\r\na", status: http.StatusCreated},
-		{name: "an unknown expectation at an unknown path", text: "GET /other HTTP/1.1\r\nHost: a\r\n" + lastRequest + "Expect: foo\r\n\r\n", status: http.StatusNotFound},
-		{name: "a question about the whole server", text: "OPTIONS * HTTP/1.1\r\nHost: a\r\n" + lastRequest + "\r\n", status: http.StatusNotFound},
-		{name: "a text with a broken type", text: requestThatCreates + lastRequest + "Content-Type: json\r\nContent-Length: 1\r\n\r\na", status: http.StatusCreated},
-		{name: "a tunnel to another host", text: "CONNECT a:80 HTTP/1.1\r\nHost: a:80\r\n" + lastRequest + "\r\n", status: http.StatusNotFound},
-		{name: "a tunnel to the path of an operation", text: "CONNECT /words HTTP/1.1\r\nHost: a\r\n" + lastRequest + "\r\n", status: http.StatusMethodNotAllowed},
-		{name: "half of a first line", text: "GET /wo", status: noAnswer, isCutOff: true},
-		{name: "half of the headers", text: "GET /words HTTP/1.1\r\nHos", status: noAnswer, isCutOff: true},
-		{name: "a request behind a refused text", text: long + requestBehind, status: http.StatusRequestEntityTooLarge},
-		{name: "a request behind the last request", text: requestThatCreates + lastRequest + "Content-Length: 1\r\n\r\na" + requestBehind, status: http.StatusCreated},
+		{name: "a request behind a refused text", text: long + requestBehind, statuses: []int{413}},
+		{name: "a tunnel behind a refused text", text: long + requestForATunnel, statuses: []int{413}},
+		{name: "a request behind the last request", text: requestThatCreates + lastRequest + "Content-Length: 1\r\n\r\na" + requestBehind, statuses: []int{201}},
+		{name: "a tunnel behind the last request", text: requestThatCreates + lastRequest + "Content-Length: 1\r\n\r\na" + requestForATunnel, statuses: []int{201}},
+		{name: "a tunnel behind a request without a text", text: requestBehind + requestForATunnel, statuses: []int{202, 404}},
+		{name: "a tunnel behind a request with a text", text: short + requestForATunnel, statuses: []int{201, 404}},
+		{name: "a tunnel behind a crash", text: requestThatCrashes + requestForATunnel, statuses: []int{500, 404}},
+		{name: "a tunnel behind two requests", text: requestBehind + short + requestForATunnel, statuses: []int{202, 201, 404}},
+		{name: "an unknown transfer behind a request", text: requestBehind + "GET /other HTTP/1.1\r\n" + unknownTransfer, statuses: []int{202, 400}},
+		{name: "an unknown transfer of a text behind two requests", text: short + requestBehind + "POST /words/201 HTTP/1.1\r\n" + unknownTransfer + "a", statuses: []int{201, 202, 400}},
 	}
 }
 
@@ -107,19 +123,24 @@ func (s Server) CheckRareRequests(t *testing.T) {
 	address := "127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(announced, "LISTENING "))
 	answered := []string{}
 
-	for _, sent := range append(requestsWithEveryType(), requestsWithRareHeads()...) {
-		status, requestID := sent.answer(t, address)
-		if status != sent.status {
-			t.Errorf("%s gets the status %d, want %d", sent.name, status, sent.status)
+	for _, sent := range slices.Concat(requestsWithEveryType(), requestsWithRareHeads(), requestsBehindOthers()) {
+		statuses := []int{}
+
+		for _, answer := range sent.answers(t, address) {
+			statuses = append(statuses, answer.StatusCode)
+
+			if id := answer.Header.Get("X-Request-Id"); id != "" {
+				answered = append(answered, fmt.Sprintf("%s %d", id, answer.StatusCode))
+			}
 		}
 
-		if requestID != "" {
-			answered = append(answered, fmt.Sprintf("%s %d", requestID, status))
+		if !slices.Equal(statuses, sent.statuses) {
+			t.Errorf("%s gets the answers %v, want %v", sent.name, statuses, sent.statuses)
 		}
 	}
 
 	if err := running.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
+		t.Fatalf("the server does not run any more: %v\n%s", err, complaints)
 	}
 
 	_ = running.Wait()
@@ -142,12 +163,12 @@ func (s Server) CheckRareRequests(t *testing.T) {
 	}
 }
 
-func (r rareRequest) answer(t *testing.T, address string) (status int, requestID string) {
+func (r rareRequest) answers(t *testing.T, address string) []*http.Response {
 	t.Helper()
 
 	client, err := net.Dial("tcp", address)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s finds no server: %v", r.name, err)
 	}
 
 	defer func() { _ = client.Close() }()
@@ -171,22 +192,25 @@ func (r rareRequest) answer(t *testing.T, address string) (status int, requestID
 		t.Errorf("%s: the connection ends with %v after %q, want an end without an error", r.name, err, said)
 	}
 
-	if len(said) == 0 {
-		return noAnswer, ""
+	text := bufio.NewReader(bytes.NewReader(said))
+	all := []*http.Response{}
+
+	for {
+		if _, err := text.Peek(1); errors.Is(err, io.EOF) {
+			return all
+		}
+
+		answer, err := http.ReadResponse(text, nil)
+		if err != nil {
+			t.Errorf("%s gets no right answer: %v\n%s", r.name, err, said)
+
+			return all
+		}
+
+		if _, err := io.Copy(io.Discard, answer.Body); err != nil {
+			t.Errorf("%s gets half of an answer: %v\n%s", r.name, err, said)
+		}
+
+		all = append(all, answer)
 	}
-
-	text := bufio.NewReader(strings.NewReader(string(said)))
-
-	answer, err := http.ReadResponse(text, nil)
-	if err != nil {
-		t.Errorf("%s gets no right answer: %v\n%s", r.name, err, said)
-
-		return noAnswer, ""
-	}
-
-	if _, err := io.Copy(io.Discard, answer.Body); err != nil || text.Buffered() > 0 {
-		t.Errorf("%s gets more than one answer or half of one: %v\n%s", r.name, err, said)
-	}
-
-	return answer.StatusCode, answer.Header.Get("X-Request-Id")
 }
