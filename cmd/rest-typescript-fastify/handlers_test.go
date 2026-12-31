@@ -15,11 +15,29 @@
 package main
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
+
+func TestTheGeneratedFileHoldsNoControlCharacterThatTheRecommendedRulesOfESLintRefuseInARegularExpression(t *testing.T) {
+	controlCharacter := regexp.MustCompile(`\\x[01][0-9a-fA-F]|\\u00[01][0-9a-fA-F]|\\u\{0*[01]?[0-9a-fA-F]\}|[\x00-\x08\x0b-\x1f]`)
+
+	out, err := generate(GenerateInput{Kind: "rest-api", Language: "typescript", Name: "words", Version: "0.1.0", OpenapiSpec: programtest.OperationsOfTheLog})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for at, line := range strings.Split(out.Files[0].Content, "\n") {
+		if controlCharacter.MatchString(line) {
+			t.Errorf("line %d holds a control character: %q", at+1, line)
+		}
+	}
+}
 
 func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
 	const config = "kind: rest-api\nlanguage: typescript\nname: demo\n"
