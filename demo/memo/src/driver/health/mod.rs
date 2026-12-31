@@ -17,6 +17,7 @@
 use crate::types::logs;
 
 use std::io::{Error, ErrorKind, Result};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -36,7 +37,7 @@ pub struct HealthDriver {
 }
 
 impl HealthDriver {
-    pub fn start(address: &str) -> Result<Self> {
+    pub fn start(address: &str, after_a_crash: fn() -> !) -> Result<Self> {
         let listener = std::net::TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
 
@@ -57,7 +58,14 @@ impl HealthDriver {
             match listening {
                 Ok((runtime, listener)) => {
                     let _ = ready.send(Ok(()));
-                    runtime.block_on(answer_each(listener, watched));
+
+                    let ended = catch_unwind(AssertUnwindSafe(|| {
+                        runtime.block_on(answer_each(listener, watched))
+                    }));
+
+                    if ended.is_err() {
+                        after_a_crash();
+                    }
                 }
                 Err(error) => {
                     let _ = ready.send(Err(error));

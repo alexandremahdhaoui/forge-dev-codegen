@@ -32,6 +32,9 @@ pub mod zz_generated_memo_controller_impl;
 pub mod zz_generated_observability_controller;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_observability_controller_impl;
+pub mod zz_generated_outbox_controller;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_outbox_controller_impl;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_port_errors;
 pub mod zz_generated_show_controller;
@@ -68,6 +71,11 @@ pub use zz_generated_observability_controller::{ObservabilityController};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_observability_controller_impl::{ObservabilityControllerImpl, ObservabilityControllerPorts};
+
+pub use zz_generated_outbox_controller::{OutboxController};
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_outbox_controller_impl::{OutboxControllerImpl, OutboxControllerPorts};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_port_errors as port_errors;

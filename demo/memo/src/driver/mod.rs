@@ -23,4 +23,5 @@
 pub mod cli;
 pub mod health;
 pub mod injection;
+pub mod outbox;
 pub mod rest;

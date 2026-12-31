@@ -27,6 +27,7 @@ pub mod zz_generated_logs;
 pub mod zz_generated_memo;
 pub mod zz_generated_mood;
 pub mod zz_generated_observability;
+pub mod zz_generated_outbox;
 pub mod zz_generated_request_ids;
 pub mod zz_generated_run;
 pub mod zz_generated_show_ports;
@@ -44,6 +45,8 @@ pub use zz_generated_memo as memo;
 pub use zz_generated_mood as mood;
 
 pub use zz_generated_observability as observability;
+
+pub use zz_generated_outbox as outbox;
 
 pub use zz_generated_request_ids as request_ids;
 

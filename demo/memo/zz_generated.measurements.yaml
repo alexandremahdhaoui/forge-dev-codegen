@@ -77,3 +77,10 @@ groups:
   stability: development
   type: metric
   unit: '{request}'
+- brief: The number of events in the tables outbox that wait for a confirmation
+  id: metric.outbox.events
+  instrument: updowncounter
+  metric_name: outbox.events
+  stability: development
+  type: metric
+  unit: '{event}'

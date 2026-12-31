@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -32,6 +33,8 @@ import (
 )
 
 func main() {
+	defer endAfterACrash()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	err := run(ctx, os.Args[1:])
@@ -40,6 +43,13 @@ func main() {
 
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "%s: %v\n", "website", err)
+		os.Exit(1)
+	}
+}
+
+func endAfterACrash() {
+	if crash := recover(); crash != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "panic: %v\n\n%s", crash, debug.Stack())
 		os.Exit(1)
 	}
 }

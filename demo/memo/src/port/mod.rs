@@ -25,6 +25,7 @@ pub mod zz_generated_failure;
 pub mod zz_generated_memo_store;
 pub mod zz_generated_memo_store_read_only;
 pub mod zz_generated_observability;
+pub mod zz_generated_outbox;
 pub mod zz_generated_run;
 pub mod zz_generated_show_reads;
 pub mod zz_generated_transaction;
@@ -37,6 +38,8 @@ pub use zz_generated_memo_store as memo_store;
 pub use zz_generated_memo_store_read_only as memo_store_read_only;
 
 pub use zz_generated_observability as observability;
+
+pub use zz_generated_outbox as outbox;
 
 pub use zz_generated_run as run;
 
