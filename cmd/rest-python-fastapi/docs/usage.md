@@ -35,9 +35,10 @@ lines of `logging.info` until `handlers.py` calls `logging.getLogger().setLevel(
 Libraries can then write lines with this level too, and these lines can hold an address with
 its parameters. Only a mistake that Python finds while it loads `handlers.py` stays plain text.
 
-A client has 30 seconds until its request has arrived completely. After this time the
-server closes the connection and prints one line. The same happens to a new connection on
-which a client sends nothing. No handler gets the text of a request, so the server can
+A client has 30 seconds for the headers of a request and then 30 seconds for the text, so a
+slow request can take almost 60 seconds. After each of these times the server closes the
+connection and prints one line. The same happens to a new connection on which a client sends
+nothing for 30 seconds. No handler gets the text of a request, so the server can
 answer before the text has arrived.
 
 A handler answers an error with a status from 400 to 599. The server writes every
