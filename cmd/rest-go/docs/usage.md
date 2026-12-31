@@ -158,6 +158,10 @@ completely before the method starts.
 A request text above 2097152 bytes gets status 413. The server logs one line with
 the operation and this limit.
 
+A request with more than 65536 bytes of headers gets status 431, also when its headers have
+not ended yet. The address of the request counts as a part of the headers. The server logs one
+line with this limit. No setting changes the number.
+
 ## Null and absent
 
 | Property in the document | Field in controllers.yaml | Go type |
@@ -291,12 +295,10 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
 | Request | Go | Rust |
 |---|---|---|
 | The request is not valid HTTP, for example a header without a colon | 400 | 400 |
-| More than 1 MB of headers | 431 | 431 |
+| More than 65536 bytes of headers | 431 | 431 |
 | The header `Transfer-Encoding` has an unknown value | 501 | 400 |
 | The first line has the version `HTTP/3.0` | 505 | 400 |
 | A query contains the sign `"` or a byte that is not valid UTF-8, without a percent sign | the server checks the value as usual | 400 |
 | The header `Host` is missing, invalid or sent twice | 400 | the server answers as usual |
 | More than 100 headers | the server answers as usual | 431 |
-| 600 KB of headers | the server answers as usual | 431 |
-| An address longer than 64 KB | the server answers as usual | 414 |
 | The header `Expect` has an unknown value | 417 | the server answers as usual |

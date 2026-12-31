@@ -275,6 +275,10 @@ A text that is no JSON answers 400 with the place `#`. A request without the con
 type `application/json` answers 415. A body above 2097152 bytes answers 413, and the
 server logs one line with the operation and this limit.
 
+A request with more than 65536 bytes of headers gets status 431, also when its headers have
+not ended yet. The address of the request counts as a part of the headers. The server logs one
+line with this limit. No setting changes the number.
+
 ## Bounds
 
 A string may declare the bounds `enum`, `minLength`, `maxLength` and `pattern`.

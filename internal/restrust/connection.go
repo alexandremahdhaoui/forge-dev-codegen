@@ -39,6 +39,8 @@ const MOST_UNREAD_BYTES: usize = 262_144;
 
 const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);
 
+const HEADERS_TOO_LONG: &[u8] = b"HTTP/1.1 431 Request Header Fields Too Large\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
+
 pub type OfTheRequest = Option<Extension<ConnectInfo<Connection>>>;
 
 #[derive(Default)]
@@ -103,12 +105,33 @@ pub struct Client {
     connection: Connection,
     has_left: bool,
     is_sending: bool,
+    unsent_refusal: Option<&'static [u8]>,
     discarded: usize,
     end: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
+impl Client {
+    fn poll_refusal(mut self: Pin<&mut Self>, context: &mut Context<'_>, refusal: &'static [u8]) -> Poll<io::Result<()>> {
+        let mut unsent = refusal;
+
+        while !unsent.is_empty() {
+            let count = ready!(Pin::new(&mut self.stream).poll_write(context, unsent))?;
+            unsent = &unsent[count..];
+            self.unsent_refusal = Some(unsent);
+        }
+
+        ready!(self.poll_shutdown(context))?;
+
+        Poll::Ready(Err(io::ErrorKind::InvalidData.into()))
+    }
+}
+
 impl AsyncRead for Client {
     fn poll_read(mut self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        if let Some(refusal) = self.unsent_refusal {
+            return self.poll_refusal(context, refusal);
+        }
+
         if self.has_left {
             let mut methods = self.connection.methods();
             if methods.running == 0 && !self.is_sending {
@@ -124,6 +147,12 @@ impl AsyncRead for Client {
         let read = ready!(Pin::new(&mut self.stream).poll_read(context, buffer));
         if read.is_ok() && (buffer.filled().len() > before || buffer.remaining() == 0) {
             return Poll::Ready(Ok(()));
+        }
+
+        if matches!(&read, Err(error) if error.kind() == io::ErrorKind::InvalidData) {
+            self.unsent_refusal = Some(HEADERS_TOO_LONG);
+
+            return self.poll_refusal(context, HEADERS_TOO_LONG);
         }
 
         self.has_left = true;
@@ -228,6 +257,7 @@ impl Listener for Clients {
             connection,
             has_left: false,
             is_sending: false,
+            unsent_refusal: None,
             discarded: 0,
             end: None,
         };

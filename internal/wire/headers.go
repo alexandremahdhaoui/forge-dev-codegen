@@ -80,11 +80,16 @@ impl Drop for OpenRequest {
     }
 }
 
+const LONGEST_HEADERS: usize = 65_536;
+
 pub struct TimedStream {
     stream: tokio::net::TcpStream,
     limit: std::time::Duration,
     requests: Requests,
     has_started: bool,
+    headers: usize,
+    has_more_headers: bool,
+    is_ending: bool,
     end: Pin<Box<tokio::time::Sleep>>,
 }
 
@@ -95,6 +100,9 @@ impl TimedStream {
             limit,
             requests: Requests::new(now),
             has_started: true,
+            headers: 0,
+            has_more_headers: false,
+            is_ending: false,
             end: Box::pin(tokio::time::sleep(limit)),
         }
     }
@@ -105,7 +113,43 @@ impl TimedStream {
 
     fn wait_for_a_request(&mut self) {
         self.has_started = false;
+        self.forget_the_headers();
         self.requests.begin_to_wait();
+    }
+
+    fn forget_the_headers(&mut self) {
+        self.headers = 0;
+        self.has_more_headers = false;
+    }
+
+    fn poll_headers(&mut self, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let free = LONGEST_HEADERS - self.headers;
+
+        if free > 0 {
+            let mut part = ReadBuf::new(buffer.initialize_unfilled_to(free.min(buffer.remaining())));
+            ready!(Pin::new(&mut self.stream).poll_read(context, &mut part))?;
+            let count = part.filled().len();
+            buffer.advance(count);
+            self.headers += count;
+
+            return Poll::Ready(Ok(()));
+        }
+
+        let mut next = [0; 1];
+        if ready!(self.stream.poll_peek(context, &mut ReadBuf::new(&mut next)))? == 0 {
+            return Poll::Ready(Ok(()));
+        }
+
+        if std::mem::replace(&mut self.has_more_headers, true) {
+            let line = logs::warn(format_args!("refusing a request: its headers are longer than the limit of {LONGEST_HEADERS} bytes"));
+            eprintln!("{line}");
+
+            return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
+        }
+
+        context.waker().wake_by_ref();
+
+        Poll::Pending
     }
 
     fn poll_end(&mut self, context: &mut Context<'_>) -> Poll<()> {
@@ -122,14 +166,16 @@ impl TimedStream {
 impl AsyncRead for TimedStream {
     fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         let client = self.get_mut();
-        let before = buffer.filled().len();
-        let read = Pin::new(&mut client.stream).poll_read(context, buffer);
 
-        if client.requests.are_open() {
+        if client.is_ending || client.requests.are_open() {
             client.has_started = false;
+            client.forget_the_headers();
 
-            return read;
+            return Pin::new(&mut client.stream).poll_read(context, buffer);
         }
+
+        let before = buffer.filled().len();
+        let read = client.poll_headers(context, buffer);
 
         if read.is_ready() {
             if !client.has_started && buffer.filled().len() > before {
@@ -183,6 +229,9 @@ impl AsyncWrite for TimedStream {
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_shutdown(context)
+        let client = self.get_mut();
+        client.is_ending = true;
+
+        Pin::new(&mut client.stream).poll_shutdown(context)
     }
 }`

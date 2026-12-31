@@ -1779,9 +1779,8 @@ line goes to stderr.
 
 | Number | Where | Effect | Log line |
 |---|---|---|---|
-| 1 MB | REST server and health checks in Go | a request with more bytes of headers gets status 431 | only the library knows this, no log line |
-| 100 headers and 417792 bytes | REST server in Rust | a request with more headers gets status 431. A request also gets status 431 when the server has read 417792 bytes and the headers have not ended. One read can add many bytes, so a request with a few more bytes of headers can still pass | only the library knows this, no log line |
-| 65534 bytes | REST server in Rust | a request with a longer address gets status 414 | only the library knows this, no log line |
+| 65536 bytes | REST server | a request with more bytes of headers gets status 431. The address of the request counts too | one line |
+| 100 headers | REST server in Rust | a request with more headers gets status 431 | only the library knows this, no log line |
 | 2097152 bytes | REST server | a request with a longer text gets status 413 | one line |
 | 500 milliseconds and 262144 bytes | REST server | the server answers before it has read the whole text, and it does not read the rest, for example because the client has no valid login. The guides of rest-go and rest-rust list all cases. The server then drops at most this number of bytes and ends the connection after this time | Rust: one line when the client keeps the connection open. Go: only the library knows this, no log line |
 | 1 second | REST server in Rust and gRPC server | the server accepts no connection for this time when accepting fails, for example because the program has too many open files | one line for each pause |
@@ -1802,7 +1801,7 @@ line goes to stderr.
 | 100 wrong values and 16384 bytes | REST server | the list `errors` in the answer to a wrong request ends before it exceeds one of these numbers | nothing in the log, because `detail` of the answer counts all wrong values |
 | 64 letters | REST server and client | a longer name in the place of a wrong value ends with `...` after this number of letters | nothing in the log, because the mark `...` shows the cut |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
-| 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
+| 8192 bytes | health checks | a longer request gets no answer in Rust and status 431 in Go | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |
 | 508 bytes | UDP server | the server drops a longer datagram | one line for each cause and network address |
 | 256 | UDP server | the server remembers this number of causes that it logged, and then starts again | the same cause can appear again |
