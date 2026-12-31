@@ -592,7 +592,7 @@ pub async fn serve(handlers: RESTHandlers) {
     std::panic::set_hook(Box::new(log_a_panic));
 
     let health_addr = std::env::var("{{ .EnvPrefix }}_HEALTH_ADDR").unwrap_or_else(|_| "{{ .HealthAddress }}".to_string());
-    let health = health::HealthDriver::start(&health_addr)
+    let health = health::HealthDriver::start(&health_addr, || std::process::exit(1))
         .unwrap_or_else(|e| panic!("{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {e}"));
 
     let router = axum::Router::new(){{ range .Operations }}
