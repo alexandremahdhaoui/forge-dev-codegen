@@ -234,7 +234,7 @@ function sendRefusal(error: unknown, request: FastifyRequest, reply: FastifyRepl
 const stopLimit = 5000;
 const longestWait = 1000;
 const longestWaitForARequest = 30_000;
-const longestText = 1_048_576;
+const longestText = 2_097_152;
 const longestBody = 16_384 - 1_024;
 const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
 

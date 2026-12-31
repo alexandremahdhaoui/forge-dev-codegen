@@ -39,7 +39,7 @@ server closes the connection and prints one line. A request with complete header
 without an answer gets the status 408 first. The same limit counts for a new connection on
 which a client sends nothing.
 
-A text longer than 1048576 bytes gets 413, and the server prints one line. The server
+A text longer than 2097152 bytes gets 413, and the server prints one line. The server
 answers at once, drops the rest of the text and closes the connection only when the text has
 arrived. A client that is still sending its text therefore gets its answer. The limit of 30
 seconds counts for the rest of the text too.
