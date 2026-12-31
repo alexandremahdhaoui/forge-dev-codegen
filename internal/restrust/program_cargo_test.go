@@ -58,7 +58,7 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 
 	const (
 		driver = "src/driver/players/mod.rs"
-		open   = "    let _open = state.open(running.operation)?;\n"
+		open   = "    let _connection = zz_generated_connection::keep_open(connection, running.unanswered.clone());\n"
 	)
 
 	right := programtest.Read(t, root, driver)

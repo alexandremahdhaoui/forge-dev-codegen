@@ -210,6 +210,7 @@ status, because the reason is nothing that a client can change:
 | 401 | Unauthorized | the request has no ticket, or the ticket is not valid |
 | 404 | Not Found | no operation has the path of the request |
 | 405 | Method Not Allowed | no operation of the path has the method of the request, and the header `Allow` lists the methods |
+| 408 | Request Timeout | the body did not arrive within `requestTimeLimit` |
 | 413 | Content Too Large | the body is larger than 2097152 bytes |
 | 415 | Unsupported Media Type | the content type is not `application/json` |
 | 500 | Internal Server Error | an adapter failed |
@@ -419,21 +420,38 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
 ```
 
 The server answers each request above the limit at once with status 503. It also logs
 one line with the operation and the limit. An operator changes the limit with
 `--rest-open-requests`.
 
-A request counts after its text arrived completely, and it counts until its method
-ends. The check of a login counts too. The server checks the login before it reads
-any part of the text, so a client without a valid login uses no memory for texts.
-The number of texts that still arrive has no limit, and one text has at most
-2097152 bytes. A client with a valid login, and every client of an operation without
-`x-auth`, can fill the memory with many unfinished texts.
+A request counts from the end of its headers until its method ends. The check of a
+login and the arrival of the text count too. The server checks the login before it
+reads any part of the text, so a client without a valid login uses no memory for
+texts. The server therefore reads at most `openRequests` texts at the same time, and
+one text has at most 2097152 bytes.
 
 An event stream counts only until the stream is open. The health checks do not
 count, so they answer when every place is in use.
+
+The key `requestTimeLimit` in `wiring.yaml` is required too. It is the longest time
+from the first byte of a request until its headers and its text have arrived. An
+operator changes the limit with `--rest-request-time-limit`.
+
+- When the text is too slow, the server answers with status 408 and logs one line with
+  the operation and the limit.
+- When the headers are too slow, the server closes the connection without an answer and
+  logs one line. The same happens to a new connection on which a client sends nothing.
+- When a client keeps its connection open after an answer and sends no new request, the
+  server closes the connection after the same time without a log line.
+
+The server logs no line when a client sends the start of a second request together with
+the end of the first one and then stops. The connection still ends in time.
+
+The limit ends no method and no event stream, because the request has arrived
+completely before the method starts.
 
 A request that arrived completely runs to its end, also when its client closes the
 connection. The server keeps the connection open until the method has ended. A
@@ -452,7 +470,7 @@ A client that opens a stream and never reads makes the program use more memory
 with each event, and no limit stops this growth.
 
 The server can answer before it has read the complete text of a request, for example
-with 401, 404, 405, 413, 415 or 503. This answer has the header `Connection: close`.
+with 401, 404, 405, 408, 413, 415 or 503. This answer has the header `Connection: close`.
 The server closes its writing side after the answer. It throws away at most 262144
 bytes of the unread text and closes the connection completely after at most 500
 milliseconds. The server logs one line when it drops such bytes and the client keeps
@@ -461,9 +479,8 @@ the answer. A Go server uses the same two numbers. A request with a text for an 
 without a request body also gets `Connection: close`, because no method reads the
 text.
 
-The server does not close a connection on which a client sends nothing. When such
-connections use up the limit of open files, the server accepts no new connection,
-and the health checks do not answer either. The server then pauses for 1 second
+When open connections use up the limit of open files, the server accepts no new
+connection, and the health checks do not answer either. The server then pauses for 1 second
 before it tries again and logs one line for each pause. The guide of hexagonal-rust
 lists every fixed number in one table.
 

@@ -33,10 +33,9 @@ import (
 )
 
 const (
-	longestBody           = 2 << 20
-	longestWaitForHeaders = 30 * time.Second
-	longestStop           = 5 * time.Second
-	pauseOfAStream        = 15 * time.Second
+	longestBody    = 2 << 20
+	longestStop    = 5 * time.Second
+	pauseOfAStream = 15 * time.Second
 
 	jsonContent = "application/json"
 
@@ -54,9 +53,10 @@ var formOfAUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-
 
 {{ end -}}
 type Config struct {
-	Addr         string
-	OpenRequests int
-	Secrets      texts.Secrets
+	Addr             string
+	OpenRequests     int
+	RequestTimeLimit time.Duration
+	Secrets          texts.Secrets
 }
 
 type Driver struct {
@@ -232,8 +232,8 @@ func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
 }
 
 func (d *Driver) Serve(ctx context.Context) error {
-	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
-	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", longestWaitForHeaders)
+	server := &http.Server{Handler: d, ReadTimeout: d.config.RequestTimeLimit, ConnState: followState, DisableGeneralOptionsHandler: true}
+	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit)
 	ended := make(chan error, 1)
 
 	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
@@ -256,6 +256,13 @@ func (d *Driver) Serve(ctx context.Context) error {
 }
 
 {{ clients }}
+
+func followState(connection net.Conn, state http.ConnState) {
+	if c, isWatched := connection.(*client); isWatched {
+		c.isAwaited.Store(false)
+		c.isIdle.Store(state == http.StateIdle)
+	}
+}
 
 func (d *Driver) start(ctx context.Context, operation, method string) func() {
 	d.change(operation, 1)
@@ -490,12 +497,6 @@ func (d *Driver) enter(ctx context.Context, operation string) error {
 func (d *Driver) leave() { <-d.open }
 {{ if .Auth }}
 func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subject, error) {
-	if err := d.enter(r.Context(), o.id); err != nil {
-		return {{ .Types }}.Subject{}, err
-	}
-
-	defer d.leave()
-
 	ticket := ticketOf(r.Header.Get("Authorization"))
 	if ticket == "" {
 		return {{ .Types }}.Subject{}, standardError({{ standard "unauthorized" }})
@@ -505,6 +506,12 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 }
 {{ end }}
 func (d *Driver) run(o operation, w *recordedAnswer, r *http.Request, inPath map[string]string) (any, error) {
+	if err := d.enter(r.Context(), o.id); err != nil {
+		return nil, err
+	}
+
+	defer d.leave()
+
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}
@@ -526,11 +533,11 @@ func (d *Driver) run(o operation, w *recordedAnswer, r *http.Request, inPath map
 		raw, unread = o.textOf(w.ResponseWriter, r)
 	}
 
-	if err := d.enter(r.Context(), o.id); err != nil {
-		return nil, err
-	}
+	if errors.Is(unread, os.ErrDeadlineExceeded) {
+		logs.Warnf(r.Context(), "refusing %s: the text did not arrive within %s", o.id, d.config.RequestTimeLimit)
 
-	defer d.leave()
+		return nil, standardError({{ standard "requestTimeout" }})
+	}
 
 	if refused := new(rejection); errors.As(unread, &refused) {
 		return nil, refused

@@ -121,6 +121,7 @@ fn players_driver_with(slips: Arc<dyn SlipController>) -> players_driver::HttpDr
         config: players_driver::HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
+            request_time_limit: Duration::from_secs(30),
         },
         random_number: common::random_number,
         now: common::now,
@@ -160,6 +161,7 @@ async fn notes(pause: Duration) -> String {
         config: notes_driver::HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: OPEN_REQUESTS,
+            request_time_limit: Duration::from_secs(30),
         },
         random_number: common::random_number,
         now: common::now,

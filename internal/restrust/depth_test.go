@@ -105,6 +105,7 @@ async fn every_pattern_at_the_deepest_level_compiles_and_answers() {
         config: HttpDriverConfig {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 256,
+            request_time_limit: std::time::Duration::from_secs(30),
         },
         random_number: common::random_number,
         now: common::now,
@@ -154,7 +155,7 @@ func addTheDeepestPatterns(t *testing.T, root string) {
 	programtest.Set(t, root, callsFile, "types Depths", strings.Join(fields, ""))
 	programtest.Set(t, root, callsFile, "controllers Depth", "methods:\n  check:\n    input: Depths\n    answer: Depths")
 	programtest.Set(t, root, "forge-dev.yaml", "layout cells 4", "driver/depth")
-	programtest.Set(t, root, "wiring.yaml", "drivers depth", "enabled: true\nlimits:\n  openRequests: 256")
+	programtest.Set(t, root, "wiring.yaml", "drivers depth", "enabled: true\nlimits:\n  openRequests: 256\n  requestTimeLimit: 30s")
 	programtest.Write(t, root, "api/depth.v1.yaml", depthDocument(patterns))
 	programtest.Write(t, root, "src/driver/depth/forge-dev.yaml", "name: players\nkind: rest\nopenapi:\n  specPath: ../../../api/depth.v1.yaml\nlayout:\n  calls:\n    checkDepths:\n      method: Depth.check\n")
 	programtest.Write(t, root, "src/controller/depth_controller.rs", depthController)

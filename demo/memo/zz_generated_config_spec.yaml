@@ -188,6 +188,16 @@ components:
           - serve
           x-env: MEMO_REST_OPEN_REQUESTS
           x-flag: rest-open-requests
+        rest_request_time_limit:
+          default: 30s
+          description: Longest time until a request to the rest server has arrived
+            completely
+          format: duration
+          type: string
+          x-commands:
+          - serve
+          x-env: MEMO_REST_REQUEST_TIME_LIMIT
+          x-flag: rest-request-time-limit
         stateDir:
           default: '{homeDir}/.local/state/memo'
           description: Directory that holds the lock, the log and the list of written

@@ -255,9 +255,10 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 			goprogramtest.PolicyOfThePlaces, strings.Replace(goprogramtest.PolicyOfThePlaces, "defaultOperation:\n            timeLimit: 5s", "maxConcurrentCalls: 5", 1),
 			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation`,
 		},
-		"a server without a limit of open requests": {
-			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",
-			`driver "rest" answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.rest.limits`,
+		"a server without limits": {
+			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n      requestTimeLimit: 30s\n", "  rest:\n    enabled: true\n",
+			`driver "rest" answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.rest.limits` + "\n" +
+				`driver "rest" answers requests and has no requestTimeLimit. Add a line such as requestTimeLimit: 30s below drivers.rest.limits`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

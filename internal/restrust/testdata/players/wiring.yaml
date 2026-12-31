@@ -19,7 +19,9 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
   rest:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s

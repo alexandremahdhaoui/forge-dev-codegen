@@ -31,7 +31,7 @@ import (
 )
 
 var (
-	localsOfAHandler = []string{"answer", "body", "connection", "error", "query", "running", "state", "subject"}
+	localsOfAHandler = []string{"answer", "body", "connection", "error", "open", "query", "running", "state", "subject"}
 	cratesOfADriver  = []string{"axum", "serde", "serde_json", "thiserror", "tokio"}
 	cratesOfAStream  = []string{"http-body-util"}
 )
@@ -178,8 +178,9 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Wraps: true, Calls: called,
 		Metrics: observability.MetricsOfHTTP(), Operations: c.spec.OperationIDs(),
 		Config: map[string]cellmanifest.ConfigField{
-			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
-			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
+			"addr":                             {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+			cellmanifest.OpenRequestsField:     cellmanifest.OpenRequests(c.name),
+			cellmanifest.RequestTimeLimitField: cellmanifest.RequestTimeLimit(c.name),
 		},
 	}}
 
@@ -271,12 +272,12 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 
 	if op.Auth {
 		v.Auth = true
-		extractors = append(extractors, fmt.Sprintf("LoggedIn(subject): LoggedIn<%d>", len(v.Routes)))
+		extractors = append(extractors, "LoggedIn(subject): LoggedIn")
 	}
 
 	if op.Body != "" {
 		v.WireImports = append(v.WireImports, restapi.WireName(op.Body))
-		extractors = append(extractors, "RequestText(body): RequestText")
+		extractors = append(extractors, "body: RequestText")
 		lines = append(lines, "let body = found.body(running.operation, body, &Shape::Object(&"+shapeConst(op.Body)+"))?;")
 		v.needBody(op.Body, fieldsByType)
 	}
@@ -367,7 +368,7 @@ func (v *driverView) answer(op restapi.Operation, call wire.BoundCall, converter
 	}
 
 	v.HasStream = true
-	route.Return, route.Answer = "Response", "event_stream(running, answer, "+convert+")"
+	route.Return, route.Answer = "Response", "event_stream(running, open, answer, "+convert+")"
 
 	return nil
 }
@@ -381,6 +382,7 @@ var namesOfStatuses = map[int]string{
 	http.StatusUnauthorized:          "UNAUTHORIZED",
 	http.StatusNotFound:              "NOT_FOUND",
 	http.StatusMethodNotAllowed:      "METHOD_NOT_ALLOWED",
+	http.StatusRequestTimeout:        "REQUEST_TIMEOUT",
 	http.StatusRequestEntityTooLarge: "PAYLOAD_TOO_LARGE",
 	http.StatusUnsupportedMediaType:  "UNSUPPORTED_MEDIA_TYPE",
 	http.StatusInternalServerError:   "INTERNAL_SERVER_ERROR",
@@ -644,6 +646,7 @@ fn decoded_bytes(raw: &str) -> Vec<u8> {
 pub struct HttpDriverConfig {
     pub addr: String,
     pub open_requests: u32,
+    pub request_time_limit: std::time::Duration,
 }
 
 fn readable(address: &str) -> &str {
@@ -746,19 +749,22 @@ impl Drop for ActiveRequest {
 
 ` + wire.LogALoss + `
 
-struct Started<const AT: usize>(ActiveRequest);
+struct Started<const AT: usize>(ActiveRequest, tokio::sync::OwnedSemaphorePermit);
 
 impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
-    type Rejection = std::convert::Infallible;
+    type Rejection = Rejection;
 
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
         let logged = parts.extensions.get::<Arc<LoggedRequest>>().cloned();
 
         if let Some(logged) = &logged {
             let _ = logged.route.set(AT);
         }
 
-        Ok(Self(ActiveRequest::new(OPERATIONS[AT], &parts.method, state, logged)))
+        let running = ActiveRequest::new(OPERATIONS[AT], &parts.method, state, logged);
+        let place = state.open(running.operation)?;
+
+        Ok(Self(running, place))
     }
 }
 
@@ -766,6 +772,9 @@ impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT>
 struct HttpState {
     running: Running,
     open_requests: u32,
+{{- if .Bodies }}
+    request_time_limit: std::time::Duration,
+{{- end }}
     free: Arc<tokio::sync::Semaphore>,
     random_number: fn() -> u64,
     now: fn() -> (SystemTime, Instant),
@@ -776,8 +785,8 @@ struct HttpState {
 }
 
 impl HttpState {
-    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, Rejection> {
-        self.free.try_acquire().map_err(|_| {
+    fn open(&self, operation: &str) -> Result<tokio::sync::OwnedSemaphorePermit, Rejection> {
+        self.free.clone().try_acquire_owned().map_err(|_| {
             eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
             standard_error({{ standard "serviceUnavailable" }})
@@ -900,6 +909,10 @@ async fn with_an_end_after_an_unread_text(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
+    let _open = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<zz_generated_connection::Connection>>()
+        .map(|connection| connection.0.requests.open());
     let has_a_text = !axum::body::HttpBody::is_end_stream(request.body());
     let is_read = TextIsRead::default();
     request.extensions_mut().insert(is_read.clone());
@@ -946,21 +959,28 @@ fn rejection_of_path(cause: &PathRejection, route: &str, path: &str) -> Rejectio
 {{- end }}
 {{- if .Bodies }}
 
-struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);
+enum RequestText {
+    Arrived(Result<Json<serde_json::Value>, JsonRejection>),
+    TooSlow(std::time::Duration),
+}
 
 impl axum::extract::FromRequest<HttpState> for RequestText {
     type Rejection = std::convert::Infallible;
 
     async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
         let is_read = request.extensions().get::<TextIsRead>().cloned();
-        let text = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state).await;
+        let latest = zz_generated_connection::began(request.extensions(), state.now) + state.request_time_limit;
+        let arriving = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state);
+        let Ok(text) = tokio::time::timeout_at(latest.into(), arriving).await else {
+            return Ok(Self::TooSlow(state.request_time_limit));
+        };
         let is_complete = !matches!(text, Err(JsonRejection::MissingJsonContentType(_) | JsonRejection::BytesRejection(_)));
 
         if let (true, Some(is_read)) = (is_complete, is_read) {
             is_read.0.store(true, std::sync::atomic::Ordering::SeqCst);
         }
 
-        Ok(Self(text))
+        Ok(Self::Arrived(text))
     }
 }
 {{- end }}
@@ -981,6 +1001,9 @@ impl HttpDriver {
             state: HttpState {
                 running: Running::default(),
                 open_requests: parts.config.open_requests,
+{{- if .Bodies }}
+                request_time_limit: parts.config.request_time_limit,
+{{- end }}
                 free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
                 random_number: parts.random_number,
                 now: parts.now,
@@ -1076,7 +1099,11 @@ impl HttpDriver {
         })?;
 
         let server = axum::serve(
-            zz_generated_connection::Clients(zz_generated_connection::Accepting::on(listener)),
+            zz_generated_connection::Clients {
+                accepting: zz_generated_connection::Accepting::on(listener),
+                limit: self.config.request_time_limit,
+                now: self.state.now,
+            },
             router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
         );
         let ended = match self.stop.clone() {
@@ -1095,14 +1122,12 @@ impl HttpDriver {
 }
 {{- if .Auth }}
 
-struct LoggedIn<const AT: usize>(Subject);
+struct LoggedIn(Subject);
 
-impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for LoggedIn<AT> {
+impl axum::extract::FromRequestParts<HttpState> for LoggedIn {
     type Rejection = Rejection;
 
     async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
-        let _open = state.open(OPERATIONS[AT])?;
-
         let subject = authenticate(state, &parts.headers)?;
 
         if let Some(ids) = RequestIds::current() {
@@ -1154,7 +1179,12 @@ async fn event_frame<T, W: serde::Serialize>(events: &mut Events<T>, convert: fn
     }
 }
 
-fn event_stream<T, W>(running: ActiveRequest, mut events: Events<T>, convert: fn(T) -> W) -> Response
+fn event_stream<T, W>(
+    running: ActiveRequest,
+    open: Option<zz_generated_connection::OpenRequest>,
+    mut events: Events<T>,
+    convert: fn(T) -> W,
+) -> Response
 where
     T: Send + 'static,
     W: serde::Serialize + 'static,
@@ -1162,7 +1192,7 @@ where
     let (mut sender, body) = http_body_util::channel::Channel::<Bytes>::new(EVENT_STREAM_BUFFER);
 
     tokio::spawn(with_ids(RequestIds::current(), async move {
-        let _running = running;
+        let _until_the_end = (running, open);
 
         while let Some(frame) = event_frame(&mut events, convert).await {
             if sender.send_data(frame).await.is_err() {
@@ -1183,9 +1213,11 @@ where
 }
 {{- end }}
 {{ range $at, $_ := .Routes }}
-async fn {{ .Ident }}(Started(running): Started<{{ $at }}>, {{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+async fn {{ .Ident }}(Started(running, _place): Started<{{ $at }}>, {{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+{{- if eq .Return "Response" }}
+    let open = zz_generated_connection::open_until_the_end(&connection);
+{{- end }}
     let _connection = zz_generated_connection::keep_open(connection, running.unanswered.clone());
-    let _open = state.open(running.operation)?;
 {{- range .Lines }}
     {{ . }}
 {{- end }}

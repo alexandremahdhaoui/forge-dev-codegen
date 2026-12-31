@@ -12,3 +12,4 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s

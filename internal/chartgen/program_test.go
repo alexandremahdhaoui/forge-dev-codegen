@@ -630,6 +630,7 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 		"MEMO_OBSERVABILITY_DIRECTORY_PATH":                         "observability",
 		"MEMO_REST_ADDR":                                            "0.0.0.0:8080",
 		"MEMO_REST_OPEN_REQUESTS":                                   "256",
+		"MEMO_REST_REQUEST_TIME_LIMIT":                              "30s",
 	}
 	if got := envOf(deployment); !maps.Equal(got, want) {
 		t.Errorf("got the variables\n%s\nwant\n%s", yamlOf(got), yamlOf(want))

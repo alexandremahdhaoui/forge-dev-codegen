@@ -84,6 +84,7 @@ var (
 	RequestNotValid = DeclaredError{Name: "requestNotValid", HTTPStatus: http.StatusBadRequest}
 
 	Unauthorized        = standardError(http.StatusUnauthorized)
+	RequestTimeout      = standardError(http.StatusRequestTimeout)
 	InternalServerError = standardError(http.StatusInternalServerError)
 	ServiceUnavailable  = standardError(http.StatusServiceUnavailable)
 

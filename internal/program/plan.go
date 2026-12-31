@@ -153,7 +153,7 @@ func (p *planner) addDrivers() error {
 	for _, name := range sortedKeys(p.Wiring.Drivers) {
 		aNameIsMisspelled = aNameIsMisspelled || !slices.Contains(provided, name)
 
-		if err := checkOpenRequests(name, p.Merged.Drivers[name].Driver, p.Wiring.Drivers[name].Limits); err != nil {
+		if err := checkLimits(name, p.Merged.Drivers[name].Driver, p.Wiring.Drivers[name].Limits); err != nil {
 			mistakes = append(mistakes, err)
 
 			continue
@@ -195,17 +195,28 @@ func (p *planner) addDrivers() error {
 	return errors.Join(mistakes...)
 }
 
-func checkOpenRequests(name string, driver cellmanifest.Driver, limits WiringLimits) error {
-	hasALimit := hasALimitOfRequests(driver)
-
-	switch {
-	case hasALimit && limits.OpenRequests == nil:
-		return refusal.At(fmt.Errorf("driver %q answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.%s.limits", name, name), "drivers", name, "limits", cellmanifest.OpenRequestsKey)
-	case !hasALimit && driver.Name != "" && limits.OpenRequests != nil:
-		return refusal.At(fmt.Errorf("driver %q answers no HTTP and no gRPC requests, so openRequests limits nothing, remove openRequests", name), "drivers", name, "limits", cellmanifest.OpenRequestsKey)
-	default:
+func checkLimits(name string, driver cellmanifest.Driver, limits WiringLimits) error {
+	if driver.Name == "" {
 		return nil
 	}
+
+	values, mistakes := limits.values(), []error{}
+
+	for _, key := range sortedKeys(examplesOfLimits) {
+		_, isGiven := values[key]
+		isTaken := slices.ContainsFunc(slices.Collect(maps.Values(driver.Config)), func(field cellmanifest.ConfigField) bool { return field.Wiring == key })
+
+		switch {
+		case isTaken && !isGiven:
+			wrong := fmt.Errorf("driver %q answers requests and has no %s. Add a line such as %s: %s below drivers.%s.limits", name, key, key, examplesOfLimits[key], name)
+			mistakes = append(mistakes, refusal.At(wrong, placeOfALimit(name, key)...))
+		case !isTaken && isGiven:
+			wrong := fmt.Errorf("driver %q answers no HTTP and no gRPC requests, so %s limits nothing, remove %s", name, key, key)
+			mistakes = append(mistakes, refusal.At(wrong, placeOfALimit(name, key)...))
+		}
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func HealthIsTaken(generator string) error {
@@ -253,13 +264,18 @@ func (p *planner) addDriver(name string, wired WiringDriver, provided []string) 
 
 	driver := Driver{Driver: entry.Driver, EnabledKey: DriverEnabledKey(name), Controllers: traits}
 	owner := fmt.Sprintf("driver %q", name)
+	limits := wired.Limits.values()
 
 	for _, field := range sortedKeys(entry.Driver.Config) {
 		declared := entry.Driver.Config[field]
 		key := ConfigKey(name, field)
 
-		if declared.Wiring == cellmanifest.OpenRequestsKey {
-			declared.Default = *wired.Limits.OpenRequests
+		if limit, isALimit := limits[declared.Wiring]; isALimit {
+			declared.Default = limit
+
+			if declared.Type == cellmanifest.FieldTypeDuration {
+				declared.Type, declared.Format = cellmanifest.FieldTypeString, cellmanifest.FormatDuration
+			}
 		} else {
 			driver.Settings = append(driver.Settings, "--"+FlagName(key), EnvName(p.Document.EnvPrefix, key))
 		}

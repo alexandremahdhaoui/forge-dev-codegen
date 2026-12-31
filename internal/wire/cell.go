@@ -162,10 +162,12 @@ type client struct {
 
 	line      string
 	isAwaited atomic.Bool
+	isIdle    atomic.Bool
 }
 
 func (c *client) SetReadDeadline(end time.Time) error {
-	c.isAwaited.Store(end.After(time.Now()))
+	isIdle := c.isIdle.Swap(false)
+	c.isAwaited.Store(end.After(time.Now()) && !isIdle)
 
 	return c.TCPConn.SetReadDeadline(end)
 }

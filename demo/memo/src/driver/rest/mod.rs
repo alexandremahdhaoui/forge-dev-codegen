@@ -335,7 +335,15 @@ impl Shape {
 const LONGEST_TEXT: usize = 2_097_152;
 
 impl Mistakes {
-    fn body(&mut self, operation: &str, body: Result<Json<serde_json::Value>, JsonRejection>, shape: &Shape) -> Result<serde_json::Value, Rejection> {
+    fn body(&mut self, operation: &str, text: RequestText, shape: &Shape) -> Result<serde_json::Value, Rejection> {
+        let body = match text {
+            RequestText::Arrived(body) => body,
+            RequestText::TooSlow(limit) => {
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
+
+                return Err(standard_error(StatusCode::REQUEST_TIMEOUT, "Request Timeout"));
+            }
+        };
         let must = match body {
             Ok(Json(value)) => {
                 shape.check(&value, &PlaceOfAValue::Body, self);
@@ -370,6 +378,7 @@ fn fitting<W: serde::de::DeserializeOwned>(body: serde_json::Value) -> Result<W,
 pub struct HttpDriverConfig {
     pub addr: String,
     pub open_requests: u32,
+    pub request_time_limit: std::time::Duration,
 }
 
 fn readable(address: &str) -> &str {
@@ -405,24 +414,19 @@ pub enum HttpDriverError {
 
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = 65_535;
 
-type LogTheEnd = Arc<dyn Fn() + Send + Sync>;
-
-type Running = Arc<std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>>;
+type Running = Arc<std::sync::Mutex<Vec<&'static str>>>;
 
 struct RunningRequest {
-    log_the_end: LogTheEnd,
+    operation: &'static str,
     running: Running,
 }
 
 impl RunningRequest {
-    fn new(operation: &'static str, log_the_end: LogTheEnd, running: &Running) -> Self {
-        running
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((operation, log_the_end.clone()));
+    fn new(operation: &'static str, running: &Running) -> Self {
+        running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(operation);
 
         Self {
-            log_the_end,
+            operation,
             running: running.clone(),
         }
     }
@@ -432,7 +436,7 @@ impl Drop for RunningRequest {
     fn drop(&mut self) {
         let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(at) = running.iter().position(|(_, log_the_end)| Arc::ptr_eq(log_the_end, &self.log_the_end)) {
+        if let Some(at) = running.iter().rposition(|operation| *operation == self.operation) {
             running.swap_remove(at);
         }
     }
@@ -452,29 +456,20 @@ struct ActiveRequest {
     observability_controller: Arc<dyn ObservabilityController>,
     now: fn() -> (SystemTime, Instant),
     unanswered: Arc<RunningRequest>,
-    _logged: Option<Arc<LoggedRequest>>,
 }
 
 impl ActiveRequest {
-    fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState, logged: Option<Arc<LoggedRequest>>) -> Self {
+    fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState) -> Self {
         if let Some(ids) = RequestIds::current() {
             ids.belong_to(operation);
         }
-
-        let open = logged.as_ref().map(Arc::downgrade);
-        let log_the_end = Arc::new(move || {
-            if let Some(logged) = open.as_ref().and_then(std::sync::Weak::upgrade) {
-                logged.log_the_end();
-            }
-        });
 
         let active = Self {
             operation,
             method: method.to_string(),
             observability_controller: state.observability_controller.clone(),
             now: state.now,
-            unanswered: Arc::new(RunningRequest::new(operation, log_the_end, &state.running)),
-            _logged: logged,
+            unanswered: Arc::new(RunningRequest::new(operation, &state.running)),
         };
 
         log_a_loss(operation, active.observability_controller.begin(&active.counted()));
@@ -503,19 +498,23 @@ fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
     }
 }
 
-struct Started<const AT: usize>(ActiveRequest);
+#[derive(Clone, Default)]
+struct ChosenRoute(Arc<OnceLock<usize>>);
+
+struct Started<const AT: usize>(ActiveRequest, tokio::sync::OwnedSemaphorePermit);
 
 impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
-    type Rejection = std::convert::Infallible;
+    type Rejection = Rejection;
 
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        let logged = parts.extensions.get::<Arc<LoggedRequest>>().cloned();
-
-        if let Some(logged) = &logged {
-            let _ = logged.route.set(AT);
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
+        if let Some(chosen) = parts.extensions.get::<ChosenRoute>() {
+            let _ = chosen.0.set(AT);
         }
 
-        Ok(Self(ActiveRequest::new(OPERATIONS[AT], &parts.method, state, logged)))
+        let running = ActiveRequest::new(OPERATIONS[AT], &parts.method, state);
+        let place = state.open(running.operation)?;
+
+        Ok(Self(running, place))
     }
 }
 
@@ -523,6 +522,7 @@ impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT>
 struct HttpState {
     running: Running,
     open_requests: u32,
+    request_time_limit: std::time::Duration,
     free: Arc<tokio::sync::Semaphore>,
     random_number: fn() -> u64,
     now: fn() -> (SystemTime, Instant),
@@ -531,8 +531,8 @@ struct HttpState {
 }
 
 impl HttpState {
-    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, Rejection> {
-        self.free.try_acquire().map_err(|_| {
+    fn open(&self, operation: &str) -> Result<tokio::sync::OwnedSemaphorePermit, Rejection> {
+        self.free.clone().try_acquire_owned().map_err(|_| {
             eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
             standard_error(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable")
@@ -548,67 +548,33 @@ pub struct HttpDriver {
     wrap: Option<fn(Router) -> Router>,
 }
 
-struct LoggedRequest {
-    now: fn() -> (SystemTime, Instant),
+struct RecordedRequest {
+    state: HttpState,
     started_at: SystemTime,
     started: Instant,
     method: String,
-    route: OnceLock<usize>,
-    status: OnceLock<StatusCode>,
+    route: ChosenRoute,
+    status: Option<StatusCode>,
     ids: Arc<RequestIds>,
-}
-
-impl LoggedRequest {
-    fn until_now(&self) -> observability::Request {
-        let chosen = self.route.get();
-
-        observability::Request {
-            started_at: self.started_at,
-            duration: (self.now)().1.saturating_duration_since(self.started),
-            operation: chosen.map(|at| OPERATIONS[*at]),
-            method: self.method.clone(),
-            route: chosen.map(|at| ROUTES[*at]),
-            status: self.status.get().map(|status| status.as_u16()),
-            trace_id: self.ids.trace_id.clone(),
-            span_id: self.ids.span_id.clone(),
-            parent_span_id: self.ids.parent_span_id.clone(),
-        }
-    }
-
-    fn log_the_end(&self) {
-        if !self.ids.end() {
-            return;
-        }
-
-        let request = self.until_now();
-        let mut attributes = request.attributes();
-
-        if let Some(user_id) = self.ids.user_id.get() {
-            attributes.insert("user.id", observability::AttributeValue::Text(user_id.clone()));
-        }
-
-        let _kept = keep(Some(self.ids.clone()));
-        eprintln!("{}", logs::ended(format_args!("request ended"), request.duration, attributes));
-    }
-}
-
-impl Drop for LoggedRequest {
-    fn drop(&mut self) {
-        self.log_the_end();
-    }
-}
-
-struct RecordedRequest {
-    observability_controller: Arc<dyn ObservabilityController>,
-    logged: Arc<LoggedRequest>,
 }
 
 impl Drop for RecordedRequest {
     fn drop(&mut self) {
-        let request = self.logged.until_now();
-        let _kept = keep(Some(self.logged.ids.clone()));
+        let chosen = self.route.0.get();
+        let request = observability::Request {
+            started_at: self.started_at,
+            duration: (self.state.now)().1.saturating_duration_since(self.started),
+            operation: chosen.map(|at| OPERATIONS[*at]),
+            method: std::mem::take(&mut self.method),
+            route: chosen.map(|at| ROUTES[*at]),
+            status: self.status.map(|status| status.as_u16()),
+            trace_id: self.ids.trace_id.clone(),
+            span_id: self.ids.span_id.clone(),
+            parent_span_id: self.ids.parent_span_id.clone(),
+        };
 
-        log_a_loss(request.operation.unwrap_or("an unknown path"), self.observability_controller.record(&request));
+        let _kept = keep(Some(self.ids.clone()));
+        log_a_loss(request.operation.unwrap_or("an unknown path"), self.state.observability_controller.record(&request));
     }
 }
 
@@ -622,24 +588,21 @@ async fn recorded(
         .get("traceparent")
         .and_then(|sent| sent.to_str().ok());
     let ids = Arc::new(RequestIds::after(trace_parent, state.random_number));
+    let route = ChosenRoute::default();
     let (started_at, started) = (state.now)();
-    let logged = Arc::new(LoggedRequest {
-        now: state.now,
+    let mut record = RecordedRequest {
+        state,
         started_at,
         started,
         method: request.method().to_string(),
-        route: OnceLock::new(),
-        status: OnceLock::new(),
+        route: route.clone(),
+        status: None,
         ids: ids.clone(),
-    });
-    let record = RecordedRequest {
-        observability_controller: state.observability_controller,
-        logged: logged.clone(),
     };
-    request.extensions_mut().insert(logged);
+    request.extensions_mut().insert(route);
 
     let mut response = with_ids(Some(ids.clone()), next.run(request)).await;
-    let _ = record.logged.status.set(response.status());
+    record.status = Some(response.status());
 
     if let Ok(request_id) = ids.request_id.parse() {
         response.headers_mut().insert("x-request-id", request_id);
@@ -655,6 +618,10 @@ async fn with_an_end_after_an_unread_text(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
+    let _open = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<zz_generated_connection::Connection>>()
+        .map(|connection| connection.0.requests.open());
     let has_a_text = !axum::body::HttpBody::is_end_stream(request.body());
     let is_read = TextIsRead::default();
     request.extensions_mut().insert(is_read.clone());
@@ -670,21 +637,28 @@ async fn with_an_end_after_an_unread_text(
     response
 }
 
-struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);
+enum RequestText {
+    Arrived(Result<Json<serde_json::Value>, JsonRejection>),
+    TooSlow(std::time::Duration),
+}
 
 impl axum::extract::FromRequest<HttpState> for RequestText {
     type Rejection = std::convert::Infallible;
 
     async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
         let is_read = request.extensions().get::<TextIsRead>().cloned();
-        let text = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state).await;
+        let latest = zz_generated_connection::began(request.extensions(), state.now) + state.request_time_limit;
+        let arriving = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state);
+        let Ok(text) = tokio::time::timeout_at(latest.into(), arriving).await else {
+            return Ok(Self::TooSlow(state.request_time_limit));
+        };
         let is_complete = !matches!(text, Err(JsonRejection::MissingJsonContentType(_) | JsonRejection::BytesRejection(_)));
 
         if let (true, Some(is_read)) = (is_complete, is_read) {
             is_read.0.store(true, std::sync::atomic::Ordering::SeqCst);
         }
 
-        Ok(Self(text))
+        Ok(Self::Arrived(text))
     }
 }
 
@@ -702,6 +676,7 @@ impl HttpDriver {
             state: HttpState {
                 running: Running::default(),
                 open_requests: parts.config.open_requests,
+                request_time_limit: parts.config.request_time_limit,
                 free: Arc::new(tokio::sync::Semaphore::new(parts.config.open_requests as usize)),
                 random_number: parts.random_number,
                 now: parts.now,
@@ -719,7 +694,7 @@ impl HttpDriver {
         self.stop = Some(stop);
     }
 
-    pub fn list_running_in(&mut self, running: Running) {
+    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
         self.state.running = running;
     }
 
@@ -814,7 +789,11 @@ impl HttpDriver {
         })?;
 
         let server = axum::serve(
-            zz_generated_connection::Clients(zz_generated_connection::Accepting::on(listener)),
+            zz_generated_connection::Clients {
+                accepting: zz_generated_connection::Accepting::on(listener),
+                limit: self.config.request_time_limit,
+                now: self.state.now,
+            },
             router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
         );
         let ended = match self.stop.clone() {
@@ -832,9 +811,8 @@ impl HttpDriver {
     }
 }
 
-async fn create_memo(Started(running): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+async fn create_memo(Started(running, _place): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, body: RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection, running.unanswered.clone());
-    let _open = state.open(running.operation)?;
     let mut found = Mistakes::default();
     let body = found.body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
     found.end()?;

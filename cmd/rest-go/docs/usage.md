@@ -110,21 +110,35 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
 ```
 
 The server answers each request above the limit at once with status 503. It also logs
 one line with the operation and the limit. An operator changes the limit with
 `--rest-open-requests`.
 
-A request counts after its text arrived completely, and it counts until its method
-ends. The check of a login counts too. The server checks the login before it reads
-any part of the text, so a client without a valid login uses no memory for texts.
-The number of texts that still arrive has no limit, and one text has at most
-2097152 bytes. A client with a valid login, and every client of an operation without
-`x-auth`, can fill the memory with many unfinished texts.
+A request counts from the end of its headers until its method ends. The check of a
+login and the arrival of the text count too. The server checks the login before it
+reads any part of the text, so a client without a valid login uses no memory for
+texts. The server therefore reads at most `openRequests` texts at the same time, and
+one text has at most 2097152 bytes.
 
 An event stream counts only until the stream is open. The health checks do not
 count.
+
+The key `requestTimeLimit` in `wiring.yaml` is required too. It is the longest time
+from the first byte of a request until its headers and its text have arrived. An
+operator changes the limit with `--rest-request-time-limit`.
+
+- When the text is too slow, the server answers with status 408 and logs one line with
+  the operation and the limit.
+- When the headers are too slow, the server closes the connection without an answer and
+  logs one line. The same happens to a new connection on which a client sends nothing.
+- When a client keeps its connection open after an answer and sends no new request, the
+  server closes the connection after the same time without a log line.
+
+The limit ends no method and no event stream, because the request has arrived
+completely before the method starts.
 
 A request text above 2097152 bytes gets status 413. The server logs one line with
 the operation and this limit.
@@ -271,4 +285,3 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
 | 600 KB of headers | the server answers as usual | 431 |
 | An address longer than 64 KB | the server answers as usual | 414 |
 | The header `Expect` has an unknown value | 417 | the server answers as usual |
-| The client never finishes the headers | the server closes the connection after 30 seconds and logs a line | the connection stays open for at least 40 seconds |

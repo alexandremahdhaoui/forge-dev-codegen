@@ -181,7 +181,7 @@ func readExpr(key string, declared cellmanifest.ConfigField) string {
 	case declared.Wiring == cellmanifest.OpenRequestsKey || declared.Wiring == cellmanifest.MaxConcurrentCallsKey:
 		return "u32::try_from(config." + key + ").ok().filter(|limit| *limit > 0).context(" +
 			configgen.Quote("reading the parameter "+key+": the number is not from 1 to "+strconv.Itoa(math.MaxUint32)) + ")?"
-	case declared.Wiring == cellmanifest.TimeLimitKey:
+	case declared.Wiring == cellmanifest.TimeLimitKey || declared.Wiring == cellmanifest.RequestTimeLimitKey:
 		return "u64::try_from(config." + key + ").ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context(" +
 			configgen.Quote("reading the parameter "+key+": the time is not above 0") + ")?"
 	case declared.Format == cellmanifest.FormatDirectory:
