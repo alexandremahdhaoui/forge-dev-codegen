@@ -15,6 +15,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,8 +50,12 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 30*time.Second)
+			lateTexts := programtest.LateTextsOfTheWords(http.StatusRequestEntityTooLarge)
+			finishTheLateText := programtest.CheckTheEndOfALateTextWithoutAnEnd(t, address, lateTexts["a text above the limit"])
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
+			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
+			programtest.CheckTheLongestText(t, address)
 
 			for _, wrong := range []string{"text-as-status", "bytes", "surrogate", "one-value", "no-status"} {
 				programtest.CheckTheRawAnswer(t, address, "GET /words/"+wrong+" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 500, "Internal Server Error")
@@ -59,10 +64,16 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
 			finishTheReaders()
+			finishTheLateText()
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
-		Log: []string{"ending a connection: a request did not arrive within 30s", programtest.LineAboutAReader},
+		Log: []string{
+			"ending a connection: a request did not arrive within 30s",
+			"refusing a request: the text did not arrive within 30s",
+			programtest.LineAboutALongText,
+			programtest.LineAboutAReader,
+		},
 
 		StartsSlowly: true,
 	}
