@@ -56,6 +56,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
 			programtest.CheckTheLongestText(t, address)
+			programtest.CheckThatTheServerAwaitsNoTextWithoutItsPermission(t, address)
 
 			for _, wrong := range []string{"text-as-status", "bytes", "surrogate", "one-value", "no-status"} {
 				programtest.CheckTheRawAnswer(t, address, "GET /words/"+wrong+" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 500, "Internal Server Error")
