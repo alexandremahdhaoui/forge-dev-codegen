@@ -437,8 +437,6 @@ func aStopSendsTheLastEvents(t *testing.T, inGo, inRust *program, printer string
 func aCrashOfTheSenderEndsTheProgram(t *testing.T, inGo, inRust *program, printer string) {
 	t.Helper()
 
-	codes := map[string]int{"Go": 2, "Rust": 1}
-
 	for _, p := range []*program{inGo, inRust} {
 		database := filepath.Join(t.TempDir(), "notes.db")
 		p.startWithEvents(t, database, newCollectorOfEvents(t, confirms).URL)
@@ -447,8 +445,8 @@ func aCrashOfTheSenderEndsTheProgram(t *testing.T, inGo, inRust *program, printe
 		timer := time.AfterFunc(longestEnd, func() { _ = p.process.Kill() })
 
 		state, err := p.process.Wait()
-		if timer.Stop(); err != nil || state.ExitCode() != codes[p.language] {
-			t.Errorf("a crash of the sender ends the %s server with %v and %v, want the exit code %d", p.language, state, err, codes[p.language])
+		if timer.Stop(); err != nil || state.ExitCode() != 1 {
+			t.Errorf("a crash of the sender ends the %s server with %v and %v, want the exit code 1", p.language, state, err)
 		}
 
 		if log := p.printed(t); strings.Count(log, textOfACrash) != 1 {

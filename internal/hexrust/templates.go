@@ -106,7 +106,7 @@ use {{ . }};
 {{- if .Secrets }}
     let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
 {{ end }}
-    if let Err(error) = run({{ if .Secrets }}&mut secrets{{ end }}).await {
+    if let Err(error) = {{ if .Traces }}end_after_a_crash({{ end }}run({{ if .Secrets }}&mut secrets{{ end }}){{ if .Traces }}){{ end }}.await {
 {{- else }}
 fn main() {
     if let Err(error) = run() {
@@ -187,6 +187,17 @@ fn log_requests(running: &std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>) {
 }
 {{ end }}
 {{- if .Traces }}
+async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T {
+    let mut server = std::pin::pin!(server);
+
+    std::future::poll_fn(|context| {
+        let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.as_mut().poll(context)));
+
+        polled.unwrap_or_else(|_| std::process::exit(1))
+    })
+    .await
+}
+
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
@@ -247,7 +258,7 @@ fn log_panics({{ if .HidesSecrets }}secrets: {{ .Crate }}::controller::HiddenSec
 {{- end -}}
 
 {{- define "health" }}{{ if .Listens }}
-    let health = {{ .Crate }}::driver::health::HealthDriver::start(&config.health_addr)
+    let health = {{ .Crate }}::driver::health::HealthDriver::start(&config.health_addr, || std::process::exit(1))
         .context("starting the health checks, which read {{ .HealthSources }} or the config file")?;
 {{ end }}{{ end -}}
 

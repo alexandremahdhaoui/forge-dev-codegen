@@ -358,7 +358,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         tool::command_line::SERVE_TOOLS => serve_tools(arguments),
 {{- end }}
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ .Fn }}(arguments{{ if .TakesForce }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .IsServe }}.await{{ end }},
+        {{ text .Name }} => {{ if and .IsServe $.Traces }}end_after_a_crash({{ end }}{{ .Fn }}(arguments{{ if .TakesForce }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if and .IsServe $.Traces }}){{ end }}{{ if .IsServe }}.await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }

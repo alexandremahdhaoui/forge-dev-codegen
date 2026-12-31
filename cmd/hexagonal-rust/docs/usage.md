@@ -461,6 +461,12 @@ with the status 404 without the last two pipelines, and the server then logs los
 | `file_storage` below `service.extensions` | the collector does not start |
 | no processor `batch` in the pipeline of the logs | the processor `batch` confirms events that it only holds in memory |
 
+The queue of the second store holds 1000 calls by default, and the key `queue_size` of
+`sending_queue` changes the number. The collector answers 503 when the queue is full, for
+example while the second store is down for a long time. No event gets lost, but the server
+sends the same events again and again, so the table `outbox` and the files of
+`file/lake` grow until the second store is back.
+
 A file of an older version has no table `outbox`, so the first start needs the setting
 `create-missing-tables`. The file keeps its table `audit` with the complete old rows.
 An operator deletes that table once by hand. Stop every program that uses the file
@@ -2154,8 +2160,10 @@ that another program keeps locked can add up to 10 seconds. Give the process at 
 this time before you kill it. Kubernetes waits 30 seconds by default, and the key is
 `terminationGracePeriodSeconds`.
 
-A crash of the part that sends the events ends the whole program with the exit code 1 in
-Rust and 2 in Go.
+A crash outside of a request ends the whole server with the exit code 1, in Go and in
+Rust. Such a crash can happen in a driver, in the health checks or in the part that sends
+the events. The log gets the text of the crash first. A crash while the server answers a
+request ends only this request.
 
 Main builds each driver with one struct, also a driver written by hand. For the driver
 `LineDriver` main calls `LineDriver::new(LineDriverParts { .. })`. The struct

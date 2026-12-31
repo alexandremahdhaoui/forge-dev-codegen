@@ -149,7 +149,11 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 
 	ended := make(chan error, len(servers))
 	for _, start := range servers {
-		go func() { ended <- start(ctx) }()
+		go func() {
+			defer logs.EndAfterACrash()
+
+			ended <- start(ctx)
+		}()
 	}
 
 	for range servers {

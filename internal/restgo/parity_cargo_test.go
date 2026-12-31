@@ -148,6 +148,11 @@ func buildGo(t *testing.T) *program {
 	goprogramtest.Change(t, root, sender, "longestPause        = time.Minute", "longestPause        = 200 * time.Millisecond")
 	goprogramtest.Change(t, root, sender, "	sent := delivery{", fmt.Sprintf("	if events[0].ID == %q {\n		panic(%q)\n	}\n\n	sent := delivery{", idOfACrash, textOfACrash))
 
+	for part, place := range partsThatCrash["Go"] {
+		crash := fmt.Sprintf("if os.Getenv(%q) == %q { panic(%q) }; ", partToCrash, part, textOfThePart(part))
+		goprogramtest.Change(t, root, place.file, place.call, crash+place.call)
+	}
+
 	goprogramtest.Write(t, root, "cmd/probe/main.go", goprogramtest.Read(t, "testdata/probe", "probe.go"))
 
 	built := t.TempDir()
@@ -174,6 +179,11 @@ func buildRust(t *testing.T) *program {
 	programtest.Change(t, root, sender, "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_secs(5)", "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_millis(50)")
 	programtest.Change(t, root, sender, "LONGEST_PAUSE: Duration = Duration::from_secs(60)", "LONGEST_PAUSE: Duration = Duration::from_millis(200)")
 	programtest.Change(t, root, sender, "        let is_full = ", fmt.Sprintf("        assert!(events[0].id != %q, %q);\n        let is_full = ", idOfACrash, textOfACrash))
+
+	for part, place := range partsThatCrash["Rust"] {
+		crash := fmt.Sprintf("if std::env::var(%q).as_deref() == Ok(%q) { panic!(%q) }; ", partToCrash, part, textOfThePart(part))
+		programtest.Change(t, root, place.file, place.call, crash+place.call)
+	}
 
 	goprogramtest.Write(t, root, "src/bin/probe.rs", goprogramtest.Read(t, "testdata/probe", "probe.rs"))
 
@@ -391,6 +401,11 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })
 	t.Run("the end of a stream", func(t *testing.T) { checkTheEndOfAStream(t, inGo, inRust) })
 	t.Run("the log line of a crash", func(t *testing.T) { checkTheLogLineOfACrash(t, inGo, inRust) })
+	t.Run("a crash outside of a request", func(t *testing.T) {
+		for _, p := range []*program{inGo, inRust} {
+			aCrashOutsideOfARequestEndsTheServer(t, p)
+		}
+	})
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the time limit of a request", func(t *testing.T) { compareTheTimeLimitOfARequest(t, inGo, inRust) })
 	t.Run("the log of drops", func(t *testing.T) { checkTheLinesOfDrops(t, inGo, inRust) })
