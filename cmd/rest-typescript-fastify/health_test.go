@@ -92,6 +92,67 @@ func checkTheAnswersBeforeABrokenRequest(t *testing.T, address string) {
 	}
 }
 
+const lineAboutASilentReader = "ending a connection: the client did not read its answer within 60s"
+
+func checkThatEachSilentClientGivesOneLine(t *testing.T, root string, longestSilence time.Duration) (finish func()) {
+	t.Helper()
+
+	complaints, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	command := exec.Command("node", "--experimental-strip-types", "server.ts")
+	command.Dir, command.Stderr = root, complaints
+	command.Env = append(os.Environ(), "WORDS_ADDR=127.0.0.1:0", "WORDS_HEALTH_ADDR="+programtest.FreeAddress(t))
+
+	printed, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		_ = complaints.Close()
+	})
+
+	line, err := bufio.NewReader(printed).ReadString('\n')
+
+	port, isListening := strings.CutPrefix(strings.TrimSpace(line), "LISTENING ")
+	if !isListening {
+		t.Fatalf("the server prints %q and the error %v", line, err)
+	}
+
+	requests := []struct{ earlier, header string }{
+		{"", ""},
+		{"GET /words/%zz HTTP/1.1\r\nHost: a\r\n\r\n", ""},
+		{"", "\r\nCONNECT a:80 HTTP/1.1\r\nHost: a:80\r\n"},
+	}
+	checks := []func(){}
+
+	for _, request := range requests {
+		client := programtest.AskForALargeTextAfter(t, "127.0.0.1:"+port, request.earlier, request.header)
+		checks = append(checks, programtest.CheckTheEndOfASilentReader(t, client, longestSilence))
+	}
+
+	return func() {
+		t.Helper()
+
+		for _, check := range checks {
+			check()
+		}
+
+		if text, err := os.ReadFile(complaints.Name()); err != nil || strings.Count(string(text), lineAboutASilentReader) != len(requests) {
+			t.Errorf("silent clients give the log\n%s\nand the error %v, want %d times the line %q", text, err, len(requests), lineAboutASilentReader)
+		}
+	}
+}
+
 func serverOfWords(t *testing.T) programtest.Server {
 	t.Helper()
 
@@ -119,10 +180,14 @@ func serverOfWords(t *testing.T) programtest.Server {
 			lateTexts := programtest.LateTextsOfTheWords(http.StatusMethodNotAllowed)
 			finishTheLateText := programtest.CheckTheEndOfALateTextWithoutAnEnd(t, address, lateTexts["a text above the limit"])
 			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 120*time.Second)
+			finishTheSilentClients := checkThatEachSilentClientGivesOneLine(t, root, 120*time.Second)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
 			programtest.CheckTheLongestText(t, address)
+			leaveSomeTunnels(t, address)
+			checkTheAnswersToHalfOfALongTextBehindALargeAnswer(t, address)
+			programtest.CheckTheAnswerToATextThatBreaksOff(t, address)
 			checkTheAnswersBeforeABrokenRequest(t, address)
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
@@ -133,16 +198,18 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
 			finishTheReaders()
+			finishTheSilentClients()
 
 			return holdHalfARequestForever(t, address)
 		},
 		Log: []string{
 			"ending a connection: a request did not arrive within 30s",
-			"ending a connection: the client did not read its answer within 60s",
+			lineAboutASilentReader,
 			"refusing a request: the header Host is missing",
 			"refusing a request: Parse Error: Invalid method encountered",
 			"refusing a request: Parse Error: Invalid header token",
 			"refusing a request: Parse Error: Header overflow",
+			"refusing a request: the client ended the connection before the end of its text",
 			programtest.LineAboutALongText,
 		},
 
@@ -158,4 +225,65 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItEndsAlsoWhe
 func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
 	t.Parallel()
 	serverOfWords(t).CheckTheLog(t)
+}
+
+func TestTheServerTakesEveryTypeOfTextAndItsLogNamesTheAnswerToEachRareRequest(t *testing.T) {
+	t.Parallel()
+	serverOfWords(t).CheckRareRequests(t)
+}
+
+func TestAServerOnLocalhostOpensOnlyTheFirstIPv4AddressAndItsLogNamesIt(t *testing.T) {
+	t.Parallel()
+	serverOfWords(t).CheckTheAddressOfLocalhost(t)
+}
+
+func leaveSomeTunnels(t *testing.T, address string) {
+	t.Helper()
+
+	for range 20 {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatalf("the server does not survive a client that leaves its tunnel: %v", err)
+		}
+
+		if err := client.(*net.TCPConn).SetLinger(0); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(client, "CONNECT a:80 HTTP/1.1\r\nHost: a:80\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := client.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkTheAnswersToHalfOfALongTextBehindALargeAnswer(t *testing.T, address string) {
+	t.Helper()
+
+	client := programtest.AskForALargeText(t, address, "")
+	if err := client.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := io.WriteString(client, programtest.RequestWithAText+"Content-Length: 9000000\r\n\r\na"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Second)
+
+	said, err := io.ReadAll(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := strings.Count(string(said), "HTTP/1.1 "); got != 2 || !strings.Contains(string(said), "HTTP/1.1 413 ") {
+		t.Errorf("half of a long text behind a large answer gets %d answers in all, want the large answer and one with the status 413\n%.200s", got, said[max(0, len(said)-600):])
+	}
 }

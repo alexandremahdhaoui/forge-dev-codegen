@@ -145,13 +145,14 @@ impl Accepting {
 	Clients = `type clients struct {
 	net.Listener
 
-	line string
+	tooSlow string
+	tooLong string
 }
 
 func (c clients) Accept() (net.Conn, error) {
 	connection, err := c.Listener.Accept()
 	if tcp, isTCP := connection.(*net.TCPConn); isTCP {
-		return &client{TCPConn: tcp, line: c.line}, err
+		return &client{TCPConn: tcp, tooSlow: c.tooSlow, tooLong: c.tooLong}, err
 	}
 
 	return connection, err
@@ -160,7 +161,8 @@ func (c clients) Accept() (net.Conn, error) {
 type client struct {
 	*net.TCPConn
 
-	line      string
+	tooSlow   string
+	tooLong   string
 	isAwaited atomic.Bool
 	isIdle    atomic.Bool
 }
@@ -175,10 +177,18 @@ func (c *client) SetReadDeadline(end time.Time) error {
 func (c *client) Read(into []byte) (int, error) {
 	count, err := c.TCPConn.Read(into)
 	if errors.Is(err, os.ErrDeadlineExceeded) && c.isAwaited.CompareAndSwap(true, false) {
-		logs.Warnf(context.Background(), "%s", c.line)
+		logs.Warnf(context.Background(), "%s", c.tooSlow)
 	}
 
 	return count, err
+}
+
+func (c *client) Write(answer []byte) (int, error) {
+	if bytes.HasPrefix(answer, []byte("HTTP/1.1 431 Request Header Fields Too Large\r\n")) {
+		logs.Warnf(context.Background(), "%s", c.tooLong)
+	}
+
+	return c.TCPConn.Write(answer)
 }`
 
 	clientSuffix = "_client"

@@ -435,6 +435,8 @@ mod connection {
 
     use super::logs;
 
+    const AWAITED: &str = "the headers of a request";
+
 {{ .TimedStream }}
 
     const LONGEST_WAIT_FOR_HEADERS: std::time::Duration = std::time::Duration::from_secs(30);
@@ -611,15 +613,20 @@ pub async fn serve(handlers: RESTHandlers) {
         .layer(axum::middleware::from_fn(log_the_request));
 
     let addr = std::env::var("{{ .EnvPrefix }}_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_string());
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let first = tokio::net::lookup_host(&addr)
+        .await
+        .unwrap_or_else(|e| end_with(format_args!("binding {addr}: {e}")))
+        .min_by_key(std::net::SocketAddr::is_ipv6)
+        .unwrap_or_else(|| end_with(format_args!("binding {addr}: the name has no IP address")));
+    let listener = tokio::net::TcpListener::bind(first)
         .await
         .unwrap_or_else(|e| end_with(format_args!("binding {addr}: {e}")));
-    let port = listener
+    let opened = listener
         .local_addr()
-        .unwrap_or_else(|e| end_with(format_args!("reading the bound port: {e}")))
-        .port();
+        .unwrap_or_else(|e| end_with(format_args!("reading the bound address: {e}")));
 
-    println!("LISTENING {port}");
+    eprintln!("{}", logs::info(format_args!("listening on {opened}")));
+    println!("LISTENING {}", opened.port());
 
     let mut stopped = stop_after_a_signal(|| {})
         .unwrap_or_else(|e| end_with(format_args!("preparing the signals that stop the server: {e}")));

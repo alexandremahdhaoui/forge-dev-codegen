@@ -57,7 +57,7 @@ func (s Server) launch(t *testing.T, health string) (*exec.Cmd, *bufio.Reader, *
 	var complaints strings.Builder
 
 	command := s.Command()
-	command.Env = append(os.Environ(), s.Prefix+"_ADDR=127.0.0.1:0", s.Prefix+"_HEALTH_ADDR="+health)
+	command.Env = slices.Concat(os.Environ(), []string{s.Prefix + "_ADDR=127.0.0.1:0", s.Prefix + "_HEALTH_ADDR=" + health}, command.Env)
 	command.Stderr = &complaints
 
 	stdout, err := command.StdoutPipe()
@@ -184,7 +184,7 @@ func checkRawRequests(t *testing.T, address string) {
 		"POST /healthz HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc":    {" 200 ", []string{"ok"}},
 		"OPTIONS /readyz HTTP/1.1\r\nHost: a\r\n\r\n":                          {" 200 ", []string{"ok"}},
 		"nonsense-of-the-client\r\n\r\n":                                       {" 40", []string{"", "not found", "400 Bad Request"}},
-		"GET /healthz HTTP/1.1\r\nHost: a\r\nX: " + strings.Repeat("a", 1<<16): {"", []string{""}},
+		"GET /healthz HTTP/1.1\r\nHost: a\r\nX: " + strings.Repeat("a", 1<<16): {"", []string{"", "431 Request Header Fields Too Large"}},
 	} {
 		answer, isOver := rawAnswer(t, address, request, 0)
 
