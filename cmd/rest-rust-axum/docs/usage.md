@@ -71,6 +71,14 @@ the connection without an answer and prints one line. The same happens to a new 
 on which a client sends nothing. A connection that a client keeps open after an answer also
 ends after 30 seconds without a new request, and the server prints no line for it.
 
+The server ends a connection when the client reads nothing of its answer for 30 seconds. The
+client then has only a part of the answer, and the log holds the line
+`ending a connection: the client did not read its answer within 30s`. A client that reads
+slowly keeps its answer, because the 30 seconds start again after each part that the server
+can send. The complete answer may therefore take much longer than 30 seconds. A client that
+reads less than 8192 bytes each second can still lose its answer, because its system reports
+free room to the server only after a larger part is read.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

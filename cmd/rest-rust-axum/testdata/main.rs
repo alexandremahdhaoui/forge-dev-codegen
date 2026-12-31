@@ -13,6 +13,10 @@ fn crash(_: &HashMap<String, String>) -> (u16, String) {
 }
 
 fn find_word(params: &HashMap<String, String>) -> (u16, String) {
+    if params["status"] == "a-large-text" {
+        return (200, "a".repeat(32 << 20));
+    }
+
     let status = params["status"].parse().expect("the reason of the crash");
 
     (status, "the status \"\\\n\u{1}ü🎉".to_string())
