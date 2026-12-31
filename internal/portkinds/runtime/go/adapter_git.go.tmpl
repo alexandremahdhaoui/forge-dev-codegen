@@ -406,14 +406,18 @@ func (g git) knownCommit(ctx context.Context, address, branch string) (string, e
 }
 
 func (g git) commitAt(ctx context.Context, reference string) (string, error) {
-	commit, err := g.text(ctx, "rev-parse", "--verify", "--quiet", reference)
+	return g.textIfThere(ctx, "rev-parse", "--verify", "--quiet", reference)
+}
+
+func (g git) textIfThere(ctx context.Context, arguments ...string) (string, error) {
+	text, err := g.text(ctx, arguments...)
 
 	var ended endOfProgram
 	if errors.As(err, &ended) && ended.code == 1 {
 		return "", nil
 	}
 
-	return commit, err
+	return text, err
 }
 
 func (g git) commitsOfTheRemotes(ctx context.Context, remotes []string, branch string) ([]string, error) {

@@ -16,9 +16,11 @@ package partycontroller
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"example.org/party/internal/types/partytypes"
 )
@@ -64,6 +66,16 @@ func (c *controller) List(_ context.Context, input partytypes.Choice) ([]partyty
 	default:
 		return nil, nil
 	}
+}
+
+func (c *controller) Read(_ context.Context, input partytypes.LetterChoice) (partytypes.Person, error) {
+	letter := input.Letter
+
+	return partytypes.Person{Name: fmt.Sprintf("%s holds %d bytes: %s", letter.Path, len(letter.Content), strings.ToValidUTF8(string(letter.Content), "\ufffd"))}, nil
+}
+
+func (c *controller) Seats(ctx context.Context, input partytypes.SeatChoice) ([]partytypes.Guest, error) {
+	return c.List(ctx, partytypes.Choice{Crowd: input.Crowd})
 }
 
 func ada() partytypes.Guest {

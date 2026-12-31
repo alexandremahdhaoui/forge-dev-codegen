@@ -82,6 +82,25 @@ func shownFiles(files []runtypes.NamedFile) string {
 }
 `
 
+const readableInGo = listedInGo + `
+func shownReadableFiles(readable *runtypes.ReadableFiles) string {
+	if readable == nil {
+		return "nothing"
+	}
+
+	shown := shownFiles(readable.Files)
+	for _, file := range readable.Unreadable {
+		if shown != "" {
+			shown += "\n"
+		}
+
+		shown += "unreadable " + file.Path + ": " + file.Reason
+	}
+
+	return shown
+}
+`
+
 const builtInGo = `
 func shownCommit(built *runtypes.BuiltCommit) string {
 	shown := built.Commit + "\n"
@@ -99,17 +118,64 @@ func shownCommit(built *runtypes.BuiltCommit) string {
 }
 `
 
-const fetchedInGo = `
+const unsignedInGo = `
+func shownUnsigned(held runtypes.UnsignedCommit) string {
+	place, key, trusted := " of the server", held.Key, strings.Join(held.TrustedCommits, " ")
+	if held.IsCheckedOut {
+		place = ""
+	}
+
+	if key == "" {
+		key = "no key"
+	}
+
+	if trusted == "" {
+		trusted = "nothing"
+	}
+
+	return fmt.Sprintf("refused %s%s above %s because of %d: %s from %s with %s: %s",
+		held.CheckedCommit, place, trusted, held.Count, held.Commit, held.Date, key, held.Reason)
+}
+`
+
+const verifiedInGo = unsignedInGo + `
+func shownVerified(answer runtypes.Verified) string {
+	switch held := answer.(type) {
+	case runtypes.VerifiedNoCommit:
+		return "no commit"
+	case runtypes.VerifiedNotSigned:
+		return shownUnsigned(held.Commit)
+	case runtypes.VerifiedSigned:
+		return fmt.Sprintf("signed %s from %s with %s", held.Commit, held.Date, held.Key)
+	case runtypes.VerifiedSignersInRepository:
+		link := held.Link
+		if link == "" {
+			link = "no link"
+		}
+
+		return fmt.Sprintf("the signers stand in %s through %s", held.Repository, link)
+	default:
+		return fmt.Sprintf("%T", answer)
+	}
+}
+`
+
+const fetchedInGo = unsignedInGo + `
 func shownFetched(answer runtypes.Fetched) string {
 	switch held := answer.(type) {
 	case runtypes.FetchedCommit:
 		return "fetched " + held.Commit
 	case runtypes.FetchedEmpty:
 		return "empty"
+	case runtypes.FetchedNotSigned:
+		return shownUnsigned(held.Commit)
 	case runtypes.FetchedRewritten:
-		gone := map[bool]string{true: " and gone"}[held.IsGone]
+		server := "to " + held.ServerCommit
+		if held.ServerCommit == "" {
+			server = "and gone"
+		}
 
-		return fmt.Sprintf("rewritten%s with %d own commits", gone, held.OwnCommits)
+		return fmt.Sprintf("rewritten %s with %d own commits", server, held.OwnCommits)
 	case runtypes.FetchedUnreachable:
 		return "unreachable: " + held.Reason
 	default:
@@ -245,6 +311,10 @@ func goCases(kind portkinds.Kind) string {
 		imports += "\t\"maps\"\n\t\"slices\"\n"
 	}
 
+	if kind.Answers == "fetched" || kind.Answers == "verified" {
+		imports += "\t\"strings\"\n"
+	}
+
 	out := goHeader + "\n\npackage cases_test\n\nimport (" + imports + "\t\"testing\"\n\n\t" +
 		strconv.Quote(place+"adapter/runadapter") + "\n\t" + strconv.Quote(place+"types/runtypes") + "\n)\n" + shownInGo
 
@@ -252,7 +322,7 @@ func goCases(kind portkinds.Kind) string {
 		out += changedInGo
 	}
 
-	out += map[string]string{"builtCommit": builtInGo, "fetched": fetchedInGo, "optionalFiles": listedInGo, "optionalStringList": namedInGo}[kind.Answers]
+	out += map[string]string{"builtCommit": builtInGo, "fetched": fetchedInGo, "optionalFiles": listedInGo, "optionalReadableFiles": readableInGo, "optionalStringList": namedInGo, "verified": verifiedInGo}[kind.Answers]
 
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
@@ -282,14 +352,14 @@ func goCases(kind portkinds.Kind) string {
 			default:
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n"
 
-				if call.OverwriteEditedFiles != nil {
-					out += fmt.Sprintf("\t\tchanges.OverwriteEditedFiles(%t)\n", *call.OverwriteEditedFiles)
+				if call.Force != nil {
+					out += fmt.Sprintf("\t\tchanges.Force(%t)\n", *call.Force)
 				}
 
 				out += "\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "optionalStringList": "shownNames(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
+			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "optionalReadableFiles": "shownReadableFiles(answer)", "optionalStringList": "shownNames(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)", "verified": "shownVerified(answer)"}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":

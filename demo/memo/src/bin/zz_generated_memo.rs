@@ -49,6 +49,7 @@ static PROGRAM: Program = Program {
     flags: &[
         Flag {
             name: "config-file",
+            short: None,
             value: "FILE",
             switch: false,
             secret: false,
@@ -56,6 +57,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "home-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -63,6 +65,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memo-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -70,6 +73,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "state-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -85,6 +89,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "api-token",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: true,
@@ -92,6 +97,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "mood",
+            short: None,
             value: "calm|loud",
             switch: false,
             secret: false,
@@ -99,6 +105,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "tags",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -106,6 +113,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "text",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -113,6 +121,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "title",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -137,6 +146,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "inject-errors",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -144,6 +154,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -151,6 +162,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-memory-capacity",
+            short: None,
             value: "INTEGER",
             switch: false,
             secret: false,
@@ -158,6 +170,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-create-missing-tables",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -165,6 +178,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-path",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -181,6 +195,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "api-token",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: true,
@@ -188,6 +203,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "mood",
+            short: None,
             value: "calm|loud",
             switch: false,
             secret: false,
@@ -195,6 +211,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "tags",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -202,6 +219,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "text",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -209,6 +227,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "title",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -225,6 +244,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "driver-rest",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -232,6 +252,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "health-addr",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -239,6 +260,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "inject-errors",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -246,6 +268,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -253,6 +276,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-memory-capacity",
+            short: None,
             value: "INTEGER",
             switch: false,
             secret: false,
@@ -260,6 +284,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-create-missing-tables",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -267,6 +292,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-path",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -274,6 +300,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "observability",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -281,6 +308,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "observability-collector-default-operation-time-limit",
+            short: None,
             value: "DURATION",
             switch: false,
             secret: false,
@@ -288,6 +316,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "observability-collector-url",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -295,6 +324,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "observability-directory-path",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -302,6 +332,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "rest-addr",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -309,6 +340,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "rest-open-requests",
+            short: None,
             value: "INTEGER",
             switch: false,
             secret: false,

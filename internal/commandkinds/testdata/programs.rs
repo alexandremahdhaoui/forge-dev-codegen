@@ -45,6 +45,7 @@ fn a_push_sends_only_its_branch_with_every_setting_of_the_user() {
         let mut changes = SampleChanges::new(&SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         });
         changes.git_push_in_directory(GitPush {
             path: "repository".to_string(),
@@ -81,6 +82,7 @@ fn a_run_that_installs_another_address_in_the_settings_of_git_sends_nothing_and_
         let settings = SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         };
         let fetch = || {
             let request = GitFetch {
@@ -149,6 +151,7 @@ fn two_pushes_of_one_run_keep_their_own_addresses_and_only_the_push_with_a_new_a
         let settings = SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         };
         let request = GitFetch {
             path: "repository".to_string(),
@@ -234,6 +237,7 @@ fn every_file_of_a_repository_is_either_in_the_commit_or_in_the_list_of_the_file
         sample_crate::everything::types::sample_ports::SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         },
     );
     let left = reads

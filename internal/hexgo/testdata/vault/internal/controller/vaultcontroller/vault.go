@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"example.org/vault/internal/types/runtypes"
 	"example.org/vault/internal/types/vaulttypes"
@@ -39,8 +40,8 @@ func (c *controller) Find(ctx context.Context, ports Ports, input vaulttypes.Sea
 		panic("the vault crashed with the password " + password)
 	}
 
-	if input.Title == "closed" {
-		return vaulttypes.Found{}, vaulttypes.NewVaultIsClosed(password)
+	if strings.HasPrefix(input.Title, "closed") {
+		return vaulttypes.Found{}, vaulttypes.NewVaultIsClosed(input.Title, password)
 	}
 
 	text, err := ports.Safe.Join(ctx, input.Title, "is", []string{password})

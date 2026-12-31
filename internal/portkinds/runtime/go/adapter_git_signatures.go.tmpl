@@ -1,0 +1,503 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const (
+	memoryOfSignatures  = "{{ .Tool }}-good-signatures"
+	timeWithoutAMessage = 3 * time.Second
+	formatOfDate        = "--format=%cs"
+	formatOfDateAndKey  = "--format=%cs%n%GF"
+	sshSignature        = "-----BEGIN SSH SIGNATURE-----"
+)
+
+var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
+
+type signature int
+
+const (
+	missingSignature signature = iota
+	signatureOfAnotherFormat
+	signatureOfSSH
+)
+
+type commitInGit struct {
+	tree           string
+	parents        []string
+	signature      signature
+	namesItsParent bool
+}
+
+type history struct {
+	git     git
+	commits map[string]commitInGit
+}
+
+type signer struct{ date, key string }
+
+type placeOfTheSigners struct{ repository, link string }
+
+func pathOfTheSigners(directory, name string) (string, error) {
+	path := name
+	if !filepath.IsAbs(name) {
+		path = filepath.Join(directory, name)
+	}
+
+	return path, refuseARelativePath(path)
+}
+
+func repositoryOfTheSigners(directory, repository, signers string) (*placeOfTheSigners, error) {
+	real, err := filepath.EvalSymlinks(signers)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", texts.Quoted(signers), reasonOf(err))
+	}
+
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, fmt.Errorf("listing the directory %s: %w", texts.Quoted(directory), reasonOf(err))
+	}
+
+	others := []string{directory}
+	for _, entry := range entries {
+		others = append(others, filepath.Join(directory, entry.Name()))
+	}
+
+	clones := append(slices.DeleteFunc(others, func(other string) bool {
+		_, err := os.Stat(filepath.Join(other, ".git"))
+
+		return err != nil
+	}), repository)
+
+	innermost := ""
+
+	for _, clone := range clones {
+		if clone, err := filepath.EvalSymlinks(clone); err == nil && isInside(clone, real) && len(clone) > len(innermost) {
+			innermost = clone
+		}
+	}
+
+	if innermost == "" {
+		return nil, nil
+	}
+
+	return &placeOfTheSigners{repository: innermost, link: firstLinkInto(innermost, signers)}, nil
+}
+
+func isInside(directory, path string) bool {
+	return path == directory || strings.HasPrefix(path, strings.TrimSuffix(directory, "/")+"/")
+}
+
+func firstLinkInto(clone, path string) string {
+	above := ""
+	if parent := filepath.Dir(path); parent != path {
+		above = firstLinkInto(clone, parent)
+	}
+
+	if above != "" {
+		return above
+	}
+
+	facts, err := os.Lstat(path)
+	if err != nil || facts.Mode()&os.ModeSymlink == 0 {
+		return ""
+	}
+
+	if real, err := filepath.EvalSymlinks(path); err != nil || !isInside(clone, real) {
+		return ""
+	}
+
+	return path
+}
+
+func (g git) unsignedCommit(ctx context.Context, checked string, isCheckedOut bool, signers string) (*runtypes.UnsignedCommit, error) {
+	past := history{git: g, commits: map[string]commitInGit{}}
+	reached, children := []string{checked}, map[string][]string{checked: nil}
+
+	for next := 0; next < len(reached); next++ {
+		parents, err := past.parentsToCheck(ctx, reached[next])
+		if err != nil {
+			return nil, err
+		}
+
+		for _, parent := range parents {
+			if _, isKnown := children[parent]; !isKnown {
+				reached = append(reached, parent)
+			}
+
+			children[parent] = append(children[parent], reached[next])
+		}
+	}
+
+	good, err := past.goodSignatures(ctx, reached, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	unsigned := slices.DeleteFunc(slices.Clone(reached), func(commit string) bool { return good[commit] })
+	if len(unsigned) == 0 {
+		return nil, nil
+	}
+
+	held, format := past.commits[unsigned[0]].signature, formatOfDate
+	if held == signatureOfSSH {
+		format = formatOfDateAndKey
+	}
+
+	signed, err := g.signerOf(ctx, unsigned[0], format, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	reason, err := g.reasonAgainst(ctx, unsigned[0], held, signed, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	return &runtypes.UnsignedCommit{
+		CheckedCommit: checked, IsCheckedOut: isCheckedOut, TrustedCommits: trustedCommits(reached, unsigned, children),
+		Count: len(unsigned), Commit: unsigned[0], Date: signed.date, Key: signed.key, Reason: reason,
+	}, nil
+}
+
+func trustedCommits(reached, unsigned []string, children map[string][]string) []string {
+	refused := map[string]bool{}
+
+	for above := slices.Clone(unsigned); len(above) > 0; above = above[1:] {
+		if !refused[above[0]] {
+			refused[above[0]] = true
+			above = append(above, children[above[0]]...)
+		}
+	}
+
+	isBelowARefusedOne := func(commit string) bool {
+		return slices.ContainsFunc(children[commit], func(child string) bool { return refused[child] })
+	}
+
+	return slices.DeleteFunc(slices.Clone(reached), func(commit string) bool { return refused[commit] || !isBelowARefusedOne(commit) })
+}
+
+func (g git) signerOf(ctx context.Context, commit, format, signers string) (signer, error) {
+	answer, err := g.bytes(ctx, withTheSigners(signers, "rev-list", "--max-count=1", "--no-commit-header", format, commit)...)
+	if err != nil {
+		return signer{}, err
+	}
+
+	date, key, _ := strings.Cut(strings.ToValidUTF8(string(answer), "\uFFFD"), "\n")
+
+	key, _, _ = strings.Cut(key, "\n")
+	if key != "" {
+		key = texts.Quoted(key)
+	}
+
+	return signer{date: texts.Quoted(date), key: key}, nil
+}
+
+func (g git) reasonAgainst(ctx context.Context, commit string, held signature, signed signer, signers string) (string, error) {
+	switch {
+	case held == missingSignature:
+		return "the commit has no signature", nil
+	case held == signatureOfAnotherFormat:
+		return "the signature comes from no SSH key, and only SSH keys count", nil
+	case signed.key != "":
+		return fmt.Sprintf("no line of %s accepts the key on the date of the commit", texts.Quoted(signers)), nil
+	}
+
+	_, err := g.bytes(ctx, withTheSigners(signers, "verify-commit", commit)...)
+
+	var ended endOfProgram
+	if err != nil && !errors.As(err, &ended) {
+		return "", err
+	}
+
+	said, _, _ := strings.Cut(strings.ToValidUTF8(ended.stderr, "\uFFFD"), "\n")
+
+	return "git cannot verify the signature: " + texts.Quoted(strings.TrimRightFunc(said, unicode.IsSpace)), nil
+}
+
+func (h history) parentsToCheck(ctx context.Context, name string) ([]string, error) {
+	commit, err := h.commit(ctx, name)
+	if err != nil || !commit.namesItsParent {
+		return commit.parents, err
+	}
+
+	parent, err := h.commit(ctx, commit.parents[0])
+	if err != nil || parent.tree == commit.tree {
+		return nil, err
+	}
+
+	return commit.parents, nil
+}
+
+func (h history) commit(ctx context.Context, name string) (commitInGit, error) {
+	if commit, isRead := h.commits[name]; isRead {
+		return commit, nil
+	}
+
+	if err := h.readFrom(ctx, name); err != nil {
+		return commitInGit{}, h.git.whyItIsMissing(ctx, name, err)
+	}
+
+	commit, isRead := h.commits[name]
+	if !isRead {
+		return commitInGit{}, fmt.Errorf("git does not list the commit %s", name)
+	}
+
+	return commit, nil
+}
+
+func (h history) readFrom(ctx context.Context, name string) error {
+	listed, err := h.git.text(ctx, "rev-list", name)
+	if err != nil {
+		return err
+	}
+
+	names := strings.Fields(listed)
+
+	contents, err := h.git.contents(ctx, names)
+	if err != nil {
+		return err
+	}
+
+	for i, name := range names {
+		h.commits[name] = readCommit(strings.ToValidUTF8(string(contents[i]), "\uFFFD"))
+	}
+
+	return nil
+}
+
+func (g git) whyItIsMissing(ctx context.Context, name string, cause error) error {
+	if answer, err := g.text(ctx, "rev-parse", "--is-shallow-repository"); err != nil || answer != "true" {
+		return cause
+	}
+
+	return fmt.Errorf("the clone in %[1]s holds only the newest commits and lacks the commit %[2]s. Get all commits with git -C %[1]s fetch --unshallow",
+		texts.Quoted(g.repository), name)
+}
+
+func readCommit(content string) commitInGit {
+	headers, message, _ := strings.Cut(content, "\n\n")
+	commit := commitInGit{}
+
+	for line := range strings.SplitSeq(headers, "\n") {
+		if tree, isTree := strings.CutPrefix(line, "tree "); isTree {
+			commit.tree += tree
+		}
+
+		if parent, isParent := strings.CutPrefix(line, "parent "); isParent {
+			commit.parents = append(commit.parents, parent)
+		}
+
+		if commit.signature != missingSignature || !strings.HasPrefix(line, "gpgsig") {
+			continue
+		}
+
+		commit.signature = signatureOfAnotherFormat
+		if strings.HasSuffix(line, sshSignature) {
+			commit.signature = signatureOfSSH
+		}
+	}
+
+	commit.namesItsParent = len(commit.parents) == 1 && strings.TrimSuffix(message, "\n") == "Trust "+commit.parents[0]
+
+	return commit
+}
+
+func (h history) goodSignatures(ctx context.Context, commits []string, signers string) (map[string]bool, error) {
+	digest, err := h.git.digestOfTheKeys(ctx, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	directory, err := h.git.directoryOfGit(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	memory := filepath.Join(directory, memoryOfSignatures)
+	good := rememberedSignatures(memory, digest)
+	open := slices.DeleteFunc(slices.Clone(commits), func(commit string) bool {
+		return good[commit] || h.commits[commit].signature != signatureOfSSH
+	})
+
+	found, err := h.git.checkTogether(ctx, open, signers)
+	if err != nil || len(found) == 0 {
+		return good, err
+	}
+
+	for _, commit := range found {
+		good[commit] = true
+	}
+
+	digestAfterwards, err := h.git.digestOfTheKeys(ctx, signers)
+	if err != nil || digestAfterwards != digest {
+		return good, err
+	}
+
+	return good, rememberSignatures(memory, digest, good)
+}
+
+func rememberedSignatures(memory, digest string) map[string]bool {
+	good := map[string]bool{}
+
+	content, err := os.ReadFile(memory)
+	if err != nil {
+		return good
+	}
+
+	first, commits, _ := strings.Cut(string(content), "\n")
+	if first != digest {
+		return good
+	}
+
+	for commit := range strings.FieldsSeq(commits) {
+		good[commit] = true
+	}
+
+	return good
+}
+
+func rememberSignatures(memory, digest string, good map[string]bool) error {
+	content := digest + "\n" + strings.Join(slices.Sorted(maps.Keys(good)), "\n") + "\n"
+	unfinished := fmt.Sprintf("%s.%d", memory, os.Getpid())
+
+	err := os.WriteFile(unfinished, []byte(content), 0o600)
+	if err == nil {
+		err = os.Rename(unfinished, memory)
+	}
+
+	if err != nil {
+		return fmt.Errorf("writing %s: %w", texts.Quoted(memory), reasonOf(err))
+	}
+
+	return nil
+}
+
+func (g git) digestOfTheKeys(ctx context.Context, signers string) (string, error) {
+	allowed, err := contentOfAKeyFile(signers)
+	if err != nil {
+		return "", err
+	}
+
+	settings, err := g.textIfThere(ctx, "config", "--null", "--get-regexp", `^gpg\.`)
+	if err != nil {
+		return "", err
+	}
+
+	path, err := g.textIfThere(ctx, "config", "--type=path", "--get", "gpg.ssh.revocationFile")
+	if err != nil {
+		return "", err
+	}
+
+	revoked := []byte{}
+
+	if path != "" {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(g.repository, path)
+		}
+
+		if revoked, err = contentOfAKeyFile(path); err != nil {
+			return "", err
+		}
+	}
+
+	digest := sha256.New()
+
+	for _, part := range [][]byte{allowed, []byte(settings), revoked} {
+		_, _ = digest.Write(binary.BigEndian.AppendUint64(nil, uint64(len(part))))
+		_, _ = digest.Write(part)
+	}
+
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+func contentOfAKeyFile(path string) ([]byte, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", texts.Quoted(path), reasonOf(err))
+	}
+
+	return content, nil
+}
+
+func (g git) checkTogether(ctx context.Context, commits []string, signers string) ([]string, error) {
+	var (
+		next    atomic.Int64
+		message sync.Once
+		workers sync.WaitGroup
+		started = time.Now()
+		isGood  = make([]bool, len(commits))
+		failed  = make([]error, len(commits))
+	)
+
+	for range min(runtime.GOMAXPROCS(0), len(commits)) {
+		workers.Go(func() {
+			for at := next.Add(1) - 1; at < int64(len(commits)); at = next.Add(1) - 1 {
+				isGood[at], failed[at] = g.hasAGoodSignature(ctx, commits[at], signers)
+				if failed[at] != nil {
+					return
+				}
+
+				if time.Since(started) > timeWithoutAMessage {
+					message.Do(func() {
+						_, _ = fmt.Fprintf(os.Stderr, "checking the signatures of %s in %s, the next run checks only new commits\n",
+							numberOfCommits(len(commits)), texts.Quoted(g.repository))
+					})
+				}
+			}
+		})
+	}
+
+	workers.Wait()
+
+	for _, err := range failed {
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	good := []string{}
+
+	for i, commit := range commits {
+		if isGood[i] {
+			good = append(good, commit)
+		}
+	}
+
+	return good, nil
+}
+
+func (g git) hasAGoodSignature(ctx context.Context, commit, signers string) (bool, error) {
+	_, err := g.bytes(ctx, withTheSigners(signers, "verify-commit", commit)...)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+func withTheSigners(signers string, question ...string) []string {
+	return slices.Concat(refuseOtherFormats, []string{"-c", "gpg.ssh.allowedSignersFile=" + signers}, question)
+}

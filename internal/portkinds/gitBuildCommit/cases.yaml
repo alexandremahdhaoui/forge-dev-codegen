@@ -235,21 +235,23 @@
         content: the working directory
         message: marks
         sign: false
-      refuses: cannot commit in SANDBOX/directory/repository during git merge, end git merge first
+      refuses: |-
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git merge, or save your own edits before you cancel git merge, because git can delete them. This command shows the files:
+          git -C SANDBOX/directory/repository status
     - given:
         - git -C directory/repository merge --abort
         - git -C directory/repository rebase theirs > /dev/null 2>&1 || true
         - git -C directory/repository add file
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git rebase, end git rebase first
+      refuses: git rebase is not finished in SANDBOX/directory/repository, so
     - given:
         - git -C directory/repository rebase --abort
         - git -C directory/repository cherry-pick theirs > /dev/null 2>&1 || true
         - git -C directory/repository add file
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git cherry-pick, end git cherry-pick first
+      refuses: git cherry-pick is not finished in SANDBOX/directory/repository, so
     - given:
         - git -C directory/repository cherry-pick --abort
         - printf 'later\n' > directory/repository/file
@@ -258,7 +260,7 @@
         - git -C directory/repository add file
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git revert, end git revert first
+      refuses: git revert is not finished in SANDBOX/directory/repository, so
 - name: a cherry pick with a second commit and a patch of git am are refused after the first commit
   calls:
     - given:
@@ -280,13 +282,13 @@
         - printf 'solved\n' > directory/repository/file
         - git -C directory/repository commit --quiet --all --message solved
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git cherry-pick, end git cherry-pick first
+      refuses: git cherry-pick is not finished in SANDBOX/directory/repository, so
     - given:
         - git -C directory/repository cherry-pick --quit
         - git -C directory/repository format-patch --quiet --stdout theirs~1..theirs > patch
         - git -C directory/repository am --quiet ../../patch > /dev/null 2>&1 || true
       takes: *commit
-      refuses: cannot commit in SANDBOX/directory/repository during git am, end git am first
+      refuses: git am is not finished in SANDBOX/directory/repository, so
 - name: a refused commit and a built commit never write the index of the user
   calls:
     - given:
@@ -363,7 +365,7 @@
   calls:
     - given: *conflict
       takes: *commit
-      refuses: during git merge
+      refuses: git merge is not finished in SANDBOX/directory/repository, so
     - given:
         - git -C directory/repository merge --abort
         - printf 'edited\n' > directory/repository/file
@@ -373,7 +375,7 @@
         - git -C directory/repository stash pop > /dev/null 2>&1 || true
         - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: "cannot commit in SANDBOX/directory/repository, solve the conflict in file with git first"
+      refuses: "SANDBOX/directory/repository has an open conflict in file, solve the conflict with git first"
     - given:
         - git -C directory/repository add file
       takes: *commit

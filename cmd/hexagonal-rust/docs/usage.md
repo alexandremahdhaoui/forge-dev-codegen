@@ -648,6 +648,11 @@ with `changes: true`, `subject: true` or `stream`.
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
+The text may have more than one line, for example to show a command on its own line.
+A line break inside a value such as `{reference}` is always printed as `\n`, so a value
+never adds a line. The generator does not quote a value for a shell. So a command in the
+text may only contain values without special letters, for example a hash, because a title
+such as `a; rm file` would start a second command when a person copies the line.
 Each value of `message`, such as `{reference}`, also stands in its own field of the
 error answer. `httpStatus` is the status that a REST server answers, and a gRPC
 server turns the status into its code. `retryAfter` is optional and tells a client

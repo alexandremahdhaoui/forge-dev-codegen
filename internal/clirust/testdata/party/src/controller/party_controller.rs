@@ -7,9 +7,12 @@ use crate::types::choice::Choice;
 use crate::types::crowd::Crowd;
 use crate::types::drink::Drink;
 use crate::types::guest::Guest;
+use crate::types::letter::Letter;
+use crate::types::letter_choice::LetterChoice;
 use crate::types::mood::Mood;
 use crate::types::person::Person;
 use crate::types::seat::Seat;
+use crate::types::seat_choice::SeatChoice;
 use crate::types::wanted::Wanted;
 
 impl PartyMethods for PartyControllerImpl {
@@ -50,6 +53,18 @@ impl PartyMethods for PartyControllerImpl {
                 ..bob()
             }],
         })
+    }
+
+    fn read(&self, input: LetterChoice) -> Result<Person, ControllerError> {
+        let Letter { content, path } = input.letter;
+
+        Ok(Person {
+            name: format!("{path} holds {} bytes: {}", content.len(), String::from_utf8_lossy(&content)),
+        })
+    }
+
+    fn seats(&self, input: SeatChoice) -> Result<Vec<Guest>, ControllerError> {
+        self.list(Choice { crowd: input.crowd })
     }
 }
 

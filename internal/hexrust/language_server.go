@@ -81,6 +81,10 @@ func (w *writer) parameterOfServer(crate string, server cellmanifest.Driver, nam
 	at := slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })
 	parameter := w.parameterOf(keys[at])
 
+	if parameter.File {
+		return wire.Assignment{}, fmt.Errorf("the parameter %s is a file, and only a command of the command line reads a file", name)
+	}
+
 	for _, call := range server.Calls {
 		_, method, err := w.spec.Call(call)
 		if err != nil {

@@ -1,0 +1,88 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: every file below the path arrives with its path its mode and its content
+  calls:
+    - given:
+        - "mkdir -p directory/set/.config/deep directory/set/empty directory/other"
+        - "printf one > directory/set/.config/deep/file"
+        - "chmod 0640 directory/set/.config/deep/file"
+        - "printf two > directory/set/script"
+        - "chmod 0755 directory/set/script"
+        - "printf three > directory/other/file"
+      takes:
+        path: set
+      answers: ".config/deep/file 0640 one\nscript 0755 two"
+- name: a missing directory answers nothing and an empty directory answers no file
+  calls:
+    - takes:
+        path: set
+      answers: nothing
+    - given:
+        - "mkdir -p directory/set"
+      takes:
+        path: set
+      answers: ""
+- name: each file and each directory that nobody can read is in the second list with its reason and every other file arrives
+  calls:
+    - given:
+        - "mkdir -p directory/set/closed directory/set/locked/below"
+        - "printf hello > directory/set/file"
+        - "chmod 0644 directory/set/file"
+        - "printf hello > directory/set/secret"
+        - "chmod 0 directory/set/secret"
+        - "printf hello > directory/set/closed/file"
+        - "chmod 0600 directory/set/closed"
+        - "chmod 0 directory/set/locked"
+        - "ln -s ../../nowhere directory/set/link"
+        - "mkfifo directory/set/pipe"
+      takes:
+        path: set
+      answers: "file 0644 hello\nunreadable closed/file: inspecting SANDBOX/directory/set/closed/file: Permission denied (os error 13)\nunreadable link: SANDBOX/directory/set/link is a symlink, and a file is needed there, move the symlink away and start the command again\nunreadable locked: listing the directory SANDBOX/directory/set/locked: Permission denied (os error 13)\nunreadable pipe: SANDBOX/directory/set/pipe is a special file, and a file is needed there, move the special file away and start the command again\nunreadable secret: opening SANDBOX/directory/set/secret: Permission denied (os error 13)"
+    - given:
+        - "chmod 0700 directory/set/closed directory/set/locked"
+      takes:
+        path: set/closed
+      answers: "file 0644 hello"
+- name: a path that nobody can list is one entry with the path of the directory itself
+  calls:
+    - given:
+        - "mkdir -p directory/set"
+        - "chmod 0 directory/set"
+      takes:
+        path: set
+      answers: "unreadable .: listing the directory SANDBOX/directory/set: Permission denied (os error 13)"
+    - given:
+        - "rmdir directory/set"
+        - "touch directory/set"
+      takes:
+        path: set
+      answers: "unreadable .: listing the directory SANDBOX/directory/set: Not a directory (os error 20)"
+- name: a file name in another character encoding is in the second list
+  calls:
+    - given:
+        - "mkdir -p directory/set"
+        - "printf hello > directory/set/file"
+        - "chmod 0644 directory/set/file"
+        - "printf hello > \"$(printf 'directory/set/caf\\351')\""
+      takes:
+        path: set
+      answers: "file 0644 hello\nunreadable caf\uFFFD: the name of \"SANDBOX/directory/set/caf\\xE9\" is not written in UTF-8, rename the file and start the command again"
+- name: a path that leaves the directory is refused
+  calls:
+    - given:
+        - "mkdir directory outside"
+      takes:
+        path: ../outside
+      refuses: "\"../outside\" does not name a file below SANDBOX/directory"

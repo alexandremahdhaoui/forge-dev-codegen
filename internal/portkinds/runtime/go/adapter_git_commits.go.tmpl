@@ -23,7 +23,7 @@ const executableInGit = "100755"
 var numberOfIndexes atomic.Int64
 
 var filesOfOpenCommands = [][2]string{
-	{"rebase-apply/applying", "am"}, {"rebase-apply", "rebase"}, {"rebase-merge", "rebase"},
+	{"rebase-apply/applying", "am"}, {"rebase-apply", "rebase"}, {"rebase-merge", "rebase"}, {"SQUASH_MSG", "merge --squash"},
 }
 
 var commitsOfOpenCommands = [][2]string{
@@ -148,7 +148,12 @@ func (g git) refuseAnOpenMerge(ctx context.Context) error {
 
 	repository := texts.Quoted(g.repository)
 	if open != "" {
-		return fmt.Errorf("cannot commit in %s during git %s, end git %s first", repository, open, open)
+		next := "Finish git %[1]s, or save your own edits before you cancel git %[1]s, because git can delete them. This command shows the files:\n  git -C %[2]s status"
+		if strings.Contains(open, " ") {
+			next = "Finish git %[1]s with the first command. Or save your own edits, because git can delete them, and cancel git %[1]s with the second command:\n  git -C %[2]s commit\n  git -C %[2]s reset --merge"
+		}
+
+		return fmt.Errorf("git %[1]s is not finished in %[2]s, so the directory can hold files of another commit. "+next, open, repository)
 	}
 
 	unmerged, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=U", "-z")
@@ -161,7 +166,7 @@ func (g git) refuseAnOpenMerge(ctx context.Context) error {
 		names = append(names, texts.Quoted(name))
 	}
 
-	return fmt.Errorf("cannot commit in %s, solve the conflict in %s with git first", repository, strings.Join(names, ", "))
+	return fmt.Errorf("%s has an open conflict in %s, solve the conflict with git first", repository, strings.Join(names, ", "))
 }
 
 func (g git) openCommand(ctx context.Context) (string, error) {
@@ -194,6 +199,10 @@ func (g git) openCommand(ctx context.Context) (string, error) {
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		if _, err := os.Stat(filepath.Join(directory, "MERGE_MSG")); err == nil {
+			return "cherry-pick --no-commit", nil
+		}
+
 		return "", nil
 	case err != nil:
 		return "", fmt.Errorf("reading %s: %w", texts.Quoted(waiting), reasonOf(err))
