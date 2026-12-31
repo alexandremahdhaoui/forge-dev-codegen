@@ -150,7 +150,7 @@ func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {
 		},
 		"the old key": {
 			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "", "    tool: true\n",
-			`unknown key "tool", the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print`,
+			`unknown key "tool", the keys are arguments, calls, description, exitCode, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

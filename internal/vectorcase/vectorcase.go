@@ -59,6 +59,7 @@ type Case struct {
 	Cleanup []StoryStep
 
 	exitCodeWhenPrinted int
+	answersItsExitCode  bool
 }
 
 type File struct {
@@ -72,7 +73,7 @@ type Change struct {
 }
 
 func (c Case) Succeeds() bool {
-	worked := c.Exit == 0 || c.Exit == c.exitCodeWhenPrinted && c.Stdout != ""
+	worked := c.Exit == 0 || c.Exit == c.exitCodeWhenPrinted && c.Stdout != "" || c.answersItsExitCode && c.Stderr == ""
 
 	return worked && !c.Help
 }
@@ -260,7 +261,7 @@ func (defaults Defaults) runOf(name string, d declaredCase, node *document.Node,
 		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", words[0], commandsOf(tool))
 	}
 
-	c.Command, c.exitCodeWhenPrinted = command.Name, tool.ExitCodeWhenPrinted(command.Name)
+	c.Command, c.exitCodeWhenPrinted, c.answersItsExitCode = command.Name, tool.ExitCodeWhenPrinted(command.Name), tool.AnswersItsExitCode(command.Name)
 
 	if err := c.readWords(others, command, tool); err != nil {
 		return Case{}, err

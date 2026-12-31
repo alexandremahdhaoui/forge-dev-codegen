@@ -222,8 +222,8 @@ A command reads at most one file. A setting in `controllers.yaml` cannot be a fi
 ### Print
 
 `print` gives the line of the terminal. Each `{name}` is a field of the answer.
-A method that answers something needs `print` or `formatting`, and a method
-without an answer refuses both keys. The controller returns the data, so a server can call the same
+A method that answers something needs `print`, `formatting` or `exitCode`, and a
+method without an answer refuses these keys. The controller returns the data, so a server can call the same
 method.
 
 ```yaml
@@ -242,6 +242,28 @@ commands:
   other numbers itself.
 - A line shows texts, numbers, booleans and values of an `enum`. A secret, a
   list, an optional field and a field with a type of its own are refused by name.
+
+### Exit code of the answer
+
+A command such as `demo run` starts another program and ends with the exit code
+of this program. The method answers the code in an integer field, and `exitCode`
+names the field:
+
+```yaml
+commands:
+  run:
+    description: Start a program of the project
+    arguments:
+      - target
+    calls: Target.run
+    exitCode: "{code}"
+```
+
+- `exitCode` can stand alone, beside `print` or beside `formatting`. The command
+  prints its answer first.
+- A code outside of 0 to 255 is an error, and the command ends with 1.
+- An error of the method still ends with 1 and an error text.
+- An agent reads the code as a field of the answer, and the call is no error.
 
 ### Formatting
 
@@ -634,6 +656,7 @@ only the names of the variables.
 | 1 | the command failed or the user said no |
 | 2 | the command line names something unknown or holds a word that is not valid UTF-8 |
 | `exitCodeWhenPrinted` | the command worked and printed at least one line |
+| the field of `exitCode` | the command worked, and its answer holds this code |
 
 ### Tools for agents
 

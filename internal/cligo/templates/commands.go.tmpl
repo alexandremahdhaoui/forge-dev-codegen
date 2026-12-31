@@ -1,5 +1,5 @@
 {{ .Header }}
-{{ $prints := false }}{{ range .Commands }}{{ if or .Line .SelectedBy }}{{ $prints = true }}{{ end }}{{ end }}
+{{ $prints := false }}{{ range .Commands }}{{ if or .Line .SelectedBy .ExitCodeOf }}{{ $prints = true }}{{ end }}{{ end }}
 package clidriver
 {{ if .Commands }}
 import (
@@ -46,7 +46,7 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 {{- if .FailsAfter }}
 	failures := &failuretypes.Failures{}
 {{ end }}
-	{{ if or .Line .Data }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }}{{ if .FailsAfter }}, failures{{ end }})
+	{{ if or .Line .Data .ExitCodeOf }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }}{{ if .FailsAfter }}, failures{{ end }})
 	if err != nil {
 		return 1, d.screen.Explain(err)
 	}
@@ -100,7 +100,15 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 		return {{ .ExitCode }}, nil
 	}
 {{ end }}
+{{- if .ExitCodeOf }}
+	if answer.{{ .ExitCodeOf }} < 0 || answer.{{ .ExitCodeOf }} > 255 {
+		return 1, d.screen.Explain(fmt.Errorf("the exit code %d is not from 0 to 255", answer.{{ .ExitCodeOf }}))
+	}
+
+	return int(answer.{{ .ExitCodeOf }}), nil
+{{- else }}
 	return 0, nil
+{{- end }}
 }
 {{ if .IsTool }}
 func (d *{{ .Pascal }}Driver) Answer(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}) (any, error) {

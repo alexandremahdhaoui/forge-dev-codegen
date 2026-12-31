@@ -173,7 +173,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 
 	const (
 		documentKeys  = "the keys are commands, parameters"
-		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
+		commandKeys   = "the keys are arguments, calls, description, exitCode, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
 		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, shortFlag, type, x-env, x-secret"
 		list          = "type: array\n    items:\n      type: string"
 		argumentName  = "    arguments:\n      - name\n"

@@ -103,6 +103,7 @@ type commandView struct {
 	Data       string
 	SelectedBy *selection
 	FailsAfter bool
+	ExitCodeOf string
 }
 
 type selection struct {
@@ -253,6 +254,10 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 
 		if c.Method.Answer != nil {
 			command.IsList = c.Method.Answer.Kind == controllers.List
+		}
+
+		if c.ExitCodeOf != nil {
+			command.ExitCodeOf = goname.Exported(c.ExitCodeOf.Name)
 		}
 
 		if c.Formatting != nil {

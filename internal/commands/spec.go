@@ -52,6 +52,7 @@ type declaredCommand struct {
 	Calls       string   `json:"calls"`
 	Print       string   `json:"print"`
 	ExitCode    *int     `json:"exitCodeWhenPrinted"`
+	ExitCodeOf  string   `json:"exitCode"`
 	Preview     string   `json:"preview"`
 
 	Formatting json.RawMessage `json:"formatting"`
@@ -70,6 +71,7 @@ type Command struct {
 	Print       string
 	Line        *Line
 	ExitCode    int
+	ExitCodeOf  *controllers.Field
 	Preview     string
 	MCP         *MCP
 	Formatting  *cellmanifest.Formatting
@@ -328,7 +330,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	}
 
 	if d.Preview != "" {
-		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.Formatting != nil {
+		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.ExitCodeOf != "" || d.Formatting != nil {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries preview, so everything else than the description and mcp comes from the command %q", d.Preview), "preview"))
 		}
 
@@ -350,7 +352,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		}
 	}
 
-	mistakes = append(mistakes, c.bind(program, d.Formatting), c.refuseAWrongPromise())
+	mistakes = append(mistakes, c.bind(program, d.Formatting, d.ExitCodeOf), c.refuseAWrongPromise())
 	mistakes = append(mistakes, s.checkDefaultOfTheSelection(c), s.checkShownColumns(c))
 
 	return c, errors.Join(mistakes...)
@@ -370,7 +372,46 @@ func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
 	return nil
 }
 
-func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) error {
+func (c *Command) bindExitCode(text string, program controllers.Spec) error {
+	answer := c.Method.Answer
+
+	switch {
+	case text == "":
+		return nil
+	case answer == nil:
+		return fmt.Errorf("it carries exitCode, and %s answers nothing", c.Calls)
+	case answer.Kind != controllers.Named:
+		return fmt.Errorf("it carries exitCode, and %s answers %s, only one answer holds one exit code", c.Calls, answer)
+	}
+
+	format, names, err := controllers.ReadPattern("exitCode", text)
+	if err != nil {
+		return err
+	}
+
+	if format != "{}" {
+		return fmt.Errorf("exitCode is %q, write one field of the answer in braces, such as exitCode: %q", text, "{code}")
+	}
+
+	t := itemOf(program, *answer)
+
+	field, known := t.Field(names[0])
+
+	switch {
+	case !known:
+		return fmt.Errorf("exitCode names %s, the fields of %s are %s", text, t.Name, t.FieldNames())
+	case field.Shape.Kind != controllers.Integer:
+		return fmt.Errorf("exitCode names %s, and %s.%s is %s, an exit code is an integer", text, t.Name, field.Name, field.Shape)
+	case field.Secret:
+		return fmt.Errorf("exitCode names %s, and %s.%s is a secret", text, t.Name, field.Name)
+	}
+
+	c.ExitCodeOf = &field
+
+	return nil
+}
+
+func (c *Command) bind(program controllers.Spec, formatting json.RawMessage, exitCode string) error {
 	if c.Calls == "" {
 		return fmt.Errorf("calls is missing, name the method that the command runs, such as calls: Controller.method")
 	}
@@ -381,6 +422,10 @@ func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) err
 	}
 
 	c.Controller, c.Method = controller, method
+
+	if err := c.bindExitCode(exitCode, program); err != nil {
+		return refusal.At(err, "exitCode")
+	}
 
 	switch {
 	case method.Subject:
@@ -395,6 +440,8 @@ func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) err
 		return refusal.At(fmt.Errorf("it carries print, and %s answers nothing", c.Calls), "print")
 	case method.Answer != nil && len(itemOf(program, *method.Answer).Choices) > 0:
 		return fmt.Errorf("formatting is missing, %s answers %s, which has several forms, and only a format such as yaml shows each form", c.Calls, method.Answer)
+	case c.ExitCodeOf != nil && c.Print == "":
+		return nil
 	case method.Answer != nil && c.Print == "":
 		return fmt.Errorf("print is missing, %s answers %s, and print gives the line of the terminal, such as print: %q", c.Calls, method.Answer, exampleLine(program, *method.Answer))
 	case c.ExitCode > 0 && (method.Answer == nil || method.Answer.Kind != controllers.List):

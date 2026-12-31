@@ -112,6 +112,12 @@ func (d Declaration) ExitCodeWhenPrinted(command string) int {
 	return declared.ExitCode
 }
 
+func (d Declaration) AnswersItsExitCode(command string) bool {
+	declared, _ := d.spec.commandNamed(command)
+
+	return declared.ExitCodeOf != nil
+}
+
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !d.Accepts(command, k.Name) })
 
