@@ -88,6 +88,9 @@ func main() {
 }
 ```
 
+Your `main.go` must not declare the variable `version`, because the generated file
+already declares it. Your code can read the version of the build from this variable.
+
 Remove the key and `main.go` after the last command has moved. A program without
 commands and a program in Rust cannot use the key.
 
