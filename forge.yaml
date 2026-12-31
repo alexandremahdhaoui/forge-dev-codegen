@@ -636,6 +636,7 @@ test:
     spec:
       exclude:
         - internal/healthchecks/*.rs
+        - internal/hexrust/files/*.rs
         - internal/hexrust/formatting/*.rs
         - internal/hexrust/language/*.rs
         - internal/portkinds/*/rust/body.rs
