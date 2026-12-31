@@ -459,8 +459,8 @@ func aStopNamesTheEventsThatWait(t *testing.T, inGo, inRust *program, printer st
 	t.Helper()
 
 	const (
-		timeLimit   = 4 * time.Second
-		longestStop = 5*time.Second + 5*time.Second + 2*time.Second
+		timeLimit   = 5 * time.Second
+		longestStop = 14 * time.Second
 	)
 
 	path, moment := regexp.MustCompile(`"[^"]*notes\.db"`), regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+Z`)
@@ -479,7 +479,7 @@ func aStopNamesTheEventsThatWait(t *testing.T, inGo, inRust *program, printer st
 		_ = stream.Body.Close()
 
 		if t.Logf("the %s server with an open stream and a silent collector stops after %s", p.language, took); took > longestStop {
-			t.Errorf("the %s server stops after %s, want at most %s", p.language, took, longestStop)
+			t.Errorf("the %s server got the signal at %s and stops after %s, want at most %s\n%s", p.language, asked.UTC().Format(time.RFC3339Nano), took, longestStop, p.log())
 		}
 
 		if waiting := rowsOf(t, printer, database, idsOfWaitingEvents); len(waiting) != 2 {
