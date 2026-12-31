@@ -18,6 +18,12 @@ the server cannot drift from the spec; main binds <NAME>_ADDR (default
 pins the behavior, and a conformance stage holds all four cells to one
 answer.
 
+The server opens exactly one address. When `<NAME>_ADDR` holds a name with several
+addresses, the server opens the first IPv4 address, so `localhost:8080` opens
+`127.0.0.1:8080` and not `[::1]:8080`. The server opens an IPv6 address only for a name
+without an IPv4 address. The simple servers in Python and Rust choose the same address for
+`localhost`. The log line `listening on 127.0.0.1:8080` names the open address.
+
 The server answers `/healthz` and `/readyz` on `<NAME>_HEALTH_ADDR`, and the
 default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
 `/readyz` gives 200 while the server takes requests, and 500 before the server
@@ -38,6 +44,9 @@ A client has 30 seconds until its request has arrived completely. After this tim
 server closes the connection and prints one line. A request with complete headers and
 without an answer gets the status 408 first. The same limit counts for a new connection on
 which a client sends nothing.
+
+No handler gets the text of a request, so the server accepts a text with any `Content-Type`
+and also a text without this header. The server does not check that a text is right JSON.
 
 A text longer than 2097152 bytes gets 413, and the server prints one line. The server
 answers at once, drops the rest of the text and closes the connection only when the text has
@@ -75,6 +84,11 @@ answers first.
 
 A request with HTTP/1.1 and without the header `Host` also gets 400 in this form, and the
 log holds the line `refusing a request: the header Host is missing`.
+
+A client can end its connection before its text is complete. The request then gets 400, and the
+log holds the line
+`refusing a request: the client ended the connection before the end of its text`. A client that
+ends the connection inside of the headers gets no answer and no line.
 
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a

@@ -134,6 +134,30 @@ func CheckThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string, 
 	}
 }
 
+func CheckThatTheServerAwaitsNoTextWithoutItsPermission(t *testing.T, address string) {
+	t.Helper()
+
+	client, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = client.Close() }()
+
+	if err := client.SetDeadline(time.Now().Add(longestPauseOfAServer)); err != nil {
+		t.Fatal(err)
+	}
+
+	const head = RequestWithAText + "Content-Type: application/json\r\nExpect: 100-continue\r\n"
+	if _, err := io.WriteString(client, LateTextAfter(head, 0).Before); err != nil {
+		t.Fatal(err)
+	}
+
+	if answer, err := io.ReadAll(client); err != nil || !strings.HasPrefix(string(answer), "HTTP/1.1 413 ") {
+		t.Errorf("a client that awaits the permission for a text above the limit gets %q and the error %v, want 413 and the end of the connection", answer, err)
+	}
+}
+
 func CheckTheEndOfALateTextWithoutAnEnd(t *testing.T, address string, sent LateText) (finish func()) {
 	t.Helper()
 

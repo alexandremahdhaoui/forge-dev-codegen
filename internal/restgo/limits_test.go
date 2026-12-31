@@ -262,8 +262,6 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 
 	const tooSlow, tooLong = `ending a health check: it took longer than 1s\n`, `ending a health check: its request is longer than 8192 bytes\n`
 
-	drops := map[*program]string{inGo: tooSlow, inRust: tooLong}
-
 	for p, wanted := range map[*program]map[string][2]int{
 		inGo: {
 			`http: Accept error: .*too many open files; retrying in .*\n`: {2, 100},
@@ -279,7 +277,7 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 		awaitTheLines(t, p, `\A`+tooSlow+`\z`)
 
 		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
-		awaitTheLines(t, p, `\A`+tooSlow+drops[p]+`\z`)
+		awaitTheLines(t, p, `\A`+tooSlow+tooLong+`\z`)
 
 		if used := programtest.CPUWithoutAFreeFile(t, p.process.Pid, p.notes, p.health); used > programtest.TimeWithoutAFreeFile/10 {
 			t.Errorf("%s uses the CPU for %s in %s without a free file", p.language, used, programtest.TimeWithoutAFreeFile)
@@ -806,6 +804,129 @@ func compareTheTextsAfterAnAnswer(t *testing.T, inGo, inRust *program) {
 			p.start(t, "--rest-open-requests=2")
 			checkThatStrangersHoldNoPlace(t, p, strangers, note)
 		})
+	}
+}
+
+func compareTheLimitOfTheHeaders(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const (
+		longest = 65_536
+		refused = "431 Request Header Fields Too Large"
+	)
+
+	target := "/authors/" + guest + "/notes"
+	short := request("GET", target, "", "X-Text: ")
+	filled := func(length int) string {
+		return strings.Replace(short, "X-Text: ", "X-Text: "+strings.Repeat("a", length-len(short)), 1)
+	}
+	kept := func(raw string) string { return strings.Replace(raw, "Connection: close\r\n", "", 1) }
+	unfinished := filled(2 * longest)[:longest+1]
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t)
+
+		for name, test := range map[string]struct{ sent, want []string }{
+			"headers of the longest length":                       {[]string{filled(longest)}, []string{"200 OK"}},
+			"headers with one byte too many":                      {[]string{filled(longest + 1)}, []string{refused}},
+			"long headers without an end":                         {[]string{unfinished}, []string{refused}},
+			"long headers after a request on the same connection": {[]string{kept(short), filled(2 * longest)}, []string{"200 OK", refused}},
+			"a text above the limit of the headers":               {[]string{request("POST", "/notes", `{"links":{},"tone":"calm","text":"a"}`+strings.Repeat(" ", 2*longest))}, []string{"201 Created"}},
+		} {
+			if got := statusesOf(t, p.notes, test.sent...); !slices.Equal(got, test.want) {
+				t.Errorf("%s answers %s with %q, want %q", p.language, name, got, test.want)
+			}
+		}
+
+		const startOfARefusal = "HTTP/1.1 431 "
+
+		for i := range len(startOfARefusal) {
+			note := request("POST", "/notes", `{"links":{},"tone":"calm","text":"`+strings.Repeat("a", i)+strings.Repeat(startOfARefusal, 1000)+`"}`)
+
+			if got := statusesOf(t, p.notes, note); !slices.Equal(got, []string{"201 Created"}) {
+				t.Errorf("%s answers a note about the status 431 with %q", p.language, got)
+			}
+
+			if got := statusesOf(t, p.notes, short); !slices.Equal(got, []string{"200 OK"}) {
+				t.Errorf("%s gives the notes about the status 431 with %q", p.language, got)
+			}
+		}
+
+		awaitTheLines(t, p, `\A(refusing a request: its headers are longer than the limit of 65536 bytes\n){3}\z`)
+	}
+}
+
+func statusesOf(t *testing.T, address string, requests ...string) []string {
+	t.Helper()
+
+	client := dial(t, address)
+	defer func() { _ = client.Close() }()
+
+	if err := client.SetDeadline(time.Now().Add(longestAnswer / 6)); err != nil {
+		t.Fatal(err)
+	}
+
+	answers, statuses := bufio.NewReader(client), []string{}
+
+	for _, raw := range requests {
+		go func() { _, _ = io.WriteString(client, raw) }()
+
+		answer, err := http.ReadResponse(answers, nil)
+		if err != nil {
+			return append(statuses, err.Error())
+		}
+
+		if _, err := io.Copy(io.Discard, answer.Body); err != nil {
+			t.Errorf("reading the answer %s: %v", answer.Status, err)
+		}
+
+		statuses = append(statuses, answer.Status)
+	}
+
+	return statuses
+}
+
+func compareTheStopDuringARefusedText(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const longestStop = 2 * time.Second
+
+	sent := programtest.LateTextAfter(headOf(unreadTexts["413"]), http.StatusRequestEntityTooLarge).Before
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t)
+
+		client := dial(t, p.notes)
+		defer func() { _ = client.Close() }()
+
+		if _, err := io.WriteString(client, sent); err != nil {
+			t.Fatal(err)
+		}
+
+		if line, err := bufio.NewReader(client).ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 413 ") {
+			t.Errorf("%s answers a text above the limit with %q and the error %v", p.language, line, err)
+		}
+
+		began := time.Now()
+
+		if err := p.process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+
+		if state, err := p.process.Wait(); err != nil || !state.Success() {
+			t.Errorf("%s ends with %v and %v", p.language, state, err)
+		}
+
+		if took := time.Since(began); took > longestStop {
+			t.Errorf("%s ends %s after the stop signal during a refused text, want at most %s", p.language, took, longestStop)
+		}
+
+		const want = "refusing writeNote: the text is longer than the limit of 2097152 bytes\n" +
+			"ending writeNote: the server stops before the rest of the text has arrived\n"
+
+		if got := p.bodiesOf(t, p.log()); got != want {
+			t.Errorf("%s prints\n%s\nwant\n%s", p.language, got, want)
+		}
 	}
 }
 
