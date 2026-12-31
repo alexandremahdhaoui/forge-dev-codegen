@@ -66,10 +66,10 @@ impl Connection {
 }
 {{- if .Bodies }}
 
-pub fn began(extensions: &axum::http::Extensions) -> std::time::Instant {
+pub fn began(extensions: &axum::http::Extensions, now: Clock) -> std::time::Instant {
     extensions
         .get::<ConnectInfo<Connection>>()
-        .map_or_else(std::time::Instant::now, |ConnectInfo(connection)| connection.requests.arrival().began)
+        .map_or_else(|| now().1, |ConnectInfo(connection)| connection.requests.arrival().began)
 }
 {{- end }}
 {{- if .HasStream }}
@@ -211,6 +211,7 @@ impl AsyncWrite for Client {
 pub struct Clients {
     pub accepting: Accepting,
     pub limit: std::time::Duration,
+    pub now: Clock,
 }
 
 impl Listener for Clients {
@@ -219,7 +220,7 @@ impl Listener for Clients {
 
     async fn accept(&mut self) -> (Client, SocketAddr) {
         let (stream, address) = std::future::poll_fn(|context| self.accepting.poll_accept(context)).await;
-        let stream = TimedStream::new(stream, self.limit);
+        let stream = TimedStream::new(stream, self.limit, self.now);
         let connection = Connection {
             methods: Arc::default(),
             requests: stream.requests(),

@@ -447,6 +447,9 @@ operator changes the limit with `--rest-request-time-limit`.
 - When a client keeps its connection open after an answer and sends no new request, the
   server closes the connection after the same time without a log line.
 
+The server logs no line when a client sends the start of a second request together with
+the end of the first one and then stops. The connection still ends in time.
+
 The limit ends no method and no event stream, because the request has arrived
 completely before the method starts.
 

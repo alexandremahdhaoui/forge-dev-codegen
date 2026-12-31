@@ -924,7 +924,7 @@ impl axum::extract::FromRequest<HttpState> for RequestText {
 
     async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
         let is_read = request.extensions().get::<TextIsRead>().cloned();
-        let latest = zz_generated_connection::began(request.extensions()) + state.request_time_limit;
+        let latest = zz_generated_connection::began(request.extensions(), state.now) + state.request_time_limit;
         let arriving = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state);
         let Ok(text) = tokio::time::timeout_at(latest.into(), arriving).await else {
             return Ok(Self::TooSlow(state.request_time_limit));
@@ -1057,6 +1057,7 @@ impl HttpDriver {
             zz_generated_connection::Clients {
                 accepting: zz_generated_connection::Accepting::on(listener),
                 limit: self.config.request_time_limit,
+                now: self.state.now,
             },
             router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
         );

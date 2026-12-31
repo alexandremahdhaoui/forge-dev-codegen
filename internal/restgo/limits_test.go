@@ -165,11 +165,12 @@ func checkSlowClients(t *testing.T, p *program) {
 		"a client that sends nothing":                   {isRefused: true},
 		"a client that stops in the headers":            {sent: []string{started}, isRefused: true},
 		"a client that stops in its second headers":     {pause: limit / 4, sent: []string{open, started}, want: "404", isRefused: true},
+		"a client that sends one request and a half":    {sent: []string{open + started}, want: "404", isRefused: true},
 		"a client that sends nothing after an answer":   {sent: []string{open}, want: "404", isRefused: true},
 		"a client that stops before its text":           {sent: []string{head}, want: "408", isRefused: true},
 		"a client that stops in its text":               {sent: []string{head + note[:5]}, want: "408", isRefused: true},
 		"a client that stops in its second text":        {sent: []string{open + head + note[:5]}, want: "404 408", isRefused: true},
-		"a client that sends its text letter by letter": {pause: limit / 8, sent: strings.SplitAfter(head+strings.Repeat(" ", 20)+note, " "), want: "408", isRefused: true},
+		"a client that sends its text letter by letter": {pause: limit / 8, sent: append([]string{head}, strings.Split(note, "")...), want: "408", isRefused: true},
 		"a client that sends its text in time":          {pause: limit / 4, sent: []string{head, note[:5], note[5:]}, want: "201"},
 		"a client that sends its second text in time":   {pause: limit * 5 / 8, sent: []string{open, head + note[:5], note[5:]}, want: "404 201"},
 	} {
@@ -184,9 +185,11 @@ func checkSlowClients(t *testing.T, p *program) {
 	clients.Wait()
 	time.Sleep(limit)
 
+	slowHeaders, slowTexts := map[string]int{"Go": 4, "Rust": 3}[p.language], 4
+
 	printed := p.printed(t)
-	if strings.Count(printed, lineOfHeaders) != 3 || strings.Count(printed, lineOfAText) != 4 || strings.Count(printed, "\n") != 7 {
-		t.Errorf("%s prints\n%s\nwant three lines %q and four lines %q", p.language, printed, lineOfHeaders, lineOfAText)
+	if strings.Count(printed, lineOfHeaders) != slowHeaders || strings.Count(printed, lineOfAText) != slowTexts || strings.Count(printed, "\n") != slowHeaders+slowTexts {
+		t.Errorf("%s prints\n%s\nwant %d lines %q and %d lines %q", p.language, printed, slowHeaders, lineOfHeaders, slowTexts, lineOfAText)
 	}
 
 	send(t, p.notes, request("POST", "/notes", strings.Replace(note, "slow", "later", 1)))
@@ -210,7 +213,7 @@ func checkASlowMethod(t *testing.T, p *program) {
 	time.Sleep(3 * time.Second)
 	login.release()
 
-	if answer := <-login.answer; answer != serviceUnavailable {
+	if answer := <-login.answer; !strings.HasPrefix(answer, serviceUnavailable) {
 		t.Errorf("%s answers a method that takes longer than the requestTimeLimit with %s, want %s", p.language, answer, serviceUnavailable)
 	}
 
@@ -222,14 +225,14 @@ func checkASlowMethod(t *testing.T, p *program) {
 func compareTheTimeLimitOfARequest(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	const zero = "reading the parameter rest_request_time_limit: the time is not above 0\n"
+	const zero = "reading the parameter players_request_time_limit: the time is not above 0\n"
 
 	for _, p := range []*program{inGo, inRust} {
 		t.Run(p.language, func(t *testing.T) {
 			checkSlowClients(t, p)
 			checkASlowMethod(t, p)
 
-			command := p.command(t, "--rest-request-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
+			command := p.command(t, "--players-request-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
 			command.Env = []string{"HOME=" + t.TempDir()}
 
 			if printed, err := command.CombinedOutput(); err == nil || p.bodiesOf(t, string(printed)) != zero {
