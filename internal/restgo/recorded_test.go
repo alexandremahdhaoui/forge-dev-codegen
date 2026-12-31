@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ const (
 	secretInAQuery = "secret-in-a-query"
 	secretInAText  = "secret-in-a-text"
 	parentOfTraces = "00f067aa0ba902b7"
+
+	longestEnd = 30 * time.Second
 )
 
 func requestsWithSecrets() []string {
@@ -187,9 +190,24 @@ func checkTheTraceOfAClient(t *testing.T, inGo, inRust *program) {
 func (p *program) end(t *testing.T) string {
 	t.Helper()
 
+	p.askToEnd(t)
+
+	return p.ended(t)
+}
+
+func (p *program) askToEnd(t *testing.T) {
+	t.Helper()
+
 	if err := p.process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (p *program) ended(t *testing.T) string {
+	t.Helper()
+
+	timer := time.AfterFunc(longestEnd, func() { _ = p.process.Kill() })
+	defer timer.Stop()
 
 	if state, err := p.process.Wait(); err != nil || !state.Success() {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
@@ -257,34 +275,75 @@ func checkTheSentData(t *testing.T, inGo, inRust *program) {
 func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	const timeLimit = 2 * time.Second
+	const (
+		timeLimit = 4 * time.Second
+		margin    = 2 * time.Second
+
+		longestQuickEnd = 4 * time.Second
+	)
+
+	quick := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	t.Cleanup(quick.Close)
 
 	for _, p := range []*program{inGo, inRust} {
-		silent := "http://" + programtest.SilentServer(t)
-		p.start(t, "--observability=observability_collector", "--observability-collector-url="+silent, "--observability-collector-default-operation-time-limit="+timeLimit.String())
+		p.startWithCollector(t, "http://"+programtest.SilentServer(t), "10m")
+		p.answersWithoutItsCollector(t)
+		_ = p.process.Kill()
+
+		measure := *p
+		measure.startWithCollector(t, quick.URL, timeLimit.String())
+		p.startWithCollector(t, "http://"+programtest.SilentServer(t), timeLimit.String())
+
+		for _, server := range []*program{&measure, p} {
+			server.answersWithoutItsCollector(t)
+		}
 
 		asked := time.Now()
 
-		if answer := send(t, p.notes, request("GET", "/notes/unknown", "")); !strings.HasPrefix(answer, "404 ") {
-			t.Errorf("the %s server without a collector answers %s", p.language, answer)
+		for _, server := range []*program{&measure, p} {
+			server.askToEnd(t)
 		}
 
-		if took := time.Since(asked); took >= timeLimit {
-			t.Errorf("the %s server without a collector answers after %s", p.language, took)
+		if log := measure.ended(t); strings.Contains(log, "losing") {
+			t.Errorf("the %s server with a quick collector loses data\n%s", p.language, log)
 		}
 
-		asked = time.Now()
-		log := p.end(t)
+		quickEnd := time.Since(asked)
+		log := p.ended(t)
+		silentEnd := time.Since(asked)
 
-		if took := time.Since(asked); took > 2*timeLimit {
-			t.Errorf("the %s server without a collector stops after %s", p.language, took)
+		if quickEnd > longestQuickEnd {
+			t.Errorf("the %s server with a quick collector stops after %s", p.language, quickEnd)
 		}
 
-		for _, lost := range []string{"losing the last metrics, ", " spans, because "} {
-			if !strings.Contains(log, lost) {
-				t.Errorf("the log of the %s server has no line %q\n%s", p.language, lost, log)
+		if silentEnd > quickEnd+timeLimit+margin {
+			t.Errorf("the %s server without a collector stops after %s, and with a quick collector after %s", p.language, silentEnd, quickEnd)
+		}
+
+		t.Logf("the %s server stops after %s without a collector and after %s with a quick collector", p.language, silentEnd, quickEnd)
+
+		for _, lost := range []string{`losing the last metrics, because .*`, `losing (?:\d+ )?spans, because .*`} {
+			lines := regexp.MustCompile(lost).FindAllString(log, -1)
+			if len(lines) != 1 || !strings.Contains(lines[0], "no answer came within the timeLimit of 4s") {
+				t.Errorf("the log of the %s server has not one line %q with the timeLimit of 4s\n%s", p.language, lost, log)
 			}
 		}
+	}
+}
+
+func (p *program) startWithCollector(t *testing.T, url, timeLimit string) {
+	t.Helper()
+
+	p.start(t, "--observability=observability_collector", "--observability-collector-url="+url, "--observability-collector-default-operation-time-limit="+timeLimit)
+}
+
+func (p *program) answersWithoutItsCollector(t *testing.T) {
+	t.Helper()
+
+	if answer := send(t, p.notes, request("GET", "/notes/unknown", "")); !strings.HasPrefix(answer, "404 ") {
+		t.Errorf("the %s server without a collector answers %s", p.language, answer)
 	}
 }
 

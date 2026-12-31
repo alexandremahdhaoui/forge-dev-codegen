@@ -29,7 +29,7 @@ import (
 const (
 	oneBadge   = `CREATE TABLE "badge" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL); INSERT INTO "badge" VALUES ('ada', '{}');`
 	notes      = "CREATE TABLE note (text TEXT); INSERT INTO note VALUES ('of another program');"
-	everyTable = "audit badge order sample"
+	everyTable = "badge order outbox sample"
 )
 
 func fileWith(t *testing.T, script string) string {
@@ -77,7 +77,7 @@ func textsOf(t *testing.T, path, query string) string {
 func tablesOf(t *testing.T, path string) string {
 	t.Helper()
 
-	return textsOf(t, path, "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+	return textsOf(t, path, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'sqlite_sequence' ORDER BY name")
 }
 
 func bytesOf(t *testing.T, path string) map[string]string {
@@ -162,7 +162,7 @@ func TestAFileWithEveryTableOpensAndKeepsEveryByte(t *testing.T) {
 func TestAFileWithSomeTablesIsRefusedUntilTheUserAllowsTheNewTables(t *testing.T) {
 	path := fileWith(t, oneBadge)
 
-	refusedWithoutAChange(t, path, `"order", "sample", "audit"`)
+	refusedWithoutAChange(t, path, `"order", "sample", "outbox"`)
 
 	done(t, openRecords(t, path, true))
 	same(t, tablesOf(t, path), everyTable)
@@ -170,18 +170,18 @@ func TestAFileWithSomeTablesIsRefusedUntilTheUserAllowsTheNewTables(t *testing.T
 	done(t, openRecords(t, path, false))
 }
 
-func TestAFileThatLacksOnlyTheTableAuditIsRefused(t *testing.T) {
+func TestAFileThatLacksOnlyTheTableOutboxIsRefused(t *testing.T) {
 	path := freePath(t)
 	done(t, openRecords(t, path, false))
-	run(t, otherProgram(t, path), "DROP TABLE audit")
+	run(t, otherProgram(t, path), "DROP TABLE outbox")
 
-	refusedWithoutAChange(t, path, `"audit"`)
+	refusedWithoutAChange(t, path, `"outbox"`)
 }
 
 func TestAFileOfAnotherProgramIsRefusedUntilTheUserAllowsTheNewTables(t *testing.T) {
 	path := fileWith(t, notes)
 
-	refusedWithoutAChange(t, path, `"badge", "order", "sample", "audit"`)
+	refusedWithoutAChange(t, path, `"badge", "order", "sample", "outbox"`)
 
 	done(t, openRecords(t, path, true))
 	same(t, textsOf(t, path, "SELECT text FROM note"), "of another program")
@@ -189,11 +189,11 @@ func TestAFileOfAnotherProgramIsRefusedUntilTheUserAllowsTheNewTables(t *testing
 }
 
 func TestAViewInPlaceOfATableIsRefusedByItsNameEvenWhenTheUserAllowsNewTables(t *testing.T) {
-	path := fileWith(t, oneBadge+" CREATE VIEW Audit AS SELECT 1")
+	path := fileWith(t, oneBadge+" CREATE VIEW Outbox AS SELECT 1")
 	before := bytesOf(t, path)
 
 	for _, createsMissingTables := range []bool{false, true} {
-		refused(t, openRecords(t, path, createsMissingTables), `the sqlite file "`+path+`" holds a view in place of these tables of the program: "audit". `+
+		refused(t, openRecords(t, path, createsMissingTables), `the sqlite file "`+path+`" holds a view in place of these tables of the program: "outbox". `+
 			"Check the path of the file, or remove the view")
 
 		if !maps.Equal(bytesOf(t, path), before) {
@@ -208,14 +208,14 @@ func TestARefusedStartLeavesTheWriteAheadLogOfAnotherProgramAlone(t *testing.T) 
 	run(t, other, "PRAGMA journal_mode = wal")
 	run(t, other, "INSERT INTO badge VALUES ('bob', '{}')")
 
-	refusedWithoutAChange(t, path, `"order", "sample", "audit"`)
+	refusedWithoutAChange(t, path, `"order", "sample", "outbox"`)
 
 	leftAfterACrash := copyOfAFileInUse(t, path)
 	if len(bytesOf(t, leftAfterACrash)["-wal"]) == 0 {
 		t.Fatal("the copy has no write-ahead log")
 	}
 
-	refusedWithoutAChange(t, leftAfterACrash, `"order", "sample", "audit"`)
+	refusedWithoutAChange(t, leftAfterACrash, `"order", "sample", "outbox"`)
 	same(t, textsOf(t, leftAfterACrash, "SELECT id FROM badge ORDER BY id"), "ada bob")
 }
 
@@ -249,7 +249,7 @@ func TestASecondDomainInAnOlderFileNeedsItsOwnPermission(t *testing.T) {
 		t.Fatalf("the refusal names no table or no flag of the domain hotel: %v", err)
 	}
 
-	if strings.Contains(err.Error(), `"audit"`) {
+	if strings.Contains(err.Error(), `"outbox"`) {
 		t.Errorf("the refusal names a table that exists: %v", err)
 	}
 

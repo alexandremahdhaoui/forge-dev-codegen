@@ -370,7 +370,7 @@ async fn a_method_or_a_login_that_waits_on_each_worker_thread_does_not_stop_anot
         (slips, "/places/a", "HTTP/1.1 200"),
         (notes, "/authors/bob/notes/stream", "HTTP/1.1 200"),
     ] {
-        let waiting: Vec<_> = (0..8)
+        let mut waiting: Vec<_> = (0..8)
             .map(|_| {
                 let address = address.clone();
                 on_its_own_runtime(async move {
@@ -384,11 +384,12 @@ async fn a_method_or_a_login_that_waits_on_each_worker_thread_does_not_stop_anot
 
         std::thread::sleep(Duration::from_millis(500));
 
-        let asked = Instant::now();
         let other = on_its_own_runtime(async move { status(&address, "/unknown").await });
 
         assert_eq!(other.await.unwrap(), "HTTP/1.1 404");
-        assert!(asked.elapsed() < Duration::from_secs(1), "{slow}: {:?}", asked.elapsed());
+        for start in &mut waiting {
+            assert_eq!(start.try_recv(), Err(oneshot::error::TryRecvError::Empty), "{slow} answers before the other request");
+        }
 
         for start in waiting {
             assert_eq!(start.await.unwrap(), answer);

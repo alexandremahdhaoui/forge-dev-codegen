@@ -392,7 +392,7 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	refused := exec.Command(binary, "--identity-client-endpoint=here", inTheOldFile)
 	refused.Env = environmentOf(home)
 
-	refusal := fmt.Sprintf("social: building the chat_sqlite adapter of social: the sqlite file %q is not empty and lacks these tables of the program: \"pass\", \"audit\". "+
+	refusal := fmt.Sprintf("social: building the chat_sqlite adapter of social: the sqlite file %q is not empty and lacks these tables of the program: \"pass\", \"outbox\". "+
 		"Check the path of the file. If the file is the right one, "+
 		"start the program once with --friends-storage-sqlite-create-missing-tables, and the program creates the tables without rows\n", old)
 	if out, err := refused.CombinedOutput(); err == nil || string(out) != refusal {
@@ -400,7 +400,7 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	}
 
 	created := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
-	expect("a file that may get two tables", fmt.Sprintf(created+created, "pass", "audit"), inTheOldFile, "--friends-storage-sqlite-create-missing-tables")
+	expect("a file that may get two tables", fmt.Sprintf(created+created, "pass", "outbox"), inTheOldFile, "--friends-storage-sqlite-create-missing-tables")
 	expect("the same file again", "", inTheOldFile)
 	expect("a domain in memory", "", "--friends-storage=memory", "--friends-storage-sqlite-path=")
 }

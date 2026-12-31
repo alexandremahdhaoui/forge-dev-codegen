@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -62,6 +63,7 @@ type portView struct {
 
 type methodView struct {
 	Name    string
+	Action  string
 	Subject string
 	Input   string
 	Changes string
@@ -82,9 +84,9 @@ func (m methodView) Transaction() string {
 	case m.IsReadOnly:
 		return "Run(storeadapter.NewReadOnlyTransaction(), "
 	case m.Changes != "":
-		return "Run(c.begin(), "
+		return "Run(c.begin().By(" + m.Origin() + "), "
 	default:
-		return "InTransaction("
+		return "InTransaction(" + m.Origin() + ", "
 	}
 }
 
@@ -100,6 +102,15 @@ func (m methodView) SignatureWithPorts() string {
 	}
 
 	return m.signature("ctx context.Context", "ports Ports")
+}
+
+func (m methodView) Origin() string {
+	origin := "storeadapter.Origin{Action: " + configgen.Quote(m.Action)
+	if m.Subject != "" {
+		origin += ", UserID: subject.Id"
+	}
+
+	return origin + "}"
 }
 
 func (m methodView) Passes() string {
@@ -228,7 +239,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	}
 
 	for _, m := range c.Methods {
-		method := methodView{Name: goname.Exported(m.Name), IsReadOnly: w.tool.OnlyReads(c.Name, m.Name)}
+		method := methodView{Name: goname.Exported(m.Name), Action: c.Name + "." + m.Name, IsReadOnly: w.tool.OnlyReads(c.Name, m.Name)}
 
 		if m.Subject {
 			method.Subject = w.typesPackage() + "." + controllers.SubjectType

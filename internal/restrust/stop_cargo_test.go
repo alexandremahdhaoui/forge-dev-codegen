@@ -227,7 +227,7 @@ func (r *running) stop(t *testing.T) (int, time.Duration) {
 
 	sent := time.Now()
 	if err := r.command.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
 
 	timer := time.AfterFunc(4*stopLimit, func() { _ = r.command.Process.Kill() })
@@ -619,7 +619,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 	})
 
 	t.Run("controllers that block every thread never delay the end", func(t *testing.T) {
-		r := start(t, target)
+		r, free := start(t, target), start(t, target)
 
 		for range 2 * workerThreads {
 			for _, url := range r.urls {
@@ -677,7 +677,22 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 			}
 		}()
 
-		if code, took := r.stop(t); code != 0 || took < stopLimit-tolerance || took > stopLimit+tolerance {
+		endOfTheFree := make(chan time.Duration, 1)
+
+		go func() {
+			_, took := free.stop(t)
+			endOfTheFree <- took
+		}()
+
+		code, took := r.stop(t)
+		tookOfTheFree := <-endOfTheFree
+		t.Logf("the program ends after %s, and a program without requests after %s", took, tookOfTheFree)
+
+		if tookOfTheFree > tolerance {
+			t.Errorf("a program without requests ends after %s", tookOfTheFree)
+		}
+
+		if code != 0 || took < stopLimit-tolerance || took > tookOfTheFree+stopLimit+tolerance {
 			t.Errorf("the program ends with %d after %s and prints %q", code, took, r.stderr.String())
 		}
 	})

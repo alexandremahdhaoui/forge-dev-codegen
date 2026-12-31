@@ -5,10 +5,13 @@ use stores::adapter::profile_memory::{
     ProfileMemoryStore, ProfileMemoryStoreConfig,
 };
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
+use stores::adapter::sample_sqlite::{SampleSqliteStore, SampleSqliteStoreConfig};
 use stores::port::order_store::OrderStore;
 use stores::port::profile_store::{ProfileStore, ProfileStoreError};
+use stores::port::sample_store::SampleStore;
 use stores::types::order::Order;
 use stores::types::profile::Profile;
+use stores::types::sample::Sample;
 
 fn profile(account_id: &str, alias: &str, tag: &str) -> Profile {
     Profile {
@@ -54,14 +57,14 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-fn audit_rows(path: &std::path::Path, op: &str) -> Vec<(String, Option<String>, Option<String>)> {
+fn waiting_events(path: &std::path::Path) -> Vec<String> {
     let connection = rusqlite::Connection::open(path).unwrap();
     let mut statement = connection
-        .prepare("SELECT key, before, after FROM audit WHERE op = ?1")
+        .prepare("SELECT json_remove(event, '$.time') FROM outbox ORDER BY position")
         .unwrap();
 
     statement
-        .query_map([op], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .query_map([], |row| row.get(0))
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
@@ -104,22 +107,73 @@ fn the_memory_store_refuses_to_delete_a_key_that_holds_no_row_with_the_port_miss
 }
 
 #[test]
-fn the_sqlite_store_writes_one_audit_row_with_op_delete_holding_the_deleted_row_as_before() {
-    let path = sqlite_path("delete_audit");
+fn each_change_waits_in_the_outbox_with_the_names_of_the_changed_fields() {
+    let path = sqlite_path("outbox");
     let store = sqlite_store_at(&path);
-    let held = profile("account-1", "kay", "0001");
 
-    store.put(held.clone()).unwrap();
+    store.put(profile("account-1", "kay", "0001")).unwrap();
+    store.put(profile("account-1", "kay", "0001")).unwrap();
+    store.put(profile("account-1", "kay", "0002")).unwrap();
     store.delete("account-1").unwrap();
 
     assert_eq!(
-        audit_rows(&path, "delete"),
-        vec![(
-            "account-1".to_string(),
-            Some(serde_json::to_string(&held).unwrap()),
-            None
-        )]
+        waiting_events(&path),
+        [
+            r#"{"object":"Profile","objectId":"account-1","change":"created","changedFields":["accountId","alias","tag"]}"#,
+            r#"{"object":"Profile","objectId":"account-1","change":"updated","changedFields":["tag"]}"#,
+            r#"{"object":"Profile","objectId":"account-1","change":"deleted","changedFields":["accountId","alias","tag"]}"#,
+        ]
     );
+}
+
+#[test]
+fn a_change_of_the_last_digit_of_a_number_is_an_event() {
+    let path = sqlite_path("last_digit");
+    let config = SampleSqliteStoreConfig {
+        path: path.display().to_string(),
+        create_missing_tables: false,
+    };
+    let store = SampleSqliteStore::new(config, &Default::default()).unwrap();
+    let numbers = [
+        (-9.537606526623301e156, -9.5376065266233e156),
+        (-2.3738950689163862e-11, -2.373895068916386e-11),
+        (1.75410082946472e-137, 1.7541008294647201e-137),
+        (-7.7168672790033304e-177, -7.71686727900333e-177),
+        (1.953134219866258e-220, 1.9531342198662582e-220),
+        (-5.69381408450711e163, -5.6938140845071097e163),
+    ];
+
+    for (index, (before, after)) in numbers.into_iter().enumerate() {
+        for value in [before, after] {
+            store.put(Sample { id: index.to_string(), value }).unwrap();
+        }
+    }
+
+    let updated = waiting_events(&path).into_iter().filter(|event| event.contains(r#""updated","changedFields":["value"]"#));
+    assert_eq!(updated.count(), numbers.len());
+}
+
+#[test]
+fn each_event_in_the_outbox_has_an_own_id_and_a_time_in_utc() {
+    let path = sqlite_path("outbox_ids");
+    let store = sqlite_store_at(&path);
+
+    for number in 0..50 {
+        store.put(profile(&format!("account-{number}"), "kay", &number.to_string())).unwrap();
+    }
+
+    let well_formed: i64 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT count(DISTINCT id) FROM outbox
+             WHERE id NOT GLOB '*[^0-9a-f-]*' AND id GLOB '????????-????-4???-[89ab]???-????????????'
+             AND event ->> 'time' GLOB '????-??-??T??:??:??.???Z'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+
+    assert_eq!(well_formed, 50);
 }
 
 #[test]

@@ -131,6 +131,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
 		"a_call_above_the_limit_sends_nothing_and_its_waiting_time_counts":               {"arena", "Semaphore::new(calls as usize)", "Semaphore::new(calls as usize + 1)"},
 		"a_place_is_free_again_after_each_call":                                          {"arena", "Ok(place) => place.ok(),", "Ok(place) => place.ok().map(tokio::sync::SemaphorePermit::forget),"},
+		"a_method_that_waits_does_not_stop_the_other_work_of_the_program":                {"arena", "_ => tokio::task::block_in_place(method),", "_ => method(),"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
 	} {
 		file := driver

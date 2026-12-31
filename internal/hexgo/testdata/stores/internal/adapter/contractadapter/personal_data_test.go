@@ -15,7 +15,6 @@
 package contractadapter_test
 
 import (
-	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -111,20 +110,18 @@ func TestThePrintedFormOfARowHidesItsPersonalData(t *testing.T) {
 	}
 }
 
-func TestTheAuditTableHoldsARowWithoutItsPersonalData(t *testing.T) {
+func TestAnEventInTheOutboxNamesTheFieldsWithPersonalDataAndHoldsNoValue(t *testing.T) {
 	path := freePath(t)
 	store := visitorsAt(t, path)
 
 	done(t, store.Put(t.Context(), visitor("visitor-1")))
 	done(t, store.Delete(t.Context(), "visitor-1"))
 
-	kept := sql.NullString{String: `{"address":{"city":"Lyon"},"id":"visitor-1","nights":3}`, Valid: true}
+	for _, change := range []string{"created", "deleted"} {
+		var event string
 
-	for op, want := range map[string][2]sql.NullString{"put": {{}, kept}, "delete": {kept, {}}} {
-		var before, after sql.NullString
-
-		done(t, otherProgram(t, path).QueryRow("SELECT before, after FROM audit WHERE op = ?1", op).Scan(&before, &after))
-		same(t, [2]sql.NullString{before, after}, want)
+		done(t, otherProgram(t, path).QueryRow("SELECT json_remove(event, '$.time') FROM outbox WHERE event ->> 'change' = ?1", change).Scan(&event))
+		same(t, event, `{"object":"Visitor","objectId":"visitor-1","change":"`+change+`","changedFields":["address","arrivedAt","diet","earlierAddresses","email","id","nights"]}`)
 	}
 }
 

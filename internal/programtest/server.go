@@ -36,6 +36,7 @@ const (
 	pauseOfThePerson   = 500 * time.Millisecond
 	longestStop        = 5 * time.Second
 	toleranceOfTheStop = 5 * time.Second
+	longestFreeStop    = longestStop - time.Second
 	longestSlowRequest = 5 * time.Second
 	longestLife        = 10 * time.Minute
 	mostMegabytes      = 300
@@ -111,6 +112,11 @@ func (s Server) Check(t *testing.T) {
 		t.Errorf("a second server with the same address ends with %v and prints %q", err, reason)
 	}
 
+	free, outputOfTheFree, complaintsOfTheFree := s.launch(t, FreeAddress(t))
+	if _, err := outputOfTheFree.ReadString('\n'); err != nil {
+		t.Fatalf("the server without an open request announces nothing: %v\n%s", err, complaintsOfTheFree)
+	}
+
 	finish := s.Hold(t, "127.0.0.1:"+strings.TrimSpace(strings.TrimPrefix(line, "LISTENING ")))
 
 	time.Sleep(pauseOfThePerson)
@@ -120,9 +126,20 @@ func (s Server) Check(t *testing.T) {
 	}
 
 	signalled := time.Now()
-	if err := running.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
+
+	for _, server := range []*exec.Cmd{free, running} {
+		if err := server.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	endOfTheFree := make(chan time.Duration, 1)
+
+	go func() {
+		_ = free.Wait()
+
+		endOfTheFree <- time.Since(signalled)
+	}()
 
 	time.Sleep(pauseOfThePerson)
 
@@ -136,8 +153,15 @@ func (s Server) Check(t *testing.T) {
 
 	_ = running.Wait()
 
-	if took := time.Since(signalled); took > longestStop+toleranceOfTheStop {
-		t.Errorf("the server ends %s after the signal", took)
+	took, tookOfTheFree := time.Since(signalled), <-endOfTheFree
+	t.Logf("the server ends %s after the signal, and a server without an open request after %s", took, tookOfTheFree)
+
+	if tookOfTheFree > longestFreeStop {
+		t.Errorf("a server without an open request ends %s after the signal", tookOfTheFree)
+	}
+
+	if took > tookOfTheFree+longestStop+toleranceOfTheStop {
+		t.Errorf("the server ends %s after the signal, and a server without an open request after %s", took, tookOfTheFree)
 	}
 
 	printed := BodiesOf(t, complaints.String())

@@ -94,7 +94,7 @@ func TestASeedWhoseSecretIsNoTextIsRefusedNamingTheCaseAndThePropertyAndNeverThe
 	}
 }
 
-func TestASeedWritesPersonalDataIntoItsTableAndNeverIntoTheAuditTable(t *testing.T) {
+func TestASeedWritesPersonalDataIntoItsTableAndNeverIntoTheOutbox(t *testing.T) {
 	const guests = `
 types:
   Address:
@@ -147,7 +147,7 @@ controllers:
 		t.Fatal(err)
 	}
 
-	for text, count := range map[string]int{body: 1, "ada@example.org": 1, "Rue Haute": 1, `{"id":"g1","address":{},"room":"7"}`: 1} {
+	for text, count := range map[string]int{body: 1, "ada@example.org": 1, "Rue Haute": 1} {
 		if got := strings.Count(string(content), text); got != count {
 			t.Errorf("the file holds %s %d times, want %d", text, got, count)
 		}
