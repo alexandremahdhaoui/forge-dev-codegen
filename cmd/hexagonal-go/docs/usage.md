@@ -58,6 +58,35 @@ layout:
 | `cmd/BINARY/zz_generated.main.go` | main | hexagonal-go |
 | `cmd/BINARY/zz_generated.config.go` | one config loader for each command | configgen-gen |
 
+### A handwritten main
+
+An old program can move to the generated commands one after the other. The key
+`main` in `wiring.yaml` keeps the main of a person during the move:
+
+```yaml
+binary: desk
+main: handwritten
+```
+
+The generator then writes no function `main`. The main of the person stands in
+`cmd/desk/main.go` and hands the words of a command to the generated function
+`runCommands`, which returns the exit code:
+
+```go
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "old" {
+		runTheOldCommand()
+
+		return
+	}
+
+	os.Exit(runCommands(os.Args[1:]))
+}
+```
+
+Remove the key and `main.go` after the last command has moved. A program without
+commands and a program in Rust cannot use the key.
+
 ## Controller
 
 ```yaml

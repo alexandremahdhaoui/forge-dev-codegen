@@ -49,12 +49,14 @@ var program = clidriver.Program{
 	},
 }
 
-func main() {
+{{ if not .HasAHandwrittenMain }}func main() { os.Exit(runCommands(os.Args[1:])) }
+
+{{ end }}func runCommands(words []string) int {
 	defer logs.EndAfterACrash()
 
-	called, code, isCommand := clidriver.Read(program, os.Args[1:])
+	called, code, isCommand := clidriver.Read(program, words)
 	if !isCommand {
-		os.Exit(code)
+		return code
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -68,7 +70,7 @@ func main() {
 		code = 1
 	}
 
-	os.Exit(code)
+	return code
 }
 
 func run(ctx context.Context, called clidriver.Invocation) (int, error) {

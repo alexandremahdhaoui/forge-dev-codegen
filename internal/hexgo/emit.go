@@ -83,6 +83,8 @@ type writer struct {
 	files     []File
 	missing   []string
 	injected  []injectedPort
+
+	hasAHandwrittenMain bool
 }
 
 func Generate(opts Options) ([]File, error) {
@@ -122,7 +124,7 @@ func generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	w := &writer{srcDir: opts.SrcDir, module: module, binary: wiring.Binary, spec: spec, built: map[string]builtAdapter{}, reading: map[string]readOnlyPort{}}
+	w := &writer{srcDir: opts.SrcDir, module: module, binary: wiring.Binary, spec: spec, built: map[string]builtAdapter{}, reading: map[string]readOnlyPort{}, hasAHandwrittenMain: wiring.HasAHandwrittenMain()}
 
 	switch {
 	case len(opts.Cells) == 0:

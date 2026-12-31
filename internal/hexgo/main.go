@@ -43,6 +43,8 @@ type mainView struct {
 	HasTools     bool
 	HasChanges   bool
 	ReadsAnyPath bool
+
+	HasAHandwrittenMain bool
 }
 
 type mainCommand struct {
@@ -118,7 +120,7 @@ type assignment struct {
 func (w *writer) addMain(p program.Plan, version string, tool cellmanifest.Tool) error {
 	view := mainView{
 		Header: header, Binary: w.binary, Version: version, About: p.About, Types: w.typesPackage(),
-		Flags: p.Flags, HasChanges: w.spec.Changes(),
+		Flags: p.Flags, HasChanges: w.spec.Changes(), HasAHandwrittenMain: w.hasAHandwrittenMain,
 	}
 
 	imports := map[string]bool{w.packageOf(logsPlace): true}
@@ -164,10 +166,18 @@ func (w *writer) addMain(p program.Plan, version string, tool cellmanifest.Tool)
 
 	name := "main.go.tmpl"
 	if tool.Name == "" {
+		if view.HasAHandwrittenMain {
+			return errNoCommandForAHandwrittenMain("no command")
+		}
+
 		name = "server_main.go.tmpl"
 	}
 
 	return w.render(path.Join("cmd", w.binary, filePrefix+"main.go"), name, view)
+}
+
+func errNoCommandForAHandwrittenMain(held string) error {
+	return fmt.Errorf("main: handwritten needs a program with commands, and this program has %s", held)
 }
 
 const userAdapter = "internal/adapter/useradapter"
