@@ -86,8 +86,8 @@ var fastifyTmpl = template.Must(template.New("fastify").Funcs(restapi.WordsOfErr
 // {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
-import type { Socket } from "node:net";
+import { createServer, type IncomingMessage } from "node:http";
+import { Socket } from "node:net";
 import { inspect } from "node:util";
 
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
@@ -172,6 +172,22 @@ function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   socket.destroy();
 }
 
+function closeOnlyAfterTheText(request: IncomingMessage): void {
+  const { socket } = request;
+
+  socket.destroySoon = () => {
+    if (request.readableEnded) {
+      Socket.prototype.destroySoon.call(socket);
+
+      return;
+    }
+
+    socket.end();
+    request.once("end", () => Socket.prototype.destroySoon.call(socket));
+    request.resume();
+  };
+}
+
 function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
   let answer: RESTAnswer;
 
@@ -202,7 +218,12 @@ function sendRefusal(error: unknown, request: FastifyRequest, reply: FastifyRepl
   const status = (error as { statusCode?: number }).statusCode ?? 500;
 
   if (!requests.has(request)) {
+    closeOnlyAfterTheText(request.raw);
     logTheEnd(request, reply);
+  }
+
+  if (status === 413) {
+    log("WARN", ` + "`refusing a request: the text is longer than the limit of ${longestText} bytes`" + `, requests.get(request));
   }
 
   if (status < 500 && titles[status] !== undefined) {
@@ -217,6 +238,7 @@ function sendRefusal(error: unknown, request: FastifyRequest, reply: FastifyRepl
 const stopLimit = 5000;
 const longestWait = 1000;
 const longestWaitForARequest = 30_000;
+const longestText = 1_048_576;
 const longestBody = 16_384 - 1_024;
 const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
 
@@ -376,6 +398,7 @@ async function main(): Promise<void> {
 
   const handlers: RESTHandlers = newRESTHandlers();
   const app = Fastify({
+    bodyLimit: longestText,
     clientErrorHandler: refuseBrokenHTTP,
     frameworkErrors: sendRefusal,
     http: { connectionsCheckingInterval: longestWait, headersTimeout: longestWaitForARequest, requireHostHeader: false },
@@ -385,6 +408,7 @@ async function main(): Promise<void> {
   const served = new Map<string, string[]>();
 
   app.addHook("onRequest", (request, reply, done) => {
+    closeOnlyAfterTheText(request.raw);
     logTheEnd(request, reply);
 
     if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
