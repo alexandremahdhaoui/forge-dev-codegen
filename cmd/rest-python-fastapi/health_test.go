@@ -47,6 +47,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
+			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 
@@ -56,10 +57,11 @@ func serverOfWords(t *testing.T) programtest.Server {
 
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
+			finishTheReaders()
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
-		Log: []string{"ending a connection: a request did not arrive within 30s"},
+		Log: []string{"ending a connection: a request did not arrive within 30s", programtest.LineAboutAReader},
 
 		StartsSlowly: true,
 	}
