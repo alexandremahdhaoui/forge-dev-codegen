@@ -62,13 +62,18 @@ func serverOfWords(t *testing.T) programtest.Server {
 		},
 		Prefix: "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
+
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nHost: a\r\nX-Text: "+strings.Repeat("a", 100_000)+"\r\n\r\n", 431, "Request Header Fields Too Large")
 
+			finishTheRequestsWithoutAnEnd()
+
 			return holdHalfARequestForever(t, address)
 		},
+		Log: []string{"ending a connection: a request did not arrive within 30s"},
 
 		StartsSlowly: true,
 	}

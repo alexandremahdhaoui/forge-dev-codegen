@@ -66,6 +66,11 @@ A `Content-Length` above 2097152 gets 413 before the server reads the text. A cl
 the header `Expect: 100-continue` therefore never sends such a text. A client that sends a
 refused text can lose the answer, because the server closes the connection.
 
+A client has 30 seconds for the headers of each request. After this time the server closes
+the connection without an answer and prints one line. The same happens to a new connection
+on which a client sends nothing. A connection that a client keeps open after an answer also
+ends after 30 seconds without a new request, and the server prints no line for it.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

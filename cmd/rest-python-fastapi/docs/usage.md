@@ -35,6 +35,11 @@ lines of `logging.info` until `handlers.py` calls `logging.getLogger().setLevel(
 Libraries can then write lines with this level too, and these lines can hold an address with
 its parameters. Only a mistake that Python finds while it loads `handlers.py` stays plain text.
 
+A client has 30 seconds until its request has arrived completely. After this time the
+server closes the connection and prints one line. The same happens to a new connection on
+which a client sends nothing. No handler gets the text of a request, so the server can
+answer before the text has arrived.
+
 A handler answers an error with a status from 400 to 599. The server writes every
 error answer in the form of RFC 9457, the standard for errors of web servers, and
 puts the text of the handler into `detail`:

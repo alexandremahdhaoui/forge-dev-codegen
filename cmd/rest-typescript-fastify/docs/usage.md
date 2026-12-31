@@ -34,6 +34,11 @@ gives no line. The answer has the request id in the header `x-request-id`. The g
 with `ERROR` and the ids of the request. The text of `console.error` in a handler stays
 plain text.
 
+A client has 30 seconds until its request has arrived completely. After this time the
+server closes the connection and prints one line. A request with complete headers and
+without an answer gets the status 408 first. The same limit counts for a new connection on
+which a client sends nothing.
+
 A handler answers an error with a status from 400 to 599. The server writes every
 error answer in the form of RFC 9457, the standard for errors of web servers, and
 puts the text of the handler into `detail`:

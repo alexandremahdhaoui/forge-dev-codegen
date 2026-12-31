@@ -27,6 +27,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
 func NewHandlers() Handlers {
@@ -83,6 +84,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		"Health":        healthchecks.RustDriver,
 		"HealthAddress": healthchecks.Address,
 		"Stop":          healthchecks.RustStop,
+		"TimedStream":   wire.TimedStream,
 	}); err != nil {
 		return nil, fmt.Errorf("rendering the axum server for %q: %w", input.Name, err)
 	}
@@ -117,7 +119,7 @@ use std::time::{Duration, Instant, SystemTime, SystemTimeError, UNIX_EPOCH};
 
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, Request};
+use axum::extract::{ConnectInfo, Path, Request};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -384,7 +386,8 @@ async fn drop_the_text(mut text: Body) -> Result<(), (StatusCode, String)> {
     Ok(())
 }
 
-async fn read_the_text_first(request: Request, next: Next) -> Response {
+async fn read_the_text_first(ConnectInfo(requests): ConnectInfo<connection::Requests>, request: Request, next: Next) -> Response {
+    let _open = requests.open();
     let (head, text) = request.into_parts();
     let too_slow = (StatusCode::REQUEST_TIMEOUT, format!("the text did not arrive within {LONGEST_WAIT_FOR_A_TEXT:?}"));
 
@@ -393,6 +396,48 @@ async fn read_the_text_first(request: Request, next: Next) -> Response {
         Err((status, reason)) => {
             eprintln!("{}", logs::warn(format_args!("refusing a request: {reason}")));
             error(status, title_of(status).unwrap_or_default(), "")
+        }
+    }
+}
+
+mod connection {
+    use std::io;
+    use std::net::SocketAddr;
+    use std::pin::Pin;
+    use std::task::{ready, Context, Poll};
+
+    use axum::extract::connect_info::Connected;
+    use axum::serve::{IncomingStream, Listener};
+    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+
+    use super::logs;
+
+{{ .TimedStream }}
+
+    const LONGEST_WAIT_FOR_HEADERS: std::time::Duration = std::time::Duration::from_secs(30);
+
+    pub struct Clients(pub tokio::net::TcpListener);
+
+    impl Listener for Clients {
+        type Io = TimedStream;
+        type Addr = SocketAddr;
+
+        async fn accept(&mut self) -> (TimedStream, SocketAddr) {
+            let (stream, address) = Listener::accept(&mut self.0).await;
+
+            let now = || (std::time::SystemTime::now(), std::time::Instant::now());
+
+            (TimedStream::new(stream, LONGEST_WAIT_FOR_HEADERS, now), address)
+        }
+
+        fn local_addr(&self) -> io::Result<SocketAddr> {
+            self.0.local_addr()
+        }
+    }
+
+    impl Connected<IncomingStream<'_, Clients>> for Requests {
+        fn connect_info(stream: IncomingStream<'_, Clients>) -> Self {
+            stream.io().requests()
         }
     }
 }
@@ -438,7 +483,7 @@ pub async fn serve(handlers: RESTHandlers) {
     let mut stopped = stop_after_a_signal(|| {}).expect("{{ .Name }}: preparing the signals that stop the server");
     health.ready_until(stopped.clone());
 
-    axum::serve(listener, router)
+    axum::serve(connection::Clients(listener), router.into_make_service_with_connect_info::<connection::Requests>())
         .with_graceful_shutdown(async move {
             let _ = stopped.changed().await;
         })
