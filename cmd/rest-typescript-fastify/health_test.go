@@ -15,12 +15,18 @@
 package main
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -40,6 +46,103 @@ func holdHalfARequestForever(t *testing.T, address string) func(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 
 	return func(*testing.T) {}
+}
+
+func checkThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string) {
+	t.Helper()
+
+	const (
+		longestPause = 10 * time.Second
+		asked        = programtest.RequestWithAText + "Content-Type: application/json\r\n"
+	)
+
+	limit, rest := strings.Repeat("a", 1<<20), strings.Repeat("a", 4<<20)
+	length := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(rest))
+	chunk := fmt.Sprintf("%x\r\n%s\r\n", len(rest), rest)
+
+	for name, test := range map[string]struct {
+		before, after string
+		status        int
+	}{
+		"a text above the limit":                       {asked + length, rest, http.StatusRequestEntityTooLarge},
+		"the last text above the limit":                {asked + "Connection: close\r\n" + length, rest, http.StatusRequestEntityTooLarge},
+		"parts of a text above the limit":              {asked + "Transfer-Encoding: chunked\r\n\r\n" + fmt.Sprintf("%x\r\n%sa\r\n", len(limit)+1, limit), chunk + "0\r\n\r\n", http.StatusRequestEntityTooLarge},
+		"the last text of a method without operation":  {"PUT /words/404 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n" + length, rest, http.StatusMethodNotAllowed},
+		"a text above the limit without a known place": {"POST /other HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n" + length, rest, http.StatusRequestEntityTooLarge},
+	} {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = client.Close() })
+
+		if err := client.SetDeadline(time.Now().Add(longestPause)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(client, test.before); err != nil {
+			t.Errorf("%s: sending the request: %v", name, err)
+		}
+
+		text := bufio.NewReader(client)
+
+		answer, err := http.ReadResponse(text, nil)
+		if err != nil {
+			t.Errorf("%s gets no answer: %v", name, err)
+
+			continue
+		}
+
+		if _, err := io.Copy(io.Discard, answer.Body); err != nil || answer.StatusCode != test.status || !answer.Close {
+			t.Errorf("%s gets %s, the last answer of the connection is %t and the error is %v, want %d and the last answer", name, answer.Status, answer.Close, err, test.status)
+		}
+
+		if _, err := io.WriteString(client, test.after); err != nil {
+			t.Errorf("%s: the server does not read the text after its answer: %v", name, err)
+		}
+
+		if _, err := text.ReadByte(); !errors.Is(err, io.EOF) {
+			t.Errorf("%s: the connection ends with %v after the text, want an end without an error", name, err)
+		}
+	}
+}
+
+func checkTheEndOfARefusedTextWithoutAnEnd(t *testing.T, address string) (finish func()) {
+	t.Helper()
+
+	const longestText = time.Minute
+
+	client, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = client.Close() })
+
+	if _, err := io.WriteString(client, programtest.RequestWithAText+"Content-Type: application/json\r\nContent-Length: 4000000\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	isEnded := make(chan bool, 1)
+
+	go func() {
+		for end := time.Now().Add(longestText); time.Now().Before(end); time.Sleep(time.Second) {
+			if _, err := client.Write([]byte("a")); err != nil {
+				isEnded <- true
+
+				return
+			}
+		}
+
+		isEnded <- false
+	}()
+
+	return func() {
+		if !<-isEnded {
+			t.Errorf("a client that sends one letter of a refused text each second keeps its connection for %s", longestText)
+		}
+	}
 }
 
 func serverOfWords(t *testing.T) programtest.Server {
@@ -66,18 +169,24 @@ func serverOfWords(t *testing.T) programtest.Server {
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
+			finishTheRefusedText := checkTheEndOfARefusedTextWithoutAnEnd(t, address)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
+			checkThatTheServerReadsTheTextAfterItsAnswer(t, address)
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nHost: a\r\nX-Text: "+strings.Repeat("a", 100_000)+"\r\n\r\n", 431, "Request Header Fields Too Large")
 
+			finishTheRefusedText()
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
 
 			return holdHalfARequestForever(t, address)
 		},
-		Log: []string{"ending a connection: a request did not arrive within 30s"},
+		Log: []string{
+			"ending a connection: a request did not arrive within 30s",
+			"refusing a request: the text is longer than the limit of 1048576 bytes",
+		},
 
 		StartsSlowly: true,
 	}
