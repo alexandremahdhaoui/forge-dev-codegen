@@ -119,7 +119,7 @@ fn main() {
 {{ if .Drivers }}async {{ end }}fn run({{ if .Secrets }}secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<()> {
 {{- if .Traces }}
     {{ .Crate }}::types::logs::write_as(json_line);
-    log_panics({{ if .HidesSecrets }}secrets.clone(){{ end }});
+    log_panics();
 {{ end }}
     let mut args = Vec::new();
 
@@ -133,7 +133,10 @@ fn main() {
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ .Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
-    log_panics(secrets.clone());
+    {{ .Crate }}::types::logs::hide_secrets(secrets.texts());
+{{- if not .Traces }}
+    log_panics();
+{{- end }}
 {{- end }}
 {{ template "health" . }}{{ template "ports" . }}{{ template "controllers" . }}
 {{- if .Drivers }}{{ template "serve" . }}{{ end }}
@@ -234,24 +237,15 @@ fn json_line(line: &{{ .Crate }}::types::logs::Line) -> String {
 
 {{- define "log_panics" }}
 {{- if or .Traces .HidesSecrets }}
-{{- if .HidesSecrets }}
-static SECRETS_OF_A_PANIC: std::sync::Mutex<Option<{{ .Crate }}::controller::HiddenSecrets>> = std::sync::Mutex::new(None);
-{{ end }}
-fn log_panics({{ if .HidesSecrets }}secrets: {{ .Crate }}::controller::HiddenSecrets{{ end }}) {
-{{- if .HidesSecrets }}
-    let mut known = SECRETS_OF_A_PANIC.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let secrets = known.take().unwrap_or_default().with(&secrets);
-    *known = Some(secrets.clone());
-{{ end }}
-    std::panic::set_hook(Box::new({{ if .HidesSecrets }}move {{ end }}|panic| {
+fn log_panics() {
+    std::panic::set_hook(Box::new(|panic| {
         let trace = std::backtrace::Backtrace::capture();
         let trace = match trace.status() {
             std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
             _ => String::new(),
         };
-        let text = {{ if .HidesSecrets }}secrets.in_text(&format!("{panic}{trace}")){{ else }}format!("{panic}{trace}"){{ end }};
 
-        eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{text}")));
+        eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{panic}{trace}")));
     }));
 }
 {{ end }}

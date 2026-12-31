@@ -17,11 +17,11 @@ package restgo_test
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,12 +30,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func requestIDOfTheAnswer(t *testing.T, method, url, body string) string {
+func requestIDOfTheAnswer(t *testing.T, method, url, token, body string) string {
 	t.Helper()
 
 	request := must(http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body)))
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+ticket)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Traceparent", "00-"+sentTrace+"-"+parentOfTraces+"-01")
 
 	response := must(http.DefaultClient.Do(request))
@@ -60,7 +60,7 @@ func checkTheLogLineOfACrash(t *testing.T, inGo, inRust *program) {
 
 		checkTheEndOfEachRequest(t, p)
 
-		lines := programtest.LogLines(t, string(must(os.ReadFile(p.stderr))))
+		lines := programtest.LogLines(t, p.log())
 		if len(lines) != 1 {
 			t.Fatalf("a crash in %s prints %d lines, want 1\n%+v", p.language, len(lines), lines)
 		}
@@ -89,11 +89,11 @@ func checkTheLogLinesOfRequests(t *testing.T, inGo, inRust *program) {
 		p.start(t, "--google-verifier-jwks-url=http://127.0.0.1:1/keys")
 
 		wanted := []struct{ severity, operation, body, requestID string }{
-			{"WARN", "putPlayer", "refusing putPlayer: the text is longer than the limit of 2097152 bytes", requestIDOfTheAnswer(t, http.MethodPut, "http://"+p.players+player, strings.Repeat("a", 2<<20+1))},
-			{"ERROR", "checkToken", "googleVerifierJwksUrl", requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.players+"/tokens", aLogin)},
+			{"WARN", "putPlayer", "refusing putPlayer: the text is longer than the limit of 2097152 bytes", requestIDOfTheAnswer(t, http.MethodPut, "http://"+p.players+player, ticket, strings.Repeat("a", 2<<20+1))},
+			{"ERROR", "checkToken", "googleVerifierJwksUrl", requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.players+"/tokens", ticket, aLogin)},
 		}
 
-		lines := programtest.LogLines(t, string(must(os.ReadFile(p.stderr))))
+		lines := programtest.LogLines(t, programtest.CompleteLines(p.log()))
 		if len(lines) != len(wanted) {
 			t.Fatalf("the %s server prints %d lines, want %d\n%+v", p.language, len(lines), len(wanted), lines)
 		}
@@ -115,7 +115,7 @@ func checkTheLogLinesOfRequests(t *testing.T, inGo, inRust *program) {
 func checkTheEndOfEachRequest(t *testing.T, p *program) {
 	t.Helper()
 
-	printed := string(must(os.ReadFile(p.stderr)))
+	printed := p.log()
 	spans := map[string]map[string]any{}
 
 	for text := range strings.Lines(string(must(os.ReadFile(filepath.Join(p.observability, "traces.jsonl"))))) {
@@ -160,23 +160,22 @@ func checkTheUserOfARequest(t *testing.T, inGo, inRust *program) {
 	for _, p := range []*program{inGo, inRust} {
 		p.start(t)
 
-		written := request("POST", "/notes", `{"links":{},"text":"a","tone":"calm"}`)
+		const note = `{"links":{},"text":"a","tone":"calm"}`
 
-		for i, sent := range []string{written, strings.Replace(written, login, "Authorization: Bearer another", 1), request("GET", "/notes/a", "")} {
-			send(t, p.notes, sent)
-
-			for end := time.Now().Add(longestEnd); len(programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr))))) <= i && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-			}
+		want := map[string]string{
+			requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.notes+"/notes", ticket, note):    guest,
+			requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.notes+"/notes", "another", note): "",
+			requestIDOfTheAnswer(t, http.MethodGet, "http://"+p.notes+"/notes/a", ticket, ""):     "",
 		}
 
 		p.end(t)
 
-		users := []string{}
-		for _, end := range programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr)))) {
-			users = append(users, end.Text("user.id"))
+		users := map[string]string{}
+		for _, end := range programtest.LinesAboutTheUse(t, p.log()) {
+			users[end.Text("request.id")] = end.Text("user.id")
 		}
 
-		if want := []string{guest, "", ""}; !slices.Equal(users, want) {
+		if !maps.Equal(users, want) {
 			t.Errorf("the %s server names the users %q, want %q", p.language, users, want)
 		}
 	}
@@ -192,7 +191,7 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 
 		time.Sleep(time.Second)
 
-		if ends := programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr)))); len(ends) != 0 {
+		if ends := programtest.LinesAboutTheUse(t, programtest.CompleteLines(p.log())); len(ends) != 0 {
 			t.Errorf("the %s server prints the end of an open stream\n%+v", p.language, ends)
 		}
 
@@ -204,7 +203,7 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 
 		_, _ = p.process.Wait()
 
-		ends := programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr))))
+		ends := programtest.LinesAboutTheUse(t, p.log())
 		if len(ends) != 1 || ends[0].Text("operation") != "watchNotes" || ends[0].Attributes["http.response.status_code"] != 200.0 || *ends[0].DurationMs < 1000 {
 			t.Errorf("the %s server does not print the end of the stream\n%+v", p.language, ends)
 		}
@@ -214,34 +213,86 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 const ownLinesTest = `package logs
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+func writtenBy(t *testing.T, write func()) string {
+	t.Helper()
+
+	before := os.Stderr
+	defer func() { os.Stderr = before }()
+
+	file, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = file.Close() }()
+
+	os.Stderr = file
+	WriteJSON("jobs", "0.1.0")
+	write()
+
+	written, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(written)
+}
+
+func checkThatNoKeyStandsTwice(t *testing.T, line string) {
+	t.Helper()
+
+	var fields any
+	if err := json.Unmarshal([]byte(line), &fields); err != nil {
+		t.Fatalf("the line %s is no JSON: %v", line, err)
+	}
+
+	again, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := strings.Count(line, "\":"), strings.Count(string(again), "\":"); got != want {
+		t.Errorf("the line has %d keys, and %d of them differ\n%s", got, want, line)
+	}
+}
+
 func TestAnOwnLineMayHaveEveryBuiltInKeyWithAValueOfAnyType(t *testing.T) {
-	var written bytes.Buffer
-
-	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
-
-	for _, key := range []string{slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey} {
+	for _, key := range []string{slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey, "body", "severityText", "service", "version", "attributes"} {
 		for _, value := range []any{"5ms", 5, true, nil, errors.New("no answer"), time.Now(), time.Second, slog.LevelWarn, []string{"a"}, slog.GroupValue(slog.Int("a", 1))} {
-			written.Reset()
-			own.Info("a job is done", key, value)
+			line := writtenBy(t, func() { slog.Info("a job is done", key, value) })
+			checkThatNoKeyStandsTwice(t, line)
 
-			var line map[string]any
-			if err := json.Unmarshal(written.Bytes(), &line); err != nil {
-				t.Errorf("the key %s with the value %v gives the line %s: %v", key, value, written.String(), err)
-			}
-
-			if !strings.Contains(written.String(), "\"severityText\":\"INFO\",\"body\":\"a job is done\"") {
-				t.Errorf("the key %s with the value %v gives the line %s", key, value, written.String())
+			if !strings.Contains(line, "\"severityText\":\"INFO\",\"body\":\"a job is done\",\"service\":\"jobs\",\"version\":\"0.1.0\",\"attributes\":{\""+key+"\":") {
+				t.Errorf("the key %s with the value %v gives the line %s", key, value, line)
 			}
 		}
+	}
+}
+
+func TestTheLastValueOfAnOwnKeyCounts(t *testing.T) {
+	for want, write := range map[string]func(){
+		"{\"job\":\"b\"}":                     func() { slog.Info("a job is done", "job", "a", "job", "b") },
+		"{\"job\":\"c\",\"room\":1}":          func() { slog.With("job", "a", "room", 1).With("job", "b").Info("a job is done", "job", "c") },
+		"{\"job\":{\"name\":\"b\",\"no\":1}}": func() { slog.Default().WithGroup("job").With("name", "a", "no", 1).Info("a job is done", "name", "b") },
+		"{\"job\":{\"name\":\"b\"}}":          func() { slog.Info("a job is done", slog.Group("job", "name", "a"), slog.Group("job", "name", "b")) },
+	} {
+		if line := writtenBy(t, write); !strings.HasSuffix(line, ",\"attributes\":"+want+"}\n") {
+			t.Errorf("want the attributes %s, got %s", want, line)
+		}
+	}
+
+	if line := writtenBy(t, func() { slog.Default().WithGroup("job").Info("a job is done") }); strings.Contains(line, "attributes") {
+		t.Errorf("a line without own keys is %s", line)
 	}
 }
 `
@@ -249,7 +300,6 @@ func TestAnOwnLineMayHaveEveryBuiltInKeyWithAValueOfAnyType(t *testing.T) {
 const hiddenSecretsTest = `package logs
 
 import (
-	"bytes"
 	"errors"
 	"log/slog"
 	"strings"
@@ -259,17 +309,65 @@ import (
 )
 
 func TestAnOwnLineHidesASecretAndCutsALongText(t *testing.T) {
-	var written bytes.Buffer
-
 	HideSecrets(texts.NewSecrets("s3cret-s3cret"))
 	HideSecrets(texts.NewSecrets("s3cret-s3cret-of-another-tool"))
 	HideSecrets(texts.NewSecrets("a third text"))
-	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
-	own.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret-of-another-tool"), "answer", strings.Repeat("a", 100_000))
 
-	line := written.String()
+	line := writtenBy(t, func() {
+		slog.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret-of-another-tool"), "answer", strings.Repeat("a", 100_000))
+	})
 	if strings.Contains(line, "s3cret") || strings.Contains(line, "of-another-tool") || strings.Count(line, "hidden") != 3 || !strings.Contains(line, "... cut, the whole text has 100000 bytes") {
 		t.Errorf("an own line is %s", line)
+	}
+}
+`
+
+const crashTest = `package restdriver
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestACodeThatEndsAnAnswerOnPurposeDoesNotCrash(t *testing.T) {
+	before := os.Stderr
+	defer func() { os.Stderr = before }()
+
+	for cause, want := range map[error]int{http.ErrAbortHandler: 0, errors.New("no memory"): 1} {
+		file, err := os.Create(filepath.Join(t.TempDir(), "log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		os.Stderr = file
+
+		func() {
+			defer func() {
+				if ended := recover(); ended != http.ErrAbortHandler {
+					t.Errorf("the library gets %v after %v, want %v", ended, cause, http.ErrAbortHandler)
+				}
+			}()
+
+			answer := &recordedAnswer{ctx: t.Context()}
+			defer answer.logACrash()
+
+			panic(cause)
+		}()
+
+		_ = file.Close()
+
+		written, err := os.ReadFile(file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := strings.Count(string(written), "the code of the server crashed"); got != want {
+			t.Errorf("%v gives %d lines about a crash, want %d\n%s", cause, got, want, written)
+		}
 	}
 }
 `

@@ -366,7 +366,7 @@ fn first_cause(failure: &dyn Error) -> &dyn Error {
     failure.source().map_or(failure, first_cause)
 }
 
-async fn drop_the_text(mut text: Body) -> Result<(), (StatusCode, String)> {
+async fn drop_the_text(text: &mut Body) -> Result<(), (StatusCode, String)> {
     let too_long = || Err((StatusCode::PAYLOAD_TOO_LARGE, format!("the text is longer than the limit of {LONGEST_TEXT} bytes")));
     let mut length = 0;
 
@@ -374,7 +374,7 @@ async fn drop_the_text(mut text: Body) -> Result<(), (StatusCode, String)> {
         return too_long();
     }
 
-    while let Some(part) = poll_fn(|context| Pin::new(&mut text).poll_frame(context)).await {
+    while let Some(part) = poll_fn(|context| Pin::new(&mut *text).poll_frame(context)).await {
         let part = part.map_err(|failure| (StatusCode::BAD_REQUEST, format!("reading the text: {}", first_cause(&failure))))?;
         length += part.data_ref().map_or(0, |bytes| bytes.len() as u64);
 
@@ -386,16 +386,34 @@ async fn drop_the_text(mut text: Body) -> Result<(), (StatusCode, String)> {
     Ok(())
 }
 
+async fn drop_the_rest(mut text: Body, end: tokio::time::Instant, _open: connection::OpenRequest) {
+    let rest = async { while let Some(Ok(_)) = poll_fn(|context| Pin::new(&mut text).poll_frame(context)).await {} };
+
+    if tokio::time::timeout_at(end, rest).await.is_err() {
+        eprintln!("{}", logs::warn(format_args!("ending a connection: a request did not arrive within {LONGEST_WAIT_FOR_A_TEXT:?}")));
+    }
+}
+
 async fn read_the_text_first(ConnectInfo(requests): ConnectInfo<connection::Requests>, request: Request, next: Next) -> Response {
-    let _open = requests.open();
-    let (head, text) = request.into_parts();
+    let open = requests.open();
+    let end = tokio::time::Instant::now() + LONGEST_WAIT_FOR_A_TEXT;
+    let (head, mut text) = request.into_parts();
+    let waits_for_a_permission = head.headers.contains_key(header::EXPECT) && text.size_hint().lower() > LONGEST_TEXT;
     let too_slow = (StatusCode::REQUEST_TIMEOUT, format!("the text did not arrive within {LONGEST_WAIT_FOR_A_TEXT:?}"));
 
-    match tokio::time::timeout(LONGEST_WAIT_FOR_A_TEXT, drop_the_text(text)).await.unwrap_or(Err(too_slow)) {
+    match tokio::time::timeout_at(end, drop_the_text(&mut text)).await.unwrap_or(Err(too_slow)) {
         Ok(()) => next.run(Request::from_parts(head, Body::empty())).await,
         Err((status, reason)) => {
             eprintln!("{}", logs::warn(format_args!("refusing a request: {reason}")));
-            error(status, title_of(status).unwrap_or_default(), "")
+
+            if status == StatusCode::PAYLOAD_TOO_LARGE && !waits_for_a_permission {
+                tokio::spawn(with_ids(RequestIds::current(), drop_the_rest(text, end, open)));
+            }
+
+            let mut answer = error(status, title_of(status).unwrap_or_default(), "");
+            answer.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+
+            answer
         }
     }
 }

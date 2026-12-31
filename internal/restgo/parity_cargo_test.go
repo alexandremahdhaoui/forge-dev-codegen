@@ -138,7 +138,8 @@ func buildGo(t *testing.T) *program {
 	programtest.Write(t, root, "internal/util/requestids/request_ids_test.go", requestIDsTest)
 	programtest.Write(t, root, "internal/util/logs/own_lines_test.go", ownLinesTest)
 	programtest.Write(t, root, "internal/util/logs/hidden_secrets_test.go", hiddenSecretsTest)
-	goprogramtest.Go(t, root, "test", "./internal/util/requestids", "./internal/util/logs")
+	programtest.Write(t, root, "internal/driver/restdriver/crash_test.go", crashTest)
+	goprogramtest.Go(t, root, "test", "./internal/util/requestids", "./internal/util/logs", "./internal/driver/restdriver")
 
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
@@ -397,6 +398,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
 	t.Run("answers to texts that nobody reads", func(t *testing.T) { compareTheAnswersToUnreadTexts(t, inGo, inRust) })
+	t.Run("texts that arrive after the answer", func(t *testing.T) { compareTheTextsAfterAnAnswer(t, inGo, inRust) })
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })
 	t.Run("the end of a stream", func(t *testing.T) { checkTheEndOfAStream(t, inGo, inRust) })
@@ -442,5 +444,9 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 func (p *program) printed(t *testing.T) string {
 	t.Helper()
 
-	return p.bodiesOf(t, string(must(os.ReadFile(p.stderr))))
+	return p.bodiesOf(t, programtest.CompleteLines(p.log()))
+}
+
+func (p *program) log() string {
+	return string(must(os.ReadFile(p.stderr)))
 }

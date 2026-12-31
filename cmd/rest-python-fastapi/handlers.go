@@ -87,6 +87,7 @@ and prints LISTENING <port> once bound. Answers /healthz and /readyz on
 {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -109,6 +110,7 @@ from starlette.routing import Match
 from handlers import new_rest_handlers
 
 _LONGEST_BODY = 16_384 - 1_024
+_LONGEST_TEXT = 2_097_152
 _LONGEST_WAIT_FOR_A_REQUEST = 30
 _LONGEST_WAIT_FOR_A_READER = 30
 _PAUSE_BETWEEN_LOOKS_AT_A_READER = 1
@@ -260,6 +262,71 @@ class _LoggedApp:
             _log("INFO", "request ended", took, _attributes_of(scope, request.route, status))
 
 
+class _Text:
+    def __init__(self, scope, receive) -> None:
+        self._receive = receive
+        self._length = int(dict(scope["headers"]).get(b"content-length", b"0"))
+        self._arrived = 0
+        self.is_complete = False
+        self.is_lost = False
+
+    @property
+    def is_too_long(self) -> bool:
+        return max(self._length, self._arrived) > _LONGEST_TEXT
+
+    async def drop_a_part(self) -> None:
+        message = await self._receive()
+        self._arrived += len(message.get("body", b""))
+        self.is_lost = message["type"] == "http.disconnect"
+        self.is_complete = self.is_lost or not message.get("more_body", False)
+
+
+class _TextFirst:
+    def __init__(self, app: FastAPI) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        text = _Text(scope, receive)
+        end = asyncio.get_running_loop().time() + _LONGEST_WAIT_FOR_A_REQUEST
+        wait = f"{_LONGEST_WAIT_FOR_A_REQUEST}s"
+
+        async def send_before_the_rest(message) -> None:
+            if message["type"] != "http.response.body":
+                await send(message)
+                return
+
+            await send({**message, "more_body": True})
+
+            try:
+                async with asyncio.timeout_at(end):
+                    while not text.is_complete:
+                        await text.drop_a_part()
+            except TimeoutError:
+                _log("WARN", f"ending a connection: a request did not arrive within {wait}")
+
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+        try:
+            async with asyncio.timeout_at(end):
+                while not text.is_complete and not text.is_too_long:
+                    await text.drop_a_part()
+        except TimeoutError:
+            _log("WARN", f"refusing a request: the text did not arrive within {wait}")
+            await _error(408, headers={"connection": "close"})(scope, receive, send)
+            return
+
+        if text.is_too_long:
+            limit = f"the limit of {_LONGEST_TEXT} bytes"
+            _log("WARN", f"refusing a request: the text is longer than {limit}")
+            await _error(413, headers={"connection": "close"})(scope, receive, send_before_the_rest)
+        elif not text.is_lost:
+            await self.app(scope, receive, send)
+
+
 def _attributes_of(scope, route: str, status: int) -> dict[str, int | str]:
     method = scope["method"]
     attributes = {
@@ -363,12 +430,10 @@ def _with_a_limit(protocol):
             if self.cycle is not before:
                 self._stop_the_timer()
 
-            if self.cycle is self._arrived or self.cycle.more_body:
+            if self.cycle is self._arrived:
                 self._start_the_timer()
-                return
-
-            self._arrived = self.cycle
-            self._stop_the_timer()
+            elif not self.cycle.more_body:
+                self._arrived = self.cycle
 
         def pause_writing(self) -> None:
             super().pause_writing()
@@ -507,7 +572,10 @@ def main() -> int:
     app = FastAPI()
     server = uvicorn.Server(
         uvicorn.Config(
-            _LoggedApp(app), log_config=None, log_level="warning", timeout_graceful_shutdown=5
+            _LoggedApp(_TextFirst(app)),
+            log_config=None,
+            log_level="warning",
+            timeout_graceful_shutdown=5,
         )
     )
     server.config.load()

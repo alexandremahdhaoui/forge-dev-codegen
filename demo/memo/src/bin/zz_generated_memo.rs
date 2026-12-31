@@ -480,22 +480,15 @@ fn json_line(line: &memo::types::logs::Line) -> String {
     memo::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
 }
 
-static SECRETS_OF_A_PANIC: std::sync::Mutex<Option<memo::controller::HiddenSecrets>> = std::sync::Mutex::new(None);
-
-fn log_panics(secrets: memo::controller::HiddenSecrets) {
-    let mut known = SECRETS_OF_A_PANIC.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let secrets = known.take().unwrap_or_default().with(&secrets);
-    *known = Some(secrets.clone());
-
-    std::panic::set_hook(Box::new(move |panic| {
+fn log_panics() {
+    std::panic::set_hook(Box::new(|panic| {
         let trace = std::backtrace::Backtrace::capture();
         let trace = match trace.status() {
             std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
             _ => String::new(),
         };
-        let text = secrets.in_text(&format!("{panic}{trace}"));
 
-        eprintln!("{}", memo::types::logs::error(format_args!("{text}")));
+        eprintln!("{}", memo::types::logs::error(format_args!("{panic}{trace}")));
     }));
 }
 
@@ -516,7 +509,8 @@ async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut mem
 fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
-    log_panics(secrets.clone());
+    memo::types::logs::hide_secrets(secrets.texts());
+    log_panics();
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -612,7 +606,8 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
 fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
-    log_panics(secrets.clone());
+    memo::types::logs::hide_secrets(secrets.texts());
+    log_panics();
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -640,7 +635,7 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
 
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     memo::types::logs::write_as(json_line);
-    log_panics(memo::controller::HiddenSecrets::default());
+    log_panics();
 
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 

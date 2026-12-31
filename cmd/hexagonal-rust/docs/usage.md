@@ -1886,7 +1886,8 @@ context:
 logs.Warnf(ctx, "skipping the file %q", path)
 ```
 
-A line that your code or a library writes with `log/slog` has the same form. Each text and
+A line that your code or a library writes with `log/slog` has the same form, and its own
+keys stand in `attributes`. When a line gives one key twice, the last value counts. Each text and
 each error in such a line is cut in the same way, and a secret in them becomes the word
 `hidden`. A secret inside of a value of another type, for example a struct, stays visible.
 
@@ -1904,7 +1905,7 @@ line goes to stderr.
 | 100 headers and 417792 bytes | REST server in Rust | a request with more headers gets status 431. A request also gets status 431 when the server has read 417792 bytes and the headers have not ended. One read can add many bytes, so a request with a few more bytes of headers can still pass | only the library knows this, no log line |
 | 65534 bytes | REST server in Rust | a request with a longer address gets status 414 | only the library knows this, no log line |
 | 2097152 bytes | REST server | a request with a longer text gets status 413 | one line |
-| 500 milliseconds and 262144 bytes | REST server | the server answers before it has read the whole text. It then drops at most this number of bytes and ends the connection after this time | Rust: one line when the client keeps the connection open. Go: only the library knows this, no log line |
+| 500 milliseconds and 262144 bytes | REST server | the server answers before it has read the whole text, and it does not read the rest, for example because the client has no valid login. The guides of rest-go and rest-rust list all cases. The server then drops at most this number of bytes and ends the connection after this time | Rust: one line when the client keeps the connection open. Go: only the library knows this, no log line |
 | 1 second | REST server in Rust and gRPC server | the server accepts no connection for this time when accepting fails, for example because the program has too many open files | one line for each pause |
 | 5 milliseconds to 1 second | REST server and health checks in Go | the same pause. The library starts with 5 milliseconds and doubles the pause each time | one line for each pause |
 | 65535 connections | REST server in Rust and gRPC server | more connections cannot wait until the server accepts them. The setting `net.core.somaxconn` of Linux can lower the number | only the operating system knows this, no log line |

@@ -336,28 +336,25 @@ const LONGEST_TEXT: usize = 2_097_152;
 
 impl Mistakes {
     fn body(&mut self, operation: &str, text: RequestText, shape: &Shape) -> Result<serde_json::Value, Rejection> {
-        let body = match text {
-            RequestText::Arrived(body) => body,
+        let must = match text {
+            RequestText::Arrived(Ok(Json(value))) => {
+                shape.check(&value, &PlaceOfAValue::Body, self);
+
+                return Ok(value);
+            }
+            RequestText::Arrived(Err(JsonRejection::MissingJsonContentType(_))) => return Err(standard_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type")),
+            RequestText::TooLong => {
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes")));
+
+                return Err(standard_error(StatusCode::PAYLOAD_TOO_LARGE, "Content Too Large"));
+            }
             RequestText::TooSlow(limit) => {
                 eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
 
                 return Err(standard_error(StatusCode::REQUEST_TIMEOUT, "Request Timeout"));
             }
-        };
-        let must = match body {
-            Ok(Json(value)) => {
-                shape.check(&value, &PlaceOfAValue::Body, self);
-
-                return Ok(value);
-            }
-            Err(JsonRejection::MissingJsonContentType(_)) => return Err(standard_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type")),
-            Err(other) if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes")));
-
-                return Err(standard_error(StatusCode::PAYLOAD_TOO_LARGE, "Content Too Large"));
-            }
-            Err(JsonRejection::JsonSyntaxError(_)) => "must be valid JSON",
-            Err(_) => "must arrive completely",
+            RequestText::Arrived(Err(JsonRejection::JsonSyntaxError(_))) => "must be valid JSON",
+            RequestText::Arrived(Err(_)) | RequestText::Broken => "must arrive completely",
         };
 
         self.add(&PlaceOfAValue::Body, must);
@@ -461,11 +458,12 @@ struct ActiveRequest {
     observability_controller: Arc<dyn ObservabilityController>,
     now: fn() -> (SystemTime, Instant),
     unanswered: Arc<RunningRequest>,
+    kept: Option<KeptText>,
     _logged: Option<Arc<LoggedRequest>>,
 }
 
 impl ActiveRequest {
-    fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState, logged: Option<Arc<LoggedRequest>>) -> Self {
+    fn new(operation: &'static str, parts: &axum::http::request::Parts, state: &HttpState, logged: Option<Arc<LoggedRequest>>) -> Self {
         if let Some(ids) = RequestIds::current() {
             ids.belong_to(operation);
         }
@@ -479,16 +477,23 @@ impl ActiveRequest {
 
         let active = Self {
             operation,
-            method: method.to_string(),
+            method: parts.method.to_string(),
             observability_controller: state.observability_controller.clone(),
             now: state.now,
             unanswered: Arc::new(RunningRequest::new(operation, log_the_end, &state.running)),
+            kept: parts.extensions.get().cloned(),
             _logged: logged,
         };
 
         log_a_loss(operation, active.observability_controller.begin(&active.counted()));
 
         active
+    }
+
+    fn accept(&self) {
+        if let Some(kept) = &self.kept {
+            let _ = kept.accepted_by.set(self.operation);
+        }
     }
 
     fn counted(&self) -> observability::ActiveRequest {
@@ -524,7 +529,7 @@ impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT>
             let _ = logged.route.set(AT);
         }
 
-        let running = ActiveRequest::new(OPERATIONS[AT], &parts.method, state, logged);
+        let running = ActiveRequest::new(OPERATIONS[AT], parts, state, logged);
         let place = state.open(running.operation)?;
 
         Ok(Self(running, place))
@@ -661,27 +666,87 @@ async fn recorded(
     response
 }
 
-#[derive(Clone, Default)]
-struct TextIsRead(Arc<std::sync::atomic::AtomicBool>);
+enum TextOnItsWay {
+    Arrived,
+    Coming { text: axum::body::Body, is_allowed: bool },
+    Lost,
+}
 
-async fn with_an_end_after_an_unread_text(
+#[derive(Clone)]
+struct KeptText {
+    text: Arc<std::sync::Mutex<TextOnItsWay>>,
+    accepted_by: Arc<OnceLock<&'static str>>,
+}
+
+impl KeptText {
+    fn of(request: &mut axum::extract::Request) -> Self {
+        let text = std::mem::take(request.body_mut());
+        let is_allowed = !request.headers().contains_key(axum::http::header::EXPECT);
+
+        let text = if axum::body::HttpBody::is_end_stream(&text) {
+            TextOnItsWay::Arrived
+        } else {
+            TextOnItsWay::Coming { text, is_allowed }
+        };
+
+        Self {
+            text: Arc::new(std::sync::Mutex::new(text)),
+            accepted_by: Arc::default(),
+        }
+    }
+
+    fn replace(&self, next: TextOnItsWay) -> TextOnItsWay {
+        std::mem::replace(&mut *self.text.lock().unwrap_or_else(std::sync::PoisonError::into_inner), next)
+    }
+}
+
+async fn next_part(text: &mut axum::body::Body) -> Option<Result<axum::body::Bytes, axum::Error>> {
+    let part = std::future::poll_fn(|context| axum::body::HttpBody::poll_frame(std::pin::Pin::new(&mut *text), context)).await?;
+
+    Some(part.map(|part| part.into_data().unwrap_or_default()))
+}
+
+async fn drop_the_rest<T>(mut text: axum::body::Body, latest: Instant, limit: std::time::Duration, operation: &str, _held: T) {
+    let rest = async { while let Some(Ok(_)) = next_part(&mut text).await {} };
+
+    if tokio::time::timeout_at(latest.into(), rest).await.is_err() {
+        eprintln!("{}", logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
+    }
+}
+
+async fn with_the_rest_of_the_text(
+    state: HttpState,
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    let _open = request
+    let open = request
         .extensions()
         .get::<axum::extract::ConnectInfo<zz_generated_connection::Connection>>()
         .map(|connection| connection.0.requests.open());
-    let has_a_text = !axum::body::HttpBody::is_end_stream(request.body());
-    let is_read = TextIsRead::default();
-    request.extensions_mut().insert(is_read.clone());
+    let latest = zz_generated_connection::began(request.extensions(), state.now) + state.request_time_limit;
+    let kept = KeptText::of(&mut request);
+    request.extensions_mut().insert(kept.clone());
 
     let mut response = next.run(request).await;
+    let text = kept.replace(TextOnItsWay::Lost);
 
-    if has_a_text && !is_read.0.load(std::sync::atomic::Ordering::SeqCst) {
-        response
-            .headers_mut()
-            .insert(axum::http::header::CONNECTION, axum::http::HeaderValue::from_static("close"));
+    if matches!(text, TextOnItsWay::Arrived) {
+        return response;
+    }
+
+    response
+        .headers_mut()
+        .insert(axum::http::header::CONNECTION, axum::http::HeaderValue::from_static("close"));
+
+    let (TextOnItsWay::Coming { text, is_allowed: true }, Some(operation)) = (text, kept.accepted_by.get()) else {
+        return response;
+    };
+
+    if let Ok(place) = state.free.clone().try_acquire_owned() {
+        tokio::spawn(with_ids(
+            RequestIds::current(),
+            drop_the_rest(text, latest, state.request_time_limit, operation, (place, open)),
+        ));
     }
 
     response
@@ -689,26 +754,63 @@ async fn with_an_end_after_an_unread_text(
 
 enum RequestText {
     Arrived(Result<Json<serde_json::Value>, JsonRejection>),
+    Broken,
+    TooLong,
     TooSlow(std::time::Duration),
+}
+
+async fn read_the_text(text: &mut axum::body::Body) -> Result<Vec<u8>, RequestText> {
+    let mut read = Vec::new();
+
+    while let Some(part) = next_part(text).await {
+        let part = part.map_err(|_| RequestText::Broken)?;
+
+        if read.len() + part.len() > LONGEST_TEXT {
+            return Err(RequestText::TooLong);
+        }
+
+        read.extend_from_slice(&part);
+    }
+
+    Ok(read)
 }
 
 impl axum::extract::FromRequest<HttpState> for RequestText {
     type Rejection = std::convert::Infallible;
 
     async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
-        let is_read = request.extensions().get::<TextIsRead>().cloned();
         let latest = zz_generated_connection::began(request.extensions(), state.now) + state.request_time_limit;
-        let arriving = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state);
-        let Ok(text) = tokio::time::timeout_at(latest.into(), arriving).await else {
-            return Ok(Self::TooSlow(state.request_time_limit));
-        };
-        let is_complete = !matches!(text, Err(JsonRejection::MissingJsonContentType(_) | JsonRejection::BytesRejection(_)));
+        let (head, body) = request.into_parts();
+        let kept = head.extensions.get::<KeptText>().cloned();
+        let without_a_text = axum::extract::Request::from_parts(head, axum::body::Body::empty());
+        let of_nothing = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(without_a_text, state).await;
 
-        if let (true, Some(is_read)) = (is_complete, is_read) {
-            is_read.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        if matches!(of_nothing, Err(JsonRejection::MissingJsonContentType(_))) {
+            return Ok(Self::Arrived(of_nothing));
         }
 
-        Ok(Self::Arrived(text))
+        let (mut text, mut is_allowed) = match kept.as_ref().map(|kept| kept.replace(TextOnItsWay::Lost)) {
+            Some(TextOnItsWay::Coming { text, is_allowed }) => (text, is_allowed),
+            _ => (body, true),
+        };
+        let read = if axum::body::HttpBody::size_hint(&text).lower() > LONGEST_TEXT as u64 {
+            Err(Self::TooLong)
+        } else {
+            is_allowed = true;
+            tokio::time::timeout_at(latest.into(), read_the_text(&mut text))
+                .await
+                .unwrap_or(Err(Self::TooSlow(state.request_time_limit)))
+        };
+
+        if let Some(kept) = kept {
+            kept.replace(match read {
+                Ok(_) => TextOnItsWay::Arrived,
+                Err(Self::TooLong) => TextOnItsWay::Coming { text, is_allowed },
+                Err(_) => TextOnItsWay::Lost,
+            });
+        }
+
+        Ok(read.map_or_else(|refused| refused, |read| Self::Arrived(Json::from_bytes(&read))))
     }
 }
 
@@ -757,7 +859,6 @@ impl HttpDriver {
             .route("/memos", routing::post(create_memo))
             .fallback(path_not_found)
             .method_not_allowed_fallback(method_not_allowed)
-            .layer(axum::extract::DefaultBodyLimit::max(LONGEST_TEXT))
             .with_state(self.state.clone())
     }
 
@@ -829,9 +930,10 @@ impl HttpDriver {
         }
 
         let state = self.state.clone();
+        let of_the_text = self.state.clone();
 
         router = router
-            .layer(axum::middleware::from_fn(with_an_end_after_an_unread_text))
+            .layer(axum::middleware::from_fn(move |request, next| with_the_rest_of_the_text(of_the_text.clone(), request, next)))
             .layer(axum::middleware::from_fn(move |request, next| recorded(state.clone(), request, next)));
 
         let listener = self.listener.ok_or(HttpDriverError::NotBound {
@@ -863,6 +965,7 @@ impl HttpDriver {
 
 async fn create_memo(Started(running, _place): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, body: RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection, running.unanswered.clone());
+    running.accept();
     let mut found = Mistakes::default();
     let body = found.body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
     found.end()?;

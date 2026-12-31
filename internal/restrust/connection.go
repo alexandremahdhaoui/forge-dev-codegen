@@ -64,14 +64,12 @@ impl Connection {
         self.methods.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
-{{- if .Bodies }}
 
 pub fn began(extensions: &axum::http::Extensions, now: Clock) -> std::time::Instant {
     extensions
         .get::<ConnectInfo<Connection>>()
         .map_or_else(|| now().1, |ConnectInfo(connection)| connection.requests.arrival().began)
 }
-{{- end }}
 {{- if .HasStream }}
 
 pub fn open_until_the_end(connection: &OfTheRequest) -> Option<OpenRequest> {
