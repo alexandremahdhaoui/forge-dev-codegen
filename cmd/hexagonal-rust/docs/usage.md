@@ -1869,12 +1869,18 @@ adapter or a driver fails. The first driver that fails stops the whole program, 
 a supervisor such as Kubernetes starts the program again.
 
 A program with an `x-secret` setting prints the word `hidden` in place of the
-value in every error of main and of a controller. The rule also covers the log
-of a server with the line of a crash, and an error that an adapter written by hand
-gives. The rule does not cover the crash of a command, a secret in another encoding
-such as base64 or the percent encoding of a URL, and a secret that arrives in a
-request. A single line of a
-secret with several lines stays visible when the line has fewer than 8 bytes.
+value in every error of main and of a controller. The rule also covers the log of a
+server, the crash of a command or of a request, and an error that an adapter written
+by hand gives. The text of a crash still names the file and the line of the mistake.
+
+Some secrets stay visible, so do not print them:
+
+- a secret in the crash of a goroutine that your own Go code starts, because no
+  generated code can catch this crash
+- a secret inside of a struct that your Go code gives to `log/slog`
+- a secret in another encoding, such as base64 or the percent encoding of a URL
+- a secret that arrives in a request
+- a single line of a secret with several lines, when the line has fewer than 8 bytes
 
 A client that sends the exact text of a secret can read `hidden` in a refusal
 that repeats the text. A client can therefore test a guess, so use a long and

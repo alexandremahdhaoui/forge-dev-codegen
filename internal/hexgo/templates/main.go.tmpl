@@ -50,6 +50,8 @@ var program = clidriver.Program{
 }
 
 func main() {
+	defer logs.EndAfterACrash()
+
 	called, code, isCommand := clidriver.Read(program, os.Args[1:])
 	if !isCommand {
 		os.Exit(code)
@@ -92,7 +94,8 @@ func tools(general []string) []clidriver.Tool {
 	return []clidriver.Tool{
 {{- range .Commands }}{{ if .Tool }}
 		clidriver.ToolOf{{ .Pascal }}(func(ctx context.Context, arguments []string) (any, error) {
-{{- if .ReadsForce }}
+			defer logs.EndAfterACrash()
+{{ if .ReadsForce }}
 			arguments, isForced := clidriver.WithoutForce(arguments)
 {{ end }}
 			driver, input, err := build{{ .Pascal }}(ctx, append(general[:len(general):len(general)], arguments...){{ if .ReadsForce }}, isForced{{ end }})
@@ -130,7 +133,9 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
-	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
+{{ if .Secrets }}	logs.HideSecrets(texts.NewSecrets({{ range $i, $secret := .Secrets }}{{ if $i }}, {{ end }}{{ $secret }}{{ end }}))
+
+{{ end }}	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
 {{- if $view.ReadsAnyPath }}
 	paths := &pathReader{}
 {{- end }}

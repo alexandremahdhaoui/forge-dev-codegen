@@ -85,6 +85,16 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			})
 		}
 
+		t.Run(kind+", a command that crashes", func(t *testing.T) {
+			command := program(token, "show", "crash")
+			said, _ := command.CombinedOutput()
+
+			if code := command.ProcessState.ExitCode(); code != 101 || strings.Contains(string(said), "s3cret") ||
+				!strings.Contains(string(said), "panicked at src/adapter/vault_remote/read.rs:") || !strings.Contains(string(said), "the vault crashed with the token hidden") {
+				t.Errorf("the command ends with %d and prints\n%s\nwant 101, the place of the crash and the word hidden", code, said)
+			}
+		})
+
 		t.Run(kind+", a server whose adapter does not open", func(t *testing.T) {
 			want := strings.TrimPrefix(closed, "vault: ")
 			if said, err := program("expired"+token, "serve").CombinedOutput(); err == nil || programtest.BodiesOf(t, string(said)) != want {
