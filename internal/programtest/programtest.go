@@ -411,3 +411,14 @@ func MustCargo(t *testing.T, root, targetDir string, arguments ...string) string
 
 	return out
 }
+
+func Install(t *testing.T, root, lockFile string, command ...string) {
+	t.Helper()
+
+	install := exec.Command(command[0], command[1:]...)
+	install.Dir = root
+
+	if output, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("installing the packages of %s with %q: %v\nthe test needs these packages, and a machine that does not have them in its cache needs a network\n%s", lockFile, command, err, output)
+	}
+}

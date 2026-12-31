@@ -39,4 +39,5 @@ def new_rest_handlers():
     with urllib.request.urlopen(f"http://{os.environ['WORDS_HEALTH_ADDR']}/healthz") as answer:
         assert answer.read() == b"ok"
 
+    time.sleep(1)
     return {"addWord": _add_word, "crash": _crash, "findWord": _find_word, "words": _words}

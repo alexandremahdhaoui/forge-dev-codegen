@@ -1,0 +1,11 @@
+[project]
+name = "words"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.168.4",
+  "uvicorn==0.58.0",
+]
+
+[tool.uv]
+exclude-newer = "7 days"

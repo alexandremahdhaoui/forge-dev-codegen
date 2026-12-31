@@ -45,6 +45,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 		Prefix:  "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			finishTheTextsWithoutAnEnd := programtest.CheckTheAnswersToTextsWithoutAnEnd(t, address)
+			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
@@ -69,6 +70,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 
 			finishTheTextsWithoutAnEnd()
 			finishTheRequestsWithoutAnEnd()
+			finishTheHealthyClients()
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},

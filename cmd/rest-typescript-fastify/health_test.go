@@ -16,6 +16,7 @@ package main
 
 import (
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -50,11 +51,12 @@ func serverOfWords(t *testing.T) programtest.Server {
 	}
 
 	root := t.TempDir()
-	programtest.Write(t, root, "package.json", `{"type": "module"}`)
-	programtest.Write(t, root, "node_modules/fastify/package.json", `{"type": "module", "main": "fastify.js"}`)
-	programtest.Write(t, root, "node_modules/fastify/fastify.js", programtest.Read(t, "testdata", "fastify.js"))
-	programtest.Write(t, root, "handlers.ts", programtest.Read(t, "testdata", "handlers.ts"))
+	if err := os.CopyFS(root, os.DirFS("testdata")); err != nil {
+		t.Fatal(err)
+	}
+
 	programtest.Write(t, root, "server.ts", strings.Replace(out.Files[0].Content, `"./handlers"`, `"./handlers.ts"`, 1))
+	programtest.Install(t, root, "pnpm-lock.yaml", "pnpm", "install", "--frozen-lockfile")
 
 	return programtest.Server{
 		Command: func() *exec.Cmd {
@@ -62,6 +64,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 		},
 		Prefix: "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
@@ -70,6 +73,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nHost: a\r\nX-Text: "+strings.Repeat("a", 100_000)+"\r\n\r\n", 431, "Request Header Fields Too Large")
 
 			finishTheRequestsWithoutAnEnd()
+			finishTheHealthyClients()
 
 			return holdHalfARequestForever(t, address)
 		},
@@ -80,9 +84,11 @@ func serverOfWords(t *testing.T) programtest.Server {
 }
 
 func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
+	t.Parallel()
 	serverOfWords(t).Check(t)
 }
 
 func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
+	t.Parallel()
 	serverOfWords(t).CheckTheLog(t)
 }

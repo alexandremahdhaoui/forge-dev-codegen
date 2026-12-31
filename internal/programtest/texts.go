@@ -37,6 +37,10 @@ const (
 	pauseBetweenLetters  = time.Second
 	longestWaitForAText  = 5 * time.Minute
 
+	lifeOfAHealthyClient        = 50 * time.Second
+	pauseBeforeAText            = 50 * time.Millisecond
+	pauseBetweenHealthyRequests = 500 * time.Millisecond
+
 	establishedConnection = 1
 )
 
@@ -282,4 +286,76 @@ func checkTheAnswerOf(t *testing.T, client net.Conn, text *bufio.Reader, asked s
 	defer func() { _ = answer.Body.Close() }()
 
 	checkTheForm(t, asked, answer, status, title, "")
+}
+
+func CheckThatHealthyClientsKeepTheirConnection(t *testing.T, address string) (finish func()) {
+	t.Helper()
+
+	var clients sync.WaitGroup
+
+	for asked, test := range map[string]struct {
+		parts []string
+		pause time.Duration
+	}{
+		"a client that sends headers and text in two packets": {parts: []string{"hello"}, pause: pauseBeforeAText},
+		"a client that sends one letter each second":          {parts: strings.Split("ten letters", ""), pause: pauseBetweenLetters},
+	} {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = client.Close() })
+
+		clients.Go(func() {
+			started, answers := time.Now(), bufio.NewReader(client)
+
+			for count := 0; time.Since(started) < lifeOfAHealthyClient; count++ {
+				if err := sendInParts(client, answers, test.parts, test.pause); err != nil {
+					t.Errorf("%s loses its connection after %d answers and %s: %v", asked, count, time.Since(started).Round(time.Second), err)
+
+					return
+				}
+
+				time.Sleep(pauseBetweenHealthyRequests)
+			}
+		})
+	}
+
+	return clients.Wait
+}
+
+func sendInParts(client net.Conn, answers *bufio.Reader, parts []string, pause time.Duration) error {
+	if err := client.SetDeadline(time.Now().Add(longestWait)); err != nil {
+		return err
+	}
+
+	if _, err := fmt.Fprintf(client, "%sContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n", RequestWithAText, len(strings.Join(parts, ""))); err != nil {
+		return fmt.Errorf("sending the headers: %w", err)
+	}
+
+	for _, part := range parts {
+		time.Sleep(pause)
+
+		if _, err := io.WriteString(client, part); err != nil {
+			return fmt.Errorf("sending the text: %w", err)
+		}
+	}
+
+	answer, err := http.ReadResponse(answers, nil)
+	if err != nil {
+		return fmt.Errorf("reading the answer: %w", err)
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	if _, err := io.Copy(io.Discard, answer.Body); err != nil {
+		return fmt.Errorf("reading the text of the answer: %w", err)
+	}
+
+	if answer.StatusCode != http.StatusNotFound {
+		return fmt.Errorf("the answer has the status %s, want 404", answer.Status)
+	}
+
+	return nil
 }

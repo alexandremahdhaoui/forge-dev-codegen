@@ -37,11 +37,15 @@ func serverOfWords(t *testing.T) programtest.Server {
 	}
 
 	programtest.Write(t, root, out.Files[0].Path, out.Files[0].Content)
+	programtest.Install(t, root, "uv.lock", "uv", "sync", "--frozen")
 
 	return programtest.Server{
-		Command: func() *exec.Cmd { return exec.Command("python3", filepath.Join(root, out.Files[0].Path)) },
-		Prefix:  "WORDS",
+		Command: func() *exec.Cmd {
+			return exec.Command(filepath.Join(root, ".venv", "bin", "python"), filepath.Join(root, out.Files[0].Path))
+		},
+		Prefix: "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
@@ -51,6 +55,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			}
 
 			finishTheRequestsWithoutAnEnd()
+			finishTheHealthyClients()
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
@@ -61,9 +66,11 @@ func serverOfWords(t *testing.T) programtest.Server {
 }
 
 func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
+	t.Parallel()
 	serverOfWords(t).Check(t)
 }
 
 func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
+	t.Parallel()
 	serverOfWords(t).CheckTheLog(t)
 }
