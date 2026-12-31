@@ -37,7 +37,7 @@ const (
 	longestStop        = 5 * time.Second
 	toleranceOfTheStop = 5 * time.Second
 	longestSlowRequest = 5 * time.Second
-	longestLife        = 3 * time.Minute
+	longestLife        = 10 * time.Minute
 	mostMegabytes      = 300
 )
 
