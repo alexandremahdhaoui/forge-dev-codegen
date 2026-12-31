@@ -577,7 +577,7 @@ fn waiting(mut connection: Connection) -> rusqlite::Result<Connection> {
 
 fn overwriting_connection(path: &str) -> rusqlite::Result<Connection> {
     let connection = waiting(Connection::open(path)?)?;
-    connection.execute_batch("PRAGMA secure_delete = ON")?;
+    connection.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = EXTRA")?;
 
     let journal_mode = |statement| connection.query_row(statement, [], |row| row.get::<_, String>(0));
 

@@ -462,6 +462,10 @@ a new file, stop the program, and copy the rows of each old file:
 sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay;"
 ```
 
+A power cut costs no change that the server confirmed to a client, as long as the disk
+keeps its promise to store what it confirmed. The adapter sets `PRAGMA synchronous =
+EXTRA` for this, so each commit waits for the disk.
+
 A changed or deleted row gets overwritten with zeros in the file, because the
 adapter sets `PRAGMA secure_delete = ON`. A deletion therefore writes more bytes.
 Copies of deleted text can still stay in five cases:
