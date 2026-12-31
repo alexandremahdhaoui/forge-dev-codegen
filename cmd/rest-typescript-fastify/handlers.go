@@ -374,7 +374,7 @@ async function main(): Promise<void> {
   const app = Fastify({
     clientErrorHandler: refuseBrokenHTTP,
     frameworkErrors: sendRefusal,
-    http: { connectionsCheckingInterval: longestWait, headersTimeout: longestWaitForARequest },
+    http: { connectionsCheckingInterval: longestWait, headersTimeout: longestWaitForARequest, requireHostHeader: false },
     logger: false,
     requestTimeout: longestWaitForARequest,
   });
@@ -382,6 +382,14 @@ async function main(): Promise<void> {
 
   app.addHook("onRequest", (request, reply, done) => {
     logTheEnd(request, reply);
+
+    if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
+      log("WARN", "refusing a request: the header Host is missing", requests.get(request));
+      void sendError(reply.header("connection", "close"), 400);
+
+      return;
+    }
+
     done();
   });
   app.setErrorHandler(sendRefusal);
