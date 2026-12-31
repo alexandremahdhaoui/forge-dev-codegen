@@ -260,10 +260,9 @@ func sendAndAwaitTheEnd(t *testing.T, address, text string) {
 func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	drops := map[*program]string{
-		inGo:   `\A(ending a health check: it took longer than 1s\n){2}\z`,
-		inRust: `\Aending a health check: it took longer than 1s\nending a health check: its request is longer than 8192 bytes\n\z`,
-	}
+	const tooSlow, tooLong = `ending a health check: it took longer than 1s\n`, `ending a health check: its request is longer than 8192 bytes\n`
+
+	drops := map[*program]string{inGo: tooSlow, inRust: tooLong}
 
 	for p, wanted := range map[*program]map[string][2]int{
 		inGo: {
@@ -277,11 +276,10 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 		p.start(t)
 
 		sendAndAwaitTheEnd(t, p.health, "")
-		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
+		awaitTheLines(t, p, `\A`+tooSlow+`\z`)
 
-		if printed := p.printed(t); !regexp.MustCompile(drops[p]).MatchString(printed) {
-			t.Errorf("%s prints %q, want %q", p.language, printed, drops[p])
-		}
+		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
+		awaitTheLines(t, p, `\A`+tooSlow+drops[p]+`\z`)
 
 		if used := programtest.CPUWithoutAFreeFile(t, p.process.Pid, p.notes, p.health); used > programtest.TimeWithoutAFreeFile/10 {
 			t.Errorf("%s uses the CPU for %s in %s without a free file", p.language, used, programtest.TimeWithoutAFreeFile)
