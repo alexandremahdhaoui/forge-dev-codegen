@@ -390,7 +390,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
         }`), "  stateDir/copy.txt appeared, and the generated code never writes this file"},
 		{"a wrong list of written files", show, startOf, first(`        if let (Ok(state), Ok(memos)) = (std::env::var("MEMO_STATE_DIR"), std::env::var("MEMO_MEMO_DIR")) {
             let place = format!("{{\"root\":\"{memos}\",\"name\":\"friday.txt\"}}");
-            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"0600 0\",\"owner\":\"\"}}]}}");
+            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"0600 0\",\"owner\":\"memo\"}}]}}");
             std::fs::create_dir_all(&state).ok();
             std::fs::write(format!("{state}/written.json"), list).ok();
         }`), "FAILED  show_reads_the_title_from_the_config_file\n  stateDir/written.json does not agree with {memoDir}/friday.txt on the disk"},
@@ -400,7 +400,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
         }`), "FAILED  show_reads_the_title_from_the_config_file\n  reading stateDir/written.json: "},
 		{"a missing file without a checksum", show, startOf, first(`        if let (Ok(state), Ok(memos)) = (std::env::var("MEMO_STATE_DIR"), std::env::var("MEMO_MEMO_DIR")) {
             let place = format!("{{\"root\":\"{memos}\",\"name\":\"gone.txt\"}}");
-            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"\",\"owner\":\"\"}}]}}");
+            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"\",\"owner\":\"memo\"}}]}}");
             std::fs::create_dir_all(&state).ok();
             std::fs::write(format!("{state}/written.json"), list).ok();
         }`), "  stateDir/written.json does not agree with {memoDir}/gone.txt on the disk"},

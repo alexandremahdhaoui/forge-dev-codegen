@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	_ "embed"
 	"fmt"
 	"slices"
 	"strings"
@@ -222,10 +223,51 @@ func (v view) inputOf(planned program.Command) (string, error) {
 }
 
 func (w *writer) parameterOf(key configgen.Key) wire.Parameter {
-	return wire.Parameter{Key: key, Directory: w.merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory}
+	return wire.ParameterOf(key, w.merged.Tool.Tool.Parameters[key.Name])
 }
 
-var _ = template.Must(templates.Funcs(template.FuncMap{"text": configgen.Quote}).Parse(`
+//go:embed files/file_of_the_user.rs
+var fileOfTheUser string
+
+func (w *writer) addFileOfTheUser() error {
+	if w.merged.Tool == nil || !w.merged.Tool.Tool.ReadsAFile() {
+		return nil
+	}
+
+	return w.add("adapter", "file_of_the_user", header+"\n\n"+fileOfTheUser)
+}
+
+func listOfColumns(crate string, columns []cellmanifest.Column) string {
+	hidesAColumn := slices.ContainsFunc(columns, func(c cellmanifest.Column) bool { return c.ShownWith != "" })
+	lines := []string{}
+
+	for _, column := range columns {
+		place := []string{}
+		for _, name := range column.Place() {
+			place = append(place, configgen.Quote(name))
+		}
+
+		line := fmt.Sprintf("%s::adapter::table_formatter::Column {\n                title: %s,\n                place: &[%s],\n            }", crate, configgen.Quote(column.Name), strings.Join(place, ", "))
+
+		switch {
+		case column.ShownWith != "":
+			line = "config." + rustname.RustIdent(rustname.Snake(column.ShownWith)) + ".then_some(" + line + ")"
+		case hidesAColumn:
+			line = "Some(" + line + ")"
+		}
+
+		lines = append(lines, "            "+line+",\n")
+	}
+
+	list := "[\n" + strings.Join(lines, "") + "        ]"
+	if hidesAColumn {
+		return list + "\n        .into_iter()\n        .flatten()\n        .collect()"
+	}
+
+	return "vec!" + list
+}
+
+var _ = template.Must(templates.Funcs(template.FuncMap{"text": configgen.Quote, "listOfColumns": listOfColumns}).Parse(`
 {{- define "tool_main" -}}
 {{ .Header }}
 {{ lints "main" }}
@@ -325,7 +367,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{- if .Tool.HasTools }}{{ template "serve_tools" . }}{{ end }}
 {{- range .Tool.Commands }}
 {{- if .IsTool }}{{ template "tool" . }}
-fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ end }}, is_for_an_agent: bool{{ template "secrets_parameter" . }}) -> anyhow::Result<({{ .Driver }}, {{ .InputType }})> {
+fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ end }}, is_for_an_agent: bool{{ if .ReadsAFile }}, refusal: Option<&'static str>{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<({{ .Driver }}, {{ .InputType }})> {
 {{- else }}
 {{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
 {{- end }}
@@ -365,6 +407,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- define "flag" }}
         Flag {
             name: {{ text .Name }},
+            short: {{ if .Short }}Some('{{ .Short }}'){{ else }}None{{ end }},
             value: {{ text .Value }},
             switch: {{ .Switch }},
             secret: {{ .Secret }},
@@ -388,6 +431,9 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- if .IsTool }}
     let screen = if is_for_an_agent { screen.for_an_agent() } else { screen };
 {{- end }}
+{{- if and .ReadsAFile (not .IsTool) }}
+    let refusal = {{ template "refusal_of_the_standard_input" . }};
+{{- end }}
 {{- if .Input }}
     let input = {{ .Input }};
 {{- end }}
@@ -402,14 +448,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- $name := .Formatting.ColumnOfTheName }}
 {{- range .Formatters }}
 {{- if and $columns .HasColumns }}
-        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter::new(vec![
-{{- range $columns }}
-            {{ $crate }}::adapter::table_formatter::Column {
-                title: {{ text .Name }},
-                place: &[{{ range $i, $name := .Place }}{{ if $i }}, {{ end }}{{ text $name }}{{ end }}],
-            },
-{{- end }}
-        ])),
+        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter::new({{ listOfColumns $crate $columns }})),
 {{- else if .HasAPlace }}
         {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter::new(&[{{ range $i, $part := $name.Place }}{{ if $i }}, {{ end }}{{ text $part }}{{ end }}])),
 {{- else }}
@@ -424,6 +463,8 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
     Ok((driver, {{ template "value_of_the_input" . }}))
 {{- else }}{{ template "run_the_driver" . }}{{ end }}
 {{- end -}}
+
+{{- define "refusal_of_the_standard_input" }}{{ .Crate }}::adapter::file_of_the_user::refusal_of_the_standard_input(false, {{ if .Asks }}!force{{ else }}false{{ end }}){{ end -}}
 
 {{- define "value_of_the_input" }}{{ if .Input }}input{{ else }}(){{ end }}{{ end -}}
 
@@ -444,7 +485,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 
 {{- define "tool" }}
 fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
-    let (driver, {{ template "value_of_the_input" . }}) = build_{{ .Snake }}(arguments{{ if .ReadsForce }}, force{{ end }}, false{{ if .Secrets }}, secrets{{ end }})?;
+    let (driver, {{ template "value_of_the_input" . }}) = build_{{ .Snake }}(arguments{{ if .ReadsForce }}, force{{ end }}, false{{ if .ReadsAFile }}, {{ template "refusal_of_the_standard_input" . }}{{ end }}{{ if .Secrets }}, secrets{{ end }})?;
 {{ template "run_the_driver" . }}
 }
 
@@ -455,7 +496,7 @@ fn answer_{{ .Snake }}(arguments: &[String]) -> tool::tools::Ended {
 {{- if .ReadsForce }}
     let (arguments, force) = tool::tools::without_force(arguments);
 {{- end }}
-    let built = build_{{ .Snake }}({{ if .ReadsForce }}&arguments, force{{ else }}arguments{{ end }}, true{{ if .Secrets }}, &mut secrets{{ end }});
+    let built = build_{{ .Snake }}({{ if .ReadsForce }}&arguments, force{{ else }}arguments{{ end }}, true{{ if .ReadsAFile }}, {{ .Crate }}::adapter::file_of_the_user::refusal_of_the_standard_input(true, false){{ end }}{{ if .Secrets }}, &mut secrets{{ end }});
     let (driver, {{ template "value_of_the_input" . }}) = built.map_err(|error| {{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error))?;
 
     driver.answer{{ if .IsPreview }}_preview{{ end }}({{ if .Changes }}&{{ template "value_of_the_input" . }}{{ else if .Input }}input{{ end }})

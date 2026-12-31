@@ -1,0 +1,30 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"cmp"
+	"context"
+	"strings"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+func readReadableFiles(_ context.Context, directory string, request runtypes.ReadReadableFiles) (*runtypes.ReadableFiles, error) {
+	found, err := filesBelow(directory, request.Path)
+	if found == nil || err != nil {
+		return nil, err
+	}
+
+	readable := &runtypes.ReadableFiles{Files: found.files, Unreadable: []runtypes.UnreadableFile{}}
+
+	for _, failure := range found.failures {
+		readable.Unreadable = append(readable.Unreadable, runtypes.UnreadableFile{
+			Path: cmp.Or(strings.ToValidUTF8(failure.path, "\ufffd"), "."), Reason: failure.err.Error(),
+		})
+	}
+
+	return readable, nil
+}
+{{ end -}}

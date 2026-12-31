@@ -337,7 +337,7 @@ func concreteConfigOf(raw json.RawMessage) (cellmanifest.ConfigField, error) {
 		Type: d.Type, Required: d.Default == nil, Secret: d.XSecret, Default: d.Default, Description: d.Description, Format: d.Format,
 	}
 
-	if err := (parameter{Type: d.Type, Format: d.Format, Default: d.Default, Description: d.Description, XSecret: d.XSecret}).check(); err != nil {
+	if err := (parameter{Type: d.Type, Format: d.Format, Default: d.Default, Description: d.Description, XSecret: d.XSecret}).check(false); err != nil {
 		return field, err
 	}
 

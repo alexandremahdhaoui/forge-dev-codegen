@@ -141,8 +141,8 @@ func TestEveryPlantedMistakeInAConcreteFunctionIsRefused(t *testing.T) {
 			},
 			layerAnswer,
 			[]string{
-				readFile + ":7: std::fs::read, a port of the kind readFile or readFiles does this, declare the port in controllers.yaml",
-				countFile + ":7: std::fs::read, a port of the kind readFile or readFiles does this",
+				readFile + ":7: std::fs::read, a port of the kind readFile or readFiles or readReadableFiles does this, declare the port in controllers.yaml",
+				countFile + ":7: std::fs::read, a port of the kind readFile or readFiles or readReadableFiles does this",
 				countFile + ":8: std::process::Command::new, a port of the kind",
 				facts + "wanted_path.rs:6: std::fs::read",
 				lineEnds + ":2: std::fs::read_dir, only an adapter does this",

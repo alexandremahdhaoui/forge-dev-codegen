@@ -18,10 +18,10 @@ package runadapter
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -29,6 +29,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 
 	"example.org/desk/internal/types/runtypes"
 	"example.org/desk/internal/util/texts"
@@ -38,23 +40,35 @@ const (
 	recordVersion = 1
 	recordName    = "written.json"
 	writtenByUser = 0o200
+	edited        = "edited"
+
+	noForceInARepository = ". --force changes nothing here, because a repository without one of its files looks like an edit of the user"
 )
 
-type recordedFile struct{ checksum, owner string }
-
 type recordOfFiles struct {
-	Version int           `json:"version"`
-	Files   []recordEntry `json:"files"`
+	Version int            `json:"version"`
+	Files   []recordedFile `json:"files"`
 }
 
-type recordEntry struct {
+type recordedFile struct {
 	Place    place  `json:"place"`
 	Checksum string `json:"checksum"`
 	Owner    string `json:"owner"`
 }
 
+type requestedChange struct {
+	place              place
+	owner              string
+	isPartOfRepository bool
+}
+
+type fileToChange struct{ place, recorded place }
+
 func newPlan(stateDir string) (*plan, error) {
-	p := &plan{stateDir: stateDir, named: map[string]bool{}, moved: map[string]string{}, written: map[place]recordedFile{}, unchangedOwners: map[string]string{}}
+	p := &plan{
+		stateDir: stateDir, named: map[string]bool{}, moved: map[string]string{}, written: map[string]recordedFile{},
+		leftOwners: map[string]string{}, filesWithoutOwner: map[string][]string{}, left: map[string]string{},
+	}
 
 	if facts, err := os.Stat(stateDir); err != nil || !facts.IsDir() {
 		return p, nil
@@ -67,13 +81,19 @@ func newPlan(stateDir string) (*plan, error) {
 		return p, err
 	}
 
-	recorded, err := readRecord(list, record.Content)
-	p.record, p.recorded, p.written = record, recorded, maps.Clone(recorded)
+	files, err := readRecord(list, record.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	p.record = record
+	p.recorded, p.replacedDirectories, err = filesByPath(list, files)
+	p.written = maps.Clone(p.recorded)
 
 	return p, err
 }
 
-func readRecord(list place, content []byte) (map[place]recordedFile, error) {
+func readRecord(list place, content []byte) ([]recordedFile, error) {
 	var header struct {
 		Version any `json:"version"`
 	}
@@ -100,18 +120,47 @@ func readRecord(list place, content []byte) (map[place]recordedFile, error) {
 		return nil, damaged("list", list, errors.New("a run never writes this text"))
 	}
 
-	recorded := map[place]recordedFile{}
-
-	for _, entry := range record.Files {
-		target, err := newPlace(entry.Place.Root, entry.Place.Name)
-		if err != nil {
+	for at, file := range record.Files {
+		if record.Files[at].Place, err = newPlace(file.Place.Root, file.Place.Name); err != nil {
 			return nil, damaged("list", list, err)
 		}
 
-		recorded[target] = recordedFile{checksum: entry.Checksum, owner: entry.Owner}
+		if err := refuseAnOwnerWithoutAName(file.Owner); err != nil {
+			return nil, damaged("list", list, err)
+		}
 	}
 
-	return recorded, nil
+	return record.Files, nil
+}
+
+func filesByPath(list place, files []recordedFile) (map[string]recordedFile, map[string]bool, error) {
+	recorded, replacedDirectories := map[string]recordedFile{}, map[string]bool{}
+	behindALink := []recordedFile{}
+
+	for _, file := range files {
+		target, err := file.Place.withOneSpelling()
+		if err == nil && target.Root != file.Place.Root {
+			replacedDirectories[texts.Quoted(file.Place.Root)] = true
+			behindALink = append(behindALink, recordedFile{Place: target, Checksum: edited, Owner: file.Owner})
+
+			continue
+		}
+
+		path := file.Place.path()
+		if other, isThere := recorded[path]; isThere {
+			return nil, nil, damaged("list", list, fmt.Errorf("the list names %s twice, for %s and for %s. Delete one of the two entries", file.Place, other.Owner, file.Owner))
+		}
+
+		recorded[path] = file
+	}
+
+	for _, file := range behindALink {
+		if _, isThere := recorded[file.Place.path()]; !isThere {
+			recorded[file.Place.path()] = file
+		}
+	}
+
+	return recorded, replacedDirectories, nil
 }
 
 func (r recordOfFiles) text() ([]byte, error) {
@@ -125,29 +174,59 @@ func (r recordOfFiles) text() ([]byte, error) {
 	return bytes.TrimSpace(text.Bytes()), err
 }
 
-func sortedPlaces(files map[place]recordedFile) []place {
-	comparePaths := func(one, two string) int {
+func sortedPaths(files map[string]recordedFile) []string {
+	return slices.SortedFunc(maps.Keys(files), func(one, two string) int {
 		return slices.Compare(strings.Split(one, "/"), strings.Split(two, "/"))
-	}
-
-	return slices.SortedFunc(maps.Keys(files), func(one, two place) int {
-		return cmp.Or(comparePaths(one.Root, two.Root), comparePaths(one.Name, two.Name))
 	})
 }
 
+func (p place) withOneSpelling() (place, error) {
+	root, err := realDirectory(p.Root)
+	if err != nil {
+		return place{}, err
+	}
+
+	return newPlace(root, p.Name)
+}
+
+func realDirectory(directory string) (string, error) {
+	for existing := filepath.Clean(directory); ; existing = filepath.Dir(existing) {
+		found, err := filepath.EvalSymlinks(existing)
+
+		switch {
+		case err == nil:
+			return filepath.Join(found, strings.TrimPrefix(filepath.Clean(directory), existing)), nil
+		case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, unix.ENOTDIR) || existing == filepath.Dir(existing):
+			return "", fmt.Errorf("finding the directory %s: %w", texts.Quoted(directory), reasonOf(err))
+		}
+	}
+}
+
+func refuseAnOwnerWithoutAName(owner string) error {
+	if owner == "" {
+		return errors.New("the name of an owner is empty")
+	}
+
+	if !utf8.ValidString(owner) {
+		return fmt.Errorf(`the owner "%s" is not written in UTF-8`, texts.Escape(owner))
+	}
+
+	return nil
+}
+
 func (p *plan) saveTheRecord() error {
-	if maps.Equal(p.written, p.recorded) {
+	if maps.Equal(p.written, p.recorded) && len(p.replacedDirectories) == 0 {
 		return nil
 	}
 
-	list := place{Root: p.stateDir, Name: recordName}
-	if err := p.refuseASecondChange(list.String()); err != nil {
+	list, err := p.fileToChange(requestedChange{place: place{Root: p.stateDir, Name: recordName}, isPartOfRepository: true})
+	if list == nil || err != nil {
 		return err
 	}
 
-	record := recordOfFiles{Version: recordVersion, Files: []recordEntry{}}
-	for _, target := range sortedPlaces(p.written) {
-		record.Files = append(record.Files, recordEntry{Place: target, Checksum: p.written[target].checksum, Owner: p.written[target].owner})
+	record := recordOfFiles{Version: recordVersion, Files: []recordedFile{}}
+	for _, path := range sortedPaths(p.written) {
+		record.Files = append(record.Files, p.written[path])
 	}
 
 	text, err := record.text()
@@ -160,13 +239,136 @@ func (p *plan) saveTheRecord() error {
 		return fmt.Errorf("writing the list of written files: %w", err)
 	}
 
-	p.files = append(p.files, fileChange{place: list, old: p.record, new: &runtypes.FileContent{Mode: privateMode, Content: content.Bytes()}})
+	shown := len(p.shown)
+	p.changeFile("", *list, p.record, &runtypes.FileContent{Mode: privateMode, Content: content.Bytes()})
+	p.shown = p.shown[:shown]
 
 	return nil
 }
 
+func (p *plan) fileToChange(change requestedChange) (*fileToChange, error) {
+	recorded, err := change.place.withOneSpelling()
+	if err != nil {
+		return nil, err
+	}
+
+	if err := p.refuseASecondChange(recorded.String()); err != nil {
+		return nil, err
+	}
+
+	file := &fileToChange{place: change.place, recorded: recorded}
+
+	present, isRecorded := p.recorded[recorded.path()]
+	if !isRecorded {
+		return file, nil
+	}
+
+	isLeft := p.leftOwners[present.Owner] != ""
+	isNamed := change.owner == present.Owner || slices.Contains(p.readOwners, present.Owner)
+	isThere, err := exists(change.place)
+	isForced := p.isForced != nil && *p.isForced
+
+	switch {
+	case !isLeft && (isNamed || err == nil && !isThere):
+		return file, nil
+	case change.isPartOfRepository:
+		reason := p.reasonToLeave(present.Owner, "remove the file from this repository with a commit")
+		if isForced {
+			reason += noForceInARepository
+		}
+
+		return nil, fmt.Errorf("cannot change %s, %s", change.place, reason)
+	case !isLeft && err != nil:
+		return nil, p.leaveAnUnreachableFile(change.place, present.Owner, err)
+	case isForced:
+		p.leave(change.place, present.Owner)
+	case isLeft:
+		return nil, fmt.Errorf("cannot change %s, %s", change.place, p.reasonToLeave(present.Owner, ""))
+	default:
+		p.filesWithoutOwner[present.Owner] = append(p.filesWithoutOwner[present.Owner], change.place.String())
+	}
+
+	return nil, nil
+}
+
+func (p *plan) reasonToLeave(owner, wayOut string) string {
+	hint := p.leftOwners[owner]
+	if hint == "" {
+		hint = fmt.Sprintf("The command cannot find %s. Add %s again, or %s", owner, owner, wayOut)
+	}
+
+	return fmt.Sprintf("because it belongs to %s. %s", owner, hint)
+}
+
+func (p *plan) leave(target place, owner string) {
+	p.left[target.String()] = p.reasonToLeave(owner, "delete the file")
+}
+
+func (p *plan) leaveAnUnreachableFile(target place, owner string, cause error) error {
+	reason := fmt.Sprintf("because it belongs to %s, and %s", owner, cause)
+	if p.isForced == nil || !*p.isForced {
+		return fmt.Errorf("cannot change %s, %s", target, reason)
+	}
+
+	p.left[target.String()] = reason
+
+	return nil
+}
+
+func (p *plan) currentOrLeft(file fileToChange) (current *runtypes.FileContent, isLeft bool, err error) {
+	current, err = currentFile(file.place)
+	installed, isInstalled := p.recorded[file.recorded.path()]
+
+	if err == nil || !isInstalled || p.isForced == nil || !*p.isForced {
+		return current, false, err
+	}
+
+	return nil, true, p.leaveAnUnreachableFile(file.place, installed.Owner, err)
+}
+
+func (p *plan) leaveFilesOf(owner, hint string) error {
+	if err := refuseAnOwnerWithoutAName(owner); err != nil {
+		return err
+	}
+
+	if hint == "" {
+		return fmt.Errorf("the hint for the files of %s is empty", owner)
+	}
+
+	p.leftOwners[owner] = hint
+
+	return nil
+}
+
+func (p *plan) addReadOwners(owners []string) error {
+	for _, owner := range owners {
+		if err := refuseAnOwnerWithoutAName(owner); err != nil {
+			return err
+		}
+	}
+
+	p.readOwners = append(p.readOwners, owners...)
+
+	return nil
+}
+
+func (p *plan) refuseFilesWithoutOwner() error {
+	owners := slices.Sorted(maps.Keys(p.filesWithoutOwner))
+	if len(owners) == 0 {
+		return nil
+	}
+
+	return filesOfAMissingOwner(owners[0], p.filesWithoutOwner[owners[0]])
+}
+
+func filesOfAMissingOwner(owner string, files []string) error {
+	names := strings.Join(slices.Compact(slices.Sorted(slices.Values(files))), ", ")
+
+	return fmt.Errorf("cannot find %s, but its files are still installed. Add %s again, or delete the files: %s", owner, owner, names)
+}
+
 func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner string) error {
-	if err := p.refuseASecondChange(target.String()); err != nil {
+	if err := refuseAnOwnerWithoutAName(owner); err != nil {
 		return err
 	}
 
@@ -174,26 +376,26 @@ func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner str
 		return err
 	}
 
-	if !utf8.ValidString(owner) {
-		return fmt.Errorf(`the owner "%s" is not written in UTF-8`, texts.Escape(owner))
-	}
-
-	checksum := fingerprintOf(&wanted)
-	p.written[target] = recordedFile{checksum: checksum, owner: owner}
-
-	current, err := currentFile(target)
-	if err != nil {
+	file, err := p.fileToChange(requestedChange{place: target, owner: owner})
+	if file == nil || err != nil {
 		return err
 	}
 
+	current, isLeft, err := p.currentOrLeft(*file)
+	if isLeft || err != nil {
+		return err
+	}
+
+	path, checksum := file.recorded.path(), fingerprintOf(&wanted)
+	p.written[path] = recordedFile{Place: file.recorded, Checksum: checksum, Owner: owner}
 	kind := " managed"
 
 	if current != nil && fingerprintOf(current) != checksum {
-		if wanted.Mode&writtenByUser != 0 && p.recorded[target].checksum == checksum {
+		if wanted.Mode&writtenByUser != 0 && p.recorded[path].Checksum == checksum {
 			return nil
 		}
 
-		isEdited, err := p.replacesAnEditedFile(target, current, "overwrite")
+		isEdited, err := p.replacesAnEditedFile(*file, current, "overwrite")
 		if err != nil {
 			return err
 		}
@@ -203,23 +405,32 @@ func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner str
 		}
 	}
 
-	p.changeFile(kind, target, current, &wanted)
+	p.changeFile(kind, *file, current, &wanted)
 
 	return nil
 }
 
-func (p *plan) removeManaged(kind string, target place) error {
-	if err := p.refuseASecondChange(target.String()); err != nil {
+func (p *plan) removeManaged(target place, owner string) error {
+	if err := refuseAnOwnerWithoutAName(owner); err != nil {
 		return err
 	}
 
-	current, err := currentFile(target)
-	if err != nil {
+	return p.removeRecorded(" managed", target, owner)
+}
+
+func (p *plan) removeRecorded(kind string, target place, owner string) error {
+	file, err := p.fileToChange(requestedChange{place: target, owner: owner})
+	if file == nil || err != nil {
+		return err
+	}
+
+	current, isLeft, err := p.currentOrLeft(*file)
+	if isLeft || err != nil {
 		return err
 	}
 
 	if current != nil {
-		isEdited, err := p.replacesAnEditedFile(target, current, "remove")
+		isEdited, err := p.replacesAnEditedFile(*file, current, "remove")
 		if err != nil {
 			return err
 		}
@@ -229,80 +440,42 @@ func (p *plan) removeManaged(kind string, target place) error {
 		}
 	}
 
-	delete(p.written, target)
-	p.changeFile(kind, target, current, nil)
-
-	return nil
-}
-
-func (p *plan) leaveUnchanged(owners []string, hint string) error {
-	for _, owner := range owners {
-		if hint == "" {
-			return fmt.Errorf("the hint for the unchanged owner %s is empty", owner)
-		}
-
-		p.unchangedOwners[owner] = hint
-	}
-
-	return nil
-}
-
-func (p *plan) refuseAChangeOfAnUnchangedOwner() error {
-	changed := map[string]bool{}
-	for _, target := range p.places() {
-		changed[target.path()] = true
-	}
-
-	for _, target := range sortedPlaces(p.recorded) {
-		owner := p.recorded[target].owner
-		_, isStillWritten := p.written[target]
-
-		if hint := p.unchangedOwners[owner]; hint != "" && (changed[target.path()] || !isStillWritten) {
-			return fmt.Errorf("cannot change %s, because it belongs to %s. %s", target, owner, hint)
-		}
-	}
+	delete(p.written, file.recorded.path())
+	p.changeFile(kind, *file, current, nil)
 
 	return nil
 }
 
 func (p *plan) removeOtherManaged(directory string, kept []place, owners []string) error {
-	unused, withoutOwner := []place{}, map[string][]string{}
-
-	for _, target := range sortedPlaces(p.recorded) {
-		if target.Root != filepath.Clean(directory) || slices.Contains(kept, target) {
-			continue
+	for _, owner := range owners {
+		if p.leftOwners[owner] != "" {
+			return fmt.Errorf("the program leaves the files of %s and also names %s as an owner whose files it may remove", owner, owner)
 		}
+	}
 
-		owner := p.recorded[target].owner
-		if p.unchangedOwners[owner] != "" {
-			continue
-		}
+	root, err := realDirectory(directory)
+	if err != nil {
+		return err
+	}
 
-		if slices.Contains(owners, owner) {
-			unused = append(unused, target)
-			continue
-		}
+	isKept := map[string]bool{}
 
-		isThere, err := exists(target)
+	for _, target := range kept {
+		recorded, err := target.withOneSpelling()
 		if err != nil {
 			return err
 		}
 
-		if isThere {
-			withoutOwner[owner] = append(withoutOwner[owner], target.String())
-		} else {
-			unused = append(unused, target)
+		isKept[recorded.path()] = true
+	}
+
+	for _, path := range sortedPaths(p.recorded) {
+		file := p.recorded[path]
+		if file.Place.Root != root || isKept[path] || p.leftOwners[file.Owner] != "" {
+			continue
 		}
-	}
 
-	if missing := slices.Sorted(maps.Keys(withoutOwner)); len(missing) > 0 {
-		owner := missing[0]
-
-		return fmt.Errorf("cannot find %s, but its files are still installed. Add %s again, or delete the files: %s", owner, owner, strings.Join(withoutOwner[owner], ", "))
-	}
-
-	for _, target := range unused {
-		if err := p.removeManaged(" unused", target); err != nil {
+		if err := p.removeOther(file, owners); err != nil {
 			return err
 		}
 	}
@@ -310,22 +483,39 @@ func (p *plan) removeOtherManaged(directory string, kept []place, owners []strin
 	return nil
 }
 
-func (p *plan) replacesAnEditedFile(target place, current *runtypes.FileContent, verb string) (bool, error) {
-	recorded, isRecorded := p.recorded[target]
-	reason, force := fmt.Sprintf("%s was edited after %s wrote it", target, tool), ""
+func (p *plan) removeOther(file recordedFile, owners []string) error {
+	isThere, err := exists(file.Place)
+
+	switch {
+	case slices.Contains(owners, file.Owner) || err == nil && !isThere:
+		return p.removeRecorded(" unused", file.Place, file.Owner)
+	case err != nil:
+		return p.leaveAnUnreachableFile(file.Place, file.Owner, err)
+	case p.isForced != nil && *p.isForced:
+		p.leave(file.Place, file.Owner)
+	default:
+		p.filesWithoutOwner[file.Owner] = append(p.filesWithoutOwner[file.Owner], file.Place.String())
+	}
+
+	return nil
+}
+
+func (p *plan) replacesAnEditedFile(file fileToChange, current *runtypes.FileContent, verb string) (bool, error) {
+	recorded, isRecorded := p.recorded[file.recorded.path()]
+	reason, force := fmt.Sprintf("%s was edited after %s wrote it", file.place, tool), ""
 
 	switch {
 	case !isRecorded:
-		reason = fmt.Sprintf("%s did not write %s", tool, target)
-	case recorded.checksum == fingerprintOf(current):
+		reason = fmt.Sprintf("%s did not write %s", tool, file.place)
+	case recorded.Checksum == fingerprintOf(current):
 		return false, nil
-	case p.overwritesEditedFiles != nil && *p.overwritesEditedFiles:
+	case p.isForced != nil && *p.isForced:
 		return true, nil
-	case p.overwritesEditedFiles != nil:
+	case p.isForced != nil:
 		force = fmt.Sprintf(", or %s your file with --force", verb)
 	}
 
-	command, err := commandThatMovesAway(target)
+	command, err := commandThatMovesAway(file.place)
 	if err != nil {
 		return false, err
 	}

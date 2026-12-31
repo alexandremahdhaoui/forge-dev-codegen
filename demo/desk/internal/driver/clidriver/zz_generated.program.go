@@ -44,6 +44,7 @@ type Argument struct {
 
 type Flag struct {
 	Name     string
+	Short    string
 	Value    string
 	IsSwitch bool
 	IsSecret bool

@@ -32,6 +32,7 @@ import (
 const (
 	settingOfASchema = "schema"
 	typedDocuments   = "typedDocuments"
+	readableFiles    = "optionalReadableFiles"
 	placeOfTheSchema = "{schema}"
 
 	namedFile              = "NamedFile"

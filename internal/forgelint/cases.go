@@ -72,6 +72,7 @@ type example struct {
 	words     []string
 	arguments []string
 	files     []vectorcase.File
+	stdin     string
 	stdout    string
 	stderr    string
 	writes    string
@@ -759,11 +760,19 @@ func (c *coverage) exampleOf(command, does string) example {
 		}
 	}
 
+	if slices.ContainsFunc(slices.Concat(entry.Parameters, entry.Arguments), c.isAFile) {
+		e.stdin = vectorcase.OpenPart("content of the file") + "\n"
+	}
+
 	if entry.Changes || does == withForce {
 		e.words = append(e.words, "--"+controllers.Force)
 	}
 
 	return e
+}
+
+func (c *coverage) isAFile(name string) bool {
+	return c.tool.Tool.Parameters[name]["format"] == cellmanifest.FormatFile
 }
 
 func (c *coverage) giveInTheConfigFile(e *example, list configgen.Key) {
@@ -814,6 +823,8 @@ func (c *coverage) exampleValue(key configgen.Key) string {
 		return fileIn("{" + c.firstDirectory() + "}")
 	case c.tool.IsPlace(key.Name):
 		return "{" + key.Name + "}"
+	case c.isAFile(key.Name):
+		return "-"
 	case key.Secret:
 		return vectorcase.OpenPart(fmt.Sprintf("text with at least %d characters", key.Shortest))
 	}
@@ -854,6 +865,10 @@ func (e example) text() string {
 	lines = append(lines, "  run:")
 	for _, word := range slices.Concat(e.words, e.arguments) {
 		lines = append(lines, "    - "+configgen.Quote(word))
+	}
+
+	if e.stdin != "" {
+		lines = append(lines, "  stdin: "+configgen.Quote(e.stdin))
 	}
 
 	lines = append(lines, "  expect:")

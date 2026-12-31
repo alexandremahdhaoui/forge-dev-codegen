@@ -459,4 +459,4 @@
         from: HEAD
         to: HEAD
         message: move
-      refuses: "refusing the changes: cannot commit in SANDBOX/directory/repository during git merge, end git merge first"
+      refuses: "refusing the changes: git merge is not finished in SANDBOX/directory/repository, so"

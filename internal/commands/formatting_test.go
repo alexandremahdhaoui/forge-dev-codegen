@@ -217,6 +217,43 @@ func TestAWrongSelectionAndAWrongPlaceOfTheNameAreRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAColumnIsShownOnlyWithABooleanParameterOfItsCommand(t *testing.T) {
+	const (
+		program = "types:\n  Guest:\n    name: string\n    town: string\n  Choice:\n    allTowns: boolean\n    floor: string\ncontrollers:\n  Guests:\n    methods:\n      list:\n        input: Choice\n        answer:\n          list: Guest\n"
+		guests  = "parameters:\n  allTowns:\n    type: boolean\n    default: false\n    description: Show the guests of every town\n  floor:\n    type: string\n    description: Floor of the guests\ncommands:\n  guests:\n    description: Print the guests\n    parameters:\n      - allTowns\n    arguments:\n      - floor\n    calls: Guests.list\n    formatting:\n      default: name\n      formats:\n        - name\n        - table\n      columns:\n        - name: NAME\n          value: name\n        - name: TOWN\n          value: town\n          shownWith: allTowns\n"
+	)
+
+	_, tool, err := declared(t, guests, program)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := tool.Commands[0].Formatting.Columns[1].ShownWith; got != "allTowns" {
+		t.Errorf("the manifest shows the column with %q", got)
+	}
+
+	for name, tc := range map[string]struct{ old, replacement, want string }{
+		"an unknown parameter":             {"shownWith: allTowns", "shownWith: allTown", "the column TOWN has shownWith: allTown, which is no parameter of the command, the parameters are allTowns, floor"},
+		"a text":                           {"shownWith: allTowns", "shownWith: floor", "the column TOWN has shownWith: floor, and this parameter has the type string, only a boolean shows or hides a column"},
+		"the flag --force":                 {"shownWith: allTowns", "shownWith: force", "the column TOWN has shownWith: force, and --force chooses no columns, declare another boolean"},
+		"no value":                         {"shownWith: allTowns", "shownWith: \"\"", "shownWith"},
+		"no column that is always there":   {"          value: name\n", "          value: name\n          shownWith: allTowns\n", "every column carries shownWith, and a table needs one column that is always there, remove shownWith from one of them"},
+		"no table":                         {"        - table\n      columns:\n        - name: NAME\n          value: name\n        - name: TOWN\n          value: town\n          shownWith: allTowns\n", "      columns:\n        - name: NAME\n          value: name\n          shownWith: allTowns\n        - name: TOWN\n          value: town\n", "the column NAME carries shownWith, and only the format table can hide a column, add table to formats or remove shownWith"},
+		"a parameter of no command at all": {"shownWith: allTowns", "shownWith: homeDir", "the column TOWN has shownWith: homeDir, which is no parameter of the command"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := strings.Replace(guests, tc.old, tc.replacement, 1)
+			if doc == guests {
+				t.Fatalf("the commands never held %q", tc.old)
+			}
+
+			if _, _, err := declared(t, doc, program); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want a refusal with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestTheColumnsOfATableReachTheManifestInTheirDeclaredOrder(t *testing.T) {
 	_, tool, err := declared(t, seating, guests)
 	if err != nil {
@@ -327,7 +364,7 @@ func TestAWrongColumnIsRefusedByName(t *testing.T) {
 		"two columns with one name":        {"name: GUEST", "name: ROW", `two columns have the title "ROW"`},
 		"a name with a space at the end":   {"name: ROW", `name: "ROW "`, `the title "ROW " of a column has a space at its start or end or a letter that no terminal shows`},
 		"a name with a line break":         {"name: ROW", `name: "R\nW"`, `the title "R\nW" of a column has a space at its start or end or a letter that no terminal shows`},
-		"an unknown key":                   {"          value: name\n", "          value: name\n          width: 3\n", `column 2: unknown key "width", the keys are name, value`},
+		"an unknown key":                   {"          value: name\n", "          value: name\n          width: 3\n", `column 2: unknown key "width", the keys are name, shownWith, value`},
 		"an empty list of columns":         {seating[strings.Index(seating, "      columns:"):], "      columns: []\n", "formatting: columns lists no value"},
 		"columns without the format table": {"      default: table\n      formats:\n        - yaml\n        - table\n", "      default: yaml\n      formats:\n        - yaml\n", "no format reads the column ROW, table reads every column and name reads the column NAME, add one of them to formats or remove the column"},
 	} {

@@ -152,7 +152,43 @@ func unknownArgument(word string) string { return "unknown argument " + quoted(w
 
 func named(name string) func(Flag) bool { return func(f Flag) bool { return f.Name == name } }
 
+func withTheLongName(flags []Flag, words []string) []string {
+	if len(words[0]) < 2 || words[0][0] != '-' {
+		return words
+	}
+
+	at := slices.IndexFunc(flags, func(f Flag) bool { return f.Short != "" && f.Short == words[0][1:2] })
+	if at == -1 {
+		return words
+	}
+
+	long, value := "--"+flags[at].Name, words[0][2:]
+
+	switch {
+	case value == "":
+		return append([]string{long}, words[1:]...)
+	case flags[at].IsSwitch && value[0] != '=':
+		return append([]string{long, "-" + value}, words[1:]...)
+	default:
+		return append([]string{long + "=" + strings.TrimPrefix(value, "=")}, words[1:]...)
+	}
+}
+
+func (r *reader) flagsAround(words []string) []Flag {
+	command := r.command
+	if command == nil {
+		command = r.commandBehind(words)
+	}
+
+	if command == nil {
+		return r.program.Flags
+	}
+
+	return slices.Concat(r.program.Flags, command.Flags)
+}
+
 func (r *reader) readFlag(words []string) ([]string, string) {
+	words = withTheLongName(r.flagsAround(words[1:]), words)
 	name, value, hasValue := strings.Cut(strings.TrimPrefix(words[0], "--"), "=")
 
 	if r.command != nil && r.command.Force != "" && name == force && strings.HasPrefix(words[0], "--") {
@@ -280,20 +316,17 @@ func (r *reader) explainEmptyWord() string {
 }
 
 func (r *reader) placeOf(words []string, at int) string {
-	flags := slices.Clone(r.program.Flags)
+	flags := r.flagsAround(words[:at])
 
-	if command := r.commandBehind(words[:at]); command != nil {
-		flags = append(flags, command.Flags...)
-	}
-
-	name, _, hasValue := strings.Cut(strings.TrimPrefix(words[at], "--"), "=")
+	name, _, hasValue := strings.Cut(strings.TrimPrefix(withTheLongName(flags, words[at:])[0], "--"), "=")
 	if hasValue && slices.ContainsFunc(flags, named(name)) {
 		return "the value of --" + name
 	}
 
 	if at > 0 {
-		before := strings.TrimPrefix(words[at-1], "--")
-		if i := slices.IndexFunc(flags, named(before)); i != -1 && !flags[i].IsSwitch && before != words[at-1] {
+		word := withTheLongName(flags, words[at-1:])[0]
+		before := strings.TrimPrefix(word, "--")
+		if i := slices.IndexFunc(flags, named(before)); i != -1 && !flags[i].IsSwitch && before != word {
 			return "the value of --" + before
 		}
 	}
@@ -368,6 +401,10 @@ func rowsOf(flags []Flag) [][2]string {
 		name := "--" + flag.Name + " <" + flag.Value + ">"
 		if flag.IsSwitch {
 			name = "--" + flag.Name + "[=<" + flag.Value + ">]"
+		}
+
+		if flag.Short != "" {
+			name = "-" + flag.Short + ", " + name
 		}
 
 		rows = append(rows, [2]string{name, flag.Help})
