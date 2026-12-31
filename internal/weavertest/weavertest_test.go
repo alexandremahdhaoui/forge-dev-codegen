@@ -72,6 +72,26 @@ func TestAListThatWeaverRefusesShowsTheReasonOfWeaver(t *testing.T) {
 	}
 }
 
+func TestTheAddressesInTheLogOfWeaverAreReadOnceAndOnlyWhenBothAreComplete(t *testing.T) {
+	const printed = "OTLP gRPC listener started on 127.0.0.1:1\nOTLP HTTP listener started on 127.0.0.1:23\nTo stop:\n  - or POST to http://127.0.0.1:45/stop"
+
+	log := logOfWeaver{urls: make(chan [2]string, 1)}
+	for _, letter := range []byte(printed) {
+		_, _ = log.Write([]byte{letter})
+	}
+
+	if len(log.urls) != 0 {
+		t.Error("the addresses are read before their line is complete")
+	}
+
+	_, _ = log.Write([]byte("\n"))
+	_, _ = log.Write([]byte("more\n"))
+
+	if got, want := <-log.urls, [2]string{"http://127.0.0.1:23", "http://127.0.0.1:45"}; got != want || log.String() != printed+"\nmore\n" {
+		t.Errorf("got %q and the log %q, want %q", got, log.String(), want)
+	}
+}
+
 func TestWeaverFindsWhatTheListOfMeasurementsDoesNotName(t *testing.T) {
 	measurements := measurementsOfNotes(t)
 	method, scheme := attributeOf(7, "http.request.method", "GET"), attributeOf(7, "url.scheme", "http")

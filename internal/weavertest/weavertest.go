@@ -21,14 +21,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,13 +52,23 @@ var releases = map[string]struct{ name, checksum string }{
 
 var hints = []string{"not_stable", "missing_namespace", "conditionally_required_attribute_not_present"}
 
+var listening = regexp.MustCompile(`(?s)OTLP HTTP listener started on (\S+)\n.*POST to http://(\S+)/stop\n`)
+
 type LiveCheck struct {
 	URL     string
 	admin   string
 	command *exec.Cmd
 	report  bytes.Buffer
-	log     bytes.Buffer
+	log     logOfWeaver
 	ended   chan error
+}
+
+type logOfWeaver struct {
+	urls chan [2]string
+
+	lock        sync.Mutex
+	text        bytes.Buffer
+	isListening bool
 }
 
 func download(address, checksum string) ([]byte, error) {
@@ -164,10 +175,25 @@ func registryOf(t *testing.T, measurements string) string {
 	return registry
 }
 
-func portOf(address string) string {
-	_, port, _ := net.SplitHostPort(address)
+func (l *logOfWeaver) Write(part []byte) (int, error) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
 
-	return port
+	_, _ = l.text.Write(part)
+
+	if found := listening.FindStringSubmatch(l.text.String()); found != nil && !l.isListening {
+		l.isListening = true
+		l.urls <- [2]string{"http://" + found[1], "http://" + found[2]}
+	}
+
+	return len(part), nil
+}
+
+func (l *logOfWeaver) String() string {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	return l.text.String()
 }
 
 func Start(t *testing.T, measurements string) *LiveCheck {
@@ -184,12 +210,11 @@ func Start(t *testing.T, measurements string) *LiveCheck {
 func start(t *testing.T, measurements string) (*LiveCheck, error) {
 	t.Helper()
 
-	receiver, admin := programtest.FreeAddress(t), programtest.FreeAddress(t)
-	check := &LiveCheck{URL: "http://" + receiver, admin: "http://" + admin, ended: make(chan error, 1)}
+	check := &LiveCheck{log: logOfWeaver{urls: make(chan [2]string, 1)}, ended: make(chan error, 1)}
 
 	check.command = exec.Command(program(t), "registry", "live-check", "--registry", registryOf(t, measurements),
-		"--input-source", "otlp", "--otlp-grpc-address", "127.0.0.1", "--otlp-grpc-port", "0", "--otlp-http-port", portOf(receiver),
-		"--admin-port", portOf(admin), "--inactivity-timeout", "600", "--format", "json", "--no-stream", "--fail-on", "none")
+		"--input-source", "otlp", "--otlp-grpc-address", "127.0.0.1", "--otlp-grpc-port", "0", "--otlp-http-port", "0",
+		"--admin-port", "0", "--inactivity-timeout", "600", "--format", "json", "--no-stream", "--fail-on", "none")
 	check.command.Stdout, check.command.Stderr = &check.report, &check.log
 
 	if err := check.command.Start(); err != nil {
@@ -200,26 +225,18 @@ func start(t *testing.T, measurements string) (*LiveCheck, error) {
 
 	t.Cleanup(func() { _ = check.command.Process.Kill() })
 
-	for end := time.Now().Add(longestStart); ; {
-		answer, err := http.Get(check.admin + "/health")
-		if err == nil {
-			_ = answer.Body.Close()
+	select {
+	case urls := <-check.log.urls:
+		check.URL, check.admin = urls[0], urls[1]
 
-			return check, nil
-		}
+		return check, nil
+	case err := <-check.ended:
+		return nil, fmt.Errorf("weaver ended before it listened: %v\n%s", err, check.log.String())
+	case <-time.After(longestStart):
+		_ = check.command.Process.Kill()
+		ending := <-check.ended
 
-		if time.Now().After(end) {
-			_ = check.command.Process.Kill()
-			ending := <-check.ended
-
-			return nil, fmt.Errorf("weaver does not listen after %s: %w\nweaver ended with %v\n%s", longestStart, err, ending, check.log.String())
-		}
-
-		select {
-		case err := <-check.ended:
-			return nil, fmt.Errorf("weaver ended before it listened: %v\n%s", err, check.log.String())
-		case <-time.After(50 * time.Millisecond):
-		}
+		return nil, fmt.Errorf("weaver does not listen after %s, and it ended with %v\n%s", longestStart, ending, check.log.String())
 	}
 }
 
