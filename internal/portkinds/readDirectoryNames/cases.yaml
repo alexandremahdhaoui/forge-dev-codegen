@@ -1,0 +1,40 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: the names of the directories arrive in the order of the alphabet and without files
+  calls:
+    - given:
+        - "mkdir -p directory/team/deep directory/private directory/.hidden other"
+        - "touch directory/file"
+        - "ln -s ../other directory/linked"
+        - "ln -s ../missing directory/broken"
+        - "ln -s file directory/named"
+      answers: ".hidden\nlinked\nprivate\nteam"
+- name: a missing directory answers nothing and a directory without directories answers no name
+  calls:
+    - answers: nothing
+    - given:
+        - "mkdir directory"
+        - "touch directory/file"
+      answers: ""
+- name: a name in another character encoding is refused
+  calls:
+    - given:
+        - "mkdir -p \"$(printf 'directory/caf\\351')\""
+      refuses: "directory/caf\\xE9\" is not written in UTF-8, rename the directory and start the command again"
+- name: a file in the place of the directory is refused
+  calls:
+    - given:
+        - "touch directory"
+      refuses: "listing the directory SANDBOX/directory: Not a directory"

@@ -40,7 +40,6 @@ files:
   - std::path::Path::canonicalize
   - std::path::Path::is_dir
   - std::path::Path::is_symlink
-  - std::path::Path::read_dir
   - std::path::Path::read_link
   - tokio::fs::canonicalize
   - tokio::fs::read_dir

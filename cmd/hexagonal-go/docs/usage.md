@@ -412,6 +412,7 @@ A port kind is an adapter that the generator writes completely.
 
 | Kind | Setting | Does |
 |---|---|---|
+| `readDirectoryNames` | `directory` | returns the names of the directories directly below the directory and of the symlinks to a directory, and `nil` when the directory is missing |
 | `readFile` | `directory` | reads one file below the directory |
 | `readFiles` | `directory` | reads every file below the path with its path, its mode and its content, and refuses when one file is not readable |
 | `readReadableFiles` | `directory` | reads the same files, and answers each file and each directory that is not readable in the list `Unreadable` with its path and the reason |

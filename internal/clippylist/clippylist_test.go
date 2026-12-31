@@ -225,7 +225,7 @@ func TestOnlyAFunctionThatChangesNoFileStandsInTheListOfFiles(t *testing.T) {
 
 	want := []string{
 		"std::fs::File", "std::fs::canonicalize", "std::fs::read_dir", "std::fs::read_link", "std::os::unix::fs::chroot",
-		"std::path::Path::canonicalize", "std::path::Path::is_dir", "std::path::Path::is_symlink", "std::path::Path::read_dir",
+		"std::path::Path::canonicalize", "std::path::Path::is_dir", "std::path::Path::is_symlink",
 		"std::path::Path::read_link", "tokio::fs::canonicalize", "tokio::fs::read_dir", "tokio::fs::read_link",
 	}
 	if !reflect.DeepEqual(files, want) {

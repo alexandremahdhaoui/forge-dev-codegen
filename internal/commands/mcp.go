@@ -204,6 +204,7 @@ var factsOfKinds = map[string]factsOfAPort{
 	"readClock":               {},
 	"readConfig":              {isRepeatable: true},
 	"readCronTable":           {},
+	"readDirectoryNames":      {},
 	"readFile":                {},
 	"readFiles":               {},
 	"readReadableFiles":       {},

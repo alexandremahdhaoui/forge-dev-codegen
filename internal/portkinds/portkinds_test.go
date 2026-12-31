@@ -37,7 +37,7 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFiveKindsForServersAndTwentyFourForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+func TestTheProgramCarriesFiveKindsForServersAndTwentyFiveForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
 	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
@@ -45,7 +45,7 @@ func TestTheProgramCarriesFiveKindsForServersAndTwentyFourForCommandsAndEachIsNa
 
 	ofCommands := []string{
 		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch", "gitReadSkippedFiles", "gitVerifyCommit",
-		"readCronTable", "readFile", "readFiles", "readProgramOutput", "readReadableFiles", "readTypedDocuments", "removeFile", "removeManagedFile", "removeOtherManagedFiles", "runProgram",
+		"readCronTable", "readDirectoryNames", "readFile", "readFiles", "readProgramOutput", "readReadableFiles", "readTypedDocuments", "removeFile", "removeManagedFile", "removeOtherManagedFiles", "runProgram",
 		"writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).Functions().Names(); !reflect.DeepEqual(got, ofCommands) {
@@ -54,7 +54,7 @@ func TestTheProgramCarriesFiveKindsForServersAndTwentyFourForCommandsAndEachIsNa
 
 	inGo := []string{
 		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush",
-		"gitReadBranch", "gitReadSkippedFiles", "gitVerifyCommit", "readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readReadableFiles", "readTypedDocuments", "removeFile", "removeManagedFile",
+		"gitReadBranch", "gitReadSkippedFiles", "gitVerifyCommit", "readClock", "readConfig", "readCronTable", "readDirectoryNames", "readFile", "readFiles", "readProgramOutput", "readReadableFiles", "readTypedDocuments", "removeFile", "removeManagedFile",
 		"removeOtherManagedFiles", "runProgram", "verifyToken", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {

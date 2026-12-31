@@ -238,6 +238,7 @@ refuses two ports of one command whose lines start with the same words.
 
 | Kind | `undo` | What the function does |
 |---|---|---|
+| `readDirectoryNames` | none | answers the names of the directories directly below a directory, and of the symlinks to a directory |
 | `readFile` | none | reads one file below a directory |
 | `readFiles` | none | reads every file below a directory with its path and mode, and refuses when one file is not readable |
 | `readReadableFiles` | none | reads the same files, and answers each file and each directory that is not readable in a second list with its path and the reason |

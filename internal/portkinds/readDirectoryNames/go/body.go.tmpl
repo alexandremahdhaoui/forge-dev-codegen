@@ -1,0 +1,49 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"unicode/utf8"
+
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func readDirectoryNames(_ context.Context, directory string) ([]string, error) {
+	if err := refuseARelativePath(directory); err != nil {
+		return nil, err
+	}
+
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("listing the directory %s: %w", texts.Quoted(directory), reasonOf(err))
+	}
+
+	names := []string{}
+
+	for _, entry := range entries {
+		path := filepath.Join(directory, entry.Name())
+		if facts, err := os.Stat(path); err != nil || !facts.IsDir() {
+			continue
+		}
+
+		if !utf8.ValidString(entry.Name()) {
+			return nil, fmt.Errorf(`the name of "%s" is not written in UTF-8, rename the directory and start the command again`, texts.Escape(path))
+		}
+
+		names = append(names, entry.Name())
+	}
+
+	return names, nil
+}
+{{ end -}}
