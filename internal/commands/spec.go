@@ -402,6 +402,8 @@ func (c *Command) bindExitCode(text string, program controllers.Spec) error {
 	switch {
 	case text == "":
 		return nil
+	case c.ExitCode > 0:
+		return fmt.Errorf("it carries exitCode and exitCodeWhenPrinted, and a command ends with one of them, keep one")
 	case answer == nil:
 		return fmt.Errorf("it carries exitCode, and %s answers nothing", c.Calls)
 	case answer.Kind != controllers.Named:

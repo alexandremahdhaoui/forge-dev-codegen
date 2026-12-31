@@ -88,6 +88,7 @@ func TestAnExitCodeThatNoAnswerHoldsIsRefusedByName(t *testing.T) {
 		"an unknown field":  {callsBadge, `"{code}"`, `exitCode names {code}, the fields of Guest are `},
 		"a text":            {callsBadge, `"{name}"`, `exitCode names {name}, and Guest.name is string, an exit code is an integer`},
 		"a list of answers": {"    calls: Party.cards\n", `"{person}"`, `it carries exitCode, and Party.cards answers list of Card, only one answer holds one exit code`},
+		"a second source":   {callsBadge, "\"{visits}\"\n    exitCodeWhenPrinted: 3", `it carries exitCode and exitCodeWhenPrinted, and a command ends with one of them, keep one`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			goRoot, rustRoot := partyWith(t, test.old, test.old+"    exitCode: "+test.exitCode+"\n")

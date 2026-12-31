@@ -165,7 +165,7 @@ commands:
   possible.
 - The method cannot carry `changes: true`, because the user could not type
   `--force` behind the command.
-- An empty word is refused, as in every list.
+- An empty word and a word that is no valid UTF-8 are refused, as in every list.
 
 ### Calls
 
@@ -293,6 +293,7 @@ commands:
 
 - `exitCode` can stand alone, beside `print` or beside `formatting`. The command
   prints its answer first.
+- `exitCode` and `exitCodeWhenPrinted` never stand in one command.
 - A code outside of 0 to 255 is an error, and the command ends with 1.
 - An error of the method still ends with 1 and an error text.
 - An agent reads the code as a field of the answer, and the call is no error.
