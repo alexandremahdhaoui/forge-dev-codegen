@@ -470,14 +470,29 @@ A client that opens a stream and never reads makes the program use more memory
 with each event, and no limit stops this growth.
 
 The server can answer before it has read the complete text of a request, for example
-with 401, 404, 405, 408, 413, 415 or 503. This answer has the header `Connection: close`.
-The server closes its writing side after the answer. It throws away at most 262144
-bytes of the unread text and closes the connection completely after at most 500
-milliseconds. The server logs one line when it drops such bytes and the client keeps
-the connection open. Without this wait, a client that still sends its text can lose
-the answer. A Go server uses the same two numbers. A request with a text for an operation
-without a request body also gets `Connection: close`, because no method reads the
-text.
+with 401, 404, 405, 413 or 415. This answer has the header `Connection: close`.
+
+When the login of the client is valid, or when the operation needs no login, the server reads
+the rest of the text after its answer and throws the rest away. A client that is still sending
+then gets its answer. The server closes the connection when the text has arrived or when the
+`requestTimeLimit` is over. In the second case it logs one line. The request counts below
+`openRequests` until then. The same happens to a text for an operation without a request
+body, because no method reads the text.
+
+In all other cases the server throws away at most 262144 bytes and closes the connection at
+most 500 milliseconds after its answer. The server logs one line when it drops such bytes and
+the client keeps the connection open.
+
+- A client without a valid login can lose its 401 when it still sends 500 milliseconds later.
+  This short wait keeps strangers from using up the places of `openRequests`.
+- The same is true for status 404 of an unknown path and for status 405.
+- When the limit of `openRequests` is reached, a client that is still sending can lose its 503.
+- After status 408 the time for the text is over.
+
+An operation without a login gives no such protection. Any client can hold a place there with
+a slow text until the `requestTimeLimit` is over.
+
+Go servers behave in the same way, but they log no line about dropped bytes.
 
 When open connections use up the limit of open files, the server accepts no new
 connection, and the health checks do not answer either. The server then pauses for 1 second
