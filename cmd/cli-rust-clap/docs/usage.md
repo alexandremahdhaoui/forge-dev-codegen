@@ -164,6 +164,10 @@ types:
     filename: Source
 controllers:
   Repository:
+    ports:
+      - kind: writeFile
+        spec:
+          directory: dataDir
     methods:
       apply:
         input: Applied
