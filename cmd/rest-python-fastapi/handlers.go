@@ -336,7 +336,11 @@ def _with_a_limit(protocol):
             self._start_the_timer()
 
         def data_received(self, data: bytes) -> None:
+            before = self.cycle
             super().data_received(data)
+
+            if self.cycle is not before:
+                self._stop_the_timer()
 
             if self.cycle is self._arrived or self.cycle.more_body:
                 self._start_the_timer()
