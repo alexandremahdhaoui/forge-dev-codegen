@@ -369,7 +369,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
         Arc::new({{ .Crate }}::controller::OutboxControllerImpl::new(ports)) as Arc<dyn {{ .Crate }}::controller::OutboxController>
     });
-    let events = {{ .Crate }}::driver::outbox::OutboxDriver::start(senders.collect(), now).context("starting the part that sends the events")?;
+    let events = {{ .Crate }}::driver::outbox::OutboxDriver::start(senders.collect(), now, || std::process::exit(1)).context("starting the part that sends the events")?;
 {{- end }}
     let last_data = Arc::new(std::sync::Mutex::new(LastData {
 {{- if .SendsEvents }}

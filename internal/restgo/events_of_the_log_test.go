@@ -50,6 +50,7 @@ var eventsOfTheLog = []eventOfTheLog{
 	event("ERROR", `googleVerifierJwksUrl`),
 	event("ERROR", `losing the last metrics, `),
 	event("ERROR", ` spans, because `),
+	event("ERROR", textOfACrash),
 	event("ERROR", `^the events of ".+" wait, because this failed: `),
 	event("INFO", `^sending the events of ".+" works again\. `),
 	event("INFO", `^the program stops before it sent all events of ".+"\. `),

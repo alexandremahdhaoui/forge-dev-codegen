@@ -377,7 +377,7 @@ them.
 |---|---|
 | the collector is down, slow or answers with another status | the events wait in the table. The pauses grow from 5 seconds to one minute, and a `Retry-After` of the collector counts up to one hour |
 | the address belongs to another server | the events wait, because the answer is not the one of a collector |
-| the collector refuses the events with the status 400, 413 or 422, or names refused events in its answer | the server sends the events of this call one by one. The refused events stay in the table, and the server sends them again after one hour and after each start |
+| the collector refuses the events with the status 400, 413 or 422, or names refused events in its answer | the server sends the events of this call one by one. The refused events stay in the table, and the server sends them again within one hour and after each start |
 | the server or the collector dies | the next start sends every event without a confirmation |
 
 Count each `id` once when you read the events. The same event can stand several times in
@@ -399,8 +399,9 @@ sqlite3 hotel.db "UPDATE outbox SET confirmedAt = NULL WHERE confirmedAt > '2026
 Check once that the events arrive after you change the address of the collector. The
 server cannot recognize a wrong server that answers each call with a JSON object.
 
-The collector can lose events after its confirmation. Write these settings into the file
-of the collector yourself:
+The collector can lose events after its confirmation, so write its settings yourself.
+These settings start the program `otelcol-contrib` 0.167.0 and keep the events. The
+server then needs the address `http://127.0.0.1:4318`:
 
 ```yaml
 extensions:
@@ -408,6 +409,11 @@ extensions:
     directory: /var/lib/observability/queue
     create_directory: true
     fsync: true
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
 exporters:
   file/lake:
     path: /var/lib/observability/events/events.jsonl
@@ -415,13 +421,36 @@ exporters:
     rotation:
       max_megabytes: 100
       max_backups: 1000
-  otlphttp/fast-store:
+  otlp_http/fast-store:
     endpoint: http://fast-store.observability:4000/v1/otlp
     sending_queue:
       storage: file_storage
     retry_on_failure:
       max_elapsed_time: 0s
+service:
+  extensions:
+    - file_storage
+  pipelines:
+    logs:
+      receivers:
+        - otlp
+      exporters:
+        - file/lake
+        - otlp_http/fast-store
+    metrics:
+      receivers:
+        - otlp
+      exporters:
+        - otlp_http/fast-store
+    traces:
+      receivers:
+        - otlp
+      exporters:
+        - otlp_http/fast-store
 ```
+
+The server sends its metrics and traces to the same address. The collector answers them
+with the status 404 without the last two pipelines, and the server then logs lost data.
 
 | Setting of the collector | What happens without it |
 |---|---|
@@ -429,6 +458,7 @@ exporters:
 | `max_backups` | the exporter `file` keeps 100 old files and deletes the others. Move the old files away before their number reaches the limit |
 | `storage` with `fsync: true` | the queue lives in memory, so its events are gone when the collector dies |
 | `max_elapsed_time: 0s` | the collector drops the events of a server that is down for more than 5 minutes |
+| `file_storage` below `service.extensions` | the collector does not start |
 | no processor `batch` in the pipeline of the logs | the processor `batch` confirms events that it only holds in memory |
 
 A file of an older version has no table `outbox`, so the first start needs the setting
@@ -1879,6 +1909,13 @@ line goes to stderr.
 | 16384 bytes | gRPC server | a call with more bytes of headers is refused | only the library knows this, no log line |
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
+| 512 events | events of the table `outbox` | the server sends at most this number in one call | nothing is dropped, no log line |
+| 5 seconds | events of the table `outbox` | the server looks for new events after this time, and counts the waiting ones for the metric `outbox.events` | nothing is dropped, no log line |
+| 5 seconds to 1 minute | events of the table `outbox` | the pause after a failed call. The pause starts with 5 seconds and doubles each time. A `Retry-After` of the collector makes the pause longer, up to 1 hour | one line at the first failure, one for each hour and one when the sending works again |
+| 1 hour | events of the table `outbox` | the server sends a refused event again within this time | one line for each call with refused events |
+| 24 hours | events of the table `outbox` | the server deletes an event this time after its confirmation | no log line, because the collector has the event |
+| 1024 events | events of the table `outbox` | the server deletes at most this number at once, so that other writers wait only a short time | nothing in the log, because the next look deletes the rest |
+| 5 seconds | end of a program that sends events | the server stops sending after this time. The next start sends the events that wait | one line with the number of waiting events |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
 | 16384 bytes | log line of a server | a longer `body` is cut. The cut `body` has at most 15360 bytes in JSON, so 1024 bytes stay free for the other keys and the mark | the line itself, because its end names the original length |
 | 5 seconds | sqlite and memory databases | a method fails with the type `serviceUnavailable` when the database is busy for this time | the cause of the error |
@@ -2097,12 +2134,28 @@ Main stops after the signal SIGTERM or after Ctrl-C and returns exit code 0. A
 driver of rest-rust or grpc-rust-tonic first answers its open requests, and a driver
 of tui-rust restores the terminal. Main drops every other driver at its next await.
 A driver written by hand gets the same message with `drains: true` in its cell
-manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
-when a controller still works. Main then logs one line for each HTTP or gRPC request
+manifest and a function `stop_with`. The requests end at most 5 seconds after the signal,
+also when a controller still works. Main then logs one line for each HTTP or gRPC request
 and for each event stream that still runs. An HTTP request runs until its complete
 answer is sent, so a client that reads a large answer slowly also gives a line. The
 line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
+
+The complete stop has up to three parts, in Go and in Rust:
+
+| Part of the stop | Longest time |
+|---|---|
+| the open requests | 5 seconds |
+| the last events of the table `outbox` | 5 seconds |
+| the last metrics and traces, only with `observability_collector` | the `timeLimit` of the collector |
+
+A stop with a `timeLimit` of 5 seconds therefore takes at most 15 seconds. A sqlite file
+that another program keeps locked can add up to 10 seconds. Give the process at least
+this time before you kill it. Kubernetes waits 30 seconds by default, and the key is
+`terminationGracePeriodSeconds`.
+
+A crash of the part that sends the events ends the whole program with the exit code 1 in
+Rust and 2 in Go.
 
 Main builds each driver with one struct, also a driver written by hand. For the driver
 `LineDriver` main calls `LineDriver::new(LineDriverParts { .. })`. The struct

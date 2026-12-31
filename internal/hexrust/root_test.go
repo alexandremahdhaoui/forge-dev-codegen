@@ -330,6 +330,7 @@ func TestAWrongListOfCellsIsRefusedByName(t *testing.T) {
 		"a name that is no module":    {[]string{"driver/my-lines"}, `"my-lines" is not a name Rust can spell as a module`},
 		"a cell that is listed twice": {[]string{"driver/tray", "driver/tray"}, `mounting cell "driver/tray": it is listed twice`},
 		"the name of the health":      {[]string{"driver/health"}, `mounting cell "driver/health": hexagonal-rust writes the driver health itself, it answers /healthz and /readyz, so choose another name`},
+		"the name of the sender":      {[]string{"driver/outbox"}, `mounting cell "driver/outbox": hexagonal-rust writes the driver outbox itself, it sends the events of the sqlite files, so choose another name`},
 		"a driver without a mod.rs":   {[]string{"driver/web"}, "src/driver/web/forge-dev.yaml is missing, a listed cell owns its own generator"},
 		"a method that nobody calls":  {[]string{"driver/lines", "adapter/identity_client"}, "no driver calls Note.write, remove the method from controllers.yaml or call it in a driver"},
 	} {

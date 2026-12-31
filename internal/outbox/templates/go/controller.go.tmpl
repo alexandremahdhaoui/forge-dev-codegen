@@ -57,13 +57,18 @@ func (c *controller) Send(ctx context.Context, now time.Time) outboxtypes.Round 
 		c.afterRefused = 0
 	}
 
+	noneIsRefused := c.afterRefused == 0
+
 	sent, failure := c.deliver(ctx)
 	if ctx.Err() != nil {
 		return round
 	}
 
 	if len(sent.refused) > 0 {
-		c.nextTryOfRefused = now.Add(pauseBetweenReports)
+		if noneIsRefused {
+			c.nextTryOfRefused = now.Add(pauseBetweenReports)
+		}
+
 		round.Lines = append(round.Lines, c.lineAboutRefused(sent))
 	}
 
@@ -221,7 +226,7 @@ func (c *controller) fail(now time.Time, round outboxtypes.Round, failure error,
 
 func (c *controller) lineAboutRefused(sent delivery) outboxtypes.Line {
 	return outboxtypes.Line{IsError: true, Text: fmt.Sprintf(
-		"%d events of %q got refused, and the first one has the id %q: %v. They stay in the table outbox, and the program sends them again in one hour and after each start",
+		"%d events of %q got refused, and the first one has the id %q: %v. They stay in the table outbox, and the program sends them again within one hour and after each start",
 		len(sent.refused), c.ports.Outbox.File(), sent.refused[0].ID, sent.reason,
 	)}
 }

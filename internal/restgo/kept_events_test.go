@@ -44,6 +44,9 @@ const (
 	objectsOfTheEvents = "SELECT event ->> 'objectId' FROM outbox ORDER BY position"
 
 	addressOfTheRealCollector = "127.0.0.1:24318"
+
+	idOfACrash   = "crash"
+	textOfACrash = "the sender crashes"
 )
 
 var (
@@ -431,12 +434,35 @@ func aStopSendsTheLastEvents(t *testing.T, inGo, inRust *program, printer string
 	}
 }
 
+func aCrashOfTheSenderEndsTheProgram(t *testing.T, inGo, inRust *program, printer string) {
+	t.Helper()
+
+	codes := map[string]int{"Go": 2, "Rust": 1}
+
+	for _, p := range []*program{inGo, inRust} {
+		database := filepath.Join(t.TempDir(), "notes.db")
+		p.startWithEvents(t, database, newCollectorOfEvents(t, confirms).URL)
+		rowsOf(t, printer, database, "INSERT INTO outbox (id, event) VALUES ('"+idOfACrash+"', '{}') RETURNING id")
+
+		timer := time.AfterFunc(longestEnd, func() { _ = p.process.Kill() })
+
+		state, err := p.process.Wait()
+		if timer.Stop(); err != nil || state.ExitCode() != codes[p.language] {
+			t.Errorf("a crash of the sender ends the %s server with %v and %v, want the exit code %d", p.language, state, err, codes[p.language])
+		}
+
+		if log := p.printed(t); strings.Count(log, textOfACrash) != 1 {
+			t.Errorf("the log of the %s server does not name the crash once\n%s", p.language, log)
+		}
+	}
+}
+
 func aStopNamesTheEventsThatWait(t *testing.T, inGo, inRust *program, printer string) {
 	t.Helper()
 
 	const (
 		timeLimit   = 4 * time.Second
-		longestStop = 5*time.Second + timeLimit + 3*time.Second
+		longestStop = 5*time.Second + 5*time.Second + timeLimit + 2*time.Second
 	)
 
 	path, moment := regexp.MustCompile(`"[^"]*notes\.db"`), regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+Z`)
@@ -448,11 +474,14 @@ func aStopNamesTheEventsThatWait(t *testing.T, inGo, inRust *program, printer st
 		p.startWithEvents(t, database, silent, "--observability-collector-default-operation-time-limit="+timeLimit.String())
 		p.save(t, "first", "second")
 
+		stream := eventsOf(t, p.notes)
 		asked := time.Now()
 		log := p.end(t)
+		took := time.Since(asked)
+		_ = stream.Body.Close()
 
-		if took := time.Since(asked); took > longestStop {
-			t.Errorf("the %s server stops after %s", p.language, took)
+		if t.Logf("the %s server with an open stream and a silent collector stops after %s", p.language, took); took > longestStop {
+			t.Errorf("the %s server stops after %s, want at most %s", p.language, took, longestStop)
 		}
 
 		if waiting := rowsOf(t, printer, database, idsOfWaitingEvents); len(waiting) != 2 {

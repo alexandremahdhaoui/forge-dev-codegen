@@ -195,7 +195,7 @@ impl OutboxControllerImpl {
         Some(Line {
             is_error: true,
             text: format!(
-                "{} events of {:?} got refused, and the first one has the id {:?}: {}. They stay in the table outbox, and the program sends them again in one hour and after each start",
+                "{} events of {:?} got refused, and the first one has the id {:?}: {}. They stay in the table outbox, and the program sends them again within one hour and after each start",
                 sent.refused.len(),
                 self.ports.outbox.file(),
                 first.id,
@@ -217,10 +217,15 @@ impl OutboxController for OutboxControllerImpl {
             state.after_refused = 0;
         }
 
+        let none_is_refused = state.after_refused == 0;
+
         let sent = self.deliver(&mut state);
 
         if let Some(line) = self.line_about_refused(&sent) {
-            state.next_try_of_refused = now + PAUSE_BETWEEN_REPORTS;
+            if none_is_refused {
+                state.next_try_of_refused = now + PAUSE_BETWEEN_REPORTS;
+            }
+
             round.lines.push(line);
         }
 

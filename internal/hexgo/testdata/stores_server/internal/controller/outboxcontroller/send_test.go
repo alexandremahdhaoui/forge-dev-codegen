@@ -225,7 +225,7 @@ func (p program) refusal(t *testing.T, count int, object string) outboxtypes.Lin
 	done(t, p.other.QueryRowContext(t.Context(), "SELECT id FROM outbox WHERE event ->> 'objectId' = ?1", object).Scan(&id))
 
 	return outboxtypes.Line{IsError: true, Text: fmt.Sprintf(
-		"%d events of %q got refused, and the first one has the id %q: sending the events: status 400. They stay in the table outbox, and the program sends them again in one hour and after each start",
+		"%d events of %q got refused, and the first one has the id %q: sending the events: status 400. They stay in the table outbox, and the program sends them again within one hour and after each start",
 		count, p.path, id,
 	)}
 }
@@ -306,6 +306,21 @@ func TestOneRefusedEventStopsNoOtherEvent(t *testing.T) {
 	p.sends(t, start.Add(2*hour), shortPause)
 	same(t, p.collector.received, []string{"ada", "eve", "kim", "bob"})
 	same(t, p.count(t, "confirmedAt IS NULL"), 0)
+}
+
+func TestALaterRefusalPostponesNoEarlierOne(t *testing.T) {
+	p := startProgram(t)
+	p.add(t, "bob")
+	p.collector.answer = refuses("bob", "eve")
+	p.sends(t, start, shortPause, p.refusal(t, 1, "bob"))
+
+	p.add(t, "eve")
+	p.sends(t, start.Add(50*time.Minute), shortPause, p.refusal(t, 1, "eve"))
+	p.sends(t, start.Add(59*time.Minute), shortPause)
+
+	p.collector.answer = accepts
+	p.sends(t, start.Add(hour), shortPause)
+	same(t, p.collector.received, []string{"bob", "eve"})
 }
 
 func TestACollectorThatRefusesEverythingGetsNoFloodOfCalls(t *testing.T) {

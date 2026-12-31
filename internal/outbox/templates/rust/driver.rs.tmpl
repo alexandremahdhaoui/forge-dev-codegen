@@ -11,9 +11,9 @@ use crate::types::logs;
 use crate::types::outbox::Line;
 
 const LONGEST_STOP: Duration = Duration::from_secs(5);
-const PAUSE_AFTER_A_CRASH: Duration = Duration::from_secs(60);
 
 type Clock = fn() -> (SystemTime, Instant);
+type EndOfTheProgram = fn() -> !;
 
 pub struct OutboxDriver {
     senders: Vec<RunningSender>,
@@ -31,11 +31,12 @@ impl OutboxDriver {
     pub fn start(
         controllers: Vec<Arc<dyn OutboxController>>,
         now: Clock,
+        after_a_crash: EndOfTheProgram,
     ) -> std::io::Result<Self> {
         let is_over = Arc::new(AtomicBool::new(false));
         let senders = controllers
             .into_iter()
-            .map(|controller| RunningSender::start(controller, &is_over, now))
+            .map(|controller| RunningSender::start(controller, &is_over, now, after_a_crash))
             .collect::<std::io::Result<_>>()?;
 
         Ok(Self {
@@ -74,13 +75,21 @@ impl RunningSender {
         controller: Arc<dyn OutboxController>,
         is_over: &Arc<AtomicBool>,
         now: Clock,
+        after_a_crash: EndOfTheProgram,
     ) -> std::io::Result<Self> {
         let (stop, stopped) = channel();
         let (end, ended) = channel();
         let (sending, is_over) = (controller.clone(), is_over.clone());
 
         std::thread::Builder::new().spawn(move || {
-            send(&*sending, &stopped, &is_over, now);
+            let sent = catch_unwind(AssertUnwindSafe(|| {
+                send(&*sending, &stopped, &is_over, now)
+            }));
+
+            if sent.is_err() {
+                after_a_crash();
+            }
+
             let _ = end.send(());
         })?;
 
@@ -108,13 +117,10 @@ fn send(
 }
 
 fn send_once(controller: &dyn OutboxController, now: Clock) -> Duration {
-    catch_unwind(AssertUnwindSafe(|| {
-        let round = controller.send(now().0);
-        write(round.lines);
+    let round = controller.send(now().0);
+    write(round.lines);
 
-        round.pause
-    }))
-    .unwrap_or(PAUSE_AFTER_A_CRASH)
+    round.pause
 }
 
 fn write(lines: Vec<Line>) {

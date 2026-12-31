@@ -146,6 +146,7 @@ func buildGo(t *testing.T) *program {
 	const sender = "internal/controller/outboxcontroller/zz_generated.controller.go"
 	goprogramtest.Change(t, root, sender, "pauseBetweenLooks   = 5 * time.Second", "pauseBetweenLooks   = 50 * time.Millisecond")
 	goprogramtest.Change(t, root, sender, "longestPause        = time.Minute", "longestPause        = 200 * time.Millisecond")
+	goprogramtest.Change(t, root, sender, "	sent := delivery{", fmt.Sprintf("	if events[0].ID == %q {\n		panic(%q)\n	}\n\n	sent := delivery{", idOfACrash, textOfACrash))
 
 	goprogramtest.Write(t, root, "cmd/probe/main.go", goprogramtest.Read(t, "testdata/probe", "probe.go"))
 
@@ -172,6 +173,7 @@ func buildRust(t *testing.T) *program {
 	const sender = "src/controller/zz_generated_outbox_controller_impl.rs"
 	programtest.Change(t, root, sender, "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_secs(5)", "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_millis(50)")
 	programtest.Change(t, root, sender, "LONGEST_PAUSE: Duration = Duration::from_secs(60)", "LONGEST_PAUSE: Duration = Duration::from_millis(200)")
+	programtest.Change(t, root, sender, "        let is_full = ", fmt.Sprintf("        assert!(events[0].id != %q, %q);\n        let is_full = ", idOfACrash, textOfACrash))
 
 	goprogramtest.Write(t, root, "src/bin/probe.rs", goprogramtest.Read(t, "testdata/probe", "probe.rs"))
 
@@ -416,6 +418,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 
 		t.Run("many deaths", func(t *testing.T) { noDeathLosesAnEvent(t, inGo, inRust, printer) })
 		t.Run("a stop", func(t *testing.T) { aStopSendsTheLastEvents(t, inGo, inRust, printer) })
+		t.Run("a crash", func(t *testing.T) { aCrashOfTheSenderEndsTheProgram(t, inGo, inRust, printer) })
 		t.Run("a stop without a collector", func(t *testing.T) { aStopNamesTheEventsThatWait(t, inGo, inRust, printer) })
 	})
 	t.Run("the severity of each event", checkThatEachEventWasSeen)

@@ -219,7 +219,7 @@ impl Program {
         Line {
             is_error: true,
             text: format!(
-                "{count} events of {:?} got refused, and the first one has the id {id:?}: sending the events: status 400. They stay in the table outbox, and the program sends them again in one hour and after each start",
+                "{count} events of {:?} got refused, and the first one has the id {id:?}: sending the events: status 400. They stay in the table outbox, and the program sends them again within one hour and after each start",
                 self.file
             ),
         }
@@ -329,6 +329,23 @@ fn one_refused_event_stops_no_other_event() {
     program.sends(2 * HOUR, SHORT_PAUSE, &[]);
     assert_eq!(program.received(), ["ada", "eve", "kim", "bob"]);
     assert_eq!(program.count("confirmedAt IS NULL"), 0);
+}
+
+#[test]
+fn a_later_refusal_postpones_no_earlier_one() {
+    let minute = Duration::from_secs(60);
+    let program = start_program("later");
+    program.add(&["bob"]);
+    program.answers(refuses(&["bob".to_string(), "eve".to_string()]));
+    program.sends(Duration::ZERO, SHORT_PAUSE, &[program.refusal(1, "bob")]);
+
+    program.add(&["eve"]);
+    program.sends(50 * minute, SHORT_PAUSE, &[program.refusal(1, "eve")]);
+    program.sends(59 * minute, SHORT_PAUSE, &[]);
+
+    program.answers(accepts());
+    program.sends(HOUR, SHORT_PAUSE, &[]);
+    assert_eq!(program.received(), ["bob", "eve"]);
 }
 
 #[test]
