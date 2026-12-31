@@ -30,8 +30,10 @@ The server writes each log line as one JSON object to stderr. A line `request en
 names the operation, the status and the duration of each request, and a health check
 gives no line. The answer has the request id in the header `x-request-id`. The guide of
 `hexagonal-rust` describes the keys under `Log lines`. A handler writes an own line with
-the module `logging` of Python, and the line has the ids of the request. Only a mistake
-that Python finds while it loads `handlers.py` stays plain text.
+the module `logging` of Python, and the line has the ids of the request. Python drops
+lines of `logging.info` until `handlers.py` calls `logging.getLogger().setLevel(logging.INFO)`.
+Libraries can then write lines with this level too, and these lines can hold an address with
+its parameters. Only a mistake that Python finds while it loads `handlers.py` stays plain text.
 
 A handler answers an error with a status from 400 to 599. The server writes every
 error answer in the form of RFC 9457, the standard for errors of web servers, and
