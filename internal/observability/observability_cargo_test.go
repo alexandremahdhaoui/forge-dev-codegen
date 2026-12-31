@@ -611,6 +611,10 @@ func TestTheAdaptersOfEachLanguage(t *testing.T) {
 				t.Run(name, func(t *testing.T) { check(t, binary) })
 			}
 
+			for name, check := range checksOfTheEvents() {
+				t.Run(name, func(t *testing.T) { check(t, binary) })
+			}
+
 			for name, check := range map[string]func(*testing.T, string){
 				"the values reach the files":             theValuesReachTheFiles,
 				"a second run keeps the lines":           aSecondRunKeepsTheLinesOfTheFirst,

@@ -48,6 +48,13 @@ type Span struct {
 	Attributes   Attributes
 }
 
+type Event struct {
+	Time     time.Time
+	ID       string
+	Position int64
+	Text     string
+}
+
 type Request struct {
 	StartedAt    time.Time
 	Duration     time.Duration

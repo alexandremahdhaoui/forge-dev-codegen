@@ -1,13 +1,14 @@
 {{ .Header }}
 
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::SystemTimeError;
+use std::time::{Duration, SystemTimeError};
 
 use crate::port::observability::{Observability, ObservabilityError};
 use crate::types::observability::{
-    milliseconds_of, text_of_time, Attributes, Instrument, Measurement, Span,
+    milliseconds_of, text_of_time, Attributes, Event, Instrument, Measurement, Span,
+    KIND_OF_THE_EVENTS,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +41,12 @@ pub enum ObservabilityDirectoryError {
         #[source]
         source: std::io::Error,
     },
+    #[error("adding events to {path:?}")]
+    Events {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 pub struct ObservabilityDirectoryConfig {
@@ -49,6 +56,7 @@ pub struct ObservabilityDirectoryConfig {
 }
 
 pub struct ObservabilityDirectory {
+    path: PathBuf,
     service: String,
     version: String,
     metrics: Lines,
@@ -104,6 +112,7 @@ impl ObservabilityDirectory {
         Ok(Self {
             metrics: Lines::open(directory, "metrics.jsonl")?,
             traces: Lines::open(directory, "traces.jsonl")?,
+            path: config.path,
             service: config.service,
             version: config.version,
         })
@@ -123,6 +132,20 @@ impl Observability for ObservabilityDirectory {
 
     fn trace(&self, span: &Span) -> Result<(), ObservabilityError> {
         self.add_span(span).map_err(failed("trace"))
+    }
+
+    fn send_events(&self, events: &[Event]) -> Result<(), ObservabilityError> {
+        let text: String = events.iter().map(|event| self.line_of(event)).collect();
+        let path = self.path.join("events.jsonl");
+
+        keep_on_the_disk(&path, text.as_bytes()).map_err(|source| ObservabilityError::Events {
+            is_refused: false,
+            retry_after: Duration::ZERO,
+            source: Box::new(ObservabilityDirectoryError::Events {
+                path: path.display().to_string(),
+                source,
+            }),
+        })
     }
 
     fn close(&self) -> Result<(), ObservabilityError> {
@@ -160,6 +183,42 @@ impl ObservabilityDirectory {
             attributes: &span.attributes,
         })
     }
+
+    fn line_of(&self, event: &Event) -> String {
+        let quoted = |text: &str| serde_json::Value::from(text).to_string();
+
+        [
+            r#"{"id":"#,
+            &quoted(&event.id),
+            r#","position":"#,
+            &event.position.to_string(),
+            r#","service":"#,
+            &quoted(&self.service),
+            r#","version":"#,
+            &quoted(&self.version),
+            r#","kind":"#,
+            &quoted(KIND_OF_THE_EVENTS),
+            r#","event":"#,
+            &event.text,
+            "}\n",
+        ]
+        .concat()
+    }
+}
+
+fn keep_on_the_disk(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    let mut file = private(OpenOptions::new().read(true).append(true).create(true)).open(path)?;
+    let end = file.metadata()?.len();
+    let mut last = *b"\n";
+
+    if end > 0 {
+        file.seek(SeekFrom::Start(end - 1))?;
+        file.read_exact(&mut last)?;
+    }
+
+    let separator: &[u8] = if &last == b"\n" { b"" } else { b"\n" };
+    file.write_all(&[separator, text].concat())?;
+    file.sync_all()
 }
 
 impl Lines {

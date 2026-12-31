@@ -1,0 +1,144 @@
+{{ .Header }}
+
+package observabilityadapter
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"{{ .Module }}/internal/types/observabilitytypes"
+)
+
+const (
+	kindOfTheEvents  = "audit"
+	severityOfAnInfo = 9
+	longestAnswer    = 1 << 20
+)
+
+var statusesOfARefusal = []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity}
+
+type eventsToCollector struct {
+	client    http.Client
+	url       string
+	timeLimit time.Duration
+	service   string
+	version   string
+}
+
+type object map[string]any
+
+type answerToEvents struct {
+	PartialSuccess struct {
+		RejectedLogRecords json.Number `json:"rejectedLogRecords"`
+		ErrorMessage       string      `json:"errorMessage"`
+	} `json:"partialSuccess"`
+}
+
+func (port *portOfCollector) SendEvents(ctx context.Context, events []observabilitytypes.Event) error {
+	return port.events.send(ctx, events)
+}
+
+func (e *eventsToCollector) send(ctx context.Context, events []observabilitytypes.Event) error {
+	text, err := json.Marshal(e.callWith(events))
+	if err != nil {
+		return &UnsentEvents{IsRefused: true, Cause: err}
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url, bytes.NewReader(text))
+	if err != nil {
+		return &UnsentEvents{Cause: err}
+	}
+
+	request.Header.Set("Content-Type", "application/json")
+
+	answer, err := e.client.Do(request)
+	if err != nil {
+		return &UnsentEvents{Cause: errors.New(causeOf(err, e.timeLimit))}
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	if answer.StatusCode < http.StatusOK || answer.StatusCode >= http.StatusMultipleChoices {
+		return &UnsentEvents{
+			IsRefused:  slices.Contains(statusesOfARefusal, answer.StatusCode),
+			RetryAfter: secondsOf(answer.Header.Get("Retry-After")),
+			Cause:      fmt.Errorf("the collector answered with the status %d", answer.StatusCode),
+		}
+	}
+
+	said, err := io.ReadAll(io.LimitReader(answer.Body, longestAnswer))
+	if err != nil {
+		return &UnsentEvents{Cause: errors.New(causeOf(err, e.timeLimit))}
+	}
+
+	return faultIn(said)
+}
+
+func (e *eventsToCollector) callWith(events []observabilitytypes.Event) object {
+	records := make([]object, 0, len(events))
+
+	for _, event := range events {
+		records = append(records, object{
+			"timeUnixNano":   strconv.FormatInt(event.Time.UnixNano(), 10),
+			"eventName":      kindOfTheEvents,
+			"severityNumber": severityOfAnInfo,
+			"severityText":   "INFO",
+			"body":           object{"stringValue": event.Text},
+			"attributes": []object{
+				attributeOf("log.record.uid", "stringValue", event.ID),
+				attributeOf("position", "intValue", strconv.FormatInt(event.Position, 10)),
+			},
+		})
+	}
+
+	program := object{"attributes": []object{
+		attributeOf("service.name", "stringValue", e.service),
+		attributeOf("service.version", "stringValue", e.version),
+	}}
+	inTheScope := object{"scope": object{"name": e.service}, "logRecords": records}
+
+	return object{"resourceLogs": []object{
+		object{"resource": program, "scopeLogs": []object{inTheScope}},
+	}}
+}
+
+func attributeOf(key, kind, value string) object {
+	return object{"key": key, "value": object{kind: value}}
+}
+
+func faultIn(said []byte) error {
+	if len(said) == 0 {
+		return nil
+	}
+
+	var answer answerToEvents
+	if err := json.Unmarshal(said, &answer); err != nil {
+		return &UnsentEvents{Cause: errors.New("the answer is not the answer of a collector")}
+	}
+
+	part := answer.PartialSuccess
+	if rejected, _ := part.RejectedLogRecords.Int64(); rejected == 0 {
+		return nil
+	}
+
+	return &UnsentEvents{
+		IsRefused: true, Cause: fmt.Errorf("OTLP partial success: %s (%s log records rejected)", part.ErrorMessage, part.RejectedLogRecords),
+	}
+}
+
+func secondsOf(text string) time.Duration {
+	seconds, err := strconv.ParseUint(text, 10, 32)
+	if err != nil {
+		return 0
+	}
+
+	return time.Duration(seconds) * time.Second
+}

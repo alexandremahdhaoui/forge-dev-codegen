@@ -12,8 +12,19 @@ import (
 type Observability interface {
 	Measure(ctx context.Context, measurement observabilitytypes.Measurement) error
 	Trace(ctx context.Context, span observabilitytypes.Span) error
+	SendEvents(ctx context.Context, events []observabilitytypes.Event) error
 	Close() error
 }
+
+type UnsentEvents struct {
+	IsRefused  bool
+	RetryAfter time.Duration
+	Cause      error
+}
+
+func (e *UnsentEvents) Error() string { return "sending the events: " + e.Cause.Error() }
+
+func (e *UnsentEvents) Unwrap() error { return e.Cause }
 
 type CollectorConfig struct {
 	Url       string

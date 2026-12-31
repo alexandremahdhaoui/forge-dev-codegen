@@ -67,6 +67,8 @@ func Go(header, module string) (map[string]string, error) {
 		path.Join(adapter, "zz_generated.collector.go"):   "collector.go.tmpl",
 		path.Join(adapter, "zz_generated.directory.go"):   "directory.go.tmpl",
 
+		path.Join(adapter, "zz_generated.collector_events.go"): "collector_events.go.tmpl",
+
 		"internal/controller/observabilitycontroller/zz_generated.controller.go": "controller.go.tmpl",
 	})
 }
