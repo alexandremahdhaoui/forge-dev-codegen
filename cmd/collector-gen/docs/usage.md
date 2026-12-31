@@ -109,16 +109,48 @@ away to make room.
 
 The files keep every confirmed event, but one line needs a repair. The last refused call
 leaves half a line, and the first call after the failure stands behind it in the same
-line. No program can read this joined line. The command `sed` puts each call on its own
-line again:
+line. No program can read this joined line. A power cut can leave half a line in the same
+way. These commands look into all event files, and the new file `repaired.jsonl` gets
+only the calls of the joined lines, each call on its own line:
 
 ```sh
-sed 's/\(.\){"resourceLogs":/\1\n{"resourceLogs":/g' events.jsonl > repaired.jsonl
+umask 077
+grep -ah '.{"resourceLogs":' /var/lib/observability/events/*.jsonl | sed 's/\(.\){"resourceLogs":/\1\n{"resourceLogs":/g' > repaired.jsonl
 ```
 
-Never change `events.jsonl` itself, because the collector writes into the file. The half
-call stays in `repaired.jsonl` as a line that no program can read. The server sends the
-events of the half call again, so they stand in a later line.
+Run the commands outside of the directory `events`. Never change a file in `events`,
+because the collector writes into the newest one. The half call stays in `repaired.jsonl`
+as a line that no program can read. The server sends the events of the half call again,
+so they stand in a later line of the event files.
+
+## When the queue stays large
+
+The file of a queue never gets smaller by itself. A large file in the directory `queue`
+therefore does not mean that events wait. The file has its old size after the store
+received everything, and the collector uses the free room in the file again.
+
+Stop the collector and start it once with two more settings to make the files small. The
+events that still wait stay in the queue:
+
+```sh
+otelcol-contrib --config=zz_generated.collector.yaml \
+  --set=extensions.file_storage.compaction.on_start=true \
+  --set=extensions.file_storage.compaction.directory=/var/lib/observability/queue
+```
+
+The collector writes each file a second time before it deletes the old one, so the disk
+needs room for the waiting events.
+
+## Who can read the events
+
+The collector creates the directories `events` and `queue` with the mode 0700. Only the
+user of the collector and `root` can read the events, so run the commands of this guide
+as one of these two users. The collector does not change a directory that already exists.
+Correct such a directory once:
+
+```sh
+chmod 700 /var/lib/observability/events /var/lib/observability/queue
+```
 
 ## Send saved events again
 
@@ -126,20 +158,26 @@ A store can refuse a call for ever, for example with the status 400. The collect
 drops the call for this store and writes a line with `Exporting failed. Dropping data.`,
 the name of the store and the number of events. The files still hold these events.
 
-Was the disk full since the last time? Then run the command of the part
-"When the disk is full" first, and send `repaired.jsonl` in place of `events.jsonl`. The
-program below skips a joined line, and the store would not get its events.
-
-Send the events of the files again:
+Send the events of the files again. The collector can run at the same time:
 
 ```sh
 EVENT_FILES='/var/lib/observability/events/*.jsonl' otelcol-contrib --config=zz_generated.refill.yaml
 ```
 
-`EVENT_FILES` is one path, and the path may hold `*`. The program prints a line for each
-sent part and does not end by itself. End the program with Ctrl+C when no new line
-appears for a minute. The store gets some events a second time. An event always has the same
-`log.record.uid`, so a query can count each event once.
+`EVENT_FILES` is one path, and the path may hold `*`. The program prints a line with `Logs`
+for each part that it read, also when the store refuses the part. A refused part has the
+line `Exporting failed` too. The program does not end by itself. End the program with
+Ctrl+C when no new line appears for a minute.
+
+The program skips a joined line. Was the disk full or the power gone since the last time?
+Then run the commands of the part "When the disk is full" and send the new file too:
+
+```sh
+EVENT_FILES=repaired.jsonl otelcol-contrib --config=zz_generated.refill.yaml
+```
+
+The store gets some events a second time. An event always has the same `log.record.uid`,
+so a query can count each event once.
 
 ## Refused settings
 

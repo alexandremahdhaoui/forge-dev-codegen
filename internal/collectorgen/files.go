@@ -35,6 +35,7 @@ const (
 	onlyTheDiskIsALimit  = math.MaxInt64
 	callsInTheQueue      = 1000
 	untilTheCallArrives  = "0s"
+	onlyForItsUser       = "0700"
 
 	diskQueue   = "file_storage"
 	otlp        = "otlp"
@@ -76,9 +77,10 @@ func Generate(settings Settings) ([]File, error) {
 
 func collectorOf(settings Settings) object {
 	exporters := object{eventFiles: object{
-		"path":             path.Join(settings.Directory, "events", "events.jsonl"),
-		"create_directory": true,
-		"rotation":         object{"max_megabytes": megabytesOfAFile, "max_backups": keepEachFile},
+		"path":                  path.Join(settings.Directory, "events", "events.jsonl"),
+		"create_directory":      true,
+		"directory_permissions": onlyForItsUser,
+		"rotation":              object{"max_megabytes": megabytesOfAFile, "max_backups": keepEachFile},
 	}}
 
 	pipelines := object{}
@@ -100,9 +102,10 @@ func collectorOf(settings Settings) object {
 
 	return object{
 		"extensions": object{diskQueue: object{
-			"directory":        path.Join(settings.Directory, "queue"),
-			"create_directory": true,
-			"fsync":            true,
+			"directory":             path.Join(settings.Directory, "queue"),
+			"create_directory":      true,
+			"directory_permissions": onlyForItsUser,
+			"fsync":                 true,
 		}},
 		"receivers": object{otlp: object{"protocols": object{"http": object{"endpoint": settings.Addr}}}},
 		"exporters": exporters,
@@ -121,15 +124,19 @@ func refillOf(settings Settings) object {
 
 	return object{
 		"receivers": object{savedEvents: object{
-			"include":      []string{"${env:EVENT_FILES}"},
-			"start_at":     "beginning",
-			"max_log_size": bytesOfTheLongestRow,
+			"include":           []string{"${env:EVENT_FILES}"},
+			"include_file_name": false,
+			"start_at":          "beginning",
+			"max_log_size":      bytesOfTheLongestRow,
 		}},
 		"exporters": exporters,
-		"service": object{"pipelines": object{"logs": object{
-			"receivers": []string{savedEvents},
-			"exporters": append(targets, progress),
-		}}},
+		"service": object{
+			"pipelines": object{"logs": object{
+				"receivers": []string{savedEvents},
+				"exporters": append(targets, progress),
+			}},
+			"telemetry": object{"metrics": object{"level": "none"}},
+		},
 	}
 }
 

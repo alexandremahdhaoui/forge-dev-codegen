@@ -40,6 +40,7 @@ exporters:
 exporters:
   file/events:
     create_directory: true
+    directory_permissions: "0700"
     path: /var/lib/observability/events/events.jsonl
     rotation:
       max_backups: 0
@@ -67,6 +68,7 @@ extensions:
   file_storage:
     create_directory: true
     directory: /var/lib/observability/queue
+    directory_permissions: "0700"
     fsync: true
 receivers:
   otlp:
@@ -111,6 +113,7 @@ receivers:
   otlp_json_file/events:
     include:
       - ${env:EVENT_FILES}
+    include_file_name: false
     max_log_size: 104857600
     start_at: beginning
 service:
@@ -121,6 +124,9 @@ service:
         - debug/progress
       receivers:
         - otlp_json_file/events
+  telemetry:
+    metrics:
+      level: none
 `
 )
 

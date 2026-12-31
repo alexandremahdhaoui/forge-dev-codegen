@@ -27,6 +27,7 @@ receivers:
   otlp_json_file/events:
     include:
       - ${env:EVENT_FILES}
+    include_file_name: false
     max_log_size: 104857600
     start_at: beginning
 service:
@@ -37,3 +38,6 @@ service:
         - debug/progress
       receivers:
         - otlp_json_file/events
+  telemetry:
+    metrics:
+      level: none

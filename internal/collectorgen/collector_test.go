@@ -22,6 +22,7 @@ import (
 	"io"
 	"maps"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,9 @@ const (
 	oneLook     = 20 * time.Millisecond
 
 	callsOfTheDefaultQueue = 1000
+
+	directoryOfTheGuide    = "/var/lib/observability"
+	addressOfTheOwnMetrics = "127.0.0.1:8888"
 )
 
 var (
@@ -59,12 +63,13 @@ type store struct {
 	isAway atomic.Bool
 	lock   sync.Mutex
 	times  map[string]int
+	calls  map[string]string
 }
 
 func newStore(t *testing.T) *store {
 	t.Helper()
 
-	s := &store{times: map[string]int{}}
+	s := &store{times: map[string]int{}, calls: map[string]string{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.isAway.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -89,11 +94,22 @@ func newStore(t *testing.T) *store {
 
 		for _, id := range idRe.FindAllString(string(content), -1) {
 			s.times[id]++
+			s.calls[id] = string(content)
 		}
 	}))
 	t.Cleanup(s.Close)
 
 	return s
+}
+
+func (s *store) forget() (calls map[string]string) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	calls = s.calls
+	s.times, s.calls = map[string]int{}, map[string]string{}
+
+	return calls
 }
 
 func (s *store) received() map[string]int {
@@ -146,11 +162,10 @@ exporters:
 	return c
 }
 
-func (c *collector) run(t *testing.T, file string, environment ...string) {
+func (c *collector) run(t *testing.T, file string, arguments ...string) {
 	t.Helper()
 
-	c.process = exec.Command(collectortest.Program(t), "--config="+filepath.Join(c.settings, file), "--set=service.telemetry.metrics.level=none")
-	c.process.Env = append(os.Environ(), environment...)
+	c.process = exec.Command(collectortest.Program(t), append([]string{"--config=" + filepath.Join(c.settings, file)}, arguments...)...)
 	c.process.Stdout, c.process.Stderr = c.log, c.log
 
 	if err := c.process.Start(); err != nil {
@@ -158,11 +173,22 @@ func (c *collector) run(t *testing.T, file string, environment ...string) {
 	}
 }
 
-func (c *collector) start(t *testing.T) {
+func (c *collector) start(t *testing.T, arguments ...string) {
 	t.Helper()
 
-	c.run(t, collectorgen.CollectorFile)
+	c.run(t, collectorgen.CollectorFile, append(arguments, "--set=service.telemetry.metrics.level=none")...)
 	await(t, "the collector to answer", func() bool { return c.send("/v1/logs", "{}") == http.StatusOK })
+}
+
+func (c *collector) refillBesideAnotherCollector(t *testing.T, files string) {
+	t.Helper()
+
+	if other, err := net.Listen("tcp", addressOfTheOwnMetrics); err == nil {
+		t.Cleanup(func() { _ = other.Close() })
+	}
+
+	t.Setenv("EVENT_FILES", files)
+	c.run(t, collectorgen.RefillFile)
 }
 
 func (c *collector) kill() {
@@ -372,21 +398,144 @@ func TestTheRefillSendsEachEventOfTheFilesToTheStore(t *testing.T) {
 		confirmed = append(confirmed, id)
 	}
 
-	long := "event-" + fmt.Sprint(calls) + "-end"
-	if text := `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"` + strings.Repeat("a", 3<<20) + long + `"}}]}]}]}`; c.send("/v1/logs", text) != http.StatusOK {
+	long := fmt.Sprintf("event-%d-end", calls)
+	if c.send("/v1/logs", longCallOf(long, 3<<20)) != http.StatusOK {
 		t.Fatal("the collector refuses a long event")
 	}
 
 	confirmed = append(confirmed, long)
+
+	await(t, "the store to get each event", func() bool { return len(missing(confirmed, s.received())) == 0 })
 	c.end(t)
 
-	s.lock.Lock()
-	clear(s.times)
-	s.lock.Unlock()
+	first := s.forget()
 
-	c.run(t, collectorgen.RefillFile, "EVENT_FILES="+filepath.Join(c.directory, "events", "*.jsonl"))
+	c.refillBesideAnotherCollector(t, filepath.Join(c.directory, "events", "*.jsonl"))
 	await(t, "the store to get each event again", func() bool { return len(missing(confirmed, s.received())) == 0 })
 	c.end(t)
+
+	again := s.forget()
+
+	for _, id := range confirmed {
+		if again[id] != first[id] {
+			t.Fatalf("the refill changes the event %s\nfirst\n%.1000q\nagain\n%.1000q", id, first[id], again[id])
+		}
+	}
+}
+
+func TestOnlyTheUserOfTheCollectorReadsTheEvents(t *testing.T) {
+	c := newCollector(t, newStore(t).URL)
+	c.start(t)
+
+	if !c.confirms("event-1-end") {
+		t.Fatal("the collector refuses an event")
+	}
+
+	c.end(t)
+
+	for _, directory := range []string{"events", "queue"} {
+		about, err := os.Stat(filepath.Join(c.directory, directory))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if mode := about.Mode().Perm(); mode != 0o700 {
+			t.Errorf("the directory %s has the mode %o, want 700", directory, mode)
+		}
+	}
+}
+
+func sizeOfTheQueue(t *testing.T, c *collector) int64 {
+	t.Helper()
+
+	size := int64(0)
+
+	files, err := os.ReadDir(filepath.Join(c.directory, "queue"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		about, err := file.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		size += about.Size()
+	}
+
+	return size
+}
+
+func TestTheCommandOfTheGuideMakesTheQueueSmallAndKeepsTheWaitingEvents(t *testing.T) {
+	const (
+		calls = 200
+		late  = "event-200-end"
+	)
+
+	settings := regexp.MustCompile(`--set=extensions\.file_storage\.compaction\.\S+`).FindAllString(guide(t), -1)
+	if len(settings) == 0 {
+		t.Fatal("the guide names no command that makes the queue small")
+	}
+
+	s := newStore(t)
+	s.isAway.Store(true)
+
+	c := newCollector(t, s.URL)
+	c.start(t)
+
+	sent := []string{}
+
+	for number := range calls {
+		id := fmt.Sprintf("event-%d-end", number)
+		if c.send("/v1/logs", longCallOf(id, 20<<10)) != http.StatusOK {
+			t.Fatalf("the collector refuses call %d", number+1)
+		}
+
+		sent = append(sent, id)
+	}
+
+	c.end(t)
+	s.isAway.Store(false)
+	c.start(t)
+	await(t, "the store to get each event", func() bool { return len(missing(sent, s.received())) == 0 })
+	c.end(t)
+
+	s.isAway.Store(true)
+	c.start(t)
+
+	if !c.confirms(late) {
+		t.Fatal("the collector refuses the late event")
+	}
+
+	c.end(t)
+
+	before := sizeOfTheQueue(t, c)
+
+	for i := range settings {
+		settings[i] = strings.Replace(settings[i], directoryOfTheGuide, c.directory, 1)
+	}
+
+	c.start(t, settings...)
+
+	if after := sizeOfTheQueue(t, c); after*4 > before {
+		t.Errorf("the queue has %d bytes before the command and %d after it", before, after)
+	}
+
+	s.isAway.Store(false)
+	c.end(t)
+	c.start(t)
+	await(t, "the store to get the event that waited", func() bool { return len(missing([]string{late}, s.received())) == 0 })
+}
+
+func guide(t *testing.T) string {
+	t.Helper()
+
+	return programtest.Read(t, "../../cmd/collector-gen", "docs/usage.md")
+}
+
+func longCallOf(id string, size int) string {
+	return `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"` + strings.Repeat("a", size) + id + `"}}]}]}]}`
 }
 
 func callOf(id string) string {
@@ -401,37 +550,47 @@ func TestTheRefillLosesACallBehindAHalfCallUntilTheCommandOfTheGuideSeparatesThe
 		last   = "event-4-end"
 	)
 
-	command := regexp.MustCompile(`(?m)^sed .*$`).FindString(programtest.Read(t, "../../cmd/collector-gen", "docs/usage.md"))
+	command := regexp.MustCompile(`(?m)^umask .*\n(?:.*\n)*?.*> repaired\.jsonl$`).FindString(guide(t))
 	if command == "" {
 		t.Fatal("the guide names no command that separates two calls")
 	}
 
 	s := newStore(t)
 	c := newCollector(t, s.URL)
-	events := t.TempDir()
+	place := t.TempDir()
 
-	programtest.Write(t, events, "events.jsonl", callOf(first)+"\n"+callOf(half)[:60]+callOf(joined)+"\n"+callOf(last)+"\n")
+	programtest.Write(t, c.directory, "events/events-2026-12-31T10-00-00.000-size.jsonl", callOf(first)+"\n"+callOf(half)[:60]+callOf(joined)+"\n")
+	programtest.Write(t, c.directory, "events/events.jsonl", callOf(last)+"\n")
+
+	repair := exec.Command("sh", "-c", strings.ReplaceAll(command, directoryOfTheGuide, c.directory))
+	repair.Dir = place
+
+	if out, err := repair.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", command, err, out)
+	}
+
+	about, err := os.Stat(filepath.Join(place, "repaired.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if mode := about.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the repaired file has the mode %o, want 600", mode)
+	}
 
 	for _, test := range []struct {
-		file string
-		want []string
+		files string
+		want  []string
 	}{
-		{"events.jsonl", []string{first, last}},
-		{"repaired.jsonl", []string{first, last, joined}},
+		{filepath.Join(c.directory, "events", "*.jsonl"), []string{first, last}},
+		{filepath.Join(place, "repaired.jsonl"), []string{joined}},
 	} {
-		c.run(t, collectorgen.RefillFile, "EVENT_FILES="+filepath.Join(events, test.file))
-		await(t, "the store to get the events of "+test.file, func() bool { return len(missing(test.want, s.received())) == 0 })
+		c.refillBesideAnotherCollector(t, test.files)
+		await(t, "the store to get the events of "+test.files, func() bool { return len(missing(test.want, s.received())) == 0 })
 		c.end(t)
 
-		if got := len(s.received()); got != len(test.want) {
-			t.Errorf("the store holds %d events after %s, want %d", got, test.file, len(test.want))
-		}
-
-		repair := exec.Command("sh", "-c", command)
-		repair.Dir = events
-
-		if out, err := repair.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", command, err, out)
+		if got := slices.Sorted(maps.Keys(s.forget())); !slices.Equal(got, test.want) {
+			t.Errorf("%s gives the store the events %v, want %v", test.files, got, test.want)
 		}
 	}
 }
