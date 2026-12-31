@@ -56,7 +56,7 @@ func checkThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string) 
 		asked        = programtest.RequestWithAText + "Content-Type: application/json\r\n"
 	)
 
-	limit, rest := strings.Repeat("a", 1<<20), strings.Repeat("a", 4<<20)
+	limit, rest := strings.Repeat("a", 2<<20), strings.Repeat("a", 4<<20)
 	length := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(rest))
 	chunk := fmt.Sprintf("%x\r\n%s\r\n", len(rest), rest)
 
@@ -170,9 +170,11 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 			finishTheRefusedText := checkTheEndOfARefusedTextWithoutAnEnd(t, address)
+			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 120*time.Second)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			checkThatTheServerReadsTheTextAfterItsAnswer(t, address)
+			programtest.CheckTheRawAnswer(t, address, fmt.Sprintf("%sContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%q", programtest.RequestWithAText, 2<<20, strings.Repeat("a", 2<<20-len(`""`))), 404, "Not Found")
 			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
 			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\n\r\n", 400, "Bad Request")
@@ -181,16 +183,18 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheRefusedText()
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
+			finishTheReaders()
 
 			return holdHalfARequestForever(t, address)
 		},
 		Log: []string{
 			"ending a connection: a request did not arrive within 30s",
+			"ending a connection: the client did not read its answer within 60s",
 			"refusing a request: the header Host is missing",
 			"refusing a request: Parse Error: Invalid method encountered",
 			"refusing a request: Parse Error: Invalid header token",
 			"refusing a request: Parse Error: Header overflow",
-			"refusing a request: the text is longer than the limit of 1048576 bytes",
+			"refusing a request: the text is longer than the limit of 2097152 bytes",
 		},
 
 		StartsSlowly: true,

@@ -11,6 +11,10 @@ const findWord = ({ status }: Record<string, string>) => {
     throw new Error("the reason of the crash");
   }
 
+  if (status === "a-large-text") {
+    return { status: 200, body: "a".repeat(8 << 20) };
+  }
+
   return { status: Number(status), body: 'the status "\\\n\u0001ü🎉' };
 };
 

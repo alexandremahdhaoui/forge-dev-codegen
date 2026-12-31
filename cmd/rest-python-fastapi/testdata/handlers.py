@@ -25,6 +25,9 @@ def _find_word(params):
     if params["status"] == "a-crash":
         raise RuntimeError("the reason of the crash")
 
+    if params["status"] == "a-large-text":
+        return 200, "a" * (8 << 20)
+
     if params["status"] in _WRONG_ANSWERS:
         return _WRONG_ANSWERS[params["status"]]
 
