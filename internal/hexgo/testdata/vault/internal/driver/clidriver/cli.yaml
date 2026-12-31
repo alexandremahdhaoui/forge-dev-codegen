@@ -59,4 +59,4 @@ commands:
     print: "{title}"
     mcp:
       enabled: true
-      readOnly: true
+      readOnly: false

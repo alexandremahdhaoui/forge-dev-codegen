@@ -11,7 +11,7 @@ commands:
     print: "{name}"
     mcp:
       enabled: true
-      readOnly: true
+      readOnly: false
   open:
     description: Open the drawer of an entry
     arguments:
@@ -20,4 +20,4 @@ commands:
     print: "{name}"
     mcp:
       enabled: true
-      readOnly: true
+      readOnly: false
