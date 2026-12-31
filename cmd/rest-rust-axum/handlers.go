@@ -88,15 +88,20 @@ var axumTmpl = template.Must(template.New("axum").Funcs(restapi.WordsOfErrors(ni
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::error::Error;
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, Request};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-const LONGEST_TEXT: usize = 2_097_152;
+const LONGEST_TEXT: u64 = 2_097_152;
+const LONGEST_WAIT_FOR_A_TEXT: Duration = Duration::from_secs(30);
 
 type Handler = fn(&HashMap<String, String>) -> (u16, String);
 
@@ -180,15 +185,41 @@ mod logs {
     }
 }
 
-async fn read_the_text_first(request: Request, next: Next) -> Response {
-    let (head, text) = request.into_parts();
+fn first_cause(failure: &dyn Error) -> &dyn Error {
+    failure.source().map_or(failure, first_cause)
+}
 
-    if axum::body::to_bytes(text, LONGEST_TEXT).await.is_err() {
-        eprintln!("refusing a request: its text breaks off or is longer than the limit of {LONGEST_TEXT} bytes");
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "Content Too Large", "");
+async fn drop_the_text(mut text: Body) -> Result<(), (StatusCode, String)> {
+    let too_long = || Err((StatusCode::PAYLOAD_TOO_LARGE, format!("the text is longer than the limit of {LONGEST_TEXT} bytes")));
+    let mut length = 0;
+
+    if text.size_hint().lower() > LONGEST_TEXT {
+        return too_long();
     }
 
-    next.run(Request::from_parts(head, Body::empty())).await
+    while let Some(part) = poll_fn(|context| Pin::new(&mut text).poll_frame(context)).await {
+        let part = part.map_err(|failure| (StatusCode::BAD_REQUEST, format!("reading the text: {}", first_cause(&failure))))?;
+        length += part.data_ref().map_or(0, |bytes| bytes.len() as u64);
+
+        if length > LONGEST_TEXT {
+            return too_long();
+        }
+    }
+
+    Ok(())
+}
+
+async fn read_the_text_first(request: Request, next: Next) -> Response {
+    let (head, text) = request.into_parts();
+    let too_slow = (StatusCode::REQUEST_TIMEOUT, format!("the text did not arrive within {LONGEST_WAIT_FOR_A_TEXT:?}"));
+
+    match tokio::time::timeout(LONGEST_WAIT_FOR_A_TEXT, drop_the_text(text)).await.unwrap_or(Err(too_slow)) {
+        Ok(()) => next.run(Request::from_parts(head, Body::empty())).await,
+        Err((status, reason)) => {
+            eprintln!("refusing a request: {reason}");
+            error(status, title_of(status).unwrap_or_default(), "")
+        }
+    }
 }
 
 mod health {
