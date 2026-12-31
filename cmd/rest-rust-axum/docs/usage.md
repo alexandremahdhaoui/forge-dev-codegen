@@ -44,6 +44,11 @@ generated code runs, and hyper has no setting for these answers. The answer is 4
 a request that is not valid HTTP, 414 for an address longer than 65534 bytes and 431
 for more than 100 headers or too many bytes of headers.
 
+No handler gets the text of a request. The server still reads the text before the handler
+runs, because a client that has not sent its whole text can lose the answer. A text longer
+than 2097152 bytes gets 413, and the server prints one line. A client that sends an even
+longer text can lose this answer, because the server closes the connection.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

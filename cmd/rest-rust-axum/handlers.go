@@ -89,10 +89,14 @@ var axumTmpl = template.Must(template.New("axum").Funcs(restapi.WordsOfErrors(ni
 
 use std::collections::HashMap;
 
+use axum::body::Body;
 use axum::extract::rejection::PathRejection;
-use axum::extract::Path;
+use axum::extract::{Path, Request};
 use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+
+const LONGEST_TEXT: usize = 2_097_152;
 
 type Handler = fn(&HashMap<String, String>) -> (u16, String);
 
@@ -166,6 +170,17 @@ fn answer(operation: &str, handler: Handler, params: Result<Path<HashMap<String,
     internal_server_error()
 }
 
+async fn read_the_text_first(request: Request, next: Next) -> Response {
+    let (head, text) = request.into_parts();
+
+    if axum::body::to_bytes(text, LONGEST_TEXT).await.is_err() {
+        eprintln!("refusing a request: its text breaks off or is longer than the limit of {LONGEST_TEXT} bytes");
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Content Too Large", "");
+    }
+
+    next.run(Request::from_parts(head, Body::empty())).await
+}
+
 mod health {
 {{ .Health }}}
 
@@ -184,7 +199,8 @@ pub async fn serve(handlers: RESTHandlers) {
             axum::routing::{{ .MethodLower }}(move |params| async move { answer("{{ .CamelName }}", handler, params) })
         }){{ end }}
         .fallback(|| async { error(StatusCode::NOT_FOUND, "Not Found", "") })
-        .method_not_allowed_fallback(|| async { error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", "") });
+        .method_not_allowed_fallback(|| async { error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", "") })
+        .layer(axum::middleware::from_fn(read_the_text_first));
 
     let addr = std::env::var("{{ .EnvPrefix }}_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
