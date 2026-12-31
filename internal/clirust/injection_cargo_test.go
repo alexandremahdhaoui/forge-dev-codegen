@@ -99,7 +99,7 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 		t.Errorf("a program without the switch answers a wish with %d %s", code, body)
 	}
 
-	if got := contentOf(t, withoutSwitch); got != "" {
+	if got := programtest.BodiesOf(t, contentOf(t, withoutSwitch)); got != "" {
 		t.Errorf("a program without the switch prints %q", got)
 	}
 
