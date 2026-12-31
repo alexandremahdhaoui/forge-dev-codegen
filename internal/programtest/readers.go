@@ -54,8 +54,8 @@ func CheckTheReadersOfALargeText(t *testing.T, address string, longestSilence ti
 	t.Helper()
 
 	checks := []func(){
-		askWithoutReading(t, address, "", longestSilence),
-		askWithoutReading(t, address, lastRequest, longestSilence),
+		CheckTheEndOfASilentReader(t, address, "", longestSilence),
+		CheckTheEndOfASilentReader(t, address, lastRequest, longestSilence),
 		readALargeTextSlowly(t, address, longestSilence+timeOfTheRest),
 	}
 
@@ -95,7 +95,7 @@ func readALargeTextSlowly(t *testing.T, address string, slowly time.Duration) (c
 	}
 }
 
-func askWithoutReading(t *testing.T, address, header string, longestSilence time.Duration) (checkThatTheAnswerIsCut func()) {
+func CheckTheEndOfASilentReader(t *testing.T, address, header string, longestSilence time.Duration) (checkThatTheAnswerIsCut func()) {
 	t.Helper()
 
 	client := AskForALargeText(t, address, header)

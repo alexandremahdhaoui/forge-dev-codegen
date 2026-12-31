@@ -209,12 +209,16 @@ function closeOnlyAfterTheText(request: IncomingMessage): void {
   };
 }
 
-function endASilentConnection(socket: Socket): void {
-  if (socket.writableLength > 0) {
-    log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+function logASilentReader(socket: Socket): void {
+  if (openReplies.has(socket)) {
+    return;
   }
 
-  socket.destroy();
+  socket.prependListener("timeout", () => {
+    if (socket.writableLength > 0) {
+      log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+    }
+  });
 }
 
 function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
@@ -438,9 +442,9 @@ async function main(): Promise<void> {
   });
   const served = new Map<string, string[]>();
 
-  app.server.on("timeout", endASilentConnection);
   app.addHook("onRequest", (request, reply, done) => {
     closeOnlyAfterTheText(request.raw);
+    logASilentReader(request.raw.socket);
     logTheEnd(request, reply);
 
     if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
