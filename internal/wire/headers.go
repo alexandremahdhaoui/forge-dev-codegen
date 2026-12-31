@@ -82,6 +82,70 @@ impl Drop for OpenRequest {
 
 const LONGEST_HEADERS: usize = 65_536;
 
+const HEADERS_TOO_LONG: &[u8] = b"HTTP/1.1 431 Request Header Fields Too Large\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
+
+const MOST_UNREAD_BYTES: usize = 262_144;
+
+const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);
+
+struct UnreadBytes {
+    count: usize,
+    end: Pin<Box<tokio::time::Sleep>>,
+}
+
+impl UnreadBytes {
+    fn new() -> Self {
+        Self {
+            count: 0,
+            end: Box::pin(tokio::time::sleep(LONGEST_WAIT_FOR_UNREAD_BYTES)),
+        }
+    }
+
+    fn poll_until_the_client_leaves(&mut self, context: &mut Context<'_>, stream: &mut (impl AsyncRead + Unpin)) -> Poll<bool> {
+        while self.count < MOST_UNREAD_BYTES {
+            let mut unread = [0; 8_192];
+            let mut buffer = ReadBuf::new(&mut unread);
+
+            match Pin::new(&mut *stream).poll_read(context, &mut buffer) {
+                Poll::Pending => break,
+                Poll::Ready(Ok(())) if !buffer.filled().is_empty() => self.count += buffer.filled().len(),
+                Poll::Ready(_) => return Poll::Ready(true),
+            }
+        }
+
+        std::future::Future::poll(self.end.as_mut(), context).map(|()| false)
+    }
+}
+
+struct Refusal {
+    unsent: &'static [u8],
+    unread: UnreadBytes,
+}
+
+impl Refusal {
+    fn of_long_headers() -> Self {
+        let line = logs::warn(format_args!("refusing a request: its headers are longer than the limit of {LONGEST_HEADERS} bytes"));
+        eprintln!("{line}");
+
+        Self {
+            unsent: HEADERS_TOO_LONG,
+            unread: UnreadBytes::new(),
+        }
+    }
+
+    fn poll(&mut self, context: &mut Context<'_>, stream: &mut tokio::net::TcpStream) -> Poll<io::Result<()>> {
+        while !self.unsent.is_empty() {
+            let count = ready!(Pin::new(&mut *stream).poll_write(context, self.unsent))?;
+            self.unsent = &self.unsent[count..];
+        }
+
+        ready!(Pin::new(&mut *stream).poll_shutdown(context))?;
+        ready!(self.unread.poll_until_the_client_leaves(context, stream));
+
+        Poll::Ready(Err(io::ErrorKind::InvalidData.into()))
+    }
+}
+
 pub struct TimedStream {
     stream: tokio::net::TcpStream,
     limit: std::time::Duration,
@@ -89,6 +153,7 @@ pub struct TimedStream {
     has_started: bool,
     headers: usize,
     has_more_headers: bool,
+    refusal: Option<Refusal>,
     is_ending: bool,
     end: Pin<Box<tokio::time::Sleep>>,
 }
@@ -102,6 +167,7 @@ impl TimedStream {
             has_started: true,
             headers: 0,
             has_more_headers: false,
+            refusal: None,
             is_ending: false,
             end: Box::pin(tokio::time::sleep(limit)),
         }
@@ -141,10 +207,7 @@ impl TimedStream {
         }
 
         if std::mem::replace(&mut self.has_more_headers, true) {
-            let line = logs::warn(format_args!("refusing a request: its headers are longer than the limit of {LONGEST_HEADERS} bytes"));
-            eprintln!("{line}");
-
-            return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
+            return self.refusal.insert(Refusal::of_long_headers()).poll(context, &mut self.stream);
         }
 
         context.waker().wake_by_ref();
@@ -166,6 +229,10 @@ impl TimedStream {
 impl AsyncRead for TimedStream {
     fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         let client = self.get_mut();
+
+        if let Some(refusal) = &mut client.refusal {
+            return refusal.poll(context, &mut client.stream);
+        }
 
         if client.is_ending || client.requests.are_open() {
             client.has_started = false;

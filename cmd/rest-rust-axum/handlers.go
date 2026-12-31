@@ -430,6 +430,8 @@ mod connection {
 
     use super::logs;
 
+    const AWAITED: &str = "the headers of a request";
+
 {{ .TimedStream }}
 
     const LONGEST_WAIT_FOR_HEADERS: std::time::Duration = std::time::Duration::from_secs(30);

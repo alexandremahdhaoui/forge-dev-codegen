@@ -20,7 +20,6 @@ const connectionTemplate = `
 {{- define "connection" -}}
 {{ .Header }}
 
-use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -36,12 +35,6 @@ use super::RunningRequest;
 use crate::types::logs;
 
 const AWAITED: &str = "the headers of a request";
-
-const MOST_UNREAD_BYTES: usize = 262_144;
-
-const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);
-
-const HEADERS_TOO_LONG: &[u8] = b"HTTP/1.1 431 Request Header Fields Too Large\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
 
 pub type OfTheRequest = Option<Extension<ConnectInfo<Connection>>>;
 
@@ -107,33 +100,11 @@ pub struct Client {
     connection: Connection,
     has_left: bool,
     is_sending: bool,
-    unsent_refusal: Option<&'static [u8]>,
-    discarded: usize,
-    end: Option<Pin<Box<tokio::time::Sleep>>>,
-}
-
-impl Client {
-    fn poll_refusal(mut self: Pin<&mut Self>, context: &mut Context<'_>, refusal: &'static [u8]) -> Poll<io::Result<()>> {
-        let mut unsent = refusal;
-
-        while !unsent.is_empty() {
-            let count = ready!(Pin::new(&mut self.stream).poll_write(context, unsent))?;
-            unsent = &unsent[count..];
-            self.unsent_refusal = Some(unsent);
-        }
-
-        ready!(self.poll_shutdown(context))?;
-
-        Poll::Ready(Err(io::ErrorKind::InvalidData.into()))
-    }
+    unread: Option<UnreadBytes>,
 }
 
 impl AsyncRead for Client {
     fn poll_read(mut self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        if let Some(refusal) = self.unsent_refusal {
-            return self.poll_refusal(context, refusal);
-        }
-
         if self.has_left {
             let mut methods = self.connection.methods();
             if methods.running == 0 && !self.is_sending {
@@ -152,9 +123,7 @@ impl AsyncRead for Client {
         }
 
         if matches!(&read, Err(error) if error.kind() == io::ErrorKind::InvalidData) {
-            self.unsent_refusal = Some(HEADERS_TOO_LONG);
-
-            return self.poll_refusal(context, HEADERS_TOO_LONG);
+            return Poll::Ready(read);
         }
 
         self.has_left = true;
@@ -203,29 +172,17 @@ impl AsyncWrite for Client {
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let client = &mut *self;
 
-        if client.end.is_none() {
+        if client.unread.is_none() {
             ready!(Pin::new(&mut client.stream).poll_shutdown(context))?;
         }
 
-        let end = client.end.get_or_insert_with(|| Box::pin(tokio::time::sleep(LONGEST_WAIT_FOR_UNREAD_BYTES)));
+        let unread = client.unread.get_or_insert_with(UnreadBytes::new);
+        let has_left = ready!(unread.poll_until_the_client_leaves(context, &mut client.stream));
 
-        while client.discarded < MOST_UNREAD_BYTES {
-            let mut unread = [0; 8_192];
-            let mut buffer = ReadBuf::new(&mut unread);
-
-            match Pin::new(&mut client.stream).poll_read(context, &mut buffer) {
-                Poll::Pending => break,
-                Poll::Ready(Ok(())) if !buffer.filled().is_empty() => client.discarded += buffer.filled().len(),
-                Poll::Ready(_) => return Poll::Ready(Ok(())),
-            }
-        }
-
-        ready!(end.as_mut().poll(context));
-
-        if client.discarded > 0 {
+        if !has_left && unread.count > 0 {
             let line = logs::warn(format_args!(
                 "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
-                client.discarded
+                unread.count
             ));
 
             eprintln!("{line}");
@@ -259,9 +216,7 @@ impl Listener for Clients {
             connection,
             has_left: false,
             is_sending: false,
-            unsent_refusal: None,
-            discarded: 0,
-            end: None,
+            unread: None,
         };
 
         (client, address)

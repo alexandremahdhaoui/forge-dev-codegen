@@ -31,6 +31,7 @@ import (
 
 const (
 	longestText               = 2_097_152
+	longestHeaders            = 65_536
 	longestWaitForAFullServer = 30 * time.Second
 	pauseOfAReader            = 5 * time.Second
 	pauseOfAFullServer        = 2 * time.Second
@@ -68,6 +69,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
 			programtest.CheckTheLongestText(t, address)
 			programtest.CheckThatTheServerAwaitsNoTextWithoutItsPermission(t, address)
+			checkTheLimitOfTheHeaders(t, address)
 
 			const chunked = programtest.RequestWithAText + "Transfer-Encoding: chunked\r\n\r\n"
 
@@ -97,6 +99,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 			"ending a connection: a request did not arrive within 30s",
 			"refusing a request: the text did not arrive within 30s",
 			"ending a connection: the headers of a request did not arrive within 30s",
+			"refusing a request: its headers are longer than the limit of 65536 bytes",
 			programtest.LineAboutAReader,
 			"refusing a request: reading the text: Invalid chunk size line: missing size digit",
 			"refusing a request: reading the text: end of file before message length reached",
@@ -107,6 +110,35 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 	server.CheckTheLog(t)
 
 	checkAServerWithoutAFreeFileHandle(t, filepath.Join(target, "debug", "words"))
+}
+
+func checkTheLimitOfTheHeaders(t *testing.T, address string) {
+	t.Helper()
+
+	const start, end = "GET /none HTTP/1.1\r\nHost: a\r\nConnection: close\r\nX-Text: ", "\r\n\r\n"
+
+	for length, want := range map[int]string{
+		longestHeaders:      "HTTP/1.1 404 ",
+		longestHeaders + 1:  "HTTP/1.1 431 ",
+		20 * longestHeaders: "HTTP/1.1 431 ",
+	} {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = client.Close() }()
+
+		if err := client.SetDeadline(time.Now().Add(pauseOfAReader)); err != nil {
+			t.Fatal(err)
+		}
+
+		go func() { _, _ = io.WriteString(client, start+strings.Repeat("a", length-len(start)-len(end))+end) }()
+
+		if answer, err := io.ReadAll(client); err != nil || !strings.HasPrefix(string(answer), want) {
+			t.Errorf("%d bytes of headers get %q and the error %v, want %q", length, answer, err, want)
+		}
+	}
 }
 
 func checkAServerWithoutAFreeFileHandle(t *testing.T, program string) {
