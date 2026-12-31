@@ -227,19 +227,21 @@ refuses two ports of one command whose lines start with the same words.
 | Kind | `undo` | What the function does |
 |---|---|---|
 | `readFile` | none | reads one file below a directory |
-| `readFiles` | none | reads every file below a directory with its path and mode |
+| `readFiles` | none | reads every file below a directory with its path and mode, and refuses when one file is not readable |
+| `readReadableFiles` | none | reads the same files, and answers each file and each directory that is not readable in a second list with its path and the reason |
 | `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns structs |
 | `readProgramOutput` | none | starts a program and answers its exit code and both outputs |
 | `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
-| `removeManagedFile` | `restore` | removes one file that the tool wrote |
-| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. All files of an owner in the list `unchanged_owners` stay as they are, and the command stops when another change of the same run would change one of them. The command also stops when a file belongs to an owner that neither `owners` nor `unchanged_owners` contains |
+| `removeManagedFile` | `restore` | removes one file that the tool wrote for the `owner` in the request |
+| `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. The files of an owner stay as they are after a call of `leave_files_of`. The command stops without `--force` when a file belongs to an owner that nobody named |
 | `readCronTable` | none | reads the cron table of the user |
 | `writeCronTable` | `restore` | replaces the cron table of the user |
 | `gitReadBranch` | none | answers the name of the checked out branch, for example `main` |
 | `gitReadSkippedFiles` | none | answers the paths of the files that `git add --all` leaves out of a commit, and answers nothing when the path is no repository. A repository inside of the repository, a worktree and a submodule are one path each |
 | `gitFetch` | none | fetches one branch from an address, and can refuse a commit without an allowed signature |
+| `gitVerifyCommit` | none | checks the signature of the checked out commit without a network. The answer is `NoCommit`, `NotSigned` with the refused commit, `SignersInRepository` for a list of keys inside of a repository, or `Signed` with the hash, the date and the key of the checked out commit |
 | `gitBuildCommit` | none | builds a commit and moves no branch |
 | `gitBuildMerge` | none | merges two commits into a new one and moves no branch |
 | `gitClone` | `keep` | clones a repository once |
@@ -258,7 +260,8 @@ to another process group, for example with `setsid`, keeps running.
 in the same way as git. The key `program` is a shell such as `sh`, because these
 variables can contain arguments, for example `code --wait`. The editor needs the
 terminal of the user. An agent has no terminal, so the generator refuses
-`enabled: true` below the key `mcp` of such a command.
+`enabled: true` below the key `mcp` of such a command. The user can also open a managed
+file with `editFile`, and the next run then treats this file as edited by the user.
 
 A kind has code for a language when its directory in `internal/portkinds`
 holds a directory with the name of the language, `rust` or `go`.
@@ -318,13 +321,14 @@ tool knows no commit of the new address, so the first `gitFetch` finds a lost co
 when a remote of the repository leads to the same address. The remote name `TOOL:address`
 belongs to the tool, and a repository with a remote of this name is refused.
 
-`gitFetch` gives one of four answers:
+`gitFetch` gives one of five answers:
 
 | Answer | Meaning |
 |---|---|
 | `Fetched` with the commit | the branch exists at the address |
 | `Empty` | the address answers and has no such branch |
-| `Rewritten` with `is_gone` and `own_commits` | the server lost a commit of the checked out branch. `is_gone` is true when the server has no such branch any more. `own_commits` counts the commits of the checked out branch that this computer never saw on the server |
+| `NotSigned` with the refused commit | the rule for signatures below refuses the checked out commit or the newest commit of the server. `commit`, `date`, `key` and `reason` describe the first commit without an accepted signature, and `count` is the number of these commits |
+| `Rewritten` with `server_commit` and `own_commits` | the server lost a commit of the checked out branch. `server_commit` is the newest commit of the server, and is empty when the server has no such branch any more. This answer comes before the check of signatures, so install nothing after it. `own_commits` counts the commits of the checked out branch that this computer never saw on the server |
 | `Unreachable` with the reason | the address does not answer or refuses the login |
 
 `rewritten` means that the checked out branch holds a commit which this computer
@@ -345,13 +349,66 @@ notice a removed commit that comes back by hand from another branch, from a copy
 or from a remote with another spelling of the address.
 
 A fetch that breaks in the middle of the transfer is an error and none of the
-four answers, because git also ends so after a mistake on this computer.
+five answers, because git also ends so after a mistake on this computer.
 
-`gitFetch` accepts only signatures of SSH keys from its list of allowed
-signers. A signature of any other format is refused by name. The rule counts for
-the new commits of the address and for the commits that only the checked out
-branch has. A commit without an allowed signature is an error and none of the
-four answers.
+`gitFetch` and `gitVerifyCommit` check signatures with one rule. `allowed_signers`
+is the path of a file that lists the allowed SSH keys, in the format that `man ssh-keygen`
+describes below ALLOWED SIGNERS. A relative path starts in the directory of the key
+`signersDirectory` below `spec`, for example the home directory, and never in the repository.
+The list of keys must not stand inside the repository that it protects, also not through a
+symbolic link, because a commit of another person could then add a key to the list. Both
+functions refuse a list whose real path lies in the checked repository or in another
+repository of `directory`. `gitFetch` answers with an error, and `gitVerifyCommit` answers
+`SignersInRepository` with the real path of this repository and with the first link that
+leads into it. The functions do not notice a list in a repository outside of `directory`.
+
+A commit is trusted when an SSH key of this file signed the commit and when the rule trusts
+each parent of the commit too. A signature of any other format does not count.
+
+A trust commit is the one exception. A trust commit has a signature of an allowed key, one
+parent, no change and the message `Trust HASH`, where `HASH` is the complete hash of the
+parent. The rule then trusts everything below the trust commit. Use a trust commit for an
+old history without signatures, or for a commit of another person that you have read:
+
+```sh
+git log --patch --text -m HASH --not TRUSTED
+git commit --allow-empty --only -S -m "Trust HASH"
+```
+
+`HASH` is the field `checked_commit` of the answer `NotSigned`, and `TRUSTED` are the commits
+in `trusted_commits`. Leave `--not TRUSTED` out when the list is empty. Write the hash and
+never `$(git rev-parse HEAD)`, because a pull in the meantime changes this commit. The trust
+commit must stand directly on `HASH`, so run `git merge HASH` first when `is_checked_out` is
+false. A trust commit that `git pull --rebase` moved to another parent trusts nothing.
+
+`gitFetch` with `allowed_signers` always checks the checked out commit, also when the address
+does not answer. `gitFetch` also checks the newest commit of the server when the checked out
+branch does not contain this commit. `gitVerifyCommit` checks the checked out commit without
+a network. Call one of them before `gitBuildCommit` and `gitBuildMerge` with `sign: true`,
+because a new signed commit must stand on a trusted one.
+
+The first check of a long history takes time, for example 5 seconds for 200 commits on
+one processor core. The tool writes a message to stderr after 3 seconds. The file
+`TOOL-good-signatures` in the directory `.git` remembers each commit with a good signature,
+so the next run checks only new commits. The rule still reads the complete history in each
+run. The file counts only for the same allowed keys, the same `gpg` settings of git and the
+same revocation file. A missing or damaged file only means a complete check. A push can
+never write into the directory `.git`, and a person who can write there can already run
+programs through hooks. So get a repository only with `git clone`, and never as a
+copied directory.
+
+To remove a key, delete its line in the file. All commits of this key then need a trust
+commit above them. A key in the revocation file `gpg.ssh.revocationFile` of git is
+refused too.
+
+A signature proves who signed a commit. It does not prove that the commit is the newest one
+or that the commit belongs to this repository. The rule does not notice these cases:
+
+- A server shows an old signed commit to a new clone.
+- A person with write access makes a signed side branch the new `main`.
+- A person pushes a signed commit of another repository.
+- An expired key signs a commit with an old date. Delete the line of a key that you no longer use.
+- `git rebase` with automatic signatures signs a commit of another person again with your key.
 
 The list of changes names the work of git with these lines:
 
@@ -388,16 +445,53 @@ method ends with an error, the command prints only this error.
 
 The command stops before every change when somebody edited a file that the tool
 wrote. The error names a command such as `mv -n FILE FILE.backup`, which moves the
-file and never replaces another file. A controller can call
-`overwrite_edited_files` in Rust or `OverwriteEditedFiles` in Go with the value of
-the parameter `force`. The error then also names `--force`. With `--force` the
-command overwrites or removes the edited file, and the list of changes shows
-`change edited managed FILE` or `remove edited managed FILE` with each changed
-line. The tool never replaces a file that it did not write, also with `--force`.
+file and never replaces another file. A controller can call `changes.force` in Rust
+or `changes.Force` in Go with the value of the parameter `force`. The error then
+also names `--force`.
 
-The request of `removeOtherManagedFiles` holds `unchanged_owners_hint`. The hint is
-a sentence that tells the user how to change a file of an unchanged owner. The
-command prints the hint after the name of the file and the name of the owner.
+`--force` decides two things. The command overwrites or removes an edited file, and
+the list of changes shows `change edited managed FILE` or `remove edited managed FILE`
+with each changed line. The command leaves a file that the run may not touch as it is,
+performs every other change and ends with the exit code 1.
+
+The tool never replaces a file that it did not write, also with `--force`.
+
+A run may not touch the files of some owners, for example of a repository that nobody
+could read. A controller calls `changes.leave_files_of(owner, hint)` in Rust or
+`changes.LeaveFilesOf(owner, hint)` in Go for each of these owners. The hint is a
+sentence that tells the user how to change such a file. The command stops before every
+change when another change of the same run would change one of these files or its owner.
+With `--force` the file keeps its content, its mode and its owner in the record, and the
+list shows this line:
+
+```text
+error: FILE stays as it is, because it belongs to OWNER. HINT
+```
+
+`gitClone` and `gitMoveBranch` stop also with `--force`, because a repository without
+one of its files looks like an edit of the user.
+
+The same rule protects an installed file whose present owner nobody named. A run names
+an owner in the list `owners` of `removeOtherManagedFiles`, or in the key `owner` of
+`writeManagedFile` and `removeManagedFile` for this one file. `writeFile`, `gitClone`
+and `gitMoveBranch` name no owner. The command stops and names the files that the user
+can delete. For a file of `gitMoveBranch` the error tells the user to add the owner again
+or to remove the file from the repository with a commit. When the branch at the address
+still changes this file, the next merge has a conflict, and the user solves it with git.
+With `--force` the file stays, and the line of the list names the unknown owner. An owner
+in `leave_files_of` and in `owners` is a mistake of the program, and the command always
+stops. An owner without a name is refused too.
+
+The list of the installed files contains each file once, with the real path of its
+directory. A file that a run reaches through a symlink to the directory, or through a
+directory above, is the same file. The command refuses a list that names one file twice.
+
+A user can replace an installed directory by a symlink to another directory. The next run
+says once that the directory leads to another directory, and treats each installed file
+below it as edited by the user. An installed file below a symlink inside this directory
+stops the command. With `--force` only this file stays, and the line names its owner.
+An installed file on a disk that is not mounted counts as a missing file, so the tool can
+forget its owner and later treats the file as a file that somebody else wrote.
 
 A new file from git follows the umask of the user, and an existing file
 keeps its permission bits. A stopped run can leave a file with a hidden

@@ -302,13 +302,24 @@ impl<'a> Git<'a> {
     }
 
     pub fn commit_at(&self, reference: &str) -> Result<Option<String>, Cause> {
-        let arguments = ["rev-parse", "--verify", "--quiet", reference];
-        let output = self.finish(&arguments)?;
+        self.text_if_there(&["rev-parse", "--verify", "--quiet", reference])
+    }
+
+    pub fn text_if_there(&self, arguments: &[&str]) -> Result<Option<String>, Cause> {
+        let output = self.finish(arguments)?;
         match output.status.code() {
-            Some(0) => self.read(&arguments, output.stdout).map(Some),
+            Some(0) => self.read(arguments, output.stdout).map(Some),
             Some(1) => Ok(None),
-            _ => Err(self.refusal(&arguments, &output)),
+            _ => Err(self.refusal(arguments, &output)),
         }
+    }
+
+    pub fn shown_repository(&self) -> String {
+        quoted_path(self.repository)
+    }
+
+    pub fn path_in_the_repository(&self, path: &str) -> PathBuf {
+        self.repository.join(path)
     }
 
     pub fn commits_of_the_remotes(&self, remotes: &[String], branch: &str) -> Result<Vec<String>, Cause> {
@@ -458,7 +469,7 @@ impl<'a> Git<'a> {
         Ok(Some(if commits.starts_with("revert") { "revert" } else { "cherry-pick" }))
     }
 
-    fn directory_of_git(&self) -> Result<PathBuf, Cause> {
+    pub fn directory_of_git(&self) -> Result<PathBuf, Cause> {
         self.text(&["rev-parse", "--absolute-git-dir"]).map(PathBuf::from)
     }
 

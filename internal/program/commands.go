@@ -53,7 +53,7 @@ func (c Command) ReadsForce() bool { return c.Shown.Force != "" }
 func (c Command) HelpOfForce() string {
 	parts := []string{}
 
-	if c.Changes && !c.IsPreview() {
+	if c.Asks() {
 		parts = append(parts, "Perform the changes without the question")
 	}
 
@@ -65,6 +65,12 @@ func (c Command) HelpOfForce() string {
 }
 
 func (c Command) TakesForce() bool { return c.HelpOfForce() != "" }
+
+func (c Command) ReadsAFile() bool {
+	return slices.ContainsFunc(c.Input, func(p wire.Parameter) bool { return p.File })
+}
+
+func (c Command) Asks() bool { return c.Changes && !c.IsPreview() }
 
 func LanguageServers(merged cellmanifest.Merged) []cellmanifest.Driver {
 	servers := []cellmanifest.Driver{}
@@ -499,8 +505,7 @@ func (p *planner) addInput(c *Command) error {
 
 	for _, key := range c.Loader.Config {
 		if slices.Contains(c.Shown.Input, key.Name) {
-			isADirectory := p.Merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
-			c.Input = append(c.Input, wire.Parameter{Key: key, Directory: isADirectory})
+			c.Input = append(c.Input, wire.ParameterOf(key, p.Merged.Tool.Tool.Parameters[key.Name]))
 		}
 	}
 

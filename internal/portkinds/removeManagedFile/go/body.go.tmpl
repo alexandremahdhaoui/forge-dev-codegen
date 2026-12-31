@@ -15,6 +15,6 @@ func planRemoveManagedFile(_ context.Context, p *plan, change runtypes.RemoveMan
 		return err
 	}
 
-	return p.removeManaged(" managed", target)
+	return p.removeManaged(target, change.Request.Owner)
 }
 {{ end -}}

@@ -148,8 +148,13 @@ impl Run for RunSystem {
 {{- end }}
 {{- if .ReplacesEditedFiles }}
         for change in &changes {
-            if let Change::OverwriteEditedFiles(overwrites) = change {
-                plan.overwrite_edited_files(*overwrites);
+            match change {
+                Change::Force(is_forced) => plan.force(*is_forced),
+                Change::LeaveFilesOf { owner, hint } => plan.leave_files_of(owner, hint).map_err(refused)?,
+{{- range .Restores }}{{ if eq . "RemoveOtherManagedFiles" }}
+                Change::RemoveOtherManagedFiles(change) => plan.read_owners(&change.request.owners).map_err(refused)?,
+{{- end }}{{ end }}
+                _ => {}
             }
         }
 {{- end }}
@@ -163,7 +168,7 @@ impl Run for RunSystem {
                 Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
                 Change::FailAfter(text) => failures.push(text),
 {{- if .ReplacesEditedFiles }}
-                Change::OverwriteEditedFiles(_) => {}
+                Change::Force(_) | Change::LeaveFilesOf { .. } => {}
 {{- end }}
 {{- range .Keeps }}
                 Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,
@@ -180,12 +185,24 @@ impl Run for RunSystem {
 {{- end }}
             }
         }
+{{- if .Journal }}
+        let plan = plan.finish().map_err(refused)?;
+        for directory in plan.replaced_directories() {
+            announcements.push(ShownChange::announcement(format!(
+                "{directory} leads to another directory now, so each installed file below it counts as edited by the user"
+            )));
+        }
+        for (file, reason) in plan.left() {
+            announcements.push(ShownChange::announcement(format!("error: {file} stays as it is, {reason}")));
+            failures.push(format!("{file} was not changed"));
+        }
+{{- end }}
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
             announcements,
             failures,
 {{- if .Journal }}
-            plan: plan.finish().map_err(refused)?,
+            plan,
 {{- end }}
 {{- if .Impossibles }}
             sends,

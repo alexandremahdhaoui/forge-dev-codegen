@@ -118,6 +118,7 @@ field and a field without a parameter.
 | `string` with `enum` | a type with `enum` that holds every value |
 | `integer` | `integer` |
 | `string` with `format: duration` | `integer`, the whole milliseconds |
+| `string` with `format: file` | a type with only the fields `content: bytes` and `path: string` |
 | `boolean` | `boolean` |
 | `array` of `string` | `list` with `string` below |
 | `array` of `object` | `list` of a type of `controllers.yaml` with the same fields |
@@ -132,6 +133,55 @@ relative directory into an absolute directory.
 
 A command has no ticket and prints one finished answer. The generator therefore
 refuses a method with `subject: true` and a method with `stream`.
+
+### A file of the user
+
+A controller reads files only below the declared directories. A user can also name any
+other file on the command line. A generated adapter then reads the file, and the method
+gets the path and the bytes.
+
+```yaml
+parameters:
+  filename:
+    type: string
+    format: file
+    shortFlag: f
+    description: File with the repositories, - reads the standard input
+commands:
+  apply:
+    description: Add the repositories of a file
+    parameters:
+      - filename
+    calls: Repository.apply
+```
+
+```yaml
+types:
+  Source:
+    content: bytes
+    path: string
+  Applied:
+    filename: Source
+controllers:
+  Repository:
+    methods:
+      apply:
+        input: Applied
+        changes: true
+```
+
+- `path` is the text that the user typed. A relative path starts at the current
+  directory.
+- `apply -f -` reads the standard input to its end. `path` is then `standard input`.
+- A file that the program cannot read stops the command before the method runs, for
+  example with `vib: cannot read a.yaml: No such file or directory`.
+- A command that changes something asks its question on the standard input. The
+  command therefore refuses `-` without `--force`. The command of `preview` asks
+  nothing and accepts `-`.
+- An agent uses the standard input for its protocol. A tool therefore refuses `-`.
+- A case for `-` gives the content of the file with the key `stdin`.
+
+A command reads at most one file. A setting in `controllers.yaml` cannot be a file.
 
 ### Print
 
@@ -206,6 +256,18 @@ commands:
           value: metadata.namespace
 ```
 
+`shownWith` at a column names a boolean parameter of the command. The table shows the
+column only when the parameter is true. The other formats never change.
+
+```yaml
+      columns:
+        - name: NAMESPACE
+          value: metadata.namespace
+          shownWith: allNamespaces
+        - name: NAME
+          value: metadata.name
+```
+
 `selectedBy` names the argument that selects the items of a list. When a person
 types exactly one value for this argument, `json` and `yaml` show one object
 without a list around the object. No value or several values always give a list,
@@ -277,12 +339,18 @@ wins over the default.
 |---|---|
 | `type` | `string`, `integer`, `boolean`, `array` or `object`, with the meaning of configgen-gen |
 | `enum` | the texts that a string accepts, the Rust type is an enum |
-| `format` | `directory`, `program` or `duration` |
+| `format` | `directory`, `duration`, `file` or `program` |
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
+| `shortFlag` | one letter for a short form of the flag |
 | `x-env` | another name for the environment variable |
 | `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |
 | `minLength` | only for a secret, the smallest number of characters, 8 without this key and never less than 8 |
+
+With `shortFlag: m` at the parameter `mood`, the words `-m calm`, `-mcalm` and
+`-m=calm` mean the same as `--mood=calm`. The generator uses `-h`, `-o` and `-V` itself
+and refuses these three letters. Two parameters of one command never have the same
+letter. A setting in `controllers.yaml` has no short flag.
 
 This generator does not read `wiring.yaml`. A name in `x-env` that equals the
 program name and another parameter is therefore refused, for example
@@ -297,8 +365,8 @@ A secret can also land in the wrong place, for example in
 shows a value that it cannot read. The error names the parameter, the source
 and the word `hidden`.
 
-An empty value of `configFile` and of a parameter with `format: directory` or
-`program` is refused with the name and the source of the parameter. An
+An empty value of `configFile` and of a parameter with `format: directory`,
+`file` or `program` is refused with the name and the source of the parameter. An
 empty text of a secret is refused in the same way. An empty value of an
 ordinary string is a valid text.
 
@@ -575,6 +643,11 @@ Rust:
 - a boolean in `arguments`, because a word does not say which value it turns on
 - a list or a map in `arguments` that does not stand in the last place
 - an argument with a default in front of an argument without a default
+- a short flag with more than one letter, and a short flag that two parameters of one
+  command have
+- a short flag of a parameter that no command takes as a flag
+- two parameters with `format: file` in one command, and such a parameter that no
+  command lists
 - a secret with a default, and a secret that is a number, a boolean, a
   duration, a path, a list, a map or a value of `enum`
 - `minLength` below 8, and `minLength` on a parameter that is no secret

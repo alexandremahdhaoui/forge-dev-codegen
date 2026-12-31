@@ -31,32 +31,171 @@
       then:
         - run: "cat directory/repository/file"
           prints: one
-- name: a commit without an allowed signature is refused
+- name: an unsigned commit of the server is refused also after a pull by hand and without the server
   calls:
-    - given: *remote
-      takes:
+    - given:
+        - &signing |
+          ln -s "$(command -v git)" program
+          for name in key stranger; do ssh-keygen -q -t ed25519 -N "" -C sample -f "$name"; done
+          printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+          printf '[gpg]\nformat = ssh\n[commit]\ngpgSign = true\n[user]\nsigningKey = %s/key\n' "$PWD" > signing
+          git init --quiet --initial-branch main remote
+          git -C remote config include.path "$PWD/signing"
+        - &one "git -C remote commit --quiet --allow-empty --message one"
+        - &clone_signing 'git clone --quiet --config include.path="$PWD/signing" remote directory/repository'
+        - &evil "GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote commit --quiet --allow-empty --no-gpg-sign --message evil"
+      takes: &checked
         path: repository
         address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two"
+      answers: &refused_at_the_server "refused HASH of the server above HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+      then:
+        - run: 'test "$(cat answer)" = "refused $(git -C remote rev-parse HEAD) of the server above $(git -C remote rev-parse HEAD~1) because of 1: $(git -C remote rev-parse HEAD) from 2026-01-02 with no key: the commit has no signature" && echo exact'
+          prints: exact
+        - run: "git -C directory/repository for-each-ref refs/sample-tool/known"
+          prints: ""
+    - given:
+        - git -C directory/repository pull --quiet --ff-only
+      takes: *checked
+      answers: &refused_here "refused HASH above HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+    - given:
+        - mv remote away
+      takes: *checked
+      answers: *refused_here
+    - given:
+        - mv away remote
+        - git -C remote branch --move main elsewhere
+      takes: *checked
+      answers: *refused_here
+    - given:
+        - git -C remote branch --move elsewhere main
+        - git -C directory/repository commit --quiet --allow-empty --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: fetched HASH
+- name: a new clone with an unsigned newest commit is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *evil
+        - *clone_signing
+      takes: *checked
+      answers: *refused_here
+- name: a new clone after a rewritten history with an unsigned commit is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *one
+        - *clone_signing
+      takes: *checked
+      answers: fetched HASH
+    - given:
+        - git -C remote switch --quiet --force-create main HEAD~1
+        - *evil
+      takes: *checked
+      answers: rewritten to HASH with 0 own commits
+      then:
+        - run: 'test "$(cat answer)" = "rewritten to $(git -C remote rev-parse HEAD) with 0 own commits" && echo exact'
+          prints: exact
+    - given:
+        - mv directory/repository old
+        - *clone_signing
+      takes: *checked
+      answers: *refused_here
+- name: a clone with only signed commits is fetched and the check is off without allowed signers
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - *one
+      takes: *checked
+      answers: fetched HASH
+    - given:
+        - *evil
+      takes: &without_the_check
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+    - given:
+        - git -C directory/repository pull --quiet --ff-only
+      takes: *without_the_check
+      answers: fetched HASH
+    - takes: *checked
+      answers: *refused_here
+- name: a signed commit on an unsigned one is refused until it names its parent
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *evil
+        - *one
+        - *clone_signing
+        - git init --quiet --bare --initial-branch main other
+      takes: *checked
+      answers: *refused_here
+    - given:
+        - git -C remote commit --quiet --allow-empty --message "Trust $(git -C remote rev-parse HEAD)"
+        - git -C directory/repository pull --quiet --ff-only
+      takes: *checked
+      answers: fetched HASH
+    - takes:
+        path: repository
+        address: SANDBOX/other
+        branch: main
+        allowed_signers: SANDBOX/signers
+      answers: empty
+- name: a trust commit that a pull with rebase moved onto an unsigned commit is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - git -C directory/repository commit --quiet --allow-empty --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: fetched HASH
+    - given:
+        - *evil
+        - git -C directory/repository pull --quiet --rebase
+        - git -C directory/repository verify-commit HEAD 2> /dev/null || git -C directory/repository -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit HEAD
+      takes: *checked
+      answers: *refused_here
+- name: a missing file with the allowed signers is refused and a relative path starts in the directory of the signers
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - mv signers directory/repository
+      takes: *checked
+      refuses: "reading SANDBOX/signers: No such file or directory"
+    - takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: signers
+      refuses: "reading SANDBOX/signersDirectory/signers: No such file or directory"
+    - given:
+        - mkdir signersDirectory
+        - ln -s "$PWD/directory/repository/signers" signersDirectory/signers
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: signers
+      refuses: "the list of allowed keys SANDBOX/signersDirectory/signers stands inside of the repository SANDBOX/directory/repository, so a commit of another person could add a key. Move the list out of the repository"
 - name: a commit with an allowed signature is accepted
   calls:
     - given:
-        - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote directory/repository
-        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
+        - *signing
+        - *one
+        - *clone_signing
+        - *one
         - git -C remote rev-parse HEAD > expected
-        - git -C directory/repository config user.email sample@example.org
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
+      takes: *checked
       answers: fetched HASH
       then:
         - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool | uniq | diff - expected"
@@ -64,30 +203,24 @@
 - name: a branch that moves after the verification still answers the verified commit
   calls:
     - given:
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote directory/repository
-        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
+        - *signing
+        - *one
+        - *clone_signing
+        - *one
         - git -C remote rev-parse HEAD > verified
-        - git -C directory/repository config user.email sample@example.org
         - git -C directory/repository commit-tree -m unsigned "HEAD^{tree}" > unsigned
         - |
+          rm program
           cat > program << EOF
           #!/bin/sh
           git "\$@" || exit
           case " \$* " in *" verify-commit "*)
             git -C "$PWD/directory/repository" for-each-ref --format='update %(refname) $(cat unsigned)' refs/sample-tool/fetched |
-              git -C "$PWD/directory/repository" update-ref --stdin ;;
+              git -C "$PWD/directory/repository" update-ref --stdin || true ;;
           esac
           EOF
         - chmod +x program
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
+      takes: *checked
       answers: fetched HASH
       then:
         - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/fetched | diff - unsigned"
@@ -99,11 +232,12 @@
 - name: a branch that moves before the verification never hides a commit without an allowed signature
   calls:
     - given:
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote directory/repository
-        - git -C remote commit --quiet --allow-empty --message two
+        - *signing
+        - *one
+        - *clone_signing
+        - *evil
         - |
+          rm program
           cat > program << EOF
           #!/bin/sh
           git "\$@" || exit
@@ -113,12 +247,8 @@
           esac
           EOF
         - chmod +x program
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two"
+      takes: *checked
+      answers: *refused_at_the_server
       then:
         - run: "git -C directory/repository for-each-ref --format='%(refname:lstrip=2)' --points-at HEAD refs/sample-tool | cut -d / -f 1"
           prints: fetched
@@ -308,7 +438,7 @@
         path: repository
         address: web:remote
         branch: main
-      answers: rewritten with 0 own commits
+      answers: rewritten to HASH with 0 own commits
 - name: a failure of the question for the real address names the command of git
   calls:
     - given:
@@ -387,12 +517,12 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message "last two"
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten to HASH with 1 own commits
       then:
         - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/known | diff - lost"
           prints: ""
     - takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten to HASH with 1 own commits
     - given:
         - git -C remote branch --move main elsewhere
       takes: *main
@@ -413,12 +543,12 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message clean
       takes: *main
-      answers: rewritten with 0 own commits
+      answers: rewritten to HASH with 0 own commits
     - given:
         - git -C directory/repository commit --quiet --allow-empty --message mine
         - git -C directory/repository fetch --quiet
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten to HASH with 1 own commits
     - given:
         - git -C remote branch --move main elsewhere
       takes: *main
@@ -434,7 +564,7 @@
         - git -C remote commit --quiet --allow-empty --message clean
         - git -C remote branch --quiet --move --force clean main
       takes: *main
-      answers: rewritten with 0 own commits
+      answers: rewritten to HASH with 0 own commits
 - name: a commit that came with a pull by hand and left the remote is rewritten
   calls:
     - given: *remote
@@ -446,12 +576,12 @@
         - git -C remote switch --quiet --force-create main HEAD~1
         - git -C remote commit --quiet --allow-empty --message clean
       takes: *main
-      answers: rewritten with 0 own commits
+      answers: rewritten to HASH with 0 own commits
     - given:
         - git -C directory/repository fetch --quiet
         - git -C directory/repository pack-refs --all
       takes: *main
-      answers: rewritten with 0 own commits
+      answers: rewritten to HASH with 0 own commits
 - name: commits that left the remote in two known states never count as own commits
   calls:
     - given:
@@ -469,7 +599,7 @@
         - git -C directory/repository commit --quiet --allow-empty --message mine
         - git -C remote switch --quiet --force-create main HEAD~2
       takes: *main
-      answers: rewritten with 1 own commits
+      answers: rewritten to HASH with 1 own commits
 - name: a commit that this computer pushed by hand and that left the remote is rewritten
   calls:
     - given:
@@ -481,7 +611,7 @@
         - git -C directory/repository push --quiet
         - git -C remote update-ref refs/heads/main main~1
       takes: *main
-      answers: rewritten with 0 own commits
+      answers: rewritten to HASH with 0 own commits
 - name: own commits that a person pushed to a backup server stay own commits
   calls:
     - given: &clone
@@ -580,111 +710,38 @@
 - name: an own commit without an allowed signature is refused before a push can send the commit
   calls:
     - given:
-        - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote directory/repository
-        - git init --quiet --bare --initial-branch main other
+        - *signing
+        - *one
+        - *clone_signing
         - git -C directory/repository commit --quiet --allow-empty --message two
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed the commit HASH of the checked out branch in SANDBOX/directory/repository: the commit carries no signature, sign the commit with git commit --amend --only --allow-empty --no-edit -S"
-    - given:
-        - git -C directory/repository config gpg.format ssh
-        - git -C directory/repository config user.signingkey "$PWD/key"
-        - cd directory/repository && git commit --amend --only --allow-empty --no-edit -S
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      answers: fetched HASH
-    - takes:
-        path: repository
-        address: SANDBOX/other
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH one\nSign the commits, or switch off the check of signatures. The reason for the first commit: the commit carries no signature"
-    - given:
-        - git -C directory/repository commit --quiet --allow-empty --message three
-        - git -C directory/repository commit --quiet --allow-empty --message four
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of the checked out branch in SANDBOX/directory/repository:\nHASH four\nHASH three\nSign the commits, or switch off the check of signatures. The reason for the first commit: the commit carries no signature"
-- name: the command that signs the last commit keeps an ignored file and an edit and a staged file and a merge
+        - &own_evil "GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C directory/repository commit --quiet --allow-empty --no-gpg-sign --message three"
+        - *own_evil
+      takes: *checked
+      answers: "refused HASH above HASH because of 2: HASH from 2026-01-02 with no key: the commit has no signature"
+- name: the command that trusts the newest commit keeps an ignored file and an edit and a staged file
   calls:
     - given:
-        - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - printf server > remote/local
+        - *signing
         - printf one > remote/file
-        - git -C remote add local file
-        - git -C remote commit --quiet --message one
-        - git clone --quiet remote directory/repository
+        - git -C remote add file
+        - *one
+        - *clone_signing
+        - *own_evil
         - |
           cd directory/repository
-          git config gpg.format ssh
-          git config user.signingkey "$OLDPWD/key"
-          git switch --quiet --create topic
-          git commit --quiet --allow-empty --gpg-sign --message topic
-          git switch --quiet main
-          git commit --quiet --allow-empty --gpg-sign --message two
-          git merge --quiet --no-edit --gpg-sign topic
-          git rm --quiet --cached local
-          printf local > .gitignore
-          git add .gitignore
-          git commit --quiet --message three
-          printf mine > local
+          printf ignored > .git/info/exclude
+          printf mine > ignored
           printf edited > file
           printf staged > staged
           git add staged
-      takes: &signed
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: &amend "the commit carries no signature, sign the commit with git commit --amend --only --allow-empty --no-edit -S"
-    - given:
-        - cd directory/repository && git commit --amend --only --allow-empty --no-edit -S
-      takes: *signed
+          git commit --quiet --allow-empty --only -S --message "Trust $(git rev-parse HEAD)"
+      takes: *checked
       answers: fetched HASH
       then:
-        - run: "cd directory/repository && cat local file staged"
+        - run: "cd directory/repository && cat ignored file staged"
           prints: mineeditedstaged
         - run: "git -C directory/repository status --short"
           prints: " M file\nA  staged"
-        - run: "git -C directory/repository log --merges --format=%s"
-          prints: "Merge branch 'topic'"
-    - given:
-        - |
-          cd directory/repository
-          git switch --quiet --create other HEAD~1
-          git commit --quiet --allow-empty --gpg-sign --message other
-          git switch --quiet main
-          git stash --quiet
-          git merge --quiet --no-edit other
-          git stash pop --quiet --index
-      takes: *signed
-      refuses: *amend
-    - given:
-        - cd directory/repository && git commit --amend --only --allow-empty --no-edit -S
-      takes: *signed
-      answers: fetched HASH
-      then:
-        - run: "cd directory/repository && cat file staged"
-          prints: editedstaged
-        - run: "git -C directory/repository log --merges --format=%s"
-          prints: "Merge branch 'other'\nMerge branch 'topic'"
 - name: an address of the web shows no path in an error because the path can hold a token
   calls:
     - given:
@@ -733,57 +790,41 @@
       refuses: "running git fetch in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 1: broken"
 - name: a commit with an unknown ssh key is refused
   calls:
-    - given: &keys
-        - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - ssh-keygen -q -t ed25519 -N "" -C stranger -f stranger
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote directory/repository
-        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/stranger" commit --quiet --allow-empty --gpg-sign --message two
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two"
-- name: a signature of another format than ssh is refused by name also when its program accepts the signature
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote -c user.signingKey="$PWD/stranger" commit --quiet --allow-empty --message two
+      takes: *checked
+      answers: "refused HASH of the server above HASH because of 1: HASH from 2026-01-02 with KEY: no line of SANDBOX/signers accepts the key on the date of the commit"
+      then:
+        - run: 'grep -c "with $(ssh-keygen -lf stranger.pub | cut -d " " -f 2): " answer'
+          prints: "1"
+- name: a signature of another format than ssh is refused also when its program accepts the signature
   calls:
-    - given: &keyring
-        - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+    - given:
+        - *signing
+        - *one
         - |
           for format in 'gpg PGP SIGNATURE' 'gpgsm SIGNED MESSAGE'; do
             printf '#!/bin/sh\ncat > /dev/null\ncase "$*" in\n*--verify*) printf "\\n[GNUPG:] GOODSIG 0 sample\\n[GNUPG:] TRUST_ULTIMATE\\n" ;;\n*) printf "\\n[GNUPG:] SIG_CREATED \\n" >&2; printf -- "-----BEGIN %s-----\\n\\nc2FtcGxl\\n-----END %s-----\\n" ;;\nesac\n' "${format#* }" "${format#* }" > "${format%% *}"
             chmod +x "${format%% *}"
           done
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote directory/repository
+        - *clone_signing
         - git -C directory/repository config gpg.program "$PWD/gpg"
         - git -C directory/repository config gpg.openpgp.program "$PWD/gpg"
         - git -C directory/repository config gpg.x509.program "$PWD/gpgsm"
-        - git -C remote -c gpg.program="$PWD/gpg" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message two
+        - GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote -c gpg.format=openpgp -c gpg.program="$PWD/gpg" -c user.signingkey=sample commit --quiet --allow-empty --message two
         - git -C directory/repository fetch --quiet
         - git -C directory/repository verify-commit origin/main
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed these commits of main at SANDBOX/remote:\nHASH two\nSign the commits, or switch off the check of signatures. The reason for the first commit: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
+      takes: *checked
+      answers: "refused HASH of the server above HASH because of 1: HASH from 2026-01-02 with no key: the signature comes from no SSH key, and only SSH keys count"
     - given:
-        - git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message three
+        - GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --message three
         - git -C directory/repository fetch --quiet
         - git -C directory/repository verify-commit origin/main
-      takes:
-        path: repository
-        address: SANDBOX/remote
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: the commit carries a SIGNED MESSAGE, and only an SSH SIGNATURE counts
+      takes: *checked
+      answers: "refused HASH of the server above HASH because of 2: HASH from 2026-01-02 with no key: the signature comes from no SSH key, and only SSH keys count"
 - name: a branch that reads like another update is refused
   calls:
     - given: *remote

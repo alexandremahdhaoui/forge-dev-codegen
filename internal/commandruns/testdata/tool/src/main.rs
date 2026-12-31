@@ -69,7 +69,10 @@ impl Controller {
                     content: content.as_bytes().to_vec(),
                     owner: "sample".to_string(),
                 }),
-                ["remove", path] => changes.remove_managed_file_in_home_dir(RemoveManagedFile { path: path.to_string() }),
+                ["remove", path] => changes.remove_managed_file_in_home_dir(RemoveManagedFile {
+                    path: path.to_string(),
+                    owner: "sample".to_string(),
+                }),
                 ["cron", table] => changes.write_cron_table_with_crontab_program(WriteCronTable {
                     table: format!("{table}\n").into_bytes(),
                     known: self.reads.read_cron_table_with_crontab_program()?,
@@ -191,7 +194,10 @@ impl Controller {
             }
         }
         for path in old {
-            changes.remove_managed_file_in_home_dir(RemoveManagedFile { path });
+            changes.remove_managed_file_in_home_dir(RemoveManagedFile {
+                path,
+                owner: "sample".to_string(),
+            });
         }
         if !self.settings.crontab_program.as_os_str().is_empty() {
             let table = new.files.get("cron").map(|CommittedFile { content, .. }| content.clone());

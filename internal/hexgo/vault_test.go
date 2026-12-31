@@ -36,7 +36,7 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 
 	for _, test := range []struct{ words, password, stdout, stderr string }{
 		{"find a", right, "a is hidden with hidden\n", ""},
-		{"find closed", right, "", "vault: the vault says hidden\n"},
+		{"find closed", right, "", "vault: the vault \"closed\" says hidden, look into it with\n  vault find closed\n"},
 		{"find a", wrong, "", "vault: building Safe: opening the adapter plain of Safe: the password hidden opens nothing in " + home + "\n"},
 		{"find a --vault-dir=" + home + "/deep", wrong, "", "vault: building Safe: opening the adapter plain of Safe: the password hidden opens nothing in " + home + "/deep\n"},
 		{"find a --safe-plain-directory=" + home, right, "", "vault: unknown argument, see --help. The argument is not shown because it may contain a secret\n"},
@@ -62,7 +62,12 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 			map[string]any{"title": "a", "greetings": []string{}, "labels": map[string]string{}},
 			`{` + hidden + `"greetings":[],"labels":{},"number":"hidden","text":"a is hidden"}`, false,
 		},
-		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "vaultIsClosed: the vault says hidden", true},
+		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "vaultIsClosed: the vault \"closed\" says hidden, look into it with\n  vault find closed", true},
+		"a refusal with a line break and an escape in a value": {
+			right,
+			map[string]any{"title": "closed\n\x1b[2J"},
+			`vaultIsClosed: the vault "closed\n\u{1b}[2J" says hidden, look into it with` + "\n" + `  vault find closed\n\u{1b}[2J`, true,
+		},
 		"a refusal of an adapter":     {wrong, map[string]any{"title": "a"}, "building Safe: opening the adapter plain of Safe: the password hidden opens nothing in " + home, true},
 		"a name with an equal sign": {
 			right,

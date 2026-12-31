@@ -24,3 +24,5 @@ spec:
 takes:
   - name: path
     type: string
+  - name: owner
+    type: string

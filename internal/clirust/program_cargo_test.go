@@ -312,6 +312,8 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 
 	root := memoCrate(t)
 	programtest.Change(t, root, "controllers.yaml", "  Write:\n    ports:\n", "  Write:\n    ports:\n      - MemoStore\n")
+	programtest.Change(t, root, "controllers.yaml", `    message: 'no memo has the title "{title}"'`,
+		"    message: |-\n      no memo has the title \"{title}\", save it with\n        memo write {title}")
 
 	const commands = "src/driver/cli/cli.yaml"
 	programtest.Change(t, root, commands, "      enabled: false\n", "      enabled: true\n")
@@ -341,7 +343,8 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 		want  string
 	}{
 		{[]string{"preview", "--text=hello"}, 0, "today.txt"},
-		{[]string{"show", "saved"}, 1, `no memo has the title "saved"`},
+		{[]string{"show", "saved"}, 1, "memo: no memo has the title \"saved\", save it with\n  memo write saved\n"},
+		{[]string{"show", "a\nb\x1b[2J"}, 1, `memo: no memo has the title "a\nb\u{1b}[2J", save it with` + "\n" + `  memo write a\nb\u{1b}[2J` + "\n"},
 		{[]string{"write", "--force", "--text=hello"}, 0, "Done"},
 		{[]string{"show", "saved"}, 0, "hello"},
 	} {
@@ -355,7 +358,7 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 
 	for _, step := range []struct{ setting, tool, input, want string }{
 		{"MEMO_MEMOS_STORAGE=typed-secret", "show", `{"title":"saved"}`, "unknown value of --memos-storage, expected memory, sqlite"},
-		{"MEMO_MEMOS_STORAGE=memory", "show", `{"title":"saved"}`, "memoIsUnknown: "},
+		{"MEMO_MEMOS_STORAGE=memory", "show", `{"title":"a\nb\u001b[2J"}`, `memoIsUnknown: no memo has the title \"a\\nb\\u{1b}[2J\", save it with\n  memo write a\\nb\\u{1b}[2J`},
 		{"MEMO_MEMOS_STORAGE=sqlite", "write", `{"text":"from an agent"}`, "today.txt"},
 		{"MEMO_MEMOS_STORAGE=sqlite", "show", `{"title":"saved"}`, "from an agent"},
 	} {

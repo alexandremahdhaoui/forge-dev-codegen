@@ -144,6 +144,32 @@ func (s *spec) checkDefaultOfTheSelection(c Command) error {
 	return nil
 }
 
+func (s *spec) checkShownColumns(c Command) error {
+	if c.Formatting == nil {
+		return nil
+	}
+
+	mistakes := []error{}
+
+	for i, column := range c.Formatting.Columns {
+		var wrong error
+
+		switch name := column.ShownWith; {
+		case name == "":
+		case name == force:
+			wrong = fmt.Errorf("the column %s has shownWith: force, and --force chooses no columns, declare another boolean", column.Name)
+		case !slices.Contains(c.Listed, name):
+			wrong = fmt.Errorf("the column %s has shownWith: %s, which is no parameter of the command, the parameters are %s", column.Name, name, listOrNone(c.Listed))
+		case s.Properties[name]["type"] != "boolean":
+			wrong = fmt.Errorf("the column %s has shownWith: %s, and this parameter has the type %v, only a boolean shows or hides a column", column.Name, name, s.Properties[name]["type"])
+		}
+
+		mistakes = append(mistakes, refusal.At(wrong, formattingKey, "columns", i, "shownWith"))
+	}
+
+	return errors.Join(mistakes...)
+}
+
 func listOrNone(names []string) string {
 	if len(names) == 0 {
 		return "none"
@@ -199,6 +225,12 @@ func readFormatting(raw json.RawMessage) (cellmanifest.Formatting, error) {
 }
 
 func checkColumns(f cellmanifest.Formatting) error {
+	isAlwaysShown := func(c cellmanifest.Column) bool { return c.ShownWith == "" }
+
+	if len(f.Columns) > 0 && !slices.ContainsFunc(f.Columns, isAlwaysShown) {
+		return refusal.At(errors.New("every column carries shownWith, and a table needs one column that is always there, remove shownWith from one of them"), "columns")
+	}
+
 	for i, column := range f.Columns {
 		isRead := slices.Contains(f.Formats, cellmanifest.FormatTable) || (slices.Contains(f.Formats, cellmanifest.FormatName) && column == f.ColumnOfTheName())
 
@@ -213,6 +245,8 @@ func checkColumns(f cellmanifest.Formatting) error {
 			return refusal.At(fmt.Errorf("the column %s has no value, write the place of the value below value, such as value: metadata.name", column.Name), "columns", i)
 		case !isRead:
 			return refusal.At(fmt.Errorf("no format reads the column %s, table reads every column and name reads the column %s, add one of them to formats or remove the column", column.Name, f.ColumnOfTheName().Name), "columns", i)
+		case !isAlwaysShown(column) && !slices.Contains(f.Formats, cellmanifest.FormatTable):
+			return refusal.At(fmt.Errorf("the column %s carries shownWith, and only the format table can hide a column, add table to formats or remove shownWith", column.Name), "columns", i, "shownWith")
 		}
 	}
 

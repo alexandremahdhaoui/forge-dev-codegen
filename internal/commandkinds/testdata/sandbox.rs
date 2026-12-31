@@ -36,6 +36,11 @@ impl Sandbox {
         let mut hidden = String::new();
         let mut rest = text.as_str();
         while let Some(next) = rest.chars().next() {
+            if let Some(key) = rest.strip_prefix("SHA256:") {
+                hidden.push_str("KEY");
+                rest = &key[43..];
+                continue;
+            }
             let word = rest.split(|letter: char| !letter.is_ascii_hexdigit()).next().unwrap_or_default();
             if word.len() == 40 {
                 hidden.push_str("HASH");

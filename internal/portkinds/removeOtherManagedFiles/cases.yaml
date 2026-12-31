@@ -26,8 +26,6 @@
       takes:
         owners:
           - first list
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep:
           - deep/kept
           - never/written
@@ -41,45 +39,9 @@
     - takes:
         owners:
           - first list
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep:
           - deep/kept
       shows: []
-- name: every file of an unchanged owner stays as it is
-  calls:
-    - given:
-        - mkdir directory state
-        - printf hello > directory/old
-        - printf hello > directory/theirs
-        - printf edited > directory/their-edited
-        - chmod 0644 directory/old directory/theirs directory/their-edited
-        - |
-          sum="0644 $(sha256sum directory/old | cut -d ' ' -f 1)"; printf '{"version":1,"files":[{"place":{"root":"%s","name":"old"},"checksum":"%s","owner":"first list"},{"place":{"root":"%s","name":"their-edited"},"checksum":"%s","owner":"second list"},{"place":{"root":"%s","name":"their-missing"},"checksum":"%s","owner":"second list"},{"place":{"root":"%s","name":"theirs"},"checksum":"%s","owner":"second list"}]}' "$PWD/directory" "$sum" "$PWD/directory" "$sum" "$PWD/directory" "$sum" "$PWD/directory" "$sum" > state/written.json
-      takes:
-        owners:
-          - first list
-          - second list
-        unchanged_owners:
-          - second list
-        unchanged_owners_hint: Start the command without a filter
-        keep: []
-      shows:
-        - "remove unused SANDBOX/directory/old: hello becomes nothing"
-      then:
-        - run: "head directory/*"
-          prints: "==> directory/their-edited <==\nedited\n==> directory/theirs <==\nhello"
-        - run: "stat -c '%a %n' directory/*"
-          prints: "644 directory/their-edited\n644 directory/theirs"
-        - run: "grep -E '\"(name|owner)\"' state/written.json | tr -d ' ,'"
-          prints: "\"name\":\"their-edited\"\n\"owner\":\"secondlist\"\n\"name\":\"their-missing\"\n\"owner\":\"secondlist\"\n\"name\":\"theirs\"\n\"owner\":\"secondlist\""
-    - takes:
-        owners:
-          - first list
-        unchanged_owners: []
-        unchanged_owners_hint: ""
-        keep: []
-      refuses: "cannot find second list, but its files are still installed. Add second list again, or delete the files: SANDBOX/directory/their-edited, SANDBOX/directory/theirs"
 - name: a file of an owner that the command does not know stays and is refused by name
   calls:
     - given:
@@ -93,9 +55,6 @@
       takes:
         owners:
           - first list
-        unchanged_owners:
-          - third list
-        unchanged_owners_hint: Start the command without a filter
         keep: []
       refuses: "cannot find second list, but its files are still installed. Add second list again, or delete the files: SANDBOX/directory/one, SANDBOX/directory/two"
       then:
@@ -106,8 +65,6 @@
       takes:
         owners:
           - first list
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep: []
       shows:
         - "remove unused SANDBOX/directory/known: hello becomes nothing"
@@ -125,8 +82,6 @@
       takes:
         owners:
           - first list
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep: []
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it
       then:
@@ -135,26 +90,13 @@
     - takes:
         owners:
           - first list
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep: []
-      overwriteEditedFiles: true
+      force: true
       shows:
         - "remove edited unused SANDBOX/directory/file: edited becomes nothing"
       then:
         - run: "ls -A directory"
           prints: ""
-- name: an unchanged owner without a hint is refused
-  calls:
-    - given:
-        - mkdir directory
-      takes:
-        owners: []
-        unchanged_owners:
-          - second list
-        unchanged_owners_hint: ""
-        keep: []
-      refuses: the hint for the unchanged owner second list is empty
 - name: a tool that wrote nothing removes nothing
   calls:
     - given:
@@ -162,16 +104,12 @@
         - "printf mine > directory/file"
       takes:
         owners: []
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep: []
       shows: []
 - name: a path that leaves the directory is refused
   calls:
     - takes:
         owners: []
-        unchanged_owners: []
-        unchanged_owners_hint: ""
         keep:
           - ../outside
       refuses: "\"../outside\" does not name a file below SANDBOX/directory"

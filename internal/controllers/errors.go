@@ -205,7 +205,17 @@ func (e DeclaredError) CheckBeside(earlier []DeclaredError) error {
 }
 
 func (e DeclaredError) check() error {
-	if _, _, err := ReadPattern("message", e.Message); err != nil {
+	inOneLine := strings.ReplaceAll(e.Message, "\n", " ")
+
+	if strings.ContainsFunc(inOneLine, unicode.IsControl) {
+		return fmt.Errorf("the message holds a control character, and only a line break is allowed")
+	}
+
+	if strings.Trim(e.Message, "\n") != e.Message {
+		return fmt.Errorf("the message starts or ends with a line break, in YAML a text with more than one line starts with |-")
+	}
+
+	if _, _, err := ReadPattern("message", inOneLine); err != nil {
 		return err
 	}
 

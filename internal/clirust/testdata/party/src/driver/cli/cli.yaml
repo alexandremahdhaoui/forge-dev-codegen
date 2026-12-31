@@ -6,13 +6,24 @@ parameters:
       - some
       - endless
     default: some
+    shortFlag: c
     description: Guests that come
+  withSide:
+    type: boolean
+    default: false
+    shortFlag: s
+    description: Show the side of each seat
   cardNames:
     type: array
     items:
       type: string
     default: []
     description: Names on the cards
+  letter:
+    type: string
+    format: file
+    shortFlag: l
+    description: Letter of a guest, - reads the standard input
   password:
     type: string
     x-secret: true
@@ -67,11 +78,18 @@ commands:
       formats:
         - yaml
         - json
+  read:
+    description: Print the letter of a guest
+    parameters:
+      - letter
+    calls: Party.read
+    print: "{name}"
   seats:
     description: Print the seat of each guest
     parameters:
       - crowd
-    calls: Party.list
+      - withSide
+    calls: Party.seats
     formatting:
       default: table
       formats:
@@ -82,6 +100,7 @@ commands:
           value: seat.row
         - name: SIDE
           value: seat.side
+          shownWith: withSide
         - name: GUEST
           value: name
   welcome:

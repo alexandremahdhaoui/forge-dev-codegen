@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -212,6 +213,17 @@ func (r *run) Check(ctx context.Context, changes []runtypes.Change) (CheckedRun,
 
 	if err := checked.plan.finish(); err != nil {
 		return nil, refused(err)
+	}
+
+	for _, directory := range slices.Sorted(maps.Keys(checked.plan.replacedDirectories)) {
+		line := runtypes.Announcement{Text: directory + " leads to another directory now, so each installed file below it counts as edited by the user"}
+		checked.announcements = append(checked.announcements, line.Shown())
+	}
+
+	for _, file := range slices.Sorted(maps.Keys(checked.plan.left)) {
+		line := runtypes.Announcement{Text: "error: " + file + " stays as it is, " + checked.plan.left[file]}
+		checked.announcements = append(checked.announcements, line.Shown())
+		checked.failures = append(checked.failures, file+" was not changed")
 	}
 
 	return checked, nil

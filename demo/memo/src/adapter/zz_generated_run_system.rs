@@ -138,11 +138,21 @@ impl Run for RunSystem {
                 Change::WriteFile(change) => change.plan(&programs, &mut plan).map_err(refused)?,
             }
         }
+        let plan = plan.finish().map_err(refused)?;
+        for directory in plan.replaced_directories() {
+            announcements.push(ShownChange::announcement(format!(
+                "{directory} leads to another directory now, so each installed file below it counts as edited by the user"
+            )));
+        }
+        for (file, reason) in plan.left() {
+            announcements.push(ShownChange::announcement(format!("error: {file} stays as it is, {reason}")));
+            failures.push(format!("{file} was not changed"));
+        }
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
             announcements,
             failures,
-            plan: plan.finish().map_err(refused)?,
+            plan,
         }))
     }
 

@@ -135,6 +135,10 @@ func desksWithForce(t *testing.T) []program {
 			programtest.Change(t, root, cli, linesCommand, linesCommand+"    parameters:\n      - force\n")
 			programtest.Change(t, root, cli, writeCommand, writeCommand+"      - force\n")
 			programtest.Change(t, root, cli, "  preview:\n", pickCommand+"  preview:\n")
+			programtest.Change(t, root, "controllers.yaml", "  Draft:\n", typesOfASource+"  Draft:\n")
+			programtest.Change(t, root, "controllers.yaml", "      write:\n", takeMethod+"      write:\n")
+			programtest.Change(t, root, cli, "  tags:\n    type: array\n", sourceParameter+"  tags:\n    type: array\n")
+			programtest.Change(t, root, cli, "  write:\n", takeCommands+"  write:\n")
 		}
 
 		note := "internal/controller/notecontroller/note.go"
@@ -142,9 +146,11 @@ func desksWithForce(t *testing.T) []program {
 		programtest.Change(t, inGo, note, linesInGo, forcedLinesInGo)
 		programtest.Change(t, inGo, note, signatureInGo+"Title)", signatureInGo+"Lookup, failures *failuretypes.Failures)")
 		programtest.Change(t, inGo, note, "	\"example.org/desk/internal/types/runtypes\"\n", "	\"example.org/desk/internal/types/failuretypes\"\n	\"example.org/desk/internal/types/runtypes\"\n")
-		programtest.Write(t, inGo, note, programtest.Read(t, inGo, note)+pickInGo)
+		programtest.Write(t, inGo, note, programtest.Read(t, inGo, note)+pickInGo+takeInGo)
 
 		note = "src/controller/note_controller.rs"
+		programtest.Change(t, inRust, note, "    fn write(", takeInRust+"    fn write(")
+		programtest.Change(t, inRust, note, "use crate::types::title::Title;\n", "use crate::types::taken::Taken;\nuse crate::types::title::Title;\n")
 		programtest.Change(t, inRust, note, emptyInRust, forcedInRust)
 		programtest.Change(t, inRust, note, linesInRust, forcedLinesInRust)
 		programtest.Change(t, inRust, note, signatureInRust+"Title)", signatureInRust+"Lookup, failures: &mut Failures)")
@@ -160,7 +166,12 @@ type ended struct {
 }
 
 func (p program) run(home string, environment []string, words ...string) ended {
+	return p.runWith("", home, environment, words...)
+}
+
+func (p program) runWith(stdin, home string, environment []string, words ...string) ended {
 	command := exec.Command(p.bin, words...)
+	command.Stdin = strings.NewReader(stdin)
 	command.Dir = home
 	command.Env = append(environment, "HOME="+home)
 
@@ -236,8 +247,10 @@ func TestTheFlagForceReachesTheMethodThatListsItAndAnAnswerStandsBesideAFailure(
 		}
 	})
 
+	t.Run("a command that changes something reads a file", func(t *testing.T) { checkTheCommandThatReadsAFile(t, desks) })
+
 	t.Run("for an agent", func(t *testing.T) {
-		compareTheListOfTheTools(t, desks)
+		compareTheListOfTheTools(t, desks, []string{"lines", "preview", "preview-take", "show"}, []string{"open", "take", "write"})
 
 		for _, p := range desks {
 			home := t.TempDir()

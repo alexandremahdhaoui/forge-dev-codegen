@@ -84,10 +84,14 @@ type plan struct {
 	moved    map[string]string
 
 	record            *runtypes.FileContent
-	recorded, written map[place]recordedFile
-	unchangedOwners   map[string]string
+	recorded, written map[string]recordedFile
+	readOwners        []string
+	leftOwners        map[string]string
+	filesWithoutOwner map[string][]string
+	isForced          *bool
+	left              map[string]string
 
-	overwritesEditedFiles *bool
+	replacedDirectories map[string]bool
 }
 
 type journalLog struct {
@@ -158,12 +162,21 @@ func currentFile(p place) (*runtypes.FileContent, error) {
 }
 
 func (p *plan) keep(change keptDirectory, shown runtypes.ShownChange) error {
-	if err := p.refuseASecondChange(change.place.String()); err != nil {
+	isThere, err := exists(change.place)
+	if err != nil {
 		return err
 	}
 
-	isThere, err := exists(change.place)
-	if isThere || err != nil {
+	if isThere {
+		recorded, err := change.place.withOneSpelling()
+		if err != nil {
+			return err
+		}
+
+		return p.refuseASecondChange(recorded.String())
+	}
+
+	if _, err := p.fileToChange(requestedChange{place: change.place, isPartOfRepository: true}); err != nil {
 		return err
 	}
 
@@ -186,11 +199,12 @@ func (p *plan) places() []place {
 }
 
 func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.FileContent) error {
-	if err := p.refuseASecondChange(target.String()); err != nil {
+	if err := refuseAModeThatNoFileNeeds(target, wanted.Mode); err != nil {
 		return err
 	}
 
-	if err := refuseAModeThatNoFileNeeds(target, wanted.Mode); err != nil {
+	file, err := p.fileToChange(requestedChange{place: target})
+	if file == nil || err != nil {
 		return err
 	}
 
@@ -203,7 +217,7 @@ func (p *plan) write(target place, known *runtypes.FileContent, wanted runtypes.
 		return editedSinceTheRead(target.String())
 	}
 
-	p.changeFile("", target, current, &wanted)
+	p.changeFile("", *file, current, &wanted)
 
 	return nil
 }
@@ -280,7 +294,7 @@ func refuseAModeThatNoFileNeeds(target place, mode uint32) error {
 	return nil
 }
 
-func (p *plan) changeFile(kind string, target place, current, wanted *runtypes.FileContent) {
+func (p *plan) changeFile(kind string, file fileToChange, current, wanted *runtypes.FileContent) {
 	if areEqual(current, wanted) {
 		return
 	}
@@ -294,12 +308,12 @@ func (p *plan) changeFile(kind string, target place, current, wanted *runtypes.F
 		action = "remove"
 	}
 
-	p.shown = append(p.shown, runtypes.ShownChange{Action: action + kind, Target: target.String(), Before: current, After: wanted})
-	p.files = append(p.files, fileChange{place: target, old: current, new: wanted})
+	p.shown = append(p.shown, runtypes.ShownChange{Action: action + kind, Target: file.place.String(), Before: current, After: wanted})
+	p.files = append(p.files, fileChange{place: file.place, old: current, new: wanted})
 }
 
 func (p *plan) finish() error {
-	if err := p.refuseAChangeOfAnUnchangedOwner(); err != nil {
+	if err := p.refuseFilesWithoutOwner(); err != nil {
 		return err
 	}
 
@@ -610,7 +624,12 @@ func writtenByAnotherVersion(record string, file place) error {
 }
 
 func damaged(record string, file place, reason error) error {
-	return fmt.Errorf("%s is damaged. Compare each file that the %s names with your copy, then delete the %s: %w", file, record, record, reason)
+	next := fmt.Sprintf("Compare each file that the %s names with your copy, then delete the %s", record, record)
+	if record == "list" {
+		next = "Correct the text and keep the list, because only the list says to whom each installed file belongs"
+	}
+
+	return fmt.Errorf("%s is damaged. %s: %w", file, next, reason)
 }
 
 func (j journal) stage(ctx context.Context, log journalLog, p *plan) error {

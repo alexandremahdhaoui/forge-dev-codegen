@@ -18,6 +18,8 @@ crates:
 helpers:
   - endings
   - git
+  - git_commits
+  - git_signatures
   - reasons
 owns:
   - os.StartProcess

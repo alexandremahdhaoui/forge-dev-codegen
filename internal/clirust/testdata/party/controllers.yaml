@@ -36,6 +36,11 @@ types:
     title:
       type: string
       personalData: true
+  Letter:
+    content: bytes
+    path: string
+  LetterChoice:
+    letter: Letter
   Mood:
     enum:
       - calm
@@ -49,6 +54,9 @@ types:
     row: integer
     side:
       optional: string
+  SeatChoice:
+    crowd: Crowd
+    withSide: boolean
 controllers:
   Party:
     methods:
@@ -63,5 +71,12 @@ controllers:
         answer: Guest
       list:
         input: Choice
+        answer:
+          list: Guest
+      read:
+        input: LetterChoice
+        answer: Person
+      seats:
+        input: SeatChoice
         answer:
           list: Guest
