@@ -405,19 +405,24 @@ pub enum HttpDriverError {
 
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = 65_535;
 
-type Running = Arc<std::sync::Mutex<Vec<&'static str>>>;
+type LogTheEnd = Arc<dyn Fn() + Send + Sync>;
+
+type Running = Arc<std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>>;
 
 struct RunningRequest {
-    operation: &'static str,
+    log_the_end: LogTheEnd,
     running: Running,
 }
 
 impl RunningRequest {
-    fn new(operation: &'static str, running: &Running) -> Self {
-        running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(operation);
+    fn new(operation: &'static str, log_the_end: LogTheEnd, running: &Running) -> Self {
+        running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((operation, log_the_end.clone()));
 
         Self {
-            operation,
+            log_the_end,
             running: running.clone(),
         }
     }
@@ -427,7 +432,7 @@ impl Drop for RunningRequest {
     fn drop(&mut self) {
         let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(at) = running.iter().rposition(|operation| *operation == self.operation) {
+        if let Some(at) = running.iter().position(|(_, log_the_end)| Arc::ptr_eq(log_the_end, &self.log_the_end)) {
             running.swap_remove(at);
         }
     }
@@ -456,12 +461,19 @@ impl ActiveRequest {
             ids.belong_to(operation);
         }
 
+        let open = logged.as_ref().map(Arc::downgrade);
+        let log_the_end = Arc::new(move || {
+            if let Some(logged) = open.as_ref().and_then(std::sync::Weak::upgrade) {
+                logged.log_the_end();
+            }
+        });
+
         let active = Self {
             operation,
             method: method.to_string(),
             observability_controller: state.observability_controller.clone(),
             now: state.now,
-            unanswered: Arc::new(RunningRequest::new(operation, &state.running)),
+            unanswered: Arc::new(RunningRequest::new(operation, log_the_end, &state.running)),
             _logged: logged,
         };
 
@@ -562,10 +574,12 @@ impl LoggedRequest {
             parent_span_id: self.ids.parent_span_id.clone(),
         }
     }
-}
 
-impl Drop for LoggedRequest {
-    fn drop(&mut self) {
+    fn log_the_end(&self) {
+        if !self.ids.end() {
+            return;
+        }
+
         let request = self.until_now();
         let mut attributes = request.attributes();
 
@@ -575,6 +589,12 @@ impl Drop for LoggedRequest {
 
         let _kept = keep(Some(self.ids.clone()));
         eprintln!("{}", logs::ended(format_args!("request ended"), request.duration, attributes));
+    }
+}
+
+impl Drop for LoggedRequest {
+    fn drop(&mut self) {
+        self.log_the_end();
     }
 }
 
@@ -699,7 +719,7 @@ impl HttpDriver {
         self.stop = Some(stop);
     }
 
-    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+    pub fn list_running_in(&mut self, running: Running) {
         self.state.running = running;
     }
 

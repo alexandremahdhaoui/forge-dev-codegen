@@ -443,9 +443,12 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     })
 }
 
-fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
-    for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
+type LogTheEnd = Arc<dyn Fn() + Send + Sync>;
+
+fn log_requests(running: &std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>) {
+    for (operation, log_the_end) in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
         eprintln!("{}", memo::types::logs::error(format_args!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal")));
+        log_the_end();
     }
 }
 
@@ -705,7 +708,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             observability: observability.clone(),
         }));
 
-    let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+    let running = Arc::<std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>>::default();
     let unfinished = running.clone();
     let observability = Arc::new(std::sync::Mutex::new(observability));
     let last_data = observability.clone();
