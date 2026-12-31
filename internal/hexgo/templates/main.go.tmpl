@@ -16,9 +16,11 @@ import (
 {{- end }}
 )
 
+var version = {{ quote .Version }}
+
 var program = clidriver.Program{
 	Name:    {{ quote .Binary }},
-	Version: {{ quote .Version }},
+	Version: version,
 	About:   {{ quote .About }},
 	Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
 	Commands: []clidriver.Command{

@@ -234,6 +234,36 @@ func TestAControllerReadsSettingsOfEveryTypeAndCountsThroughGeneratedPorts(t *te
 	}
 }
 
+func TestAProgramShowsTheVersionOfItsBuild(t *testing.T) {
+	t.Parallel()
+
+	const machine = "internal/adapter/machineadapter/"
+
+	root := goprogramtest.Copy(t, hello)
+	goprogramtest.Change(t, root, machine+"system.go", "struct{}", "struct{ version string }")
+	goprogramtest.Change(t, root, machine+"system_open.go", "context.Context, SystemConfig", "_ context.Context, config SystemConfig")
+	goprogramtest.Change(t, root, machine+"system_open.go", "&system{}", "&system{version: config.ProgramVersion}")
+	goprogramtest.Write(t, root, machine+"system_host_name.go",
+		"package machineadapter\n\nimport \"context\"\n\nfunc systemHostName(_ context.Context, adapter *system) (string, error) { return adapter.version, nil }\n")
+	goprogramtest.Build(t, root)
+
+	bin := filepath.Join(t.TempDir(), "hello")
+	goprogramtest.Go(t, root, "build", "-ldflags", "-X main.version=v7.8.9", "-o", bin, "./cmd/hello")
+
+	home := t.TempDir()
+	if stdout, stderr, _ := play(t, bin, home, "", "greet", "Ada"); stdout+stderr != "hello Ada, this is v7.8.9\n" {
+		t.Errorf("the adapter gets another version: %q", stdout+stderr)
+	}
+
+	if stdout, stderr, _ := play(t, bin, home, "", "--version"); stdout+stderr != "hello v7.8.9\n" {
+		t.Errorf("hello --version prints %q", stdout+stderr)
+	}
+
+	if server := connect(t, bin, home, nil).InitializeResult().ServerInfo; server.Version != "v7.8.9" {
+		t.Errorf("an agent sees the version %q", server.Version)
+	}
+}
+
 func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 	t.Parallel()
 
