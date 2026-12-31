@@ -220,10 +220,18 @@ fn close(last_data: &std::sync::Mutex<LastData>) {
 {{- if .SendsEvents }}
 
     if let Some(events) = last_data.events.take() {
-        events.stop();
+        events.stop(|| close_observability(&*last_data.observability));
+    } else {
+        close_observability(&*last_data.observability);
     }
-{{ end }}
+}
+
+fn close_observability(observability: &(dyn Observability + Send + Sync)) {
+    if let Err(error) = observability.close() {
+{{- else }}
+
     if let Err(error) = last_data.observability.close() {
+{{- end }}
         eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
 }

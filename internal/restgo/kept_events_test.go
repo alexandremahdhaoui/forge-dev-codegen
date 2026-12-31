@@ -460,7 +460,7 @@ func aStopNamesTheEventsThatWait(t *testing.T, inGo, inRust *program, printer st
 
 	const (
 		timeLimit   = 4 * time.Second
-		longestStop = 5*time.Second + 5*time.Second + timeLimit + 2*time.Second
+		longestStop = 5*time.Second + 5*time.Second + 2*time.Second
 	)
 
 	path, moment := regexp.MustCompile(`"[^"]*notes\.db"`), regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+Z`)

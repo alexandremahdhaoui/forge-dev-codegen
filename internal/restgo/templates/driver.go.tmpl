@@ -33,9 +33,10 @@ import (
 )
 
 const (
-	longestBody    = 2 << 20
-	longestStop    = 5 * time.Second
-	pauseOfAStream = 15 * time.Second
+	longestBody          = 2 << 20
+	longestStop          = 5 * time.Second
+	longestEndOfAHandler = 500 * time.Millisecond
+	pauseOfAStream       = 15 * time.Second
 
 	jsonContent = "application/json"
 
@@ -66,6 +67,7 @@ type Driver struct {
 	listener   net.Listener
 	lock       sync.Mutex
 	running    map[string]int
+	handlers   atomic.Int64
 	wrap       func(http.Handler) http.Handler
 
 	observability observabilitycontroller.Controller
@@ -255,9 +257,16 @@ func (d *Driver) Serve(ctx context.Context) error {
 	if err := server.Shutdown(limit); err != nil {
 		d.logRunning(ctx)
 		_ = server.Close()
+		d.waitForTheHandlers()
 	}
 
 	return nil
+}
+
+func (d *Driver) waitForTheHandlers() {
+	for end := time.Now().Add(longestEndOfAHandler); d.handlers.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 }
 
 {{ clients }}
@@ -298,6 +307,9 @@ func (d *Driver) logRunning(ctx context.Context) {
 }
 
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	d.handlers.Add(1)
+	defer d.handlers.Add(-1)
+
 	ids := requestids.After(r.Header.Get(requestids.TraceHeader), rand.Uint64)
 	r = r.WithContext(requestids.With(r.Context(), ids))
 	w.Header().Set(requestids.RequestIDHeader, ids.RequestID)

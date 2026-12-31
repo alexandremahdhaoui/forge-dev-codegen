@@ -15,14 +15,15 @@ import (
 const longestStop = 5 * time.Second
 
 type Driver struct {
-	stopping chan struct{}
-	cancel   context.CancelFunc
-	senders  sync.WaitGroup
+	controllers []outboxcontroller.Controller
+	stopping    chan struct{}
+	cancel      context.CancelFunc
+	senders     sync.WaitGroup
 }
 
 func Start(ctx context.Context, controllers []outboxcontroller.Controller) *Driver {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	d := &Driver{stopping: make(chan struct{}), cancel: cancel}
+	d := &Driver{controllers: controllers, stopping: make(chan struct{}), cancel: cancel}
 
 	for _, controller := range controllers {
 		d.senders.Go(func() {
@@ -35,10 +36,17 @@ func Start(ctx context.Context, controllers []outboxcontroller.Controller) *Driv
 	return d
 }
 
-func (d *Driver) Stop() {
-	close(d.stopping)
+func (d *Driver) Stop(closeObservability func()) {
+	end := time.Now().Add(longestStop)
 
-	limit := time.AfterFunc(longestStop, d.cancel)
+	for _, controller := range d.controllers {
+		controller.StopMeasuring()
+	}
+
+	close(d.stopping)
+	closeObservability()
+
+	limit := time.AfterFunc(time.Until(end), d.cancel)
 	defer limit.Stop()
 
 	d.senders.Wait()

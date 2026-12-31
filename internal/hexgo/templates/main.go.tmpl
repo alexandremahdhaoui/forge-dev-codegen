@@ -10,6 +10,9 @@ import (
 {{- if .ReadsAnyPath }}
 	"path/filepath"
 {{- end }}
+{{- if and .Server .Server.Traces }}
+	"sync"
+{{- end }}
 	"syscall"
 {{ range .Imports }}
 	{{ quote . }}

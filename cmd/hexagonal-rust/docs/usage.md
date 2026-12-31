@@ -386,7 +386,8 @@ when the answer got lost. The `id` stays the same each time.
 
 The log has one line when the sending fails, one line for each hour of the failure and
 one line when the sending works again. The metric `outbox.events` is the number of
-events that wait in all files of the server.
+events that wait in all files of the server. The last value of a server that stops can be
+older than the real number, because the last metrics leave together with the last events.
 
 The server deletes an event 24 hours after its confirmation, and never deletes an event
 without a confirmation. Send all events of the last hours again when the collector lost
@@ -1922,8 +1923,9 @@ line goes to stderr.
 | 1 hour | events of the table `outbox` | the server sends a refused event again within this time | one line for each call with refused events |
 | 24 hours | events of the table `outbox` | the server deletes an event this time after its confirmation | no log line, because the collector has the event |
 | 1024 events | events of the table `outbox` | the server deletes at most this number at once, so that other writers wait only a short time | nothing in the log, because the next look deletes the rest |
-| 5 seconds | end of a program that sends events | the server stops sending after this time. The next start sends the events that wait | one line with the number of waiting events |
+| 5 seconds | end of a program that sends events | the server stops sending after this time, or after the `timeLimit` of the collector when it is longer. The next start sends the events that wait | one line with the number of waiting events |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
+| 500 milliseconds | end of a server in Go | the server waits this time after the 5 seconds until your code has ended the requests that still ran. Later metrics of such a request get lost | one line for each lost value |
 | 16384 bytes | log line of a server | a longer `body` is cut. The cut `body` has at most 15360 bytes in JSON, so 1024 bytes stay free for the other keys and the mark | the line itself, because its end names the original length |
 | 5 seconds | sqlite and memory databases | a method fails with the type `serviceUnavailable` when the database is busy for this time | the cause of the error |
 | 1 millisecond | sqlite databases | a program that waits for another program pauses for this time between two attempts | nothing is dropped, no log line |
@@ -2148,15 +2150,14 @@ answer is sent, so a client that reads a large answer slowly also gives a line. 
 line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
-The complete stop has up to three parts, in Go and in Rust:
+The complete stop has up to two parts, in Go and in Rust:
 
 | Part of the stop | Longest time |
 |---|---|
-| the open requests | 5 seconds |
-| the last events of the table `outbox` | 5 seconds |
-| the last metrics and traces, only with `observability_collector` | the `timeLimit` of the collector |
+| the open requests | 5 seconds. A server in Go waits up to 500 milliseconds more until your code has noticed the end of its requests |
+| the last events of the table `outbox`, together with the last metrics and traces | 5 seconds, or the `timeLimit` of the collector when it is longer |
 
-A stop with a `timeLimit` of 5 seconds therefore takes at most 15 seconds. A sqlite file
+A stop with a `timeLimit` of 5 seconds therefore takes at most 10.5 seconds. A sqlite file
 that another program keeps locked can add up to 10 seconds. Give the process at least
 this time before you kill it. Kubernetes waits 30 seconds by default, and the key is
 `terminationGracePeriodSeconds`.

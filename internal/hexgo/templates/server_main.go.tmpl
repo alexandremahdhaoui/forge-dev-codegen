@@ -10,6 +10,9 @@ import (
 {{- if .ReadsAnyPath }}
 	"path/filepath"
 {{- end }}
+{{- if .Server.Traces }}
+	"sync"
+{{- end }}
 	"syscall"
 {{ range .Imports }}
 	{{ quote . }}
@@ -73,11 +76,12 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 {{ end }}
 {{- template "ports" .Building }}
 {{- if .Traces }}
-	defer func() {
+	closeObservability := sync.OnceFunc(func() {
 		if err := observabilityPort.Close(); err != nil {
 			logs.Errorf(ctx, "sending the last metrics and traces: %v", secrets.InError(err))
 		}
-	}()
+	})
+	defer closeObservability()
 {{ end }}
 {{- range .Controllers }}{{ template "controller" . }}{{ end }}
 {{- if $.ReadsAnyPath }}
@@ -142,7 +146,7 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 	}
 
 	events := outboxdriver.Start(ctx, senders)
-	defer events.Stop()
+	defer events.Stop(closeObservability)
 {{- end }}
 
 	health.ReadyUntil(ctx)

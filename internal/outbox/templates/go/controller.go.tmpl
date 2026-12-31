@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"{{ .Module }}/internal/adapter/observabilityadapter"
@@ -24,6 +25,7 @@ const (
 type Controller interface {
 	Send(ctx context.Context, now time.Time) outboxtypes.Round
 	Rest(ctx context.Context) []outboxtypes.Line
+	StopMeasuring()
 }
 
 type ControllerPorts struct {
@@ -40,6 +42,9 @@ type controller struct {
 	counted           int64
 	pauseAfterFailure time.Duration
 	nextReport        time.Time
+
+	measuring      sync.Mutex
+	measuresNoMore bool
 }
 
 type delivery struct {
@@ -114,6 +119,13 @@ func (c *controller) Rest(ctx context.Context) []outboxtypes.Line {
 	}
 }
 
+func (c *controller) StopMeasuring() {
+	c.measuring.Lock()
+	defer c.measuring.Unlock()
+
+	c.measuresNoMore = true
+}
+
 func (c *controller) deliver(ctx context.Context) (delivery, error) {
 	events, err := c.ports.Outbox.Next(ctx, c.afterRefused, eventsOfOneCall)
 	if err != nil || len(events) == 0 {
@@ -183,7 +195,10 @@ func (c *controller) count(ctx context.Context, now time.Time) (outboxtypes.Wait
 	isFirst := c.nextCount.IsZero()
 	c.nextCount = now.Add(pauseBetweenLooks)
 
-	if waiting.Count == c.counted && !isFirst {
+	c.measuring.Lock()
+	defer c.measuring.Unlock()
+
+	if c.measuresNoMore || waiting.Count == c.counted && !isFirst {
 		return waiting, nil
 	}
 
