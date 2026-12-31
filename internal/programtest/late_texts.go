@@ -30,6 +30,7 @@ const (
 	LineAboutALongText = "refusing a request: the text is longer than the limit of 2097152 bytes"
 
 	longestText            = 2_097_152
+	pauseBeforeALateText   = time.Second
 	longestPauseOfAServer  = 10 * time.Second
 	longestTimeOfALateText = time.Minute
 	lengthOfALateText      = 4 << 20
@@ -73,6 +74,13 @@ func CheckTheLongestText(t *testing.T, address string) {
 func CheckThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string, texts map[string]LateText) {
 	t.Helper()
 
+	type connection struct {
+		client net.Conn
+		text   *bufio.Reader
+	}
+
+	answered := map[string]connection{}
+
 	for name, sent := range texts {
 		client, err := net.Dial("tcp", address)
 		if err != nil {
@@ -92,6 +100,10 @@ func CheckThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string, 
 		text := bufio.NewReader(client)
 
 		answer, err := http.ReadResponse(text, nil)
+		if err == nil && answer.StatusCode == http.StatusContinue {
+			answer, err = http.ReadResponse(text, nil)
+		}
+
 		if err != nil {
 			t.Errorf("%s gets no answer: %v", name, err)
 
@@ -102,11 +114,21 @@ func CheckThatTheServerReadsTheTextAfterItsAnswer(t *testing.T, address string, 
 			t.Errorf("%s gets %s, the last answer of the connection is %t and the error is %v, want %d and the last answer", name, answer.Status, answer.Close, err, sent.Status)
 		}
 
-		if _, err := io.WriteString(client, sent.After); err != nil {
+		answered[name] = connection{client, text}
+	}
+
+	time.Sleep(pauseBeforeALateText)
+
+	for name, open := range answered {
+		if err := open.client.SetDeadline(time.Now().Add(longestPauseOfAServer)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(open.client, texts[name].After); err != nil {
 			t.Errorf("%s: the server does not read the text after its answer: %v", name, err)
 		}
 
-		if _, err := text.ReadByte(); !errors.Is(err, io.EOF) {
+		if _, err := open.text.ReadByte(); !errors.Is(err, io.EOF) {
 			t.Errorf("%s: the connection ends with %v after the text, want an end without an error", name, err)
 		}
 	}

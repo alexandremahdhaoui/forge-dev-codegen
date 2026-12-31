@@ -92,11 +92,26 @@ of them must read every answer before it closes the connection. Rust servers beh
 in the same way.
 
 The server can answer before it has read the complete text of a request, for example
-with 401, 404, 405, 413, 415 or 503. When fewer than 262144 bytes are still missing,
-the Go library first reads the rest and throws it away. Otherwise the server answers
-at once with the header `Connection: close`, closes its writing side and closes the
-connection completely after 500 milliseconds. A Rust server uses the same two
-numbers, and it always answers at once.
+with 401, 404, 405, 413 or 415. This answer has the header `Connection: close`.
+
+When the login of the client is valid, or when the operation needs no login, the server reads
+the rest of the text after its answer and throws the rest away. A client that is still sending
+then gets its answer. The server closes the connection when the text has arrived or when the
+`requestTimeLimit` is over. In the second case it logs one line. The request counts below
+`openRequests` until then.
+
+In all other cases the server closes the connection 500 milliseconds after its answer:
+
+- A client without a valid login can lose its 401 when it still sends 500 milliseconds later.
+  This short wait keeps strangers from using up the places of `openRequests`.
+- The same is true for status 404 of an unknown path and for status 405.
+- When the limit of `openRequests` is reached, a client that is still sending can lose its 503.
+- After status 408 the time for the text is over.
+
+An operation without a login gives no such protection. Any client can hold a place there with
+a slow text until the `requestTimeLimit` is over.
+
+Rust servers behave in the same way.
 
 ## Largest number of open requests
 

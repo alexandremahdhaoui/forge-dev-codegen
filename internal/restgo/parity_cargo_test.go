@@ -377,6 +377,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
 	t.Run("answers to texts that nobody reads", func(t *testing.T) { compareTheAnswersToUnreadTexts(t, inGo, inRust) })
+	t.Run("texts that arrive after the answer", func(t *testing.T) { compareTheTextsAfterAnAnswer(t, inGo, inRust) })
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })
 	t.Run("the end of a stream", func(t *testing.T) { checkTheEndOfAStream(t, inGo, inRust) })

@@ -260,16 +260,9 @@ func sendAndAwaitTheEnd(t *testing.T, address, text string) {
 func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	unread := request("POST", "/notes", strings.Repeat("a", 100_000), "Authorization: Bearer another")
-	unread = strings.Replace(unread, "Content-Length: 100000", "Content-Length: 200000", 1)
-
-	const refused = `verifying the ticket: refused: the offered string does not match the configured secret`
-
 	drops := map[*program]string{
-		inGo: `\A` + refused + `\n(ending a health check: it took longer than 1s\n){2}\z`,
-		inRust: `\A` + refused + `\nending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
-			`ending a health check: it took longer than 1s\n` +
-			`ending a health check: its request is longer than 8192 bytes\n\z`,
+		inGo:   `\A(ending a health check: it took longer than 1s\n){2}\z`,
+		inRust: `\Aending a health check: it took longer than 1s\nending a health check: its request is longer than 8192 bytes\n\z`,
 	}
 
 	for p, wanted := range map[*program]map[string][2]int{
@@ -283,7 +276,6 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 	} {
 		p.start(t)
 
-		sendAndAwaitTheEnd(t, p.notes, unread)
 		sendAndAwaitTheEnd(t, p.health, "")
 		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
 
@@ -699,6 +691,153 @@ func compareTheAnswersToUnreadTexts(t *testing.T, inGo, inRust *program) {
 		if got := countOfAnswers(p.notes, complete, requests, 20); got["201"]+got["503"] != requests || got["503"] == 0 {
 			t.Errorf("%s with one open request answers %d requests with %v, want only 201 and 503", p.language, requests, got)
 		}
+	}
+}
+
+func headOf(sent unreadText) string {
+	head, _, _ := strings.Cut(request(sent.method, sent.target, "", "Authorization: Bearer "+sent.token, "Content-Type: "+sent.kind), "\r\n\r\n")
+
+	return strings.Replace(head, "Connection: close\r\n", "", 1) + "\r\n"
+}
+
+func compareTheTextsAfterAnAnswer(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const (
+		limit   = 3 * time.Second
+		refused = `\Arefusing writeNote: the text is longer than the limit of 2097152 bytes\n(refusing writeNote: the limit of 1 openRequests is reached\n){2}`
+	)
+
+	drops := map[*program]string{
+		inGo:   refused + `\z`,
+		inRust: refused + `ending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n\z`,
+	}
+
+	texts := map[string]programtest.LateText{
+		"parts above the limit":                      programtest.LatePartsAfter(headOf(unreadTexts["413"]), http.StatusRequestEntityTooLarge),
+		"parts above the limit after a permission":   programtest.LatePartsAfter(headOf(unreadTexts["413"])+"Expect: 100-continue\r\n", http.StatusRequestEntityTooLarge),
+		"a text for an operation without a text":     programtest.LateTextAfter(headOf(unreadText{method: http.MethodGet, target: "/authors/" + guest + "/notes", token: ticket}), http.StatusOK),
+		"a text for an operation without any answer": programtest.LateTextAfter(headOf(unreadText{method: http.MethodDelete, target: "/notes/" + guest + "-a", token: ticket}), http.StatusNoContent),
+	}
+	note := request("POST", "/notes", `{"links":{},"tone":"calm","text":"a"}`)
+
+	strangers := map[string]programtest.LateText{}
+
+	for name, sent := range unreadTexts {
+		status := must(strconv.Atoi(name))
+		late := programtest.LateTextAfter(headOf(sent), status)
+
+		if status == http.StatusRequestEntityTooLarge || status == http.StatusUnsupportedMediaType {
+			texts["a text with the status "+name] = late
+		} else {
+			strangers[name] = late
+		}
+	}
+
+	tooLong := texts["a text with the status 413"]
+
+	for _, p := range []*program{inGo} {
+		t.Run(p.language, func(t *testing.T) {
+			p.start(t)
+
+			if answer := send(t, p.notes, note); !strings.HasPrefix(answer, "201 ") {
+				t.Fatalf("%s answers a new note with %s", p.language, shorten(answer))
+			}
+
+			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, p.notes, texts)
+
+			p.start(t, "--rest-open-requests=1")
+
+			client := dial(t, p.notes)
+			defer func() { _ = client.Close() }()
+
+			if _, err := io.WriteString(client, tooLong.Before); err != nil {
+				t.Fatal(err)
+			}
+
+			start := make([]byte, len("HTTP/1.1 413 "))
+			if _, err := io.ReadFull(client, start); err != nil || string(start) != "HTTP/1.1 413 " {
+				t.Errorf("%s answers a text above the limit with %q and the error %v", p.language, start, err)
+			}
+
+			if answer := send(t, p.notes, note); !strings.HasPrefix(answer, "503 ") {
+				t.Errorf("%s with one open request answers a client during the rest of a refused text with %s, want 503", p.language, shorten(answer))
+			}
+
+			unread := request("POST", "/notes", strings.Repeat("a", 100_000))
+			sendAndAwaitTheEnd(t, p.notes, strings.Replace(unread, "Content-Length: 100000", "Content-Length: 200000", 1))
+
+			awaitTheLines(t, p, drops[p])
+
+			if _, err := io.WriteString(client, tooLong.After); err != nil {
+				t.Errorf("%s does not read the rest of a refused text: %v", p.language, err)
+			}
+
+			if _, err := io.Copy(io.Discard, client); err != nil {
+				t.Errorf("%s ends the connection after the rest of a refused text with %v", p.language, err)
+			}
+
+			answer := send(t, p.notes, note)
+			for end := time.Now().Add(longestAnswer); strings.HasPrefix(answer, "503 ") && time.Now().Before(end); answer = send(t, p.notes, note) {
+				time.Sleep(time.Second / 10)
+			}
+
+			if !strings.HasPrefix(answer, "201 ") {
+				t.Errorf("%s with one open request answers a client after the rest of a refused text with %s, want 201", p.language, shorten(answer))
+			}
+
+			p.start(t, "--rest-request-time-limit="+limit.String())
+
+			statuses, took := statusesOfASlowClient(t, p.notes, 0, tooLong.Before)
+			if statuses != "413" || took < limit || took > 2*limit {
+				t.Errorf("%s gives a client that stops in a refused text the statuses %q and ends after %s, want 413 and an end after %s", p.language, statuses, took, limit)
+			}
+
+			awaitTheLines(t, p, `\Arefusing writeNote: the text is longer than the limit of 2097152 bytes\nrefusing writeNote: the text did not arrive within 3s\n\z`)
+
+			p.start(t, "--rest-open-requests=2")
+			checkThatStrangersHoldNoPlace(t, p, strangers, note)
+		})
+	}
+}
+
+func checkThatStrangersHoldNoPlace(t *testing.T, p *program, strangers map[string]programtest.LateText, note string) {
+	t.Helper()
+
+	const connectionsForAStatus = 3
+
+	for status, sent := range strangers {
+		for range connectionsForAStatus {
+			stranger := dial(t, p.notes)
+			defer func() { _ = stranger.Close() }()
+
+			if _, err := io.WriteString(stranger, sent.Before); err != nil {
+				t.Fatal(err)
+			}
+
+			if line, err := bufio.NewReader(stranger).ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 "+status+" ") {
+				t.Errorf("%s answers an unfinished text of a stranger with %q and the error %v, want %s", p.language, line, err, status)
+			}
+		}
+	}
+
+	if answer := send(t, p.notes, note); !strings.HasPrefix(answer, "201 ") {
+		t.Errorf("%s with two open requests answers a valid login behind %d unfinished texts of strangers with %s, want 201", p.language, len(strangers)*connectionsForAStatus, shorten(answer))
+	}
+}
+
+func awaitTheLines(t *testing.T, p *program, want string) {
+	t.Helper()
+
+	lines := regexp.MustCompile(want)
+	printed := p.printed(t)
+
+	for end := time.Now().Add(longestAnswer); !lines.MatchString(printed) && time.Now().Before(end); printed = p.printed(t) {
+		time.Sleep(time.Second / 10)
+	}
+
+	if !lines.MatchString(printed) {
+		t.Errorf("%s prints %q, want %q", p.language, printed, want)
 	}
 }
 
