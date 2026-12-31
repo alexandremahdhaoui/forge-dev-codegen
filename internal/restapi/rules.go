@@ -29,7 +29,7 @@ import (
 
 type format struct {
 	kind   string
-	fault  string
+	must   string
 	admits func(string) bool
 }
 
@@ -41,15 +41,15 @@ var (
 
 var formats = map[string]format{
 	"byte": {
-		kind: "string", fault: "the value is not base64",
+		kind: "string", must: "must be base64",
 		admits: func(value string) bool { return len(value)%4 == 0 && bytePattern.MatchString(value) },
 	},
 	"date": {
-		kind: "string", fault: "the value is not a date like 2026-12-25",
+		kind: "string", must: "must be a date such as 2026-12-30",
 		admits: isDateInGo,
 	},
 	"date-time": {
-		kind: "string", fault: "the value is not a date-time like 2026-12-25T09:30:00Z",
+		kind: "string", must: "must be a date with a time such as 2026-12-30T09:30:00Z",
 		admits: func(value string) bool {
 			date, clock, cut := strings.Cut(value, "T")
 
@@ -57,7 +57,7 @@ var formats = map[string]format{
 		},
 	},
 	"uuid": {
-		kind: "string", fault: "the value is not a uuid",
+		kind: "string", must: "must be a UUID",
 		admits: uuidPattern.MatchString,
 	},
 	"int32":  {kind: "integer"},
@@ -295,38 +295,8 @@ func (b Bounds) admitsNumber(value float64) bool {
 	return value >= lowest && value <= highest
 }
 
-func (b Bounds) FaultOfTheNumbers() string {
-	switch {
-	case b.Minimum == nil && b.Maximum == nil:
-		return ""
-	case b.Maximum == nil:
-		return "the value is below " + b.Minimum.text
-	case b.Minimum == nil:
-		return "the value is above " + b.Maximum.text
-	default:
-		return "the value is not from " + b.Minimum.text + " to " + b.Maximum.text
-	}
-}
-
 func (b Bounds) admitsInteger(value int64) bool {
 	floor, ceiling := b.Interval()
 
 	return value >= floor && value <= ceiling
-}
-
-func (b Bounds) FaultOfTheFormat() string { return formats[b.Format].fault }
-
-func (b Bounds) FaultOfTheRange() string {
-	floor, ceiling := b.Interval()
-
-	switch {
-	case floor == math.MinInt64 && ceiling == math.MaxInt64:
-		return ""
-	case ceiling == math.MaxInt64:
-		return fmt.Sprintf("the value is below %d", floor)
-	case floor == math.MinInt64:
-		return fmt.Sprintf("the value is above %d", ceiling)
-	default:
-		return fmt.Sprintf("the value is not from %d to %d", floor, ceiling)
-	}
 }

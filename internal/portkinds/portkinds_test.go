@@ -37,15 +37,15 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFiveKindsForServersAndNineteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+func TestTheProgramCarriesFiveKindsForServersAndTwentyOneForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
 	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
 	}
 
 	ofCommands := []string{
-		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable",
-		"readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram",
+		"callEngineTool", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch", "gitReadSkippedFiles",
+		"readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram",
 		"writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).Functions().Names(); !reflect.DeepEqual(got, ofCommands) {
@@ -54,7 +54,7 @@ func TestTheProgramCarriesFiveKindsForServersAndNineteenForCommandsAndEachIsName
 
 	inGo := []string{
 		"callEngineTool", "countUp", "createUuid", "editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush",
-		"readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile",
+		"gitReadBranch", "gitReadSkippedFiles", "readClock", "readConfig", "readCronTable", "readFile", "readFiles", "readProgramOutput", "readTypedDocuments", "removeManagedFile",
 		"removeOtherManagedFiles", "runProgram", "verifyToken", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {

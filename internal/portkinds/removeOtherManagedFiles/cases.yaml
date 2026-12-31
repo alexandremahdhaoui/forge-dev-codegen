@@ -27,6 +27,7 @@
         owners:
           - first list
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep:
           - deep/kept
           - never/written
@@ -41,6 +42,7 @@
         owners:
           - first list
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep:
           - deep/kept
       shows: []
@@ -60,6 +62,7 @@
           - second list
         unchanged_owners:
           - second list
+        unchanged_owners_hint: Start the command without a filter
         keep: []
       shows:
         - "remove unused SANDBOX/directory/old: hello becomes nothing"
@@ -74,6 +77,7 @@
         owners:
           - first list
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep: []
       refuses: "cannot find second list, but its files are still installed. Add second list again, or delete the files: SANDBOX/directory/their-edited, SANDBOX/directory/theirs"
 - name: a file of an owner that the command does not know stays and is refused by name
@@ -91,6 +95,7 @@
           - first list
         unchanged_owners:
           - third list
+        unchanged_owners_hint: Start the command without a filter
         keep: []
       refuses: "cannot find second list, but its files are still installed. Add second list again, or delete the files: SANDBOX/directory/one, SANDBOX/directory/two"
       then:
@@ -102,6 +107,7 @@
         owners:
           - first list
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep: []
       shows:
         - "remove unused SANDBOX/directory/known: hello becomes nothing"
@@ -120,11 +126,35 @@
         owners:
           - first list
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep: []
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it
       then:
         - run: "cat directory/file"
           prints: edited
+    - takes:
+        owners:
+          - first list
+        unchanged_owners: []
+        unchanged_owners_hint: ""
+        keep: []
+      overwriteEditedFiles: true
+      shows:
+        - "remove edited unused SANDBOX/directory/file: edited becomes nothing"
+      then:
+        - run: "ls -A directory"
+          prints: ""
+- name: an unchanged owner without a hint is refused
+  calls:
+    - given:
+        - mkdir directory
+      takes:
+        owners: []
+        unchanged_owners:
+          - second list
+        unchanged_owners_hint: ""
+        keep: []
+      refuses: the hint for the unchanged owner second list is empty
 - name: a tool that wrote nothing removes nothing
   calls:
     - given:
@@ -133,6 +163,7 @@
       takes:
         owners: []
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep: []
       shows: []
 - name: a path that leaves the directory is refused
@@ -140,6 +171,7 @@
     - takes:
         owners: []
         unchanged_owners: []
+        unchanged_owners_hint: ""
         keep:
           - ../outside
       refuses: "\"../outside\" does not name a file below SANDBOX/directory"

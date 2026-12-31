@@ -28,7 +28,7 @@ use std::collections::HashMap;
 {{ end -}}
 use std::io::Write;
 {{ if .Tools }}
-use super::zz_generated_tools::{without_secrets, Answer};
+use super::zz_generated_tools::{without_secrets, Answer, Ended, Failed};
 {{- end }}
 {{ if .Changes }}
 use crate::types::run::ShownChange;
@@ -52,7 +52,7 @@ pub struct Screen {
 struct Record {
 {{- if .Changes }}
     changes: Vec<String>,
-    is_unfinished: bool,
+    words: Option<&'static str>,
 {{- end }}
     warnings: Vec<String>,
 }
@@ -83,12 +83,21 @@ impl Screen {
         }
     }
 
-    pub fn answer(&self, answer: Answer) -> Answer {
-        Ok(without_secrets(answer?, &|text| self.hide(text)))
+    pub fn answer(&self, answer: Answer, failures: &[String]) -> Ended {
+        let answer = without_secrets(answer?, &|text| self.hide(text));
+
+        if failures.is_empty() {
+            return Ok(answer);
+        }
+
+        Err(Failed {
+            text: format!("{}\nThe command gave this answer:\n{answer}", self.failure(failures)),
+            answer: Some(answer),
+        })
     }
 {{- if .Changes }}
 
-    pub fn recorded(&self, ended: Result<(), DriverError>) -> Answer {
+    pub fn recorded(&self, ended: Result<(), DriverError>) -> Ended {
         let record = self.record.as_ref().map(RefCell::take).unwrap_or_default();
 
         let Err(DriverError(reason)) = ended else {
@@ -97,19 +106,19 @@ impl Screen {
 
         let mut lines = vec![reason];
 
-        if record.is_unfinished && !record.changes.is_empty() {
-            lines.push("The command stopped during these changes:".to_string());
+        if let (Some(words), false) = (record.words, record.changes.is_empty()) {
+            lines.push(words.to_string());
             lines.extend(record.changes);
         }
 
         lines.extend(record.warnings);
 
-        Err(lines.join("\n"))
+        Err(lines.join("\n").into())
     }
 
-    pub fn remember_the_end(&self, is_unfinished: bool) {
+    pub fn remember_the_end(&self, words: Option<&'static str>) {
         if let Some(record) = &self.record {
-            record.borrow_mut().is_unfinished = is_unfinished;
+            record.borrow_mut().words = words;
         }
     }
 {{- end }}
@@ -171,6 +180,12 @@ impl Screen {
         }
 
         DriverError(self.hide(&parts.join(": ")))
+    }
+
+    pub fn failure(&self, texts: &[String]) -> DriverError {
+        let lines: Vec<String> = self.hide(&texts.join("\n")).lines().map(printable).collect();
+
+        DriverError(lines.join("\n"))
     }
 {{- if .Changes }}
 
@@ -297,7 +312,7 @@ fn declared_type(error: &(dyn std::error::Error + 'static)) -> Option<&'static s
     std::iter::successors(Some(error), |error| error.source())
         .find_map(|error| error.downcast_ref::<crate::controller::ControllerError>())
         .map(crate::controller::ControllerError::error_type)
-        .filter(|error_type| ![{{ quote internalError }}, {{ quote unavailable }}].contains(error_type))
+        .filter(|error_type| ![{{ quote internalServerError }}, {{ quote serviceUnavailable }}].contains(error_type))
 }
 {{- end }}
 {{- if .Changes }}
@@ -411,6 +426,7 @@ fn line_endings(text: &str) -> Option<&'static str> {
         _ => Some("a mix of CRLF and LF"),
     }
 }
+{{- end }}
 
 fn printable(text: &str) -> String {
     text.chars()
@@ -421,7 +437,6 @@ fn printable(text: &str) -> String {
         })
         .collect()
 }
-{{- end }}
 {{ end -}}
 
 `))

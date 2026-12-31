@@ -66,7 +66,7 @@ func (w *writer) addLogin() error {
 
 	return w.render(path.Join(controllerPlace(controllers.Authentication), filePrefix+"controller.go"), "authentication.go.tmpl", map[string]string{
 		"Header": header, "Types": w.packageOf(w.typesPlace()), "Subject": w.typesPackage(), "Verifier": w.packageOf(adapterPlace(crateports.TicketVerifierPort)),
-		"LoginRefused": w.fieldsOf(controllers.LoginRefused),
+		"Unauthorized": w.fieldsOf(controllers.Unauthorized),
 	})
 }
 
@@ -88,7 +88,7 @@ func (w *writer) addLoginClient(declared crateports.ClientDecl) error {
 	view := loginClientView{
 		Header: header, Types: w.packageOf(w.typesPlace()), Messages: w.packageOf(path.Join("internal/types", messages)), Subject: w.typesPackage(),
 		Request: messages + "." + call.Rpc.Request.Type, Reply: messages + "." + call.Rpc.Reply.Type,
-		Unavailable: controllers.Unavailable.Type, NotAboutTheTicket: controllers.TypesNotAboutTheTicket(),
+		Unavailable: controllers.ServiceUnavailable.Name, NotAboutTheTicket: controllers.ErrorsNotAboutTheTicket(),
 	}
 
 	for _, field := range call.Rpc.Request.Fields {

@@ -17,122 +17,78 @@ package restrust
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 )
 
+const anyText = "Shape::Text(&[])"
+
 var cratesOfAPattern = []string{"regex"}
 
-type checkWriter struct {
-	fieldsByType map[string][]restapi.Field
-	patterns     []string
-	usesEnum     bool
-	usesLength   bool
+func (v *shapes) shapeOfText(b restapi.Bounds) string {
+	rules := []string{}
+
+	for _, rule := range b.RulesOfAText(restapi.LanguageOfRules{
+		Format: func(name string) string {
+			v.Helpers = append(v.Helpers, checksOfFormats[name].helpers...)
+			slices.Sort(v.Helpers)
+			v.Helpers = slices.Compact(v.Helpers)
+
+			return checksOfFormats[name].name
+		},
+		OneOf: func(values []string) string {
+			quoted := make([]string, 0, len(values))
+			for _, value := range values {
+				quoted = append(quoted, `"`+rustLiteral(value)+`"`)
+			}
+
+			return "|text| matches!(text, " + strings.Join(quoted, " | ") + ")"
+		},
+		Length: checkOfALength,
+		Pattern: func(p *pattern.Pattern) string {
+			return fmt.Sprintf("|text| PATTERN_%d.is_match(text)", v.pattern(p.Portable.String()))
+		},
+	}) {
+		rules = append(rules, fmt.Sprintf(`("%s", %s)`, rustLiteral(rule.Must), rule.Check))
+	}
+
+	return "Shape::Text(&[" + strings.Join(rules, ", ") + "])"
 }
 
-func (w *checkWriter) value(ft restapi.FieldType, optional bool, owner, place string, inside []string) []string {
-	if !optional && !ft.Nullable {
-		return w.present(ft, "&"+owner, owner, place, inside)
-	}
+func checkOfALength(shortest int, longest *int) string {
+	const length = "text.chars().count()"
 
-	lines := w.present(ft, "value", "value", place, inside)
-	if len(lines) == 0 {
-		return nil
-	}
-
-	some := "Some(value)"
-	if optional && ft.Nullable {
-		some = "Some(Some(value))"
-	}
-
-	return []string{"if let " + some + " = &" + owner + " { " + strings.Join(lines, " ") + " }"}
-}
-
-func (w *checkWriter) present(ft restapi.FieldType, reference, owner, place string, inside []string) []string {
-	switch ft.Kind {
-	case "string":
-		return w.calls(ft.Bounds, reference, place)
-	case "array":
-		lines := w.present(*ft.Item, "value", "value", place+"[]", inside)
-		if len(lines) == 0 {
-			return nil
-		}
-
-		items := reference
-		if ft.Item.Nullable {
-			items = owner + ".iter().flatten()"
-		}
-
-		return []string{"for value in " + items + " { " + strings.Join(lines, " ") + " }"}
-	case "ref":
-		if slices.Contains(inside, ft.Ref) {
-			return nil
-		}
-
-		return w.fields(ft.Ref, owner, place, inside)
+	switch {
+	case longest == nil:
+		return fmt.Sprintf("|text| %s >= %d", length, shortest)
+	case shortest == *longest:
+		return fmt.Sprintf("|text| %s == %d", length, shortest)
+	case shortest == 0:
+		return fmt.Sprintf("|text| %s <= %d", length, *longest)
 	default:
-		return nil
+		return fmt.Sprintf("|text| (%d..=%d).contains(&%s)", shortest, *longest, length)
 	}
 }
 
-func (w *checkWriter) fields(typeName, owner, place string, inside []string) []string {
-	lines := []string{}
-
-	for _, f := range w.fieldsByType[typeName] {
-		lines = append(lines, w.value(f.Type, f.Optional, owner+"."+f.Ident, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), typeName))...)
+func (v *shapes) pattern(portable string) int {
+	at := slices.Index(v.patterns, portable)
+	if at < 0 {
+		v.patterns = append(v.patterns, portable)
+		at = len(v.patterns) - 1
 	}
 
-	return lines
+	return at + 1
 }
 
-func (w *checkWriter) calls(b restapi.Bounds, reference, place string) []string {
-	lines := []string{}
-	name := strconv.Quote(place)
-
-	if len(b.Enum) > 0 {
-		w.usesEnum = true
-
-		allowed := make([]string, 0, len(b.Enum))
-		for _, value := range b.Enum {
-			allowed = append(allowed, `"`+rustLiteral(value)+`"`)
-		}
-
-		lines = append(lines, fmt.Sprintf("one_of(%s, %s, &[%s])?;", name, reference, strings.Join(allowed, ", ")))
+func (v shapes) Patterns() []string {
+	patterns := make([]string, 0, len(v.patterns))
+	for at, portable := range v.patterns {
+		patterns = append(patterns, fmt.Sprintf(`static PATTERN_%d: LazyLock<Regex> = LazyLock::new(|| compiled("%s"));`, at+1, rustLiteral(portable)))
 	}
 
-	if b.MinLength != nil || b.MaxLength != nil {
-		w.usesLength = true
-
-		floor := 0
-		if b.MinLength != nil {
-			floor = *b.MinLength
-		}
-
-		ceiling := "None"
-		if b.MaxLength != nil {
-			ceiling = fmt.Sprintf("Some(%d)", *b.MaxLength)
-		}
-
-		lines = append(lines, fmt.Sprintf("length_within(%s, %s, %d, %s)?;", name, reference, floor, ceiling))
-	}
-
-	if b.Pattern != nil {
-		lines = append(lines, fmt.Sprintf(`matches_pattern(%s, %s, &PATTERN_%d, "%s")?;`, name, reference, w.pattern(b.Pattern.Portable.String()), rustLiteral(b.Pattern.Declared)))
-	}
-
-	return lines
-}
-
-func (w *checkWriter) pattern(portable string) int {
-	if at := slices.Index(w.patterns, portable); at >= 0 {
-		return at + 1
-	}
-
-	w.patterns = append(w.patterns, portable)
-
-	return len(w.patterns)
+	return patterns
 }
 
 func rustLiteral(value string) string {

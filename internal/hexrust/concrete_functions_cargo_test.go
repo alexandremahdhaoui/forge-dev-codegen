@@ -112,4 +112,24 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 	if out, err := command.CombinedOutput(); err != nil || string(out) != filepath.Join(place, "sub")+" holds 2 entries\n" {
 		t.Errorf("a command needs no home directory when a flag names the directory of its adapter, got %q and %v", out, err)
 	}
+
+	programtest.Change(t, root, "controllers.yaml", ownDirectory, sharedDirectory)
+	programtest.Change(t, root, facts+"open.rs", "config.root", "config.directory")
+	programtest.Build(t, root)
+
+	if out, err := cargo(t, root, "build"); err != nil {
+		t.Fatalf("building with the directory of the program: %v\n%s", err, out)
+	}
+
+	for arguments, want := range map[string]string{
+		"count sub --home-dir=" + place:                   filepath.Join(place, "sub") + " holds 2 entries\n",
+		"count sub --directory-facts-linux-root=" + place: "--directory-facts-linux-root",
+	} {
+		command := exec.Command(builtBinary(root, "paste"), strings.Fields(arguments)...)
+		command.Env = []string{"PATH=/usr/bin"}
+
+		if out, err := command.CombinedOutput(); !strings.Contains(string(out), want) || (err == nil) != strings.HasPrefix(want, place) {
+			t.Errorf("paste %s gives %q and %v, want %q", arguments, out, err, want)
+		}
+	}
 }

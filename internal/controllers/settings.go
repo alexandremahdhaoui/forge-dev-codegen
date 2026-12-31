@@ -237,6 +237,12 @@ func (s *Spec) SettingsReadBy(controller Controller, functions portkinds.Command
 		}
 	}
 
+	for _, port := range s.ConcretePorts {
+		if slices.Contains(controller.Ports, port.Name) {
+			names = append(names, slices.Collect(maps.Values(port.Directories()))...)
+		}
+	}
+
 	for _, called := range s.calledBy(controller) {
 		names = append(names, s.SettingsReadBy(called, functions, keys)...)
 	}

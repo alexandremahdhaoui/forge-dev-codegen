@@ -84,7 +84,7 @@ func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.La
 	}
 
 	w := newWriter(spec, controllers.Spec{Types: typesOf(plan)}, types)
-	w.messages = plan.Converter.Messages
+	w.messages, w.checked = plan.Converter.Messages, spec.FieldsThatAClientChecks()
 
 	calls := make([]callView, 0, len(plan.Calls))
 	for _, call := range plan.Calls {
@@ -92,7 +92,7 @@ func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.La
 	}
 
 	v := clientView{
-		view: w.view(module, layout.Cell), Port: port, Calls: calls, HasLogin: plan.HasLogin(), Pauses: repeats.PausesInGo,
+		view: w.view(module, layout.Cell), Port: port, Calls: calls, HasLogin: plan.HasLogin(), Pauses: repeats.PausesInGo(),
 	}
 
 	provided, err := plan.Port(port, "adapter::"+layout.Cell)

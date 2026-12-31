@@ -85,6 +85,16 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			})
 		}
 
+		t.Run(kind+", a command that crashes", func(t *testing.T) {
+			command := program(token, "show", "crash")
+			said, _ := command.CombinedOutput()
+
+			if code := command.ProcessState.ExitCode(); code != 101 || strings.Contains(string(said), "s3cret") ||
+				!strings.Contains(string(said), "panicked at src/adapter/vault_remote/read.rs:") || !strings.Contains(string(said), "the vault crashed with the token hidden") {
+				t.Errorf("the command ends with %d and prints\n%s\nwant 101, the place of the crash and the word hidden", code, said)
+			}
+		})
+
 		t.Run(kind+", a server whose adapter does not open", func(t *testing.T) {
 			want := strings.TrimPrefix(closed, "vault: ")
 			if said, err := program("expired"+token, "serve").CombinedOutput(); err == nil || programtest.BodiesOf(t, string(said)) != want {
@@ -132,7 +142,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			body, err := io.ReadAll(answer.Body)
 			_ = answer.Body.Close()
 
-			if want := `{"type":"internalError","status":500,"message":"internal error"}`; err != nil || string(body) != want {
+			if want := `{"status":500,"title":"Internal Server Error","type":"about:blank"}`; err != nil || string(body) != want {
 				t.Errorf("the server answers %s and %v, want %s", body, err, want)
 			}
 

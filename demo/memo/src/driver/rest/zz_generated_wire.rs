@@ -14,13 +14,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#[derive(serde::Serialize)]
-pub struct RejectionWire {
-    pub r#type: String,
-    pub status: u16,
-    pub message: String,
-}
-
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct MemoWire {
     pub id: String,

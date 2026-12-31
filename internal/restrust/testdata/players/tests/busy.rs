@@ -243,7 +243,7 @@ async fn a_server_refuses_each_request_above_its_limit_and_answers_again_afterwa
     sent(&address, "/places/secret-place").await.read_to_string(&mut refused).await.unwrap();
 
     assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
-    assert!(refused.ends_with(r#"{"type":"unavailable","status":503,"message":"too many open requests, try again"}"#), "{refused}");
+    assert!(refused.ends_with(r#"{"status":503,"title":"Service Unavailable","type":"about:blank"}"#), "{refused}");
     assert_eq!(status(&address, "/unknown").await, "HTTP/1.1 404");
 
     check_the_limit(&busy.await.unwrap(), &behind);

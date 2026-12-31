@@ -129,7 +129,11 @@ func (w *writer) addInjection(wiring program.Wiring) error {
 		}
 	}
 
-	view := map[string]any{"Header": header, "Ports": w.injected, "Injection": w.packageOf(injectionPlace), "NotValid": controllers.RequestNotValid}
+	notValid := controllers.RequestNotValid.Name
+	view := map[string]any{
+		"Header": header, "Ports": w.injected, "Injection": w.packageOf(injectionPlace),
+		"TypeOfNotValid": controllers.PlaceOfOwnTypes + notValid, "TitleOfNotValid": controllers.TitleOf(notValid), "ContentTypeOfAnError": controllers.ContentTypeOfAnError,
+	}
 	if err := w.render(path.Join(injectionPlace, filePrefix+"injection.go"), "injection.go.tmpl", view); err != nil {
 		return err
 	}

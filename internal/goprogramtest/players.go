@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	PolicyOfThePlaces = "  PlacesClient:\n    adapters:\n      places_client:\n        adapterPolicy:\n          timeLimit: 5s\n"
-	PolicyOfTheLogin  = "  GoogleVerifier:\n    adapters:\n      google_verifier_jwks:\n        adapterPolicy:\n          timeLimit: 60s\n"
+	PolicyOfThePlaces = "  PlacesClient:\n    adapters:\n      places_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n"
+	PolicyOfTheLogin  = "  GoogleVerifier:\n    adapters:\n      google_verifier_jwks:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 60s\n"
 
 	playersInRust = "../restrust/testdata/players"
 

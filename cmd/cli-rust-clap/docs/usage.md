@@ -416,6 +416,33 @@ A command that changes something gets the flag `--force`, which performs the
 changes without the question. Only the flag counts. No environment variable
 skips the question, and the entry `force` in the config file is refused.
 
+A method can read the flag `--force`. This example lets a person go on when one
+part of the work is broken:
+
+```yaml
+parameters:
+  force:
+    type: boolean
+    default: false
+    description: Go on without the part that is broken
+commands:
+  sync:
+    description: Install the files
+    parameters:
+      - force
+    calls: Files.sync
+```
+
+The input of the method needs the field `force` with the type `boolean`. The
+method decides what the field means. `force` needs `type: boolean`,
+`default: false` and a description, and a command that lists `force` gets the flag
+also when the command only reads.
+
+`--help` prints the description. The help of a command that changes something
+prints `Perform the changes without the question` before the description. A command
+with `preview` has the flag of the command that it shows. An agent gives the
+parameter `force` to a tool, and a tool never asks a question.
+
 `--force` takes no value. Before, between and behind the words of a list
 `--force` stays the flag and never becomes an entry of the list. The word
 `false` directly behind `--force` is refused, because a person who types
@@ -551,7 +578,9 @@ Rust:
 - a secret with a default, and a secret that is a number, a boolean, a
   duration, a path, a list, a map or a value of `enum`
 - `minLength` below 8, and `minLength` on a parameter that is no secret
-- the parameter names `stateDir`, `configFile`, `force` and `help`
+- the parameter names `stateDir`, `configFile` and `help`
+- a parameter `force` that no command lists, or with another type, another default,
+  no description or the key `x-env`
 - the parameter name `output` in a program that has a command with `formatting`
 - a parameter `homeDir` without `x-env: HOME`
 - an argument that the path of the config file depends on

@@ -13,33 +13,39 @@ const replyTo = (raw) => {
   return reply;
 };
 
-export default function Fastify() {
+export default function Fastify({ clientErrorHandler }) {
   const hooks = {};
-  const routes = {};
+  const routes = [];
+  let notFound;
 
-  const server = createServer(async (request, response) => {
+  const server = createServer((request, response) => {
     const reply = replyTo(response);
-    const handler = routes[request.url];
+    const found = routes
+      .filter(({ methods }) => methods.includes(request.method))
+      .map(({ pattern, handler }) => ({ handler, params: pattern.exec(request.url)?.groups }))
+      .find(({ params }) => params !== undefined);
 
     hooks.onRequest(request, reply, () => undefined);
 
-    if (handler === undefined) {
-      reply.status(404).send("Not Found");
-      return;
-    }
-
-    try {
-      await handler(request, reply);
-    } catch (error) {
-      hooks.onError(request, reply, error, () => undefined);
-      reply.status(500).send("Internal Server Error");
+    if (found === undefined) {
+      notFound(request, reply);
+    } else {
+      found.handler(Object.assign(request, { params: found.params }), reply);
     }
   });
+
+  server.on("clientError", clientErrorHandler ?? ((_, socket) => socket.destroy()));
 
   return {
     server,
     addHook: (name, hook) => (hooks[name] = hook),
-    route: ({ url, handler }) => (routes[url] = handler),
+    route: ({ method, url, handler }) => {
+      const pattern = new RegExp(`^${url.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$(?<end>)`);
+
+      routes.push({ handler, methods: [method].flat(), pattern });
+    },
+    setErrorHandler: () => undefined,
+    setNotFoundHandler: (handler) => (notFound = handler),
     listen: async ({ host, port }) => {
       await wait(1000);
       await new Promise((resolve) => server.listen(port, host, resolve));

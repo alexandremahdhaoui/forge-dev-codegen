@@ -38,8 +38,8 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 
 	declared = append(declared,
 		portkinds.CommandPort{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "git"}},
-		portkinds.CommandPort{Kind: "gitMoveBranch", Settings: map[string]string{"program": "git", "repository": "repository"}},
-		portkinds.CommandPort{Kind: "gitPush", Settings: map[string]string{"program": "git", "repository": "repository"}},
+		portkinds.CommandPort{Kind: "gitMoveBranch", Settings: map[string]string{"directory": "dataDir", "program": "git"}},
+		portkinds.CommandPort{Kind: "gitPush", Settings: map[string]string{"directory": "dataDir", "program": "git"}},
 		portkinds.CommandPort{Kind: "readCronTable", Settings: map[string]string{"program": "crontab"}},
 		portkinds.CommandPort{Kind: "writeCronTable", Settings: map[string]string{"program": "crontab"}},
 		portkinds.CommandPort{Kind: "runProgram", Settings: map[string]string{"program": "shell"}},
@@ -49,9 +49,9 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 		Tool: "sample-tool",
 		Parameters: []portkinds.Parameter{
 			{Name: "crontab", Format: cellmanifest.FormatProgram},
+			{Name: "dataDir", Format: cellmanifest.FormatDirectory},
 			{Name: "git", Format: cellmanifest.FormatProgram},
 			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
-			{Name: "repository", Format: cellmanifest.FormatDirectory},
 			{Name: "shell", Format: cellmanifest.FormatProgram},
 		},
 		Commands: []portkinds.Command{{Name: "sample", Ports: declared}},

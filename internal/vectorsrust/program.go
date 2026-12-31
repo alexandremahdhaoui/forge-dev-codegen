@@ -364,6 +364,10 @@ func (p program) signatureOf(c controllers.Controller, m controllers.Method) str
 		arguments += ", changes: &mut " + p.crate + "::types::" + c.Snake + "_ports::" + c.Name + "Changes"
 	}
 
+	if m.FailsAfter {
+		arguments += ", failures: &mut " + p.crate + "::" + wire.PathOfFailures
+	}
+
 	if m.Answer != nil {
 		answer = m.Answer.Rust(p.typePath)
 	}
@@ -413,15 +417,10 @@ func (p program) refusalOf(declared controllers.DeclaredError, text string) (str
 	return "", refusal.At(fmt.Errorf("the message %q of the error %s cannot hold %q", declared.Message, declared.Name, text), "expectedErrorSubstring")
 }
 
-func (p program) errorNamed(name string, ofTheDriver ...controllers.ServerError) (controllers.DeclaredError, error) {
-	known := p.spec.Errors
-	for _, own := range ofTheDriver {
-		known = append(slices.Clone(known), controllers.DeclaredError{Name: own.Type, HTTPStatus: own.HTTPStatus})
-	}
-
+func (p program) errorNamed(name string, ofTheDriver ...controllers.DeclaredError) (controllers.DeclaredError, error) {
 	names := []string{}
 
-	for _, e := range known {
+	for _, e := range slices.Concat(p.spec.Errors, ofTheDriver) {
 		if e.Name == name {
 			return e, nil
 		}

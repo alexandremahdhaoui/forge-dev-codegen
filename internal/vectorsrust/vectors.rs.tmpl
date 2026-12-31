@@ -296,8 +296,9 @@ async fn {{ .Name }}() {
     assert_eq!(refusal["status"], {{ .Status }}, "{refusal}");
 {{- end }}
 {{- if .Message }}
-    let message = refusal["message"].as_str().expect("a message");
-    assert!(message.contains({{ quote .Message }}), "{message}");
+    let listed = refusal["errors"].as_array().into_iter().flatten();
+    let details = std::iter::once(&refusal).chain(listed).filter_map(|error| error["detail"].as_str());
+    assert!(details.collect::<Vec<&str>>().join(" ").contains({{ quote .Message }}), "{refusal}");
 {{- end }}
 {{- else }}
     assert_eq!(String::from_utf8_lossy(&body), "", "the vector has no expectedBody");

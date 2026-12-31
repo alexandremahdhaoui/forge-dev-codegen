@@ -17,6 +17,10 @@
 use std::fmt::Arguments;
 use std::sync::OnceLock;
 
+const LONGEST_LINE: usize = 16_384;
+
+const LONGEST_BODY: usize = LONGEST_LINE - 1_024;
+
 static FORM: OnceLock<fn(&Line) -> String> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,8 +65,33 @@ fn line_of(severity: Severity, body: Arguments<'_>) -> String {
     match FORM.get() {
         Some(form) => form(&Line {
             severity,
-            body,
+            body: shortened(body),
         }),
         None => body,
+    }
+}
+
+fn shortened(body: String) -> String {
+    match start_of(&body, LONGEST_BODY, size_in_json) {
+        Some(start) => format!("{start}... cut, the whole text has {} bytes", body.len()),
+        None => body,
+    }
+}
+
+pub fn start_of(text: &str, most: usize, size_of: impl Fn(char) -> usize) -> Option<&str> {
+    let mut size = 0;
+
+    text.char_indices().find_map(|(at, letter)| {
+        size += size_of(letter);
+
+        (size > most).then(|| &text[..at])
+    })
+}
+
+fn size_in_json(letter: char) -> usize {
+    match letter {
+        '"' | '\\' | '\n' | '\r' | '\t' => 2,
+        '\0'..='\u{1F}' | '\u{7F}' | '\u{2028}' | '\u{2029}' | char::REPLACEMENT_CHARACTER => 6,
+        _ => letter.len_utf8(),
     }
 }

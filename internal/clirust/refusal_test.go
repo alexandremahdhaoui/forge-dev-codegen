@@ -178,6 +178,8 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		list          = "type: array\n    items:\n      type: string"
 		argumentName  = "    arguments:\n      - name\n"
 		namesTwoWords = argumentName + "      - homeDir\n"
+
+		forceWithoutACommand = "  force:\n    type: boolean\n    default: false\n    description: Go on\n  name:\n"
 	)
 
 	for name, test := range map[string]struct{ old, new, want string }{
@@ -228,7 +230,14 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a parameter without a description":         {"    description: Name to greet\n", "", `parameter "name": it has no description, --help prints the description`},
 		"a command without a description":           {"    description: Print a greeting\n", "", `command "greet": it has no description, --help prints the description`},
 		"the parameter that the generator adds":     {"  name:\n", "  stateDir:\n    type: string\n    description: a\n  name:\n", `parameter "stateDir": the name is reserved, the generator adds it to every tool that changes something`},
-		"the parameter that skips the question":     {"  name:\n", "  force:\n    type: boolean\n    description: a\n  name:\n", `parameter "force": the name is reserved, the generator adds the flag --force to every command that changes something`},
+		"a force without a default":                 {"  name:\n", "  force:\n    type: boolean\n    description: a\n  name:\n", `parameter "force": it needs type: boolean and default: false, because only the flag --force turns it on`},
+		"a force that is always on":                 {"  name:\n", "  force:\n    type: boolean\n    default: true\n    description: a\n  name:\n", `parameter "force": it needs type: boolean and default: false, because only the flag --force turns it on`},
+		"a force that is a text":                    {"  name:\n", "  force:\n    type: string\n    default: false\n    description: a\n  name:\n", `parameter "force": it needs type: boolean and default: false, because only the flag --force turns it on`},
+		"a force without a description":             {"  name:\n", "  force:\n    type: boolean\n    default: false\n  name:\n", `parameter "force": it has no description, --help prints the description`},
+		"a force with a variable":                   {"  name:\n", strings.TrimSuffix(forceWithoutACommand, "  name:\n") + "    x-env: FORCE\n  name:\n", `parameter "force": unknown key "x-env", the keys are default, description, type`},
+		"a force that no command lists":             {"  name:\n", forceWithoutACommand, `parameter "force": no command lists it, list it below parameters of each command whose method reads it`},
+		"a force that the method does not read":     {readOnlyTool, readOnlyWith("  name:\n", forceWithoutACommand, "      - name\n", "      - name\n      - force\n"), `command "greet": it reads the parameter force, and Guest has no field with this name, the fields are homeDir, name`},
+		"a force without a flag":                    {readOnlyTool, readOnlyWith("  name:\n", forceWithoutACommand, "    calls:", "    arguments:\n      - force\n    calls:"), `command "greet": the argument "force" is a boolean`},
 		"the command of the servers":                {"  greet:", "  serve:", `command "serve": the name is reserved, hexagonal-rust adds it to every tool with a server`},
 		"a parameter name that is not camel case":   {"  name:\n", "  a-name:\n", `parameter "a-name": the name is not camel case`},
 		"a command name that is not kebab case":     {"  greet:", "  Greet:", `command "Greet": the name is not kebab case`},

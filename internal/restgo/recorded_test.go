@@ -261,7 +261,7 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 
 	for _, p := range []*program{inGo, inRust} {
 		silent := "http://" + programtest.SilentServer(t)
-		p.start(t, "--observability=observability_collector", "--observability-collector-url="+silent, "--observability-collector-time-limit="+timeLimit.String())
+		p.start(t, "--observability=observability_collector", "--observability-collector-url="+silent, "--observability-collector-default-operation-time-limit="+timeLimit.String())
 
 		asked := time.Now()
 

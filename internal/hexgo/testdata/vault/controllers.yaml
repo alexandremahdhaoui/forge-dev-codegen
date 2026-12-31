@@ -61,6 +61,7 @@ controllers:
             - name: password
               answers: string
           plain:
+            directory: vaultDir
             config:
               password:
                 type: string

@@ -26,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -51,7 +52,8 @@ type mainCommand struct {
 	Loader      string
 	Arguments   []program.Flag
 	Flags       []program.Flag
-	Asks        bool
+	Force       string
+	ReadsForce  bool
 	IsPreview   bool
 	Changes     string
 	InputType   string
@@ -221,7 +223,7 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 	c := mainCommand{
 		Name: name, About: planned.About, Pascal: goname.Exported(name),
 		Loader:    "Load" + goname.Exported(w.binary) + goname.Exported(name) + "Config",
-		Arguments: planned.Arguments, Flags: planned.Flags, Asks: planned.Asks(), IsPreview: planned.IsPreview(),
+		Arguments: planned.Arguments, Flags: planned.Flags, Force: planned.HelpOfForce(), ReadsForce: planned.ReadsForce(), IsPreview: planned.IsPreview(),
 		InputType:  "struct{}",
 		Formatting: planned.Declared.Formatting, Formatters: w.formattersOf(planned.Declared.Formatting, imports),
 	}
@@ -245,6 +247,9 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 	}
 
 	c.Secrets, c.Injection = secretsOf(keys), w.injectionOf(keys, true, imports)
+	if len(c.Secrets) > 0 {
+		imports[w.packageOf("internal/util/texts")] = true
+	}
 
 	for _, port := range planned.Ports {
 		c.Ports = append(c.Ports, w.mainPortOf(port, imports))
@@ -255,7 +260,8 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 	c.Controller.IsPreview = c.IsPreview && slices.ContainsFunc(controller.Ports, w.isStore)
 	w.importRunsOf(c.Controller, imports)
 
-	c.ReadsConfig = len(c.Input)+len(c.Secrets)+len(c.Ports) > 0 || c.Controller.NeedsSettings || w.spec.Changes()
+	readsAParameter := slices.ContainsFunc(planned.Input, func(p wire.Parameter) bool { return !p.IsForce() })
+	c.ReadsConfig = readsAParameter || len(c.Secrets)+len(c.Ports) > 0 || c.Controller.NeedsSettings || w.spec.Changes()
 
 	return c, nil
 }
@@ -280,12 +286,14 @@ func (w *writer) inputOf(planned program.Command, input string) []assignment {
 
 		value := valueOfAPath(key.Name, format)
 
-		switch key.Type {
-		case configgen.TypeEnum:
+		switch {
+		case key.IsForce():
+			value = "isForced"
+		case key.Type == configgen.TypeEnum:
 			value = w.typesPackage() + "." + field.Shape.Type + "(" + value + ")"
-		case configgen.TypeInt:
+		case key.Type == configgen.TypeInt:
 			value = "int64(" + value + ")"
-		case configgen.TypeDuration:
+		case key.Type == configgen.TypeDuration:
 			value += ".Milliseconds()"
 		}
 

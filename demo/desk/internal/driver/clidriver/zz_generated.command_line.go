@@ -155,7 +155,7 @@ func named(name string) func(Flag) bool { return func(f Flag) bool { return f.Na
 func (r *reader) readFlag(words []string) ([]string, string) {
 	name, value, hasValue := strings.Cut(strings.TrimPrefix(words[0], "--"), "=")
 
-	if r.command != nil && r.command.Asks && name == force && strings.HasPrefix(words[0], "--") {
+	if r.command != nil && r.command.Force != "" && name == force && strings.HasPrefix(words[0], "--") {
 		return r.readForce(words, hasValue)
 	}
 
@@ -202,7 +202,7 @@ func (r *reader) readFlag(words []string) ([]string, string) {
 
 func (r *reader) readForce(words []string, hasValue bool) ([]string, string) {
 	if hasValue || len(words) > 1 && words[1] == "false" {
-		return nil, "--force takes no value, so the word false behind it is unclear, leave --force out to get the question, or put -- before false"
+		return nil, "--force takes no value, so the word false behind it is unclear, leave --force out, or put -- before false"
 	}
 
 	r.forced = true
@@ -212,7 +212,7 @@ func (r *reader) readForce(words []string, hasValue bool) ([]string, string) {
 
 func (r *reader) explainUnknown(name string, words []string) string {
 	if command := r.commandBehind(words[1:]); r.command == nil && command != nil {
-		if slices.ContainsFunc(command.Flags, named(name)) || command.Asks && name == force {
+		if slices.ContainsFunc(command.Flags, named(name)) || command.Force != "" && name == force {
 			return fmt.Sprintf("--%s is a flag of the command %s, so put it after %s", name, command.Name, command.Name)
 		}
 	}
@@ -339,8 +339,8 @@ func (r *reader) printHelp(out *os.File) {
 		}
 
 		rows = rowsOf(r.command.Flags)
-		if r.command.Asks {
-			rows = append(rows, [2]string{"--force", "Perform the changes without the question"})
+		if r.command.Force != "" {
+			rows = append(rows, [2]string{"--force", r.command.Force})
 		}
 
 		if len(rows) > 0 {

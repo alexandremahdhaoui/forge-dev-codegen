@@ -67,6 +67,12 @@ impl Screen {
         DriverError(self.hide(&parts.join(": ")))
     }
 
+    pub fn failure(&self, texts: &[String]) -> DriverError {
+        let lines: Vec<String> = self.hide(&texts.join("\n")).lines().map(printable).collect();
+
+        DriverError(lines.join("\n"))
+    }
+
     fn hide(&self, text: &str) -> String {
         self.secrets
             .iter()
@@ -80,4 +86,14 @@ impl Screen {
             .and_then(|()| out.flush())
             .map_err(|error| self.error(Some("writing the output"), &error))
     }
+}
+
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\t' => c.to_string(),
+            c if c.is_control() => c.escape_default().to_string(),
+            c => c.to_string(),
+        })
+        .collect()
 }

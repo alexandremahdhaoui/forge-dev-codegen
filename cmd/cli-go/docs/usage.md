@@ -115,7 +115,13 @@ writes a row into a store, the row is gone after the preview, and no event is se
   the terminal. The key `warnings` holds each file that an earlier or a failed
   run kept, and each text that the controller announces. An error with the text `The command stopped before its end` also holds
   the list of changes. An error with the text `Nothing changed` or
-  `Stopped: all changes were undone` holds no list.
+  `Stopped: all changes were undone` holds no list. A controller that called
+  `FailAfter` gives an error with its text, the line `The command made these changes:`
+  and the list.
+- A method with `failAfter: true` can give an answer together with a failure. The
+  result of the tool is then an error with the text of the failure, the line
+  `The command gave this answer:` and the answer. The answer also stands in
+  `structuredContent`.
 - Two changes at the same time do not wait long for each other. The second one can
   answer `Nothing changed: another run is active`, and the agent can call the tool
   again.
@@ -144,7 +150,8 @@ writes a row into a store, the row is gone after the preview, and no event is se
 | `exitCodeWhenPrinted` | the command worked and printed at least one line |
 
 A command that changes something prints the list of changes and asks one
-question. The flag `--force` skips the question. A command with `preview` prints
+question. The flag `--force` skips the question, and a method can read the flag
+through the parameter `force`, as the guide of `cli-rust-clap` explains. A command with `preview` prints
 the list and changes nothing. A list that removes files ends with their number,
 for example `2 files will be removed`.
 

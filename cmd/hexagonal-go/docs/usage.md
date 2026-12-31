@@ -112,6 +112,17 @@ command prints the text on its own line before the list, also with `--force` and
 in a preview. The text is no change, so a list with only such texts prints
 `Nothing to do`. An agent reads the text below the key `warnings`.
 
+A controller calls `changes.FailAfter(TEXT)` when a part of the work is not
+possible and the rest is still useful. The command performs every change and then
+ends with the exit code 1 and the text. A preview ends in the same way after its list.
+
+A method that only reads gets the same function through the key `failAfter: true`.
+The method gets the last argument `failures *failuretypes.Failures` and calls
+`failures.FailAfter(TEXT)`. The command prints the answer and then ends with the
+exit code 1 and the text. The guide of `hexagonal-rust` shows the key in
+`controllers.yaml`. When the method ends with an error, the command prints only
+this error and no text of `FailAfter`.
+
 ### Methods that only read
 
 A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets
@@ -168,7 +179,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
 drivers:
   rest:
     enabled: true
@@ -246,8 +258,8 @@ layout:
 ```
 
 A controller lists the port, for example `PlacesClient`, below `ports`. The key
-`ports.PlacesClient.adapters.places_client.adapterPolicy.timeLimit` in `wiring.yaml` is
-required. A method of a command with `readOnly: true` gets only the methods of the client
+`ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation.timeLimit` in
+`wiring.yaml` is required. A method of a command with `readOnly: true` gets only the methods of the client
 that send a `GET`. The guide of `rest-go` describes the client.
 
 ## Login
@@ -296,8 +308,8 @@ to `token`, and `reply` maps the field `id` of the `Subject` to a field of the
 answer. A program with both adapters chooses one of them with
 `ports.TicketVerifier.default` in `wiring.yaml`, for example
 `ticket_verifier_client`. The guide of `hexagonal-rust` describes how the errors of
-the other program become `loginRefused`, `unavailable` or `internalError`. The rules
-are the same in Go.
+the other program become `unauthorized`, `serviceUnavailable` or
+`internalServerError`. The rules are the same in Go.
 
 The port kind `verifyToken` checks the token of another service, for example of a
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
@@ -305,8 +317,8 @@ Google account. The guide of `hexagonal-rust` describes the kind and its adapter
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
 set when the check itself failed. When the keys of the login server cannot be
 loaded, a REST server answers 503 with the text `the login server is not available,
-try again`. The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in
-`wiring.yaml`, as in Rust.
+try again`. The adapter `jwks` needs `defaultOperation` with a
+`timeLimit` in its `adapterPolicy` in `wiring.yaml`, as in Rust.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:
@@ -337,6 +349,10 @@ An argument `title` of a function has the name `givenTitle` in generated code, s
 no name in the YAML can meet a name of the generated code. You choose the names
 in your own files.
 
+The key `directory: dataDir` in the block of an adapter gives the value of the
+parameter `dataDir` to the adapter as `config.Directory`. The adapter gets no flag of
+its own for this path. The guide of `hexagonal-rust` shows every key of the block.
+
 The generator names every missing file with its signature in one refusal. An
 adapter with `target` compiles for one system. Its files start with the line
 `//go:build linux`, `//go:build darwin` or `//go:build windows`, and the adapter
@@ -361,12 +377,14 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
-| `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
-| `gitBuildMerge` | `program`, `repository` | joins two commits into one new commit, and names each file with a conflict |
+| `gitReadBranch` | `directory`, `program` | returns the name of the checked out branch, for example `main` |
+| `gitReadSkippedFiles` | `directory`, `program` | returns the paths of the files that `git add --all` leaves out of a commit, and `nil` when the path is no repository. A repository inside of the repository, a worktree and a submodule are one path each |
+| `gitBuildCommit` | `directory`, `program` | builds a commit and moves no branch, no index and no file |
+| `gitBuildMerge` | `directory`, `program` | joins two commits into one new commit, and names each file with a conflict |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
-| `gitMoveBranch` | `program`, `repository` | moves the branch, the index and the working files to a commit, all of them or none |
-| `gitPush` | `program`, `repository` | pushes one commit to a branch of a remote, after the files are written |
-| `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
+| `gitMoveBranch` | `directory`, `program` | moves the branch, the index and the working files to a commit, all of them or none |
+| `gitPush` | `directory`, `program` | pushes one commit to a branch at an address, after the files are written |
+| `gitFetch` | `directory`, `program` | fetches one branch from an address, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
@@ -489,10 +507,21 @@ the error lists the files of this owner.
 `removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
 stay as they are. Use this list for a command that works on one repository only. The
 command stops when another change of the same run would change a file of these owners.
+The error ends with the sentence in `UnchangedOwnersHint`, for example
+`Run notes sync without --only to move the file`. The hint is required beside
+`UnchangedOwners`.
+
+The command also stops when somebody edited a managed file, and the error names the
+command that moves the file away. Call `changes.OverwriteEditedFiles(input.Force)`
+in a command with the parameter `force`. The user can then overwrite the edited file
+with `--force`, and the list shows `change edited managed FILE` with each changed line.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
+
+Each kind of git takes `Path`, the path of the repository below the setting
+`directory`, so one command can work on many repositories.
 
 `gitClone` does nothing when `Path` already exists. The clone gets a hidden name until
 git is ready, so a stopped command never leaves a part of a repository. A complete
@@ -501,13 +530,15 @@ with a password, because the list of changes shows the address. After Ctrl-C or
 SIGTERM git gets 10 seconds to end.
 
 `gitBuildCommit` returns the hash of the new commit and all its files. `Content` is
-either the working directory or some paths of an old commit. The port answers the
+either the working directory or some paths of an old commit. The commit of the working
+directory holds exactly what `git add --all` and `git commit` would commit. The port answers the
 parent when the content does not change. The port refuses a repository with an open
 merge, rebase, cherry-pick, revert or `git am`, and a changed file with the marks
 `<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
 
 ```go
-built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommit{
+built, err := ports.Reads.GitBuildCommitInDataDir(ctx, runtypes.GitBuildCommit{
+	Path:    "private",
 	Parent:  "HEAD",
 	Content: runtypes.CommitContent{WorkingDirectory: true},
 	Message: "Save the settings",
@@ -522,18 +553,52 @@ working directory stays without marks.
 `gitMoveBranch` moves the current branch to the commit `To`. `From` is the commit
 that the working files show, and the port refuses a file with another content. The
 commit `To` must contain the commit of the branch, so no commit gets lost. The list
-of changes shows each file, the branch and each staged version that gets lost. A
+of changes shows each committed file, the number of merged commits, each changed
+working file and each staged version that gets lost. A
 stopped run moves the branch, the index and the files back together. A commit that a
 person made in the meantime always stays.
 
 A run tries each `gitPush`, also after another push failed, and the error names each
 failure. A `runProgram` after a failed push does not start and stops the run. A failed
-`runProgram` stops the run too. The error lists each change that did not start.
+`runProgram` stops the run too. The error lists each change that did not start. A push
+without a new commit shows no line in the list and does not start. `gitPush` takes the
+complete hash of a commit, and the branch must still have the commit that the last
+`gitFetch` or `gitPush` saw. Call `gitFetch` before each push. A push sends only the
+commit and its history, so the settings `push.followTags` and `push.recurseSubmodules`
+of the user have no effect. The setting `push.pushOption` has no effect either, because
+its texts can contain a secret. The setting `push.gpgSign` still works, because the user
+wants the signature and it contains no free text. The hook `pre-push` of the user still
+runs, and the program does not search what the hook sends.
 
-`gitFetch` returns the hash of the newest commit of the branch and changes no file in
-the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
-every new commit needs a signature of one of these keys. The error names the first
-commit without an allowed signature. Pass the returned hash to the next call, because the
+`gitFetch` and `gitPush` accept a URL or a path that contains a `/`, and refuse the name
+of a remote. The settings `insteadOf` and `pushInsteadOf` of git replace addresses. The
+list shows the address that git really uses, for example
+`push 2 commits of setup, branch main to git@example.org:me/setup.git`. A real address
+with `http` or `https` loses its path in every list, because this path can hold a token.
+Both functions stop when git fetches from one address and pushes to another one. A push
+also sends nothing when the same run installed new settings of git and the address in the
+list is no longer the address of the push. The user then starts the command again. The
+push compares only the settings of git. A new `HostName` in an installed `~/.ssh/config`
+leads the same address to another server without an error. The remote name `TOOL:address`
+belongs to the program, and a repository with a remote of this name is refused.
+
+`gitFetch` changes no file in the working directory and returns one of these types:
+
+| Type | Meaning |
+|---|---|
+| `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
+| `runtypes.FetchedEmpty` | the address answers and has no such branch |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
+| `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
+
+A person who takes the new history of the server ends the answer
+`runtypes.FetchedRewritten`. The README of forge-dev-codegen names the removed
+commits that `gitFetch` does not notice.
+
+With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
+the address and every commit that only the checked out branch has needs a signature of
+one of these keys, also when the server is empty. The error names each commit
+without an allowed signature. Pass the returned hash to the next call, because the
 branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
 seconds to end.
 
@@ -600,6 +665,13 @@ The controller calls
 answer is a list in the order of the paths. Each entry has the fields `Path`, `Text`
 and `Document`. A file with several YAML documents gives one entry for each document.
 A missing `shelfDir` gives an empty list, because a new program has no files yet.
+
+`ports.Reads.ReadTypedDocumentsOf(ctx, files)` checks files that are not on the disk,
+for example the files of a git commit. Each file is a `runtypes.NamedFile` with a
+`Path` and a `Content`. The answer equals the answer for a directory with the same
+files, so the function skips a name without the ending `.yaml` or `.yml`. An error
+names the path that the controller passed. The function exists when the ports of the
+controller name exactly one schema.
 
 The generator writes one struct for each object of the schema into the package of
 the types.
@@ -711,12 +783,15 @@ ports:
     adapters:
       other_desk_system:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 ```
 
-An operator changes the value with `--other-desk-system-time-limit`. When the time is
-over, the adapter ends the program, the call fails with `OtherDeskTooSlow`, and the
-program logs one line with the tool and the limit.
+An operator changes the value with
+`--other-desk-system-default-operation-time-limit`. When the time is over, the adapter ends
+the program, the call fails with `OtherDeskTooSlow`, and the program logs one line with the
+tool and the limit. `zz_generated.adapter_policies.yaml` lists the final numbers of each
+operation, and the guide of `hexagonal-rust` explains the file.
 
 The package `otherdeskadapter` gets the interface `OtherDesk`, the adapter and
 the type `OtherDeskError`. The field `Failure` of the error names the kind of the
@@ -754,7 +829,7 @@ CallInParallel(ctx context.Context, inputs []inntypes.Visit) []GuestsResult
 
 A `GuestsResult` holds the `Answer` and the `Err` of one call. `Err` is the error of
 the method itself, so `TypeOf` gives the declared type. A call that panics gives the
-type `internalError`, and the place of the panic stands on stderr. A program that ends
+type `internalServerError`, and the place of the panic stands on stderr. A program that ends
 through `os.Exit` or `log.Fatal` ends all calls.
 
 ## Stores
@@ -854,8 +929,8 @@ no error, every write is saved, and then the events go out. A method that waits
 for its own event therefore waits forever.
 
 When the database is busy for more than 5 seconds, the method fails and nothing has
-changed. `ErrorOf` in the package of the types returns the type `unavailable` and
-the text `the database is busy, try again` for such an error, and a REST server
+changed. `ErrorOf` in the package of the types returns the type `serviceUnavailable`
+and the text `the database is busy, try again` for such an error, and a REST server
 answers 503. Wrap the error of a store with `%w`, because `ErrorOf` looks for the
 cause.
 

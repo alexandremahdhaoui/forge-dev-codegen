@@ -5,6 +5,7 @@ package runadapter
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
@@ -15,4 +16,21 @@ func refuseARelativePath(path string) error {
 	}
 
 	return fmt.Errorf("%s is not an absolute path", texts.Quoted(path))
+}
+
+func pathBelow(root, name string) (string, error) {
+	if err := refuseARelativePath(root); err != nil {
+		return "", err
+	}
+
+	isOutside := name == "" || filepath.IsAbs(name) || strings.ContainsRune(name, 0) || name == "." || strings.HasPrefix(name, "./")
+	for part := range strings.SplitSeq(name, "/") {
+		isOutside = isOutside || part == ".."
+	}
+
+	if isOutside {
+		return "", fmt.Errorf(`"%s" does not name a file below %s`, texts.Escape(name), texts.Quoted(root))
+	}
+
+	return filepath.Join(root, name), nil
 }

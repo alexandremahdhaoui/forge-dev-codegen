@@ -16,36 +16,39 @@
   calls:
     - given: &history
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf one > repository/mine
-        - printf one > repository/theirs
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - git -C repository branch theirs
-        - printf two > repository/mine
-        - git -C repository commit --quiet --all --message two
-        - git -C repository worktree add --quiet other theirs
-        - git -C repository/other rm --quiet theirs
-        - git -C repository/other commit --quiet --message three
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/mine
+        - printf one > directory/repository/theirs
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - git -C directory/repository branch theirs
+        - printf two > directory/repository/mine
+        - git -C directory/repository commit --quiet --all --message two
+        - git -C directory/repository worktree add --quiet other theirs
+        - git -C directory/repository/other rm --quiet theirs
+        - git -C directory/repository/other commit --quiet --message three
       takes:
+        path: repository
         ours: main
         theirs: theirs
         message: both
         sign: false
       answers: "HASH\nmine: two\n"
       then:
-        - run: "git -C repository log --format=%s"
+        - run: "git -C directory/repository log --format=%s"
           prints: "two\none"
 - name: a history that already holds the other one is answered
   calls:
     - given: *history
       takes:
+        path: repository
         ours: main
         theirs: main~1
         message: both
         sign: false
       answers: "HASH\nmine: two\ntheirs: one\n"
     - takes:
+        path: repository
         ours: main~1
         theirs: main
         message: both
@@ -55,47 +58,51 @@
   calls:
     - given: *history
       takes:
+        path: repository
         ours: main
         theirs: theirs
         message: both
         sign: false
       answers: "HASH\nmine: two\n"
     - given:
-        - "printf three > repository/other/mine"
-        - "git -C repository/other commit --quiet --all --message four"
+        - "printf three > directory/repository/other/mine"
+        - "git -C directory/repository/other commit --quiet --all --message four"
       takes:
+        path: repository
         ours: main
         theirs: theirs
         message: both
         sign: false
       refuses: the merge has a conflict in mine
-- name: two histories without a common commit are refused with the answer of git
+- name: two histories without a common commit are refused
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - git -C repository commit --quiet --allow-empty --message one
-        - git -C repository switch --quiet --orphan theirs
-        - git -C repository commit --quiet --allow-empty --message two
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository switch --quiet --orphan theirs
+        - git -C directory/repository commit --quiet --allow-empty --message two
       takes:
+        path: repository
         ours: main
         theirs: theirs
         message: both
         sign: false
-      refuses: "running git merge-tree in SANDBOX/repository: SANDBOX/program ended with exit status: 128: fatal: refusing to merge unrelated histories"
+      refuses: the two branches have no common history
 - name: a commit with a path inside the directory of git is refused
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - git -C repository commit --quiet --allow-empty --message one
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
         - |
-          cd repository
+          cd directory/repository
           blob=$(printf hook | git hash-object -w --stdin)
           directory=$(printf '100755 blob %s\tconfig\n' "$blob" | git mktree)
           tree=$(printf '040000 tree %s\t.git\n' "$directory" | git mktree)
           git branch theirs "$(git commit-tree "$tree" -p main -m two)"
       takes:
+        path: repository
         ours: main
         theirs: theirs
         message: both
@@ -105,26 +112,28 @@
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - git -C repository commit --quiet --allow-empty --message one
-        - git -C repository branch theirs
-        - printf file > repository/notes
-        - printf ours > repository/other-conflict
-        - git -C repository add .
-        - git -C repository commit --quiet --message two
-        - git -C repository worktree add --quiet "$PWD/other" theirs
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository branch theirs
+        - printf file > directory/repository/notes
+        - printf ours > directory/repository/other-conflict
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message two
+        - git -C directory/repository worktree add --quiet "$PWD/other" theirs
         - mkdir other/notes
         - printf todo > other/notes/todo
         - printf theirs > other/other-conflict
         - git -C other add .
         - git -C other commit --quiet --message three
       takes:
+        path: repository
         ours: main
         theirs: theirs
         message: both
         sign: false
       refuses: the merge has a conflict in notes, other-conflict
     - takes:
+        path: repository
         ours: theirs
         theirs: main
         message: both

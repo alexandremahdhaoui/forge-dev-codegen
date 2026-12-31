@@ -23,10 +23,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func serverOfWords(t *testing.T, operations string) programtest.Server {
+func serverOfWords(t *testing.T) programtest.Server {
 	t.Helper()
 
-	out, err := generate(GenerateInput{Kind: "rest-api", Language: "python", Name: "words", Version: "0.1.0", OpenapiSpec: operations})
+	out, err := generate(GenerateInput{Kind: "rest-api", Language: "python", Name: "words", Version: "0.1.0", OpenapiSpec: programtest.OperationsOfTheLog})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,16 +41,24 @@ func serverOfWords(t *testing.T, operations string) programtest.Server {
 	return programtest.Server{
 		Command: func() *exec.Cmd { return exec.Command("python3", filepath.Join(root, out.Files[0].Path)) },
 		Prefix:  "WORDS",
-		Hold:    programtest.SlowRequest("/words", "200 OK: slow"),
+		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			programtest.CheckTheErrorsOfTheWords(t, address)
+
+			for _, wrong := range []string{"text-as-status", "bytes", "surrogate", "one-value", "no-status"} {
+				programtest.CheckTheRawAnswer(t, address, "GET /words/"+wrong+" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 500, "Internal Server Error")
+			}
+
+			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
+		},
 
 		StartsSlowly: true,
 	}
 }
 
-func TestTheServerAnswersTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
-	serverOfWords(t, "paths:\n  /words:\n    get:\n      operationId: words\n").Check(t)
+func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
+	serverOfWords(t).Check(t)
 }
 
 func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
-	serverOfWords(t, programtest.OperationsOfTheLog).CheckTheLog(t)
+	serverOfWords(t).CheckTheLog(t)
 }

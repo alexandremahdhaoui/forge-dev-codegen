@@ -280,15 +280,16 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"watch a", "watching"},
 		{"read today", "rain"},
 		{"read tomorrow", `noteIsUnknown: no note has the title "tomorrow"`},
-		{"accept wrong a", "loginRefused: verifying the ticket: refused: the ticket is not valid"},
-		{"accept while-the-server-is-gone a", `internalError: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
-		{"accept while-the-server-answers-unavailable a", `unavailable: the login server is not available, try again: the login server is not available, try again: calling "VerifyTicket on here": refused with unavailable: a text of the identity server`},
-		{"accept while-the-server-answers-pathNotFound a", `internalError: calling "VerifyTicket on here": refused with pathNotFound: a text of the identity server`},
-		{"accept while-the-server-answers-loginMissing a", `internalError: calling "VerifyTicket on here": refused with loginMissing: a text of the identity server`},
-		{"accept while-the-server-answers-requestNotValid a", "loginRefused: verifying the ticket: refused: a text of the identity server"},
+		{"accept wrong a", "unauthorized: verifying the ticket: refused: the ticket is not valid"},
+		{"accept while-the-server-is-gone a", `internalServerError: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
+		{"accept while-the-server-answers-serviceUnavailable a", `serviceUnavailable: the login server is not available, try again: the login server is not available, try again: calling "VerifyTicket on here": refused with serviceUnavailable: a text of the identity server`},
+		{"accept while-the-server-answers-notFound a", `internalServerError: calling "VerifyTicket on here": refused with notFound: a text of the identity server`},
+		{"accept while-the-server-answers-badGateway a", `internalServerError: calling "VerifyTicket on here": refused with badGateway: a text of the identity server`},
+		{"accept while-the-server-answers-unauthorized a", "unauthorized: verifying the ticket: refused: a text of the identity server"},
+		{"accept while-the-server-answers-requestNotValid a", "unauthorized: verifying the ticket: refused: a text of the identity server"},
 		{"accept ticket-of-bob bob", "requestIsYours: a person cannot accept a request of the same person"},
 		{"accept ticket-of-bob a", `chatIsUnknown: no chat has the reference "a"`},
-		{"drop", `internalError: the pass store holds no row under id "old"`},
+		{"drop", `internalServerError: the pass store holds no row under id "old"`},
 	} {
 		if got := running.ask(t, exchange.asked); got != exchange.answered {
 			t.Errorf("%q answers %q, want %q", exchange.asked, got, exchange.answered)
@@ -296,7 +297,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 	}
 
 	changed := start(t, binary, home, "--identity-client-endpoint=here", "--note-limit=3", "--note-is-loud=true",
-		"--note-pause=1500ms", "--note-style=very-timed", "--note-end=!", "--identity-client-time-limit=700ms")
+		"--note-pause=1500ms", "--note-style=very-timed", "--note-end=!", "--identity-client-default-operation-time-limit=700ms")
 
 	if got := changed.ask(t, "accept while-the-server-is-gone a"); !strings.Contains(got, "no answer within 700ms") {
 		t.Errorf("a client with another time limit answers %q", got)
@@ -324,8 +325,8 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 
 	for _, refused := range []struct{ argument, want string }{
 		{"--note-limit=many", "note-limit"},
-		{"--identity-client-time-limit=0s", "reading the parameter identity_client_time_limit: the time is not above 0"},
-		{"--identity-client-time-limit=-5s", "reading the parameter identity_client_time_limit: the time is not above 0"},
+		{"--identity-client-default-operation-time-limit=0s", "reading the parameter identity_client_default_operation_time_limit: the time is not above 0"},
+		{"--identity-client-default-operation-time-limit=-5s", "reading the parameter identity_client_default_operation_time_limit: the time is not above 0"},
 		{"--friends-storage=postgres", "social: unknown value of --friends-storage, expected memory, sqlite. The value is not shown because it may contain a secret"},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},

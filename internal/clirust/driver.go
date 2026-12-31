@@ -24,8 +24,8 @@ import (
 
 var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{
 	"quote": configgen.Quote, "snake": rustname.Snake,
-	"internalError": func() string { return controllers.InternalError.Type },
-	"unavailable":   func() string { return controllers.Unavailable.Type },
+	"internalServerError": func() string { return controllers.InternalServerError.Name },
+	"serviceUnavailable":  func() string { return controllers.ServiceUnavailable.Name },
 }).Parse(`
 {{- define "driver" -}}
 {{ .Header }}
@@ -90,14 +90,22 @@ impl {{ .Pascal }}Driver {
 {{- if .SelectedBy }}
         let is_one_item = input.{{ .SelectedBy.Ident }}.len() == 1;
 {{ end }}
+{{- if .FailsAfter }}
+        let mut failures = crate::types::failures::Failures::default();
+{{ end }}
         {{ if or .Print .Formats }}let answer = {{ end }}self
             .controller
-            .{{ .Method }}({{ if .Input }}input{{ end }})
+            .{{ .Method }}({{ template "arguments" . }})
             .map_err(|error| self.screen.error(None, &error))?;
 {{ if .Formats }}
 {{- if .SelectedBy }}
         let data = if is_one_item {
             let [only] = <[_; 1]>::try_from(answer).map_err(|others| {
+{{- if .FailsAfter }}
+                if others.is_empty() && !failures.texts().is_empty() {
+                    return self.screen.failure(failures.texts());
+                }
+{{ end }}
                 let mistake = std::io::Error::other(format!("one value in {{ .SelectedBy.Name }} selects one item, and the answer holds {}", others.len()));
 
                 self.screen.error(None, &mistake)
@@ -125,23 +133,33 @@ impl {{ .Pascal }}Driver {
 {{ else if .Print }}
         self.screen.print(format_args!({{ quote .Print.Format }}{{ range .Print.Values }}, answer.{{ . }}{{ end }}))?;
 {{ end }}
+{{- if .FailsAfter }}
+        if !failures.texts().is_empty() {
+            return Err(self.screen.failure(failures.texts()));
+        }
+{{ end }}
         Ok({{ if .ExitCode }}if answer.is_empty() { 0 } else { {{ .ExitCode }} }{{ else }}0{{ end }})
     }
 {{- $command := . }}
 {{- with .Tool }}
 
-    pub fn answer(&self{{ if $command.Input }}, input: {{ $command.Input }}{{ end }}) -> tools::Answer {
+    pub fn answer(&self{{ if $command.Input }}, input: {{ $command.Input }}{{ end }}) -> tools::Ended {
+{{- if $command.FailsAfter }}
+        let mut failures = crate::types::failures::Failures::default();
+{{ end }}
         {{ if .Answer }}let answer = {{ end }}self
             .controller
-            .{{ $command.Method }}({{ if $command.Input }}input{{ end }})
+            .{{ $command.Method }}({{ template "arguments" $command }})
             .map_err(|error| self.screen.error(None, &error).to_string())?;
 
-        self.screen.answer({{ if .Answer }}tools::answer_of_the_tool_{{ .Snake }}(answer){{ else }}tools::record([]){{ end }})
+        self.screen.answer({{ if .Answer }}tools::answer_of_the_tool_{{ .Snake }}(answer){{ else }}tools::record([]){{ end }}, {{ if $command.FailsAfter }}failures.texts(){{ else }}&[]{{ end }})
     }
 {{- end }}
 }
 {{ end }}
 {{- end -}}
+
+{{- define "arguments" }}{{ if .Input }}input{{ end }}{{ if and .Input .FailsAfter }}, {{ end }}{{ if .FailsAfter }}&mut failures{{ end }}{{ end -}}
 
 {{- define "data" -}}
 {{ .Header }}

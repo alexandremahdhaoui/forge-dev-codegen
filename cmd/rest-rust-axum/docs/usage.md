@@ -33,6 +33,39 @@ gives no line. The answer has the request id in the header `x-request-id`. The g
 line with `ERROR` and the ids of the request. The text of `eprintln!` in a handler stays
 plain text.
 
+A handler answers an error with a status from 400 to 599. The server writes every
+error answer in the form of RFC 9457, the standard for errors of web servers, and
+puts the text of the handler into `detail`:
+
+```json
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "no word has the id a"}
+```
+
+`title` is the standard name of the status. A handler that panics gives the status 500
+without `detail`, and the text of the panic stands only on stderr. A status without a
+standard name, such as 499, gives 500 too, and the server prints the name of the
+operation. A status below 400 answers the text of the handler as plain text.
+
+Some errors do not have this form. The library hyper answers without a text before the
+generated code runs, and hyper has no setting for these answers. The answer is 400 for
+a request that is not valid HTTP, 414 for an address longer than 65534 bytes and 431
+for more than 100 headers or too many bytes of headers.
+
+No handler gets the text of a request. The server still reads the whole text before the
+handler runs, because a client that has not sent its whole text can lose the answer. The
+server drops each part of the text at once and keeps only the number of bytes. The server
+refuses these texts and prints one line with the reason:
+
+| Text of the request | Answer |
+|---|---|
+| The text is not complete 30 seconds after the headers | 408 |
+| The text breaks off or has a broken chunk | 400 |
+| The text is longer than 2097152 bytes | 413 |
+
+A `Content-Length` above 2097152 gets 413 before the server reads the text. A client with
+the header `Expect: 100-continue` therefore never sends such a text. A client that sends a
+refused text can lose the answer, because the server closes the connection.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

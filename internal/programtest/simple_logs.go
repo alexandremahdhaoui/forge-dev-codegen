@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	OperationsOfTheLog = "paths:\n  /words:\n    get:\n      operationId: words\n  /crash:\n    get:\n      operationId: crash\n"
+	OperationsOfTheLog = DocumentOfTheWords + "  /crash:\n    get:\n      operationId: crash\n"
 
 	longestLine  = 16_384
 	traceOfALine = "4bf92f3577b34da6a3ce929d0e0e4736"

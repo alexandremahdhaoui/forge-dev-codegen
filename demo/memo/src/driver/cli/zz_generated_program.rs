@@ -27,7 +27,7 @@ pub struct Command {
     pub about: &'static str,
     pub arguments: &'static [Argument],
     pub flags: &'static [Flag],
-    pub asks: bool,
+    pub force: Option<&'static str>,
 }
 
 pub struct Argument {

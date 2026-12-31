@@ -33,7 +33,7 @@ pub struct Command {
     pub about: &'static str,
     pub arguments: &'static [Argument],
     pub flags: &'static [Flag],
-    pub asks: bool,
+    pub force: Option<&'static str>,
 {{- if .Formatted }}
     pub formats: &'static [&'static str],
     pub format: &'static str,
@@ -139,9 +139,9 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
 
     let typed = arguments.windows(2).any(|pair| pair[0].strip_prefix("--") == Some(FORCE) && pair[1] == "false");
 
-    if typed && command.asks && false_follows_force(command, words) {
+    if typed && command.force.is_some() && false_follows_force(command, words) {
         eprintln!(
-            "{}: --{FORCE} takes no value, so the word false behind it is unclear, leave --{FORCE} out to get the question, or put -- before false",
+            "{}: --{FORCE} takes no value, so the word false behind it is unclear, leave --{FORCE} out, or put -- before false",
             program.name
         );
         return Err(2);
@@ -152,7 +152,7 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
     Ok(Invocation {
         command: command.name.to_string(),
         arguments: general.chain(names(command).flat_map(|name| given(name, words))).collect(),
-        force: command.asks && words.get_flag(FORCE),
+        force: command.force.is_some() && words.get_flag(FORCE),
 {{- if .Formatted }}
         format: chosen_format(command, words),
 {{- end }}
@@ -241,7 +241,7 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
 
 fn misplaced(program: &'static Program, words: &[&str]) -> Option<(&'static str, &'static str)> {
     let (at, command) = called(program, words)?;
-    let mut own = command.flags.iter().map(|flag| flag.name).chain(command.asks.then_some(FORCE)){{ if .Formatted }}.chain((!command.formats.is_empty()).then_some(OUTPUT)){{ end }};
+    let mut own = command.flags.iter().map(|flag| flag.name).chain(command.force.and(Some(FORCE))){{ if .Formatted }}.chain((!command.formats.is_empty()).then_some(OUTPUT)){{ end }};
     let names = || words[..at].iter().filter_map(|word| {{ if .Formatted }}flag_of(word)?{{ else }}word.strip_prefix("--")?{{ end }}.split('=').next());
 
     own.find(|flag| names().any(|name| name == *flag)).map(|flag| (flag, command.name))
@@ -324,7 +324,7 @@ fn command(command: &'static Command, usage: Usage) -> clap::Command {
         .about(command.about)
         .args(command.arguments.iter().map(|declared| argument(declared, usage)))
         .args(command.flags.iter().map(flag))
-        .args(command.asks.then(force))
+        .args(command.force.map(force))
 {{- if .Formatted }}
         .args((!command.formats.is_empty()).then(|| output(command)))
 {{- end }}
@@ -355,10 +355,10 @@ fn argument(argument: &'static Argument, usage: Usage) -> clap::Arg {
     }
 }
 
-fn force() -> clap::Arg {
+fn force(help: &'static str) -> clap::Arg {
     clap::Arg::new(FORCE)
         .long(FORCE)
-        .help("Perform the changes without the question")
+        .help(help)
         .action(clap::ArgAction::SetTrue)
 }
 

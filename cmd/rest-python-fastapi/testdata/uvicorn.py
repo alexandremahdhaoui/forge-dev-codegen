@@ -25,9 +25,15 @@ class Server:
         connection.close()
 
     async def run_asgi(self, connection):
-        first, *lines = connection.recv(8192).split(b"\r\n\r\n")[0].split(b"\r\n")
-        method, path, _ = first.decode().split(" ")
-        headers = [(name.lower(), value.strip()) for name, _, value in (line.partition(b":") for line in lines)]
+        request = connection.makefile("rb")
+        method, path = request.readline().decode().split(" ")[:2]
+        headers = []
+
+        while (line := request.readline()) != b"\r\n":
+            name, _, value = line.partition(b":")
+            headers.append((name.lower(), value.strip()))
+
+        request.read(int(dict(headers).get(b"content-length", 0)))
         scope = {"type": "http", "method": method, "path": path, "scheme": "http", "headers": headers}
 
         async def send(message):

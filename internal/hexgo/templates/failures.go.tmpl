@@ -1,0 +1,9 @@
+{{ .Header }}
+
+package failuretypes
+
+type Failures struct {
+	Texts []string
+}
+
+func (f *Failures) FailAfter(text string) { f.Texts = append(f.Texts, text) }

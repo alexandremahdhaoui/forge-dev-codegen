@@ -42,6 +42,12 @@ func TestMain(m *testing.M) {
 	}
 }
 
+func hashOfHead(repository string) string {
+	hash, _ := exec.Command("git", "-C", repository, "rev-parse", "HEAD").Output()
+
+	return strings.TrimSpace(string(hash))
+}
+
 func act(ctx context.Context, action, home, state string) error {
 	run := runadapter.New(state)
 
@@ -54,7 +60,7 @@ func act(ctx context.Context, action, home, state string) error {
 
 	repository := os.Getenv("REPOSITORY")
 	git := cmp.Or(os.Getenv("GIT_PROGRAM"), "git")
-	settings := runtypes.SampleSettings{HomeDir: home, Crontab: os.Getenv("CRONTAB"), Git: git, Repository: repository}
+	settings := runtypes.SampleSettings{HomeDir: home, Crontab: os.Getenv("CRONTAB"), DataDir: filepath.Dir(repository), Git: git}
 	changes := runtypes.NewSampleChanges(settings)
 
 	if settings.Crontab != "" {
@@ -67,9 +73,9 @@ func act(ctx context.Context, action, home, state string) error {
 	}
 
 	if branch := os.Getenv("PUSH"); branch != "" {
-		changes.GitPushInRepository(runtypes.GitPush{Commit: "HEAD", Remote: "origin", Branch: branch})
+		changes.GitPushInDataDir(runtypes.GitPush{Path: "repository", Commit: hashOfHead(repository), Address: filepath.Join(settings.DataDir, "remote"), Branch: branch})
 	} else if repository != "" {
-		changes.GitMoveBranchInRepository(runtypes.GitMoveBranch{From: "HEAD", To: "next", Message: "move"})
+		changes.GitMoveBranchInDataDir(runtypes.GitMoveBranch{Path: "repository", From: "HEAD", To: "next", Message: "move"})
 	}
 
 	if remote := os.Getenv("REMOTE"); remote != "" {

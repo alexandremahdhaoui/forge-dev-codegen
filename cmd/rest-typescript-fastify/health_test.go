@@ -41,10 +41,10 @@ func holdHalfARequestForever(t *testing.T, address string) func(t *testing.T) {
 	return func(*testing.T) {}
 }
 
-func serverOfWords(t *testing.T, operations string) programtest.Server {
+func serverOfWords(t *testing.T) programtest.Server {
 	t.Helper()
 
-	out, err := generate(GenerateInput{Kind: "rest-api", Language: "typescript", Name: "words", Version: "0.1.0", OpenapiSpec: operations})
+	out, err := generate(GenerateInput{Kind: "rest-api", Language: "typescript", Name: "words", Version: "0.1.0", OpenapiSpec: programtest.OperationsOfTheLog})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,16 +61,23 @@ func serverOfWords(t *testing.T, operations string) programtest.Server {
 			return exec.Command("node", "--experimental-strip-types", filepath.Join(root, "server.ts"))
 		},
 		Prefix: "WORDS",
-		Hold:   holdHalfARequestForever,
+		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			programtest.CheckTheErrorsOfTheWords(t, address)
+			programtest.CheckTheRawAnswer(t, address, "FOO /words HTTP/1.1\r\nHost: a\r\n\r\n", 400, "Bad Request")
+			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nno header\r\n\r\n", 400, "Bad Request")
+			programtest.CheckTheRawAnswer(t, address, "GET /words HTTP/1.1\r\nHost: a\r\nX-Text: "+strings.Repeat("a", 100_000)+"\r\n\r\n", 431, "Request Header Fields Too Large")
+
+			return holdHalfARequestForever(t, address)
+		},
 
 		StartsSlowly: true,
 	}
 }
 
-func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
-	serverOfWords(t, "paths:\n  /words:\n    get:\n      operationId: words\n").Check(t)
+func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
+	serverOfWords(t).Check(t)
 }
 
 func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
-	serverOfWords(t, programtest.OperationsOfTheLog).CheckTheLog(t)
+	serverOfWords(t).CheckTheLog(t)
 }

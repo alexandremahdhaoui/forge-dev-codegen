@@ -29,13 +29,13 @@ import (
 func Cell() portkinds.CommandCell {
 	home := map[string]string{"directory": "homeDir"}
 	crontab := map[string]string{"program": "crontabProgram"}
-	repository := map[string]string{"program": "gitProgram", "repository": "repository"}
+	repositories := map[string]string{"directory": "dataDir", "program": "gitProgram"}
 
 	return portkinds.CommandCell{
 		Tool: "sample-tool",
 		Parameters: []portkinds.Parameter{
+			{Name: "dataDir", Format: cellmanifest.FormatDirectory},
 			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
-			{Name: "repository", Format: cellmanifest.FormatDirectory},
 			{Name: "crontabProgram", Format: cellmanifest.FormatProgram},
 			{Name: "gitProgram", Format: cellmanifest.FormatProgram},
 			{Name: "shellProgram", Format: cellmanifest.FormatProgram},
@@ -53,11 +53,13 @@ func Cell() portkinds.CommandCell {
 			{Kind: "removeOtherManagedFiles", Settings: home},
 			{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "gitProgram"}},
 			{Kind: "writeCronTable", Settings: crontab},
-			{Kind: "gitFetch", Settings: repository},
-			{Kind: "gitBuildCommit", Settings: repository},
-			{Kind: "gitBuildMerge", Settings: repository},
-			{Kind: "gitMoveBranch", Settings: repository},
-			{Kind: "gitPush", Settings: repository},
+			{Kind: "gitReadBranch", Settings: repositories},
+			{Kind: "gitReadSkippedFiles", Settings: repositories},
+			{Kind: "gitFetch", Settings: repositories},
+			{Kind: "gitBuildCommit", Settings: repositories},
+			{Kind: "gitBuildMerge", Settings: repositories},
+			{Kind: "gitMoveBranch", Settings: repositories},
+			{Kind: "gitPush", Settings: repositories},
 			{Kind: "runProgram", Settings: map[string]string{"program": "shellProgram"}},
 		}}},
 	}

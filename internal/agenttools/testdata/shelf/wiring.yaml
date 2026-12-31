@@ -4,4 +4,5 @@ ports:
     adapters:
       books_client:
         adapterPolicy:
-          timeLimit: 60s
+          defaultOperation:
+            timeLimit: 60s

@@ -33,6 +33,24 @@ gives no line. The answer has the request id in the header `x-request-id`. The g
 the module `logging` of Python, and the line has the ids of the request. Only a mistake
 that Python finds while it loads `handlers.py` stays plain text.
 
+A handler answers an error with a status from 400 to 599. The server writes every
+error answer in the form of RFC 9457, the standard for errors of web servers, and
+puts the text of the handler into `detail`:
+
+```json
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "no word has the id a"}
+```
+
+`title` is the standard name of the status. A handler that raises an exception
+gives the status 500 without `detail`, and the exception stands only on stderr. A
+status without a standard name, such as 499, gives 500 too, and the server prints the
+name of the operation. A status below 400 answers the text of the handler as plain
+text.
+
+One error does not have this form. When a request is not valid HTTP, for example a
+header without a colon, uvicorn answers 400 with plain text before the generated code
+runs, and uvicorn has no setting for this answer.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

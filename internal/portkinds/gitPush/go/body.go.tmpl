@@ -7,73 +7,131 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-type sendGitPush struct{ runtypes.GitPushChange }
+var lettersOfAHash = []int{40, 64}
 
-func (s sendGitPush) check(ctx context.Context, lock *os.File) error {
-	g, err := newGitThatHolds(lock, s.Program, s.Repository)
-	if err != nil {
-		return err
-	}
+type sendGitPush struct {
+	runtypes.GitPushChange
 
-	if err := g.refuseAnUnknownRemote(ctx, s.Request.Remote); err != nil {
-		return err
-	}
-
-	_, err = s.update(ctx, g)
-
-	return err
+	listedAddress string
 }
 
-func (s sendGitPush) show() runtypes.ShownChange {
-	target := fmt.Sprintf("%s: %s to %s on %s", texts.Quoted(s.Repository), texts.Quoted(s.Request.Commit), texts.Quoted(s.Request.Branch), texts.Quoted(s.Request.Remote))
+func (s *sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error) {
+	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
+	if err != nil {
+		return nil, err
+	}
 
-	return runtypes.ShownChange{Action: "push from", Target: target}
+	if err := refuseABadAddress(s.Request.Address, g.repository); err != nil {
+		return nil, err
+	}
+
+	if err := s.refuseAName(); err != nil {
+		return nil, err
+	}
+
+	if _, err := g.commit(ctx, s.Request.Commit); err != nil {
+		return nil, err
+	}
+
+	if _, err := g.branch(ctx, s.Request.Branch); err != nil {
+		return nil, err
+	}
+
+	remote, err := g.realAddress(ctx, s.Request.Address)
+	if err != nil {
+		return nil, err
+	}
+
+	known, err := s.knownCommit(ctx, g, remote)
+	if err != nil {
+		return nil, err
+	}
+
+	count, err := g.countCommits(ctx, s.Request.Commit, known)
+	if count == 0 || err != nil {
+		return nil, err
+	}
+
+	s.listedAddress = remote.address
+	target := fmt.Sprintf("%s of %s, branch %s to %s",
+		numberOfCommits(count), texts.Quoted(s.Request.Path), texts.Quoted(s.Request.Branch), texts.Quoted(remote.shown))
+
+	return &runtypes.ShownChange{Action: "push", Target: target}, nil
 }
 
-func (sendGitPush) isIndependent() bool { return true }
+func (*sendGitPush) isIndependent() bool { return true }
 
-func (s sendGitPush) send(ctx context.Context, lock *os.File) error {
-	g, err := newGitThatHolds(lock, s.Program, s.Repository)
+func (s *sendGitPush) send(ctx context.Context, lock *os.File) error {
+	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return err
 	}
 
-	update, err := s.update(ctx, g)
+	remote, err := g.realAddress(ctx, s.Request.Address)
 	if err != nil {
 		return err
+	}
+
+	if err := remote.refuseAnotherAddressThan(s.listedAddress); err != nil {
+		return err
+	}
+
+	known, err := s.knownCommit(ctx, g, remote)
+	if err != nil {
+		return err
+	}
+
+	reference, err := g.branch(ctx, s.Request.Branch)
+	if err != nil {
+		return err
+	}
+
+	arguments := []string{
+		"push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease=" + reference + ":" + known,
+		s.Request.Address, s.Request.Commit + ":" + reference,
 	}
 
 	@step "push"
 
-	return g.inTheTerminal(ctx, "push", "--quiet", s.Request.Remote, update)
+	if err := g.withTheRemote(ctx, s.Request.Address, remote, arguments...); err != nil {
+		return err
+	}
+
+	return g.remember(ctx, s.Request.Commit, remote.address, s.Request.Branch)
 }
 
-func (s sendGitPush) update(ctx context.Context, g git) (string, error) {
-	commit, err := g.commit(ctx, s.Request.Commit)
+func (s *sendGitPush) refuseAName() error {
+	isAHash := slices.Contains(lettersOfAHash, len(s.Request.Commit)) && strings.Trim(s.Request.Commit, "0123456789abcdefABCDEF") == ""
+	if isAHash {
+		return nil
+	}
+
+	return fmt.Errorf("%s is no complete hash of a commit, and a name can lead to another commit during the run", texts.Quoted(s.Request.Commit))
+}
+
+func (s *sendGitPush) knownCommit(ctx context.Context, g git, remote realAddress) (string, error) {
+	known, err := g.knownCommit(ctx, remote.address, s.Request.Branch)
+	if known == "" || err != nil {
+		return "", err
+	}
+
+	isPart, err := g.holds(ctx, known, s.Request.Commit)
 	if err != nil {
 		return "", err
 	}
 
-	branch, err := g.branch(ctx, s.Request.Branch)
-
-	return commit + ":" + branch, err
-}
-
-func (g git) refuseAnUnknownRemote(ctx context.Context, name string) error {
-	if err := refuseAnOption(name); err != nil {
-		return err
+	if !isPart {
+		return "", fmt.Errorf("%s does not hold the commit %s, the last known commit of %s at %s",
+			s.Request.Commit, known, texts.Quoted(s.Request.Branch), texts.Quoted(remote.shown))
 	}
 
-	_, err := g.bytes(ctx, "remote", "get-url", name)
-	if err != nil {
-		return whenTheNameIsUnknown(err, fmt.Errorf("%s names no remote of %s", texts.Quoted(name), texts.Quoted(g.repository)))
-	}
-
-	return nil
+	return known, nil
 }
 {{ end -}}

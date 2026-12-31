@@ -243,6 +243,10 @@ func (p *planner) addDriver(name string, wired WiringDriver, provided []string) 
 		}
 	}
 
+	if err := p.Spec.RefuseAFailureAfterTheAnswer(entry.Driver.Calls); err != nil {
+		return err
+	}
+
 	if entry.Driver.Traces() {
 		traits = append(traits, observability.Controller)
 	}

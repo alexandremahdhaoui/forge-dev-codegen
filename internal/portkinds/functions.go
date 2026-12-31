@@ -117,6 +117,8 @@ type FunctionCall struct {
 	Shows   []string               `json:"shows"`
 	Refuses string                 `json:"refuses"`
 	Then    []Check                `json:"then"`
+
+	OverwriteEditedFiles *bool `json:"overwriteEditedFiles"`
 }
 
 type Check struct {
@@ -147,6 +149,10 @@ func runtimeHelpers(language string) []string {
 }
 
 func (k Kind) IsFunction() bool { return k.Function != "" }
+
+func (k Kind) ReplacesEditedFiles() bool {
+	return slices.ContainsFunc(k.Shows, func(words string) bool { return strings.Contains(words, " edited ") })
+}
 
 func (k Kind) bodies() []string {
 	if k.IsFunction() {

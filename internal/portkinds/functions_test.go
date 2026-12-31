@@ -158,8 +158,8 @@ func TestTheShownWordsOfAPortNameTheParametersOfTheTool(t *testing.T) {
 func everyChangeOfOneDirectoryAndOneProgram() []CommandPort {
 	return []CommandPort{
 		{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
-		{Kind: "gitMoveBranch", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
-		{Kind: "gitPush", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitMoveBranch", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitPush", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
 		{Kind: "removeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
 		{Kind: "removeOtherManagedFiles", Settings: map[string]string{"directory": "homeDir"}},
 		{Kind: "runProgram", Settings: map[string]string{"program": "crontabProgram"}},
@@ -188,8 +188,9 @@ func TestEveryKindOfAChangeShowsItsOwnWordsAndNamesItsTarget(t *testing.T) {
 
 			owners[words] = port.Kind
 
-			if !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
-				t.Errorf("the words %q of %s name no target", words, port.Kind)
+			isBeforeATarget := strings.HasSuffix(words, " ")
+			if !isBeforeATarget && !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
+				t.Errorf("the words %q of %s name no target and have no space for one", words, port.Kind)
 			}
 		}
 	}

@@ -168,8 +168,8 @@ func (c cell) protoView() map[string]any {
 	return map[string]any{
 		"Header": header, "Cell": c.name, "Package": c.spec.Package, "Service": rustname.Pascal(c.service.Name),
 		"ServerModule": rustname.Snake(c.service.Name) + "_server", "ClientModule": rustname.Snake(c.service.Name) + "_client",
-		"Codes": controllers.GRPCCodes(), "InternalError": controllers.InternalError,
-		"RequestNotValid": controllers.RequestNotValid, "Unavailable": controllers.Unavailable,
+		"Codes": controllers.GRPCCodes(), "InternalServerError": controllers.InternalServerError,
+		"RequestNotValid": controllers.RequestNotValid, "ServiceUnavailable": controllers.ServiceUnavailable,
 	}
 }
 

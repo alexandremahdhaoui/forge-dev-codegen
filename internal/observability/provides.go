@@ -34,7 +34,7 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 	return cellmanifest.Port{Trait: Port, Module: "port::observability"}, []cellmanifest.Adapter{
 		{
 			Name: Collector, Type: "ObservabilityCollector", Module: "adapter::observability_collector",
-			Implements: Port, Fallible: true, Settings: program,
+			Implements: Port, Fallible: true, Settings: program, Operations: cellmanifest.OperationsThatRunOnce("measure", "trace"),
 			Config: map[string]cellmanifest.ConfigField{
 				"url": {
 					Type: cellmanifest.FieldTypeString, Required: true,
