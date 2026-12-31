@@ -57,6 +57,8 @@ type declaredCommand struct {
 
 	Formatting json.RawMessage `json:"formatting"`
 	MCP        json.RawMessage `json:"mcp"`
+
+	DisableFlagParsing bool `json:"disableFlagParsing"`
 }
 
 type Command struct {
@@ -76,6 +78,8 @@ type Command struct {
 	MCP         *MCP
 	Formatting  *cellmanifest.Formatting
 	Formatted   []controllers.Type
+
+	DisableFlagParsing bool
 
 	isWrong bool
 }
@@ -330,7 +334,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	}
 
 	if d.Preview != "" {
-		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.ExitCodeOf != "" || d.Formatting != nil {
+		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.ExitCodeOf != "" || d.Formatting != nil || d.DisableFlagParsing {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries preview, so everything else than the description and mcp comes from the command %q", d.Preview), "preview"))
 		}
 
@@ -352,10 +356,30 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		}
 	}
 
+	if c.DisableFlagParsing = d.DisableFlagParsing; c.DisableFlagParsing {
+		mistakes = append(mistakes, refusal.At(s.checkEveryWord(d), "disableFlagParsing"))
+	}
+
 	mistakes = append(mistakes, c.bind(program, d.Formatting, d.ExitCodeOf), c.refuseAWrongPromise())
+
+	if c.DisableFlagParsing && c.Method.Changes {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries disableFlagParsing, and %s changes something, so the user could not type --force behind the command", c.Calls), "disableFlagParsing"))
+	}
+
 	mistakes = append(mistakes, s.checkDefaultOfTheSelection(c), s.checkShownColumns(c))
 
 	return c, errors.Join(mistakes...)
+}
+
+func (s *spec) checkEveryWord(d declaredCommand) error {
+	switch {
+	case d.Formatting != nil:
+		return fmt.Errorf("it carries disableFlagParsing, and formatting adds the flag --%s, keep one of them", cellmanifest.OutputFlag)
+	case len(d.Parameters) > 0 || len(d.Arguments) != 1 || s.Properties[d.Arguments[0]]["type"] != "array":
+		return fmt.Errorf("it carries disableFlagParsing, so arguments holds one list of texts and parameters is empty, because no flag reaches the command")
+	default:
+		return nil
+	}
 }
 
 func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {

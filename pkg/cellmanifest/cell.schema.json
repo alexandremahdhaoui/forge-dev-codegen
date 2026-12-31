@@ -101,7 +101,8 @@
         "preview": { "$ref": "#/$defs/commandName" },
         "mcp": { "type": "boolean" },
         "readOnly": { "type": "boolean" },
-        "formatting": { "$ref": "#/$defs/formatting" }
+        "formatting": { "$ref": "#/$defs/formatting" },
+        "disableFlagParsing": { "type": "boolean" }
       }
     },
     "formatting": {

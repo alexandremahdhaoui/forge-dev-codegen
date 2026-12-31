@@ -136,6 +136,10 @@ func (r *reader) choose(words []string) (others []string, refusal string) {
 	behind := r.wordsBehind(words[0])
 
 	switch {
+	case command != nil && command.TakesEveryWord:
+		r.command, r.words = command, words[count:]
+
+		return nil, ""
 	case command != nil:
 		r.command = command
 

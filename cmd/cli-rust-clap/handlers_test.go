@@ -282,7 +282,7 @@ layout:
 		"two commands, one of them with two mistakes": {twoWrongCommands, "", []string{
 			`wiring:12: it lists the parameter "nam", the parameters are name`,
 			`wiring:14: print names {txt}, the fields of Greeting are text`,
-			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCode, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print`,
+			`wiring:18: unknown key "loud", the keys are arguments, calls, description, disableFlagParsing, exitCode, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print`,
 		}},
 		"two columns of a table with a wrong place": {wrongColumns, "", []string{
 			`wiring:18: the column TEXT reads txt, and Greeting has no field "txt", the fields are text`,

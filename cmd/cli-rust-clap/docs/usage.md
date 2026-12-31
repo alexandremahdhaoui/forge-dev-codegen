@@ -135,6 +135,38 @@ commands:
 - A program with a language server has the commands `lsp` and `lint`. The generator
   refuses a command of two words that begins with one of them, such as `lint all`.
 
+### Words for another program
+
+A command such as `demo ci apply --config x` hands its words to another program.
+The key `disableFlagParsing` has the name of the same setting in cobra, a library
+for commands in Go:
+
+```yaml
+parameters:
+  words:
+    type: array
+    items:
+      type: string
+    default: []
+    description: Words for the other program
+commands:
+  ci:
+    description: Work with the pipeline
+    disableFlagParsing: true
+    arguments:
+      - words
+    calls: Companion.ci
+```
+
+- Every word behind the command goes into the list without a change, also `--`,
+  `--help` and a flag of the whole program.
+- A flag of the whole program still works in front of the command.
+- `arguments` holds one list of texts, and `parameters` and `formatting` are not
+  possible.
+- The method cannot carry `changes: true`, because the user could not type
+  `--force` behind the command.
+- An empty word is refused, as in every list.
+
 ### Calls
 
 `calls` names the controller method that a command runs. Every command without

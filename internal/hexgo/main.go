@@ -70,6 +70,8 @@ type mainCommand struct {
 	Injection   *mainInjection
 	Formatting  *cellmanifest.Formatting
 	Formatters  []assignment
+
+	TakesEveryWord bool
 }
 
 type mainPort struct {
@@ -251,6 +253,8 @@ func (w *writer) commandOf(planned program.Command, tool cellmanifest.Tool, impo
 		InputType:  "struct{}",
 		Asks:       planned.Asks(),
 		Formatting: planned.Declared.Formatting, Formatters: w.formattersOf(planned.Declared.Formatting, imports),
+
+		TakesEveryWord: planned.Declared.DisableFlagParsing,
 	}
 
 	if method.Changes {

@@ -16,7 +16,10 @@ type Command struct {
 	Force     string
 	Arguments []Argument
 	Flags     []Flag
+
+	TakesEveryWord bool
 {{- if .Formatted }}
+
 	Formats   []string
 	Format    string
 {{- end }}

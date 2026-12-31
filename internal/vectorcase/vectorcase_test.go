@@ -248,6 +248,22 @@ func TestARunNamesACommandWithTwoWords(t *testing.T) {
 	}
 }
 
+func TestARunHandsEveryWordOnWhenTheCommandReadsNoFlag(t *testing.T) {
+	const (
+		hands = "parameters:\n  words:\n    type: array\n    items:\n      type: string\n    default: []\n    description: Words\ncommands:\n  ci:\n    description: Hand on\n    disableFlagParsing: true\n    arguments:\n      - words\n    calls: Companion.ci\n"
+		ci    = "types:\n  Words:\n    words:\n      list: string\ncontrollers:\n  Companion:\n    methods:\n      ci:\n        input: Words\n"
+	)
+
+	got, err := vectorcase.Read([]byte("hand_on:\n"+runOf("ci, --help, --, -x")+refuses), toolOf(t, hands, ci))
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	if c := got[0]; c.Help || !reflect.DeepEqual(c.Given, map[string][]string{"words": {"--help", "--", "-x"}}) {
+		t.Errorf("the case holds %v with help %t", c.Given, c.Help)
+	}
+}
+
 func TestTheFlagOfTheWholeToolStandsBeforeOrAfterTheCommand(t *testing.T) {
 	for run, test := range map[string]struct {
 		given map[string][]string

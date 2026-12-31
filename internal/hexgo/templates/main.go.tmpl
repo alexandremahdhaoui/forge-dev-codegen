@@ -33,6 +33,9 @@ var program = clidriver.Program{
 {{- end }}
 			},
 			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
+{{- if .TakesEveryWord }}
+			TakesEveryWord: true,
+{{- end }}
 {{- with .Formatting }}
 			Formats: []string{ {{- range $i, $format := .Formats }}{{ if $i }}, {{ end }}{{ quote $format }}{{ end }}},
 			Format:  {{ quote .Default }},

@@ -359,6 +359,12 @@ func (c *Case) readWords(words []string, command cellmanifest.Command, tool comm
 		arguments = append(arguments, keys[slices.IndexFunc(keys, func(key configgen.Key) bool { return key.Name == name })])
 	}
 
+	if command.DisableFlagParsing {
+		c.Given[arguments[0].Flag] = words
+
+		return nil
+	}
+
 	keys = slices.DeleteFunc(keys, func(key configgen.Key) bool { return slices.Contains(names, key.Name) })
 	onlyArguments := false
 

@@ -313,6 +313,7 @@ static PROGRAM: Program = Program {
 {{- template "flag" . }}
 {{- end }}
             ],
+            takes_every_word: {{ .Declared.DisableFlagParsing }},
             force: {{ if .TakesForce }}Some({{ text .HelpOfForce }}){{ else }}None{{ end }},
 {{- if $.Tool.Formats }}
 {{- if .Formatting }}

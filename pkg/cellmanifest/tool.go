@@ -44,6 +44,8 @@ type Command struct {
 	ReadOnly    bool     `json:"readOnly,omitempty" yaml:"readOnly,omitempty"`
 
 	Formatting *Formatting `json:"formatting,omitempty" yaml:"formatting,omitempty"`
+
+	DisableFlagParsing bool `json:"disableFlagParsing,omitempty" yaml:"disableFlagParsing,omitempty"`
 }
 
 type Formatting struct {
