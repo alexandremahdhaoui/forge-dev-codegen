@@ -13,13 +13,15 @@
 # limitations under the License.
 
 kind: gitBuildCommit
-function: git_build_commit_in_{repository}
+function: git_build_commit_in_{directory}
 spec:
+  directory:
+    type: directory
   program:
     type: program
-  repository:
-    type: directory
 takes:
+  - name: path
+    type: string
   - name: parent
     type: string
   - name: content

@@ -26,7 +26,7 @@ func written(path string) runtypes.WriteFile {
 }
 
 func (s sandbox) changesBelow(directory string, fill func(*runtypes.SampleChanges)) []runtypes.Change {
-	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Directory: s.path(directory), Program: "sh", Repository: s.path("repository")})
+	changes := runtypes.NewSampleChanges(runtypes.SampleSettings{Directory: s.path(directory), Program: "sh"})
 	fill(changes)
 
 	return changes.List()
@@ -36,6 +36,7 @@ func (s sandbox) onlyTheFirstListChanges() []runtypes.Change {
 	return s.changesBelow("directory", func(changes *runtypes.SampleChanges) {
 		changes.RemoveOtherManagedFilesInDirectory(runtypes.RemoveOtherManagedFiles{
 			Keep: []string{"theirs"}, Owners: []string{"first list"}, UnchangedOwners: []string{"second list"},
+			UnchangedOwnersHint: "Start the command without --only",
 		})
 	})
 }
@@ -104,7 +105,7 @@ func TestNoChangeTouchesAFileOfAnUnchangedOwner(t *testing.T) {
 					changes = slices.Concat(change, others)
 				}
 
-				s.refuses(s.runs(changes), "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command again and include second list")
+				s.refuses(s.runs(changes), "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command without --only")
 				s.prints(stateOfTheFile, before)
 			})
 		}

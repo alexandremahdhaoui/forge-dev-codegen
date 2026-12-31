@@ -67,6 +67,7 @@ type Command struct {
 	Description string
 	Listed      []string
 	Arguments   []string
+	Force       string
 	Calls       string
 	Controller  controllers.Controller
 	Method      controllers.Method
@@ -141,6 +142,8 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		mistakes = append(mistakes, inCommand(name, err))
 	}
 
+	mistakes = append(mistakes, s.giveForceToItsCommands())
+
 	if slices.ContainsFunc(s.Commands, Command.IsTool) {
 		mistakes = append(mistakes, refuseTheNameOfTheTools(d, program))
 	}
@@ -191,8 +194,11 @@ func (s *spec) checkPreviews() error {
 }
 
 func (s *spec) addParameter(name string, declared configgen.Entry, program controllers.Spec) error {
-	if name == cellmanifest.ConfigFile {
+	switch name {
+	case cellmanifest.ConfigFile:
 		return fmt.Errorf("the line belongs below settings in %s, because every command and every server reads the file", controllers.File)
+	case force:
+		return s.addForce(declared)
 	}
 
 	if _, taken := program.Settings.Properties[name]; taken {
@@ -200,6 +206,59 @@ func (s *spec) addParameter(name string, declared configgen.Entry, program contr
 	}
 
 	return s.Add(name, declared)
+}
+
+func (s *spec) addForce(raw configgen.Entry) error {
+	var declared struct {
+		Type        string `json:"type"`
+		Default     any    `json:"default"`
+		Description string `json:"description"`
+	}
+	if err := raw.Decode(&declared); err != nil {
+		return err
+	}
+
+	switch {
+	case declared.Description == "":
+		return fmt.Errorf("it has no description, --help prints the description")
+	case declared.Type != "boolean" || declared.Default != false:
+		return fmt.Errorf("it needs type: boolean and default: false, because only the flag --%s turns it on", force)
+	}
+
+	if s.Properties == nil {
+		s.Properties = map[string]map[string]any{}
+	}
+
+	s.Properties[force] = map[string]any{"type": declared.Type, "default": declared.Default, "description": declared.Description}
+
+	return nil
+}
+
+func (s *spec) giveForceToItsCommands() error {
+	declared := s.Properties[force]
+	delete(s.Properties, force)
+
+	if declared == nil || !s.listsAreRight {
+		return nil
+	}
+
+	isListed := false
+
+	for i, c := range s.Commands {
+		if !slices.Contains(c.Listed, force) {
+			continue
+		}
+
+		isListed = true
+		s.Commands[i].Force = configgen.OneLine(fmt.Sprint(declared["description"]))
+		s.Commands[i].Listed = slices.DeleteFunc(slices.Clone(c.Listed), func(name string) bool { return name == force })
+	}
+
+	if !isListed {
+		return refusal.At(fmt.Errorf("parameter %q: no command lists it, list it below parameters of each command whose method reads it", force), "parameters", force)
+	}
+
+	return nil
 }
 
 func inCommand(name string, err error, path ...any) error {

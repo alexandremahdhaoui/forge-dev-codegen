@@ -10,7 +10,7 @@ func TestAFileAndADirectoryThatDisappearAfterTheListAreRefused(t *testing.T) {
 	root := t.TempDir()
 	ending := " disappeared while the command read the directory, start the command again"
 
-	_, _, err := yamlFile(root, "deep/laptop.yaml")
+	_, err := yamlFile(root, "deep/laptop.yaml")
 	if want := filepath.Join(root, "deep/laptop.yaml") + ending; err == nil || err.Error() != want {
 		t.Errorf("the lost file gives %v, want %s", err, want)
 	}
@@ -27,7 +27,7 @@ func TestAFileThatBecomesASymlinkAfterTheListIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err := yamlFile(root, "laptop.yaml")
+	_, err := yamlFile(root, "laptop.yaml")
 	if want := filepath.Join(root, "laptop.yaml") + " is a symlink, and a file is needed there, move the symlink away and start the command again"; err == nil || err.Error() != want {
 		t.Errorf("the symlink gives %v, want %s", err, want)
 	}

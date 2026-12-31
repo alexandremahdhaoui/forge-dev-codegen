@@ -348,7 +348,7 @@ func (w *writer) addRoot(p plan, cells cells) error {
 
 	helpers := []mountedDirectory{}
 
-	names, err := modulesOf(w.srcDir, utilDirectory)
+	names, err := modulesOf(w.srcDir, utilDirectory, generatedPrefix+"_"+portkinds.AddressesOfGit)
 	if err != nil {
 		return err
 	}
@@ -366,10 +366,10 @@ func (w *writer) addRoot(p plan, cells cells) error {
 		return err
 	}
 
-	if len(helpers) > 0 {
+	if mounts := w.mounts[rustlayers.Util]; len(helpers)+len(mounts) > 0 {
 		modules = append(modules[:len(modules):len(modules)], rustlayers.Util)
 
-		if err := place(utilDirectory+"/mod.rs", "layer_mod", map[string]any{"Header": header, "Layer": rustlayers.Util, "Cells": helpers}); err != nil {
+		if err := place(utilDirectory+"/mod.rs", "layer_mod", map[string]any{"Header": header, "Layer": rustlayers.Util, "Entries": mounts, "Cells": helpers}); err != nil {
 			return err
 		}
 	}
@@ -448,7 +448,7 @@ func (w *writer) addRoot(p plan, cells cells) error {
 	return err
 }
 
-func modulesOf(srcDir, directory string) ([]string, error) {
+func modulesOf(srcDir, directory string, generated ...string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(srcDir, directory))
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -462,7 +462,7 @@ func modulesOf(srcDir, directory string) ([]string, error) {
 
 	for _, entry := range entries {
 		module, isRust := strings.CutSuffix(entry.Name(), ".rs")
-		if !isRust || module == "mod" {
+		if !isRust || module == "mod" || slices.Contains(generated, module) {
 			continue
 		}
 

@@ -72,6 +72,8 @@ type run struct {
 	returned values
 }
 
+func (r run) isOfAnotherProgram() bool { return r.Binary != "" }
+
 type played struct {
 	Reasons  []string `json:"reasons"`
 	Returned values   `json:"returned"`

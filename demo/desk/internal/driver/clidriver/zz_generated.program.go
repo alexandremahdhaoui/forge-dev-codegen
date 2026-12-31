@@ -27,7 +27,7 @@ type Program struct {
 type Command struct {
 	Name      string
 	About     string
-	Asks      bool
+	Force     string
 	Arguments []Argument
 	Flags     []Flag
 }

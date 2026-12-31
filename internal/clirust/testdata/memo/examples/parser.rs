@@ -30,7 +30,7 @@ static PROGRAM: Program = Program {
             },
         ],
         flags: &[],
-        asks: true,
+        force: Some("Perform the changes without the question"),
     }],
 };
 

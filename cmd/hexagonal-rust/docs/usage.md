@@ -620,6 +620,31 @@ command prints the text as an own line before the list, also with `--force` and 
 a preview. The text is no change, so a list with only such texts prints
 `Nothing to do`.
 
+A controller calls `changes.fail_after(TEXT)` when a part of the work is not
+possible and the rest is still useful. The command performs every change and then
+ends with the exit code 1 and the text. A preview ends in the same way after its
+list.
+
+The key `failAfter: true` gives the same function to a method that only reads:
+
+```yaml
+methods:
+  list:
+    input: Selection
+    answer:
+      list: Resource
+    failAfter: true
+```
+
+The method gets the last argument `failures: &mut Failures` from
+`crate::types::failures` and calls `failures.fail_after(TEXT)`. The command prints
+the answer and then ends with the exit code 1 and the text. A command with
+`selectedBy` prints only the text when one value selects one item and the answer
+holds no item. When the method ends with an error, the command prints only this
+error, without the answer and without a text of `fail_after`. Only a command can
+call a method with `failAfter: true`, and the generator refuses the key together
+with `changes: true`, `subject: true` or `stream`.
+
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
@@ -816,6 +841,13 @@ document. A directory without a YAML file gives an empty list. A missing
 `archiveDir` also gives an empty list, because a new program has no files yet. The
 adapter refuses a `path` that does not exist and prints the missing directory.
 
+`ports.reads.read_typed_documents_of(files)` checks files that are not on the disk,
+for example the files of a git commit. Each file is a `NamedFile` with a `path` and a
+`content`. The answer equals the answer for a directory with the same files, so the
+function skips a name without the ending `.yaml` or `.yml`. An error names the path
+that the controller passed. The function exists when the ports of the controller name
+exactly one schema.
+
 The command `lint` of a language server calls the controller once for each file. The
 adapter of this command keeps each answer until the command ends, for every port that
 reads with a request. A second call with the same request gets the same answer, so
@@ -985,6 +1017,11 @@ spec:
   uses the words of the block `settings`: `type`, `format`, `default`,
   `description` and `x-secret`. The type is `string`, `integer` or `boolean`. A
   value without a `default` is required, and only a `string` can be required.
+- `directory` names a parameter with `format: directory`, such as
+  `directory: dataDir`. `open` then receives the path in `config.directory`. The
+  adapter gets no flag, no variable and no key of the config file for this path.
+  Use `directory` when the program knows the directory already, and `config` for a
+  value that only the adapter needs.
 - `format` is `directory` or `program`, and `open` then receives a `PathBuf`. An
   empty value is refused, and a relative directory becomes an absolute path. A
   default can name a setting, such as `{homeDir}/notes`.

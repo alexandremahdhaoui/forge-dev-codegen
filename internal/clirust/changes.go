@@ -52,32 +52,51 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
         let checked = self.show(input)?;
         let count = number_of_changes(checked.as_ref());
 
+        let failures = checked.failures();
+        let warn = || (!failures.is_empty()).then(|| self.screen.failure(&failures).to_string());
+
         if count > 0 && !force {
-            self.screen.ask(count)?;
+            self.screen.ask(count).inspect_err(|_| self.screen.warn(warn()))?;
         }
 
-        let done = checked.perform().map_err(|error| self.explain(error))?;
+        let done = checked.perform().map_err(|error| {
+            self.screen.warn(warn());
+            self.explain(error)
+        })?;
         self.keep(&done.kept);
-        self.screen.print(if count == 0 { "Nothing to do" } else { "Done" })
+        self.screen.print(if count == 0 { "Nothing to do" } else { "Done" })?;
+        self.fail(&failures{{ if .Tools }}, "The command made these changes:"{{ end }})
     }
 
     pub fn preview(&self, input: &Input) -> Result<(), DriverError> {
         self.screen.warn(self.state.warning());
 
-        if number_of_changes(self.show(input)?.as_ref()) == 0 {
-            return self.screen.print("Nothing to do");
+        let checked = self.show(input)?;
+
+        if number_of_changes(checked.as_ref()) == 0 {
+            self.screen.print("Nothing to do")?;
         }
 
-        Ok(())
+        self.fail(&checked.failures(){{ if .Tools }}, "The command would make these changes:"{{ end }})
+    }
+
+    fn fail(&self, failures: &[String]{{ if .Tools }}, words: &'static str{{ end }}) -> Result<(), DriverError> {
+        if failures.is_empty() {
+            return Ok(());
+        }
+{{ if .Tools }}
+        self.screen.remember_the_end(Some(words));
+{{ end }}
+        Err(self.screen.failure(failures))
     }
 
 {{- if .Tools }}
 
-    pub fn answer(&self, input: &Input) -> super::tools::Answer {
+    pub fn answer(&self, input: &Input) -> super::tools::Ended {
         self.screen.recorded(self.perform(input, true))
     }
 
-    pub fn answer_preview(&self, input: &Input) -> super::tools::Answer {
+    pub fn answer_preview(&self, input: &Input) -> super::tools::Ended {
         self.screen.recorded(self.preview(input))
     }
 {{- end }}
@@ -122,7 +141,7 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
     fn explain(&self, error: ChangesError) -> DriverError {
         self.keep(&error.kept);
 {{- if .Tools }}
-        self.screen.remember_the_end(error.is_unfinished());
+        self.screen.remember_the_end(error.is_unfinished().then_some("The command stopped during these changes:"));
 {{ end }}
         self.screen.error(None, &error)
     }

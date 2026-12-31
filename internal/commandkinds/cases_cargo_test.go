@@ -107,11 +107,16 @@ func modulesOf(ports portkinds.CommandPorts, module string) (map[string]string, 
 		return nil, err
 	}
 
-	byPath := map[string]string{"mod.rs": "pub mod adapter;\npub mod port;\npub mod types;\n"}
+	byPath := map[string]string{}
 
 	for _, file := range files {
+		mounted := path.Join(file.Layer, "mod.rs")
+		if byPath[mounted] == "" {
+			byPath["mod.rs"] += "pub mod " + file.Layer + ";\n"
+		}
+
 		byPath[path.Join(file.Layer, file.Alias+".rs")] = file.Content
-		byPath[path.Join(file.Layer, "mod.rs")] += "pub mod " + file.Alias + ";\n"
+		byPath[mounted] += "pub mod " + file.Alias + ";\n"
 	}
 
 	if _, held := byPath["adapter/mod.rs"]; !held {
@@ -196,9 +201,17 @@ func requestOf(module string, kind portkinds.Kind, takes map[string]interface{})
 }
 
 var shownAnswers = map[string]string{
-	"bytes":          "sandbox::read(answer)",
-	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
-	"optionalFiles":  `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,
+	"bytes": "sandbox::read(answer)",
+	"fetched": `match answer {
+        sample_crate::git_fetch::types::run::Fetched::Fetched { commit } => format!("fetched {commit}"),
+        sample_crate::git_fetch::types::run::Fetched::Empty => "empty".to_string(),
+        sample_crate::git_fetch::types::run::Fetched::Rewritten { is_gone, own_commits } => format!("rewritten{} with {own_commits} own commits", if is_gone { " and gone" } else { "" }),
+        sample_crate::git_fetch::types::run::Fetched::Unreachable { reason } => format!("unreachable: {reason}"),
+    }`,
+	"optionalFile":       `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
+	"optionalFiles":      `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,
+	"optionalStringList": `answer.map_or("nothing".to_string(), |names| names.join("\n"))`,
+
 	"programOutput":  `format!("exit code {}\nstdout: {}\nstderr: {}", answer.exit_code, sandbox::read(answer.stdout), sandbox::read(answer.stderr))`,
 	"string":         "answer",
 	"typedDocuments": `answer.iter().map(|held| format!("{} {:?}", held.path, held.document)).collect::<Vec<_>>().join("\n")`,
@@ -281,6 +294,10 @@ func changeCall(module string, kind portkinds.Kind, call portkinds.FunctionCall)
 	out += "    let recovered = run.recover().map(|report| assert!(report.is_empty()));\n"
 	out += "    let mut changes = " + module + "::types::sample_ports::SampleChanges::new(&settings);\n"
 	out += "    changes." + functionName(kind) + "(" + requestOf(module, kind, call.Takes) + ");\n"
+
+	if call.OverwriteEditedFiles != nil {
+		out += fmt.Sprintf("    changes.overwrite_edited_files(%t);\n", *call.OverwriteEditedFiles)
+	}
 
 	if call.Refuses != "" {
 		return "    {\n" + out + refusal("recovered.and_then(|()| run.check(changes.into_list())).and_then(|checked| checked.perform()).expect_err(\"the changes were accepted\")", call.Refuses) + "    }\n"

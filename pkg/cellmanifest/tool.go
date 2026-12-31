@@ -36,6 +36,7 @@ type Command struct {
 	Parameters  []string `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 	Arguments   []string `json:"arguments,omitempty" yaml:"arguments,omitempty"`
 	Input       []string `json:"input,omitempty" yaml:"input,omitempty"`
+	Force       string   `json:"force,omitempty" yaml:"force,omitempty"`
 	Calls       string   `json:"calls,omitempty" yaml:"calls,omitempty"`
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
@@ -127,6 +128,10 @@ func (t Tool) Command(name string) (Command, bool) {
 	}
 
 	return t.Commands[at], true
+}
+
+func (t Tool) AnAgentForces() bool {
+	return slices.ContainsFunc(t.Commands, func(c Command) bool { return c.MCP && c.Force != "" })
 }
 
 func (t Tool) Formats() []string {

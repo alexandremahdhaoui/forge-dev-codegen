@@ -22,6 +22,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 type Port struct {
@@ -48,6 +49,10 @@ type Adapter struct {
 }
 
 func (a Adapter) KeyOf(field string) string {
+	if setting := a.Config[field].Setting; setting != "" {
+		return rustname.Snake(setting)
+	}
+
 	if a.Config[field].Wiring == cellmanifest.TimeLimitKey {
 		return ConfigKey(a.Prefix, defaultOperationKey, cellmanifest.TimeLimitKey)
 	}
@@ -214,6 +219,9 @@ func keysOfAnAdapter(adapter Adapter, choice string) []Key {
 
 	for _, field := range sortedKeys(adapter.Config) {
 		declared := adapter.Config[field]
+		if declared.Setting != "" {
+			continue
+		}
 
 		switch declared.Wiring {
 		case cellmanifest.TimeLimitKey:

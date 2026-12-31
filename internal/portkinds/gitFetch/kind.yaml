@@ -13,17 +13,19 @@
 # limitations under the License.
 
 kind: gitFetch
-function: git_fetch_in_{repository}
+function: git_fetch_in_{directory}
 spec:
+  directory:
+    type: directory
   program:
     type: program
-  repository:
-    type: directory
 takes:
-  - name: remote
+  - name: path
+    type: string
+  - name: address
     type: string
   - name: branch
     type: string
   - name: allowed_signers
     type: optionalString
-answers: string
+answers: fetched

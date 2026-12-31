@@ -10,22 +10,19 @@ import (
 	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
 func planGitClone(_ context.Context, p *plan, change runtypes.GitCloneChange) error {
-	address := change.Request.Address
-	if err := refuseAnOption(address); err != nil {
-		return err
-	}
-
 	target, err := newPlace(change.Directory, change.Request.Path)
 	if err != nil {
 		return err
 	}
 
-	if holdsASecret(address) {
-		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", target)
+	address := change.Request.Address
+	if err := refuseABadAddress(address, target.path()); err != nil {
+		return err
 	}
 
 	if err := refuseAMissingProgram(change.Program, ""); err != nil {
@@ -35,7 +32,7 @@ func planGitClone(_ context.Context, p *plan, change runtypes.GitCloneChange) er
 	add := func(ctx context.Context, lock *os.File, hidden place) error {
 		return clone(ctx, change.Program, address, lock, hidden)
 	}
-	shown := runtypes.ShownChange{Action: "clone into", Target: target.String() + ": " + texts.Quoted(address)}
+	shown := runtypes.ShownChange{Action: "clone into", Target: target.String() + ": " + texts.Quoted(addresses.WithoutASecretPath(address))}
 
 	return p.keep(keptDirectory{place: target, add: add}, shown)
 }
@@ -59,18 +56,11 @@ func clone(ctx context.Context, program, address string, lock *os.File, hidden p
 	command := gitCommand(ctx, program, "clone", "--quiet", "--", address, hidden.path())
 	command.Stdin = lock
 
-	if _, err := answerOf(program, command); err != nil {
-		return fmt.Errorf("cloning %s: %w", texts.Quoted(address), err)
+	shown := addresses.WithoutASecretPath(address)
+	if err := runWithARemote(program, strings.NewReplacer(address, shown), command); err != nil {
+		return fmt.Errorf("cloning %s: %w", texts.Quoted(shown), err)
 	}
 
 	return nil
-}
-
-func holdsASecret(address string) bool {
-	scheme, rest, isURL := strings.Cut(address, "://")
-	host, _, _ := strings.Cut(rest, "/")
-	end := strings.LastIndex(host, "@")
-
-	return isURL && end >= 0 && (scheme != "ssh" || strings.Contains(host[:end], ":"))
 }
 {{ end -}}

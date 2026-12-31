@@ -22,7 +22,7 @@ import (
 
 func openPlain(_ context.Context, config PlainConfig) (*plain, error) {
 	if strings.HasPrefix(config.Password, "wrong") {
-		return nil, fmt.Errorf("the password %s opens nothing", config.Password)
+		return nil, fmt.Errorf("the password %s opens nothing in %s", config.Password, config.Directory)
 	}
 
 	return &plain{password: config.Password}, nil

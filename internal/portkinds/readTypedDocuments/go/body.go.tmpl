@@ -41,24 +41,47 @@ func readTypedDocuments[T any](_ context.Context, directory, schema string, read
 		return nil, err
 	}
 
-	described := documentcontroller.ReadDocument("openapi", openAPI)
-	files, paths, findings := []documenttypes.Source{}, []string{}, []documenttypes.Finding{}
+	files, paths := []documenttypes.Source{}, []string{}
 
 	for _, name := range names {
-		file, finding, err := yamlFile(root, name)
-
-		switch {
-		case err != nil:
+		file, err := yamlFile(root, name)
+		if err != nil {
 			return nil, err
-		case finding != nil:
-			findings = append(findings, *finding)
-		default:
-			file.Document, file.Schema = described, schema
-			files, paths = append(files, file), append(paths, filepath.Join(request.Path, name))
+		}
+
+		files, paths = append(files, file), append(paths, filepath.Join(request.Path, name))
+	}
+
+	return typedDocuments(schema, read, files, paths)
+}
+
+func readTypedDocumentsOf[T any](_ context.Context, schema string, read reader[T], given []runtypes.NamedFile) ([]runtypes.TypedDocument[T], error) {
+	files, paths := []documenttypes.Source{}, []string{}
+
+	for _, file := range slices.SortedStableFunc(slices.Values(given), func(one, two runtypes.NamedFile) int { return comparePaths(one.Path, two.Path) }) {
+		if isYAML(filepath.Base(file.Path)) {
+			files, paths = append(files, documenttypes.Source{Path: file.Path, Text: string(file.Content)}), append(paths, file.Path)
 		}
 	}
 
-	if err := refuseWrongFiles(schema, append(findings, documentcontroller.Check(files, nil)...)); err != nil {
+	return typedDocuments(schema, read, files, paths)
+}
+
+func typedDocuments[T any](schema string, read reader[T], files []documenttypes.Source, paths []string) ([]runtypes.TypedDocument[T], error) {
+	described := documentcontroller.ReadDocument("openapi", openAPI)
+	readable, findings := []documenttypes.Source{}, []documenttypes.Finding{}
+
+	for i := range files {
+		files[i].Document, files[i].Schema = described, schema
+
+		if finding := anotherEncoding(files[i]); finding != nil {
+			findings = append(findings, *finding)
+		} else {
+			readable = append(readable, files[i])
+		}
+	}
+
+	if err := refuseWrongFiles(schema, append(findings, documentcontroller.Check(readable, nil)...)); err != nil {
 		return nil, err
 	}
 
@@ -111,11 +134,13 @@ func yamlFilesBelow(root, mayBeMissing string) ([]string, error) {
 		}
 	}
 
-	slices.SortFunc(files, func(one, two string) int {
-		return slices.Compare(strings.Split(one, "/"), strings.Split(two, "/"))
-	})
+	slices.SortFunc(files, comparePaths)
 
 	return files, nil
+}
+
+func comparePaths(one, two string) int {
+	return slices.Compare(strings.Split(one, "/"), strings.Split(two, "/"))
 }
 
 func entriesOf(root, below, mayBeMissing string) ([]fs.DirEntry, error) {
@@ -157,39 +182,43 @@ func disappeared(place string) error {
 	return fmt.Errorf("%s disappeared while the command read the directory, start the command again", place)
 }
 
-func yamlFile(root, name string) (documenttypes.Source, *documenttypes.Finding, error) {
+func yamlFile(root, name string) (documenttypes.Source, error) {
 	if !utf8.ValidString(name) {
-		return documenttypes.Source{}, nil, fmt.Errorf(`the name of "%s" is not written in UTF-8, rename the file and start the command again`, texts.Escape(filepath.Join(root, name)))
+		return documenttypes.Source{}, fmt.Errorf(`the name of "%s" is not written in UTF-8, rename the file and start the command again`, texts.Escape(filepath.Join(root, name)))
 	}
 
 	target, err := newPlace(root, name)
 	if err != nil {
-		return documenttypes.Source{}, nil, err
+		return documenttypes.Source{}, err
 	}
 
 	seen, err := look(target)
 
 	switch {
 	case err != nil:
-		return documenttypes.Source{}, nil, err
+		return documenttypes.Source{}, err
 	case !seen.exists:
-		return documenttypes.Source{}, nil, disappeared(target.String())
+		return documenttypes.Source{}, disappeared(target.String())
 	case seen.content == nil:
-		return documenttypes.Source{}, nil, inTheWay(target, seen.kind, "file")
+		return documenttypes.Source{}, inTheWay(target, seen.kind, "file")
 	}
 
-	text := string(seen.content.Content)
-	if before := beforeAnotherEncoding(text); before != text {
-		line := strings.Count(before, "\n")
-		column := utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+	return documenttypes.Source{Path: target.path(), Text: string(seen.content.Content)}, nil
+}
 
-		return documenttypes.Source{}, &documenttypes.Finding{
-			Path: target.path(), Line: line + 1, Column: column + 1,
-			Rule: "encoding", Message: "the text is not written in UTF-8, save the file in UTF-8",
-		}, nil
+func anotherEncoding(file documenttypes.Source) *documenttypes.Finding {
+	before := beforeAnotherEncoding(file.Text)
+	if before == file.Text {
+		return nil
 	}
 
-	return documenttypes.Source{Path: target.path(), Text: text}, nil, nil
+	line := strings.Count(before, "\n")
+	column := utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+
+	return &documenttypes.Finding{
+		Path: file.Path, Line: line + 1, Column: column + 1,
+		Rule: "encoding", Message: "the text is not written in UTF-8, save the file in UTF-8",
+	}
 }
 
 func beforeAnotherEncoding(text string) string {

@@ -26,7 +26,7 @@ func (s *Spec) PathsOfAdapters() map[string]string {
 
 	add := func(port, adapter string, config map[string]cellmanifest.ConfigField) {
 		for name, field := range config {
-			if field.Format != "" {
+			if field.Format != "" && field.Setting == "" {
 				formats[strings.Join([]string{rustname.Snake(port), rustname.Snake(adapter), rustname.Snake(name)}, "_")] = field.Format
 			}
 		}

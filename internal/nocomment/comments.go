@@ -61,13 +61,22 @@ func goComments(source string) []span {
 			return r.comments
 		case token.COMMENT:
 			from := file.Offset(position)
-			if strings.HasPrefix(text, "/*") {
+			switch {
+			case strings.HasPrefix(text, "/*"):
 				r.comment(from, r.after(from+2, "*/"))
-			} else {
+			case !isExport(source, from):
 				r.comment(from, r.endOfLine(from))
 			}
 		}
 	}
+}
+
+var exportRe = regexp.MustCompile(`^//export ([\pL_][\pL\p{Nd}_]*)\nfunc ([\pL_][\pL\p{Nd}_]*)\(`)
+
+func isExport(source string, from int) bool {
+	names := exportRe.FindStringSubmatch(source[from:])
+
+	return names != nil && names[1] == names[2] && source[from-1] == '\n'
 }
 
 func rustComments(source string) []span {

@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -111,8 +112,8 @@ func (d Declaration) ExitCodeWhenPrinted(command string) int {
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !d.Accepts(command, k.Name) })
 
-	if command.Changes {
-		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
+	if command.Changes || command.Force != "" {
+		keys = append(keys, wire.Force().Key)
 	}
 
 	if command.Formatting != nil {

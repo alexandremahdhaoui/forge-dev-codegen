@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use {{ $.CratePath }}adapter::{{ . }};
 {{ end -}}
 use {{ .CratePath }}adapter::run_files::{self, Found, Place};
-use {{ .CratePath }}adapter::run_names::quoted_path;
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}port::run::RunError;
@@ -88,10 +88,12 @@ pub struct Plan {
     states: Vec<StateChange>,
     shown: Vec<ShownChange>,
     named: BTreeSet<String>,
+    moved: BTreeMap<String, String>,
     written: BTreeMap<Place, Recorded>,
     recorded: BTreeMap<Place, Recorded>,
     record: Option<FileVersion>,
-    unchanged_owners: BTreeSet<String>,
+    unchanged_owners: BTreeMap<String, String>,
+    overwrites_edited_files: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -111,11 +113,17 @@ impl Plan {
             states: Vec::new(),
             shown: Vec::new(),
             named: BTreeSet::new(),
+            moved: BTreeMap::new(),
             written: recorded.clone(),
             recorded,
             record,
-            unchanged_owners: BTreeSet::new(),
+            unchanged_owners: BTreeMap::new(),
+            overwrites_edited_files: None,
         })
+    }
+
+    pub fn overwrite_edited_files(&mut self, overwrites: bool) {
+        self.overwrites_edited_files = Some(overwrites);
     }
 
     pub fn keep(&mut self, keep: Box<dyn Keep>) -> Result<(), Cause> {
@@ -146,47 +154,67 @@ impl Plan {
         let wanted = new.fingerprint();
         let checksum = wanted.clone();
         self.written.insert(place.clone(), Recorded { checksum, owner });
-        let recorded = self.recorded.get(&place).map(|recorded| &recorded.checksum);
+        let mut kind = " managed";
         let current = current_file(&place)?;
         if let Some(current) = current.as_ref().map(FileVersion::fingerprint).filter(|current| *current != wanted) {
             let owner_may_write = new.mode & 0o200 != 0;
-            if owner_may_write && recorded == Some(&wanted) {
+            if owner_may_write && self.recorded.get(&place).is_some_and(|recorded| recorded.checksum == wanted) {
                 return Ok(());
             }
-            refuse_a_file_of_somebody_else(&place, &current, recorded)?;
+            if self.replaces_an_edited_file(&place, &current, "overwrite")? {
+                kind = " edited managed";
+            }
         }
-        self.change_file(" managed", place, current, Some(new));
+        self.change_file(kind, place, current, Some(new));
         Ok(())
     }
 
+    fn replaces_an_edited_file(&self, place: &Place, current: &str, verb: &str) -> Result<bool, Cause> {
+        let (reason, force) = match (self.recorded.get(place), self.overwrites_edited_files) {
+            (Some(recorded), _) if recorded.checksum == current => return Ok(false),
+            (Some(_), Some(true)) => return Ok(true),
+            (Some(_), Some(false)) => (
+                format!("{place} was edited after {TOOL} wrote it"),
+                format!(", or {verb} your file with --force"),
+            ),
+            (Some(_), None) => (format!("{place} was edited after {TOOL} wrote it"), String::new()),
+            (None, _) => (format!("{TOOL} did not write {place}"), String::new()),
+        };
+        let command = command_that_moves_away(place)?;
+        Err(Cause::new(format!("{reason}. Move your file away{command} and start the command again{force}")))
+    }
+
     pub fn remove_managed(&mut self, place: Place) -> Result<(), Cause> {
-        self.remove_recorded(" managed", place)
+        self.remove_recorded("managed", place)
     }
 
     fn remove_recorded(&mut self, kind: &str, place: Place) -> Result<(), Cause> {
         self.refuse_a_second_change(&place)?;
         let current = current_file(&place)?;
-        if let Some(current) = &current {
-            let recorded = self.recorded.get(&place).map(|recorded| &recorded.checksum);
-            refuse_a_file_of_somebody_else(&place, &current.fingerprint(), recorded)?;
-        }
+        let is_edited = match &current {
+            Some(current) => self.replaces_an_edited_file(&place, &current.fingerprint(), "remove")?,
+            None => false,
+        };
+        let edited = if is_edited { " edited" } else { "" };
         self.written.remove(&place);
-        self.change_file(kind, place, current, None);
+        self.change_file(&format!("{edited} {kind}"), place, current, None);
         Ok(())
     }
 
-    pub fn leave_unchanged(&mut self, owners: &[String]) {
-        self.unchanged_owners.extend(owners.iter().cloned());
+    pub fn leave_unchanged(&mut self, owners: &[String], hint: &str) -> Result<(), Cause> {
+        if let (Some(owner), true) = (owners.first(), hint.is_empty()) {
+            return Err(Cause::new(format!("the hint for the unchanged owner {owner} is empty")));
+        }
+        self.unchanged_owners.extend(owners.iter().map(|owner| (owner.clone(), hint.to_string())));
+        Ok(())
     }
 
     fn refuse_a_change_of_an_unchanged_owner(&self) -> Result<(), Cause> {
         let changed: BTreeSet<PathBuf> = self.places().map(Place::path).collect();
         for (place, Recorded { owner, .. }) in &self.recorded {
             let is_changed = changed.contains(&place.path()) || !self.written.contains_key(place);
-            if is_changed && self.unchanged_owners.contains(owner) {
-                return Err(Cause::new(format!(
-                    "cannot change {place}, because it belongs to {owner}. Start the command again and include {owner}"
-                )));
+            if let (true, Some(hint)) = (is_changed, self.unchanged_owners.get(owner)) {
+                return Err(Cause::new(format!("cannot change {place}, because it belongs to {owner}. {hint}")));
             }
         }
         Ok(())
@@ -196,7 +224,7 @@ impl Plan {
         let mut removed = Vec::new();
         let mut files_without_owner: BTreeMap<&String, Vec<&Place>> = BTreeMap::new();
         for (place, Recorded { owner, .. }) in &self.recorded {
-            if place.root() != directory || kept.contains(place) || self.unchanged_owners.contains(owner) {
+            if place.root() != directory || kept.contains(place) || self.unchanged_owners.contains_key(owner) {
                 continue;
             }
             if owners.contains(owner) || !run_files::exists(place)? {
@@ -208,7 +236,7 @@ impl Plan {
         if let Some((owner, files)) = files_without_owner.first_key_value() {
             return Err(files_of_a_missing_owner(owner, files));
         }
-        removed.into_iter().try_for_each(|place| self.remove_recorded(" unused", place))
+        removed.into_iter().try_for_each(|place| self.remove_recorded("unused", place))
     }
 
     pub fn replace(&mut self, place: Place, known: Option<(bool, Vec<u8>)>, new: Option<(bool, Vec<u8>)>) -> Result<(), Cause> {
@@ -317,6 +345,15 @@ impl Plan {
             return Err(Cause::new(format!("two changes name {name}")));
         }
         self.named.insert(name);
+        Ok(())
+    }
+
+    pub fn refuse_a_second_move(&mut self, clone: String, path: &str) -> Result<(), Cause> {
+        if let Some(earlier) = self.moved.get(&clone) {
+            let (earlier, path) = (quoted(earlier), quoted(path));
+            return Err(Cause::new(format!("{earlier} and {path} are the same clone, and a run moves a branch only once")));
+        }
+        self.moved.insert(clone, path.to_string());
         Ok(())
     }
 
@@ -708,18 +745,32 @@ fn edited(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited during the run"))
 }
 
-fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
+pub fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited in the meantime, start the command again"))
 }
 
-fn refuse_a_file_of_somebody_else(place: &Place, current: &str, recorded: Option<&String>) -> Result<(), Cause> {
-    match recorded {
-        None => Err(Cause::new(format!("{TOOL} did not write {place}"))),
-        Some(recorded) if recorded != current => Err(Cause::new(format!(
-            "{place} was edited after {TOOL} wrote it. Save your edits in another file, delete this file and start the command again"
-        ))),
-        Some(_) => Ok(()),
+fn command_that_moves_away(place: &Place) -> Result<String, Cause> {
+    let mut free = place.backup("");
+    for number in 2.. {
+        if !run_files::exists(&free)? {
+            break;
+        }
+        free = place.backup(&format!("-{number}"));
     }
+    let words = [place, &free].map(|place| shell_word(&place.path()));
+    Ok(match words {
+        [Some(place), Some(free)] => format!(" with mv -n {place} {free}"),
+        _ => String::new(),
+    })
+}
+
+fn shell_word(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    if quoted(text) == text {
+        return Some(text.to_string());
+    }
+    let is_printable = !text.contains(char::is_control);
+    is_printable.then(|| format!("'{}'", text.replace('\'', r"'\''")))
 }
 
 fn files_of_a_missing_owner(owner: &str, files: &[&Place]) -> Cause {

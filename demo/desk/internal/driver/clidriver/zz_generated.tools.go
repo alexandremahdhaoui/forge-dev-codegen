@@ -130,12 +130,12 @@ func (d *DriverOfChanges[Input]) AnswerPreview(ctx context.Context, input Input)
 }
 
 func (s *Screen) recorded(run func() error) (any, error) {
-	s.record = &record{Changes: []string{}, Warnings: []string{}}
+	s.record, s.wordsForAnAgent = &record{Changes: []string{}, Warnings: []string{}}, ""
 
 	if err := run(); err != nil {
 		lines := []string{err.Error()}
-		if s.isUnfinished && len(s.record.Changes) > 0 {
-			lines = append(append(lines, "The command stopped during these changes:"), s.record.Changes...)
+		if s.wordsForAnAgent != "" && len(s.record.Changes) > 0 {
+			lines = append(append(lines, s.wordsForAnAgent), s.record.Changes...)
 		}
 
 		return nil, errors.New(strings.Join(append(lines, s.record.Warnings...), "\n"))
@@ -145,9 +145,9 @@ func (s *Screen) recorded(run func() error) (any, error) {
 }
 
 func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	answer, err := t.answerOf(ctx, request.Params.Arguments)
-	if err != nil {
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+	answer, failure := t.answerOf(ctx, request.Params.Arguments)
+	if failure != nil && answer == nil {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: failure.Error()}}}, nil
 	}
 
 	text, err := json.Marshal(answer)
@@ -155,7 +155,12 @@ func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.Ca
 		return nil, fmt.Errorf("writing the answer of %s: %w", t.name, err)
 	}
 
-	return &mcp.CallToolResult{StructuredContent: json.RawMessage(text), Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, nil
+	shown := string(text)
+	if failure != nil {
+		shown = failure.Error() + "\nThe command gave this answer:\n" + shown
+	}
+
+	return &mcp.CallToolResult{IsError: failure != nil, StructuredContent: json.RawMessage(text), Content: []mcp.Content{&mcp.TextContent{Text: shown}}}, nil
 }
 
 func (s *Screen) explainToAnAgent(err error) error {

@@ -25,11 +25,9 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"example.org/desk/internal/types/runtypes"
-	"example.org/desk/internal/util/texts"
 )
 
 const mostComparedPairs = 1_000_000
@@ -157,21 +155,6 @@ func (s *Screen) ask(ctx context.Context, count int) error {
 	}
 
 	return nil
-}
-
-func printable(text string) string {
-	var shown strings.Builder
-
-	for _, letter := range text {
-		if letter != '\t' && unicode.IsControl(letter) {
-			shown.WriteString(texts.Escape(string(letter)))
-			continue
-		}
-
-		shown.WriteRune(letter)
-	}
-
-	return shown.String()
 }
 
 func (s *Screen) lines(file *runtypes.FileContent) []string {
