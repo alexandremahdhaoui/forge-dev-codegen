@@ -220,6 +220,7 @@ var shownAnswers = map[string]string{
         sample_crate::git_verify_commit::types::run::Verified::NoCommit => "no commit".to_string(),
         sample_crate::git_verify_commit::types::run::Verified::NotSigned(held) => ` + shownUnsigned + `,
         sample_crate::git_verify_commit::types::run::Verified::Signed { commit, date, key } => format!("signed {commit} from {date} with {key}"),
+        sample_crate::git_verify_commit::types::run::Verified::SignersInRepository { repository, link } => format!("the signers stand in {repository} through {}", link.unwrap_or("no link".to_string())),
     }`,
 	"optionalFile":  `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
 	"optionalFiles": `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,

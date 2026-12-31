@@ -142,6 +142,7 @@ pub enum Verified {
     NoCommit,
     NotSigned(UnsignedCommit),
     Signed { commit: String, date: String, key: String },
+    SignersInRepository { repository: String, link: Option<String> },
 }
 `,
 	"Variable": `#[derive(Clone, PartialEq, Eq)]

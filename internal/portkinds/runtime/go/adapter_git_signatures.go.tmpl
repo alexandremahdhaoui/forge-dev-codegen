@@ -56,6 +56,8 @@ type history struct {
 
 type signer struct{ date, key string }
 
+type placeOfTheSigners struct{ repository, link string }
+
 func pathOfTheSigners(directory, name string) (string, error) {
 	path := name
 	if !filepath.IsAbs(name) {
@@ -63,6 +65,69 @@ func pathOfTheSigners(directory, name string) (string, error) {
 	}
 
 	return path, refuseARelativePath(path)
+}
+
+func repositoryOfTheSigners(directory, repository, signers string) (*placeOfTheSigners, error) {
+	real, err := filepath.EvalSymlinks(signers)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", texts.Quoted(signers), reasonOf(err))
+	}
+
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, fmt.Errorf("listing the directory %s: %w", texts.Quoted(directory), reasonOf(err))
+	}
+
+	others := []string{directory}
+	for _, entry := range entries {
+		others = append(others, filepath.Join(directory, entry.Name()))
+	}
+
+	clones := append(slices.DeleteFunc(others, func(other string) bool {
+		_, err := os.Stat(filepath.Join(other, ".git"))
+
+		return err != nil
+	}), repository)
+
+	innermost := ""
+
+	for _, clone := range clones {
+		if clone, err := filepath.EvalSymlinks(clone); err == nil && isInside(clone, real) && len(clone) > len(innermost) {
+			innermost = clone
+		}
+	}
+
+	if innermost == "" {
+		return nil, nil
+	}
+
+	return &placeOfTheSigners{repository: innermost, link: firstLinkInto(innermost, signers)}, nil
+}
+
+func isInside(directory, path string) bool {
+	return path == directory || strings.HasPrefix(path, strings.TrimSuffix(directory, "/")+"/")
+}
+
+func firstLinkInto(clone, path string) string {
+	above := ""
+	if parent := filepath.Dir(path); parent != path {
+		above = firstLinkInto(clone, parent)
+	}
+
+	if above != "" {
+		return above
+	}
+
+	facts, err := os.Lstat(path)
+	if err != nil || facts.Mode()&os.ModeSymlink == 0 {
+		return ""
+	}
+
+	if real, err := filepath.EvalSymlinks(path); err != nil || !isInside(clone, real) {
+		return ""
+	}
+
+	return path
 }
 
 func (g git) unsignedCommit(ctx context.Context, checked string, isCheckedOut bool, signers string) (*runtypes.UnsignedCommit, error) {

@@ -45,6 +45,11 @@ struct History {
     commits: BTreeMap<String, Commit>,
 }
 
+pub struct Place {
+    pub repository: String,
+    pub link: Option<String>,
+}
+
 pub struct Signer {
     pub date: String,
     pub key: Option<String>,
@@ -55,6 +60,33 @@ pub fn path_of_the_signers(directory: &Path, name: &str) -> Result<String, Cause
     refuse_a_relative_path(&path)?;
     let text = path.to_str().map(String::from);
     text.ok_or_else(|| Cause::new(format!("the path {} is not written in UTF-8", quoted_path(&path))))
+}
+
+pub fn repository_of_the_signers(directory: &Path, repository: &Path, signers: &str) -> Result<Option<Place>, Cause> {
+    let failed = |action: &str, path: &Path| {
+        let action = format!("{action} {}", quoted_path(path));
+        move |error: std::io::Error| Cause::of(action, error)
+    };
+    let path = Path::new(signers);
+    let real = path.canonicalize().map_err(failed("reading", path))?;
+    let mut clones = vec![repository.to_path_buf()];
+    let mut others = vec![directory.to_path_buf()];
+    for entry in directory.read_dir().map_err(failed("listing the directory", directory))? {
+        others.push(entry.map_err(failed("listing the directory", directory))?.path());
+    }
+    clones.extend(others.into_iter().filter(|other| other.join(".git").exists()));
+    let holding = clones.iter().filter_map(|clone| clone.canonicalize().ok()).filter(|clone| real.starts_with(clone));
+    let Some(clone) = holding.max_by_key(|clone| clone.components().count()) else {
+        return Ok(None);
+    };
+    let mut parts: Vec<&Path> = path.ancestors().collect();
+    parts.reverse();
+    let leads_into_the_clone = |part: &&Path| part.is_symlink() && part.canonicalize().is_ok_and(|real| real.starts_with(&clone));
+    let shown = |path: &Path| path.to_string_lossy().into_owned();
+    Ok(Some(Place {
+        repository: shown(&clone),
+        link: parts.into_iter().find(leads_into_the_clone).map(shown),
+    }))
 }
 
 pub fn unsigned_commit(git: &Git, checked: &str, is_checked_out: bool, signers: &str) -> Result<Option<UnsignedCommit>, Cause> {

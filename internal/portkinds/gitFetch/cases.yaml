@@ -178,6 +178,15 @@
         branch: main
         allowed_signers: signers
       refuses: "reading SANDBOX/signersDirectory/signers: No such file or directory"
+    - given:
+        - mkdir signersDirectory
+        - ln -s "$PWD/directory/repository/signers" signersDirectory/signers
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: signers
+      refuses: "the list of allowed keys SANDBOX/signersDirectory/signers stands inside of the repository SANDBOX/directory/repository, so a commit of another person could add a key. Move the list out of the repository"
 - name: a commit with an allowed signature is accepted
   calls:
     - given:

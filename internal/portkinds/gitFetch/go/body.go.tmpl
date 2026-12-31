@@ -6,10 +6,12 @@ package runadapter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
 const noSuchBranch = 2
@@ -32,6 +34,14 @@ func gitFetch(ctx context.Context, directory, program, signersDirectory string, 
 	remote, err := g.realAddress(ctx, request.Address)
 	if err != nil {
 		return nil, err
+	}
+
+	signers := ""
+
+	if request.AllowedSigners != nil {
+		if signers, err = signersOutsideOfARepository(directory, signersDirectory, g.repository, *request.AllowedSigners); err != nil {
+			return nil, err
+		}
 	}
 
 	fetched, err := fetchFrom(ctx, g, request.Address, remote, reference, fetchedReference(remote.address, request.Branch))
@@ -58,11 +68,6 @@ func gitFetch(ctx context.Context, directory, program, signersDirectory string, 
 	}
 
 	if request.AllowedSigners != nil {
-		signers, err := pathOfTheSigners(signersDirectory, *request.AllowedSigners)
-		if err != nil {
-			return nil, err
-		}
-
 		unsigned, err := unsignedSide(ctx, g, newest.Commit, signers)
 		if err != nil {
 			return nil, err
@@ -85,6 +90,25 @@ func gitFetch(ctx context.Context, directory, program, signersDirectory string, 
 	}
 
 	return fetched, nil
+}
+
+func signersOutsideOfARepository(directory, signersDirectory, repository, name string) (string, error) {
+	signers, err := pathOfTheSigners(signersDirectory, name)
+	if err != nil {
+		return "", err
+	}
+
+	place, err := repositoryOfTheSigners(directory, repository, signers)
+	if err != nil {
+		return "", err
+	}
+
+	if place != nil {
+		return "", fmt.Errorf("the list of allowed keys %s stands inside of the repository %s, so a commit of another person could add a key. Move the list out of the repository",
+			texts.Quoted(signers), texts.Quoted(place.repository))
+	}
+
+	return signers, nil
 }
 
 func unsignedSide(ctx context.Context, g git, newest, signers string) (*runtypes.UnsignedCommit, error) {

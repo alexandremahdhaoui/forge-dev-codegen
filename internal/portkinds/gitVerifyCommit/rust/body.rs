@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::Git;
-use {{ .CratePath }}adapter::run_git_signatures::{path_of_the_signers, signer_of, unsigned_commit, DATE_AND_KEY};
+use {{ .CratePath }}adapter::run_git_signatures::{
+    path_of_the_signers, repository_of_the_signers, signer_of, unsigned_commit, Place, DATE_AND_KEY,
+};
 use {{ .CratePath }}adapter::run_names::path_below;
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
@@ -15,6 +17,9 @@ pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request:
     let repository = path_below(directory, &request.path)?;
     let git = Git::new(programs, program, &repository)?;
     let signers = &path_of_the_signers(signers_directory, &request.allowed_signers)?;
+    if let Some(Place { repository, link }) = repository_of_the_signers(directory, &repository, signers)? {
+        return Ok(Verified::SignersInRepository { repository, link });
+    }
     let Some(commit) = git.commit_at("HEAD")? else {
         return Ok(Verified::NoCommit);
     };

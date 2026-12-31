@@ -147,6 +147,13 @@ func shownVerified(answer runtypes.Verified) string {
 		return shownUnsigned(held.Commit)
 	case runtypes.VerifiedSigned:
 		return fmt.Sprintf("signed %s from %s with %s", held.Commit, held.Date, held.Key)
+	case runtypes.VerifiedSignersInRepository:
+		link := held.Link
+		if link == "" {
+			link = "no link"
+		}
+
+		return fmt.Sprintf("the signers stand in %s through %s", held.Repository, link)
 	default:
 		return fmt.Sprintf("%T", answer)
 	}

@@ -68,6 +68,65 @@
         path: repository
         allowed_signers: SANDBOX/missing
       refuses: "reading SANDBOX/missing: No such file or directory"
+- name: a list of keys inside of a clone is refused also through links
+  calls:
+    - given:
+        - *signing
+        - |
+          mkdir -p signersDirectory/keys code
+          cp signers signersDirectory/keys/plain
+          cp signers directory/repository/listed
+          ln -s "$PWD/directory/repository/listed" signersDirectory/keys/linked
+          ln -s linked signersDirectory/keys/twice
+          git init --quiet directory/another
+          mkdir directory/another/keys
+          cp signers directory/another/keys/listed
+          ln -s "$PWD/directory/another/keys/listed" signersDirectory/keys/other
+          ln -s "$PWD/directory/another/keys" signersDirectory/parent
+          git init --quiet code/setup
+          cp signers code/setup/listed
+          ln -s "$PWD/code/setup" directory/private
+          ln -s "$PWD/code/setup/listed" signersDirectory/keys/private
+          mkdir directory/plain
+          cp signers directory/plain/listed
+      takes:
+        path: repository
+        allowed_signers: keys/linked
+      answers: the signers stand in SANDBOX/directory/repository through SANDBOX/signersDirectory/keys/linked
+    - given:
+        - ./commit --message one
+      takes:
+        path: repository
+        allowed_signers: keys/twice
+      answers: the signers stand in SANDBOX/directory/repository through SANDBOX/signersDirectory/keys/twice
+    - takes:
+        path: repository
+        allowed_signers: keys/other
+      answers: the signers stand in SANDBOX/directory/another through SANDBOX/signersDirectory/keys/other
+    - takes:
+        path: repository
+        allowed_signers: parent/listed
+      answers: the signers stand in SANDBOX/directory/another through SANDBOX/signersDirectory/parent
+    - takes:
+        path: repository
+        allowed_signers: keys/private
+      answers: the signers stand in SANDBOX/code/setup through SANDBOX/signersDirectory/keys/private
+    - takes:
+        path: repository
+        allowed_signers: SANDBOX/directory/repository/listed
+      answers: the signers stand in SANDBOX/directory/repository through no link
+    - takes:
+        path: repository
+        allowed_signers: keys/plain
+      answers: *accepted
+    - takes:
+        path: repository
+        allowed_signers: SANDBOX/directory/plain/listed
+      answers: *accepted
+    - takes:
+        path: repository
+        allowed_signers: /dev/null
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with KEY: no line of /dev/null accepts the key on the date of the commit"
 - name: a key outside of the list and an expired key and a changed commit are refused
   calls:
     - given:

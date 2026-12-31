@@ -21,6 +21,15 @@ func gitVerifyCommit(ctx context.Context, directory, program, signersDirectory s
 		return nil, err
 	}
 
+	place, err := repositoryOfTheSigners(directory, g.repository, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	if place != nil {
+		return runtypes.VerifiedSignersInRepository{Repository: place.repository, Link: place.link}, nil
+	}
+
 	commit, err := g.commitAt(ctx, "HEAD")
 	if err != nil {
 		return nil, err

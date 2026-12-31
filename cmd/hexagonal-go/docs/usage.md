@@ -609,8 +609,10 @@ commits that `gitFetch` does not notice.
 in the directory of the setting `signersDirectory`. With this path,
 `gitFetch` checks the checked out commit and the newest commit of the server, also when the
 server does not answer or is empty. `gitVerifyCommit` checks the checked out commit without a
-network and returns `runtypes.VerifiedNoCommit`, `runtypes.VerifiedNotSigned` or
-`runtypes.VerifiedSigned` with the hash, the date and the key. Both functions use the same
+network and returns `runtypes.VerifiedNoCommit`, `runtypes.VerifiedNotSigned`,
+`runtypes.VerifiedSigned` with the hash, the date and the key, or
+`runtypes.VerifiedSignersInRepository` when the list of keys stands inside of a repository.
+`gitFetch` returns an error for such a list. Both functions use the same
 rule for trusted commits. The README of forge-dev-codegen explains the rule, the trust commit
 and the cases that the rule does not notice. Call one of the two functions before
 `gitBuildCommit` and `gitBuildMerge` with `Sign: true`, because a new signed commit must

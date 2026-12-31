@@ -91,11 +91,15 @@ type VerifiedNotSigned struct{ Commit UnsignedCommit }
 
 type VerifiedSigned struct{ Commit, Date, Key string }
 
+type VerifiedSignersInRepository struct{ Repository, Link string }
+
 func (VerifiedNoCommit) isVerified() {}
 
 func (VerifiedNotSigned) isVerified() {}
 
 func (VerifiedSigned) isVerified() {}
+
+func (VerifiedSignersInRepository) isVerified() {}
 {{ end }}{{ if eq .Answers "[]TypedDocument[{schema}]" }}
 type TypedDocument[T any] struct {
 	Path     string

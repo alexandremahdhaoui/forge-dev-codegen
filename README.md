@@ -241,7 +241,7 @@ refuses two ports of one command whose lines start with the same words.
 | `gitReadBranch` | none | answers the name of the checked out branch, for example `main` |
 | `gitReadSkippedFiles` | none | answers the paths of the files that `git add --all` leaves out of a commit, and answers nothing when the path is no repository. A repository inside of the repository, a worktree and a submodule are one path each |
 | `gitFetch` | none | fetches one branch from an address, and can refuse a commit without an allowed signature |
-| `gitVerifyCommit` | none | checks the signature of the checked out commit without a network. The answer is `NoCommit`, `NotSigned` with the refused commit, or `Signed` with the hash, the date and the key of the checked out commit |
+| `gitVerifyCommit` | none | checks the signature of the checked out commit without a network. The answer is `NoCommit`, `NotSigned` with the refused commit, `SignersInRepository` for a list of keys inside of a repository, or `Signed` with the hash, the date and the key of the checked out commit |
 | `gitBuildCommit` | none | builds a commit and moves no branch |
 | `gitBuildMerge` | none | merges two commits into a new one and moves no branch |
 | `gitClone` | `keep` | clones a repository once |
@@ -356,7 +356,11 @@ is the path of a file that lists the allowed SSH keys, in the format that `man s
 describes below ALLOWED SIGNERS. A relative path starts in the directory of the key
 `signersDirectory` below `spec`, for example the home directory, and never in the repository.
 The list of keys must not stand inside the repository that it protects, also not through a
-symbolic link, because a commit of another person could then add a key to the list.
+symbolic link, because a commit of another person could then add a key to the list. Both
+functions refuse a list whose real path lies in the checked repository or in another
+repository of `directory`. `gitFetch` answers with an error, and `gitVerifyCommit` answers
+`SignersInRepository` with the real path of this repository and with the first link that
+leads into it. The functions do not notice a list in a repository outside of `directory`.
 
 A commit is trusted when an SSH key of this file signed the commit and when the rule trusts
 each parent of the commit too. A signature of any other format does not count.

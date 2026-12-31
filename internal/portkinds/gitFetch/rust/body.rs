@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::{fetched_reference, refuse_a_bad_address, Git, RealAddress};
-use {{ .CratePath }}adapter::run_git_signatures::{path_of_the_signers, unsigned_commit};
-use {{ .CratePath }}adapter::run_names::path_below;
+use {{ .CratePath }}adapter::run_git_signatures::{path_of_the_signers, repository_of_the_signers, unsigned_commit};
+use {{ .CratePath }}adapter::run_names::{path_below, quoted};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{Fetched, GitFetch, UnsignedCommit};
@@ -29,6 +29,9 @@ pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request:
     let signers = request.allowed_signers.as_deref();
     let signers = signers.map(|name| path_of_the_signers(signers_directory, name)).transpose()?;
     let signers = signers.as_deref();
+    if let Some(path) = signers {
+        refuse_signers_in_a_repository(directory, &repository, path)?;
+    }
     let newest = match fetch(&git, address, &remote, &reference, &fetched_reference(&remote.address, branch))? {
         Remote::Newest(commit) => Some(commit),
         Remote::WithoutTheBranch => None,
@@ -67,6 +70,17 @@ pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request:
     };
     git.remember(&commit, &remote.address, branch)?;
     Ok(Fetched::Fetched { commit })
+}
+
+fn refuse_signers_in_a_repository(directory: &Path, repository: &Path, signers: &str) -> Result<(), Cause> {
+    let Some(place) = repository_of_the_signers(directory, repository, signers)? else {
+        return Ok(());
+    };
+    Err(Cause::new(format!(
+        "the list of allowed keys {} stands inside of the repository {}, so a commit of another person could add a key. Move the list out of the repository",
+        quoted(signers),
+        quoted(&place.repository)
+    )))
 }
 
 fn unsigned_side(git: &Git, newest: Option<&str>, signers: Option<&str>) -> Result<Option<UnsignedCommit>, Cause> {
