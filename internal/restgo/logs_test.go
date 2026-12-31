@@ -161,9 +161,14 @@ func checkTheUserOfARequest(t *testing.T, inGo, inRust *program) {
 		p.start(t)
 
 		written := request("POST", "/notes", `{"links":{},"text":"a","tone":"calm"}`)
-		send(t, p.notes, written)
-		send(t, p.notes, strings.Replace(written, login, "Authorization: Bearer another", 1))
-		send(t, p.notes, request("GET", "/notes/a", ""))
+
+		for i, sent := range []string{written, strings.Replace(written, login, "Authorization: Bearer another", 1), request("GET", "/notes/a", "")} {
+			send(t, p.notes, sent)
+
+			for end := time.Now().Add(longestEnd); len(programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr))))) <= i && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			}
+		}
+
 		p.end(t)
 
 		users := []string{}
