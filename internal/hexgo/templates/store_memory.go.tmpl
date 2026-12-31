@@ -133,13 +133,16 @@ func (s *{{ .Var }}Memory) write(changes *memoryChanges, row {{ .Held }}) error 
 	return nil
 }
 
-func {{ .Var }}Answered(row {{ .Held }}) ({{ .Row }}, error) {
-	body, _, err := {{ .Var }}Encoded(row)
-	if err != nil {
-		return {{ .Row }}{}, {{ .Var }}Unreadable(row.{{ .KeyField }}, err)
-	}
-
-	return {{ .Var }}Decoded(body)
+func {{ .Var }}Answered(held {{ .Held }}) {{ .Row }} {
+{{- if .HasSecret }}
+	return ownCopyOf({{ .Row }}{
+{{- range .PlainFields }}
+		{{ . }}: held.{{ . }},
+{{- end }}
+	})
+{{- else }}
+	return ownCopyOf(held)
+{{- end }}
 }
 
 func (s *{{ .Var }}Memory) Get(_ context.Context, {{ .KeyArgument }} string) (*{{ .Row }}, error) {
@@ -151,10 +154,10 @@ func (s *{{ .Var }}Memory) Get(_ context.Context, {{ .KeyArgument }} string) (*{
 			return nil
 		}
 
-		row, err := {{ .Var }}Answered(held)
+		row := {{ .Var }}Answered(held)
 		found = &row
 
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, {{ .Var }}Failed({{ .Port }}Get, {{ .KeyArgument }}, err)
@@ -199,12 +202,7 @@ func (s *{{ .Var }}Memory) rowsWhere(fits func({{ .Held }}) bool, after *{{ .Aft
 		}
 
 		for _, held := range found {
-			row, err := {{ .Var }}Answered(held)
-			if err != nil {
-				return err
-			}
-
-			rows = append(rows, row)
+			rows = append(rows, {{ .Var }}Answered(held))
 		}
 
 		return nil

@@ -3,6 +3,7 @@
 package storeadapter
 
 import (
+	"reflect"
 	"slices"
 	"time"
 )
@@ -46,6 +47,58 @@ func (c *memoryChanges) end() {
 	}
 
 	<-c.database.lock
+}
+
+func ownCopyOf[Row any](row Row) Row {
+	separate(reflect.ValueOf(&row).Elem())
+
+	return row
+}
+
+func separate(value reflect.Value) {
+	switch value.Kind() {
+	case reflect.Struct:
+		for at := range value.NumField() {
+			separate(value.Field(at))
+		}
+	case reflect.Pointer:
+		if !value.IsNil() {
+			own := reflect.New(value.Type().Elem())
+			own.Elem().Set(value.Elem())
+			separate(own.Elem())
+			value.Set(own)
+		}
+	case reflect.Slice:
+		if !value.IsNil() {
+			own := reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+			reflect.Copy(own, value)
+			separateItems(own)
+			value.Set(own)
+		}
+	case reflect.Map:
+		if !value.IsNil() {
+			own := reflect.MakeMapWithSize(value.Type(), value.Len())
+
+			for key, held := range value.Seq2() {
+				item := reflect.New(held.Type()).Elem()
+				item.Set(held)
+				separate(item)
+				own.SetMapIndex(key, item)
+			}
+
+			value.Set(own)
+		}
+	}
+}
+
+func separateItems(list reflect.Value) {
+	if list.Type().Elem().Kind() == reflect.Uint8 {
+		return
+	}
+
+	for at := range list.Len() {
+		separate(list.Index(at))
+	}
 }
 
 func write[Row any](changes *memoryChanges, rows map[string]Row, key string, row *Row) {
