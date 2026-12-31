@@ -520,7 +520,7 @@ fn rejection_of(error: ControllerError) -> Rejection {
     }
 
     if status == StatusCode::UNAUTHORIZED {
-        eprintln!("{}", logs::warn(format_args!("{:?}", error.to_string())));
+        eprintln!("{}", logs::warn(format_args!("{error}")));
     } else {
         let line_of = if status.is_server_error() { logs::error } else { logs::warn };
         eprintln!("{}", line_of(format_args!("{error:?}")));
