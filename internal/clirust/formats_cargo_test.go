@@ -148,7 +148,8 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 	})
 
 	t.Run("a table with columns shows only the values at their places in the declared order", func(t *testing.T) {
-		party.run(t, "", "seats").check(t, 0, "SEAT ROW   SIDE     GUEST\n2          <none>   ada\n<none>     <none>   8080\n", "")
+		party.run(t, "", "seats").check(t, 0, "SEAT ROW   GUEST\n2          ada\n<none>     8080\n", "")
+		party.run(t, "", "seats", "--with-side").check(t, 0, "SEAT ROW   SIDE     GUEST\n2          <none>   ada\n<none>     <none>   8080\n", "")
 		party.run(t, "", "seats", "--crowd=none").check(t, 0, "", "")
 		party.run(t, "", "seats", "-o", "name").check(t, 0, "ada\n8080\n", "")
 	})

@@ -94,6 +94,8 @@ func TestTheSchemaDeclaresExactlyTheKeysOfEveryGoType(t *testing.T) {
 		"configField": cellmanifest.ConfigField{},
 		"tool":        cellmanifest.Tool{},
 		"command":     cellmanifest.Command{},
+		"formatting":  cellmanifest.Formatting{},
+		"column":      cellmanifest.Column{},
 	} {
 		var want []string
 

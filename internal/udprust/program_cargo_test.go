@@ -98,16 +98,17 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		driver = "src/driver/udp/mod.rs"
 		client = "src/adapter/arena_client/mod.rs"
 
-		streams = "peer.streams = JoinSet::new();"
-		kept    = "std::mem::forget(std::mem::replace(&mut peer.streams, JoinSet::new()));"
+		streams  = "peer.streams = JoinSet::new();"
+		kept     = "std::mem::forget(std::mem::replace(&mut peer.streams, JoinSet::new()));"
+		followed = "peer.address = address;\n\n        true"
 	)
 
 	for name, wrong := range map[string]struct{ test, old, replacement string }{
 		"a_goodbye_ends_the_session_once":                                                {"zz_generated_vectors", "if self.sessions.close(&frame.session_id) {", "if self.sessions.close(&frame.session_id) || true {"},
 		"sixty_four_silent_sessions_end_and_a_new_player_enters":                         {"sessions", "ended.push(*session_id);", "if ended.is_empty() { ended.push(*session_id); }"},
 		"the_end_of_a_silent_session_goes_to_stderr":                                     {"sessions", "peer.logged.silence = Some(max_idle_ms);", "let _ = max_idle_ms;"},
-		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;", "let _ = peer;"},
-		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", "peer.address = address;", "peer.address = address;\n        peer.silent_ticks = 0;"},
+		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;\n        }", "let _ = peer;\n        }"},
+		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", followed, "peer.silent_ticks = 0;\n        " + followed},
 		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", streams, kept},
 		"a_client_that_repeats_its_hello_keeps_one_stream":                               {"sessions", streams, kept},
 		"sessions_that_end_at_once_leave_no_stream_behind":                               {"sessions", "self.peers().remove(session_id).is_some()", "self.peers().remove(session_id).map(std::mem::forget).is_some()"},
@@ -123,7 +124,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_measure_of_an_unknown_session_is_dropped":                                     {"zz_generated_vectors", "if !opens && !self.sessions.follow", "if false && !self.sessions.follow"},
 		"a_count_reaches_its_session":                                                    {"zz_generated_vectors", "wire::COUNT_HASH, events", "wire::HELLO_HASH, events"},
 		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "told.drop_from(peer, cause);", "let _ = cause;\n                    send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await;"},
-		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
+		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", followed, "let _ = (peer, address);\n\n        true"},
 		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", streams, kept},
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},

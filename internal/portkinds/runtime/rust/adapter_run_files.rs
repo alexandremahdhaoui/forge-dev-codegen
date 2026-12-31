@@ -3,7 +3,7 @@
 use std::ffi::OsStr;
 use std::fmt::{self, Display, Formatter};
 use std::fs::{File, Permissions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -88,6 +88,10 @@ impl Place {
         &self.root
     }
 
+    pub fn with_one_spelling(&self) -> Result<Self, Cause> {
+        Self::new(real_directory(&self.root)?, self.name.iter().collect::<PathBuf>())
+    }
+
     fn of_the_directory(path: &Path) -> Option<Self> {
         Some(Self {
             root: path.parent()?.to_path_buf(),
@@ -167,6 +171,20 @@ pub fn look(place: &Place) -> Result<Found, Cause> {
         content,
         foreign: facts.st_uid != rustix::process::geteuid().as_raw(),
     })
+}
+
+pub fn real_directory(directory: &Path) -> Result<PathBuf, Cause> {
+    for existing in directory.ancestors() {
+        match existing.canonicalize() {
+            Ok(real) => {
+                let missing = directory.strip_prefix(existing).unwrap_or(Path::new(""));
+                return Ok(real.iter().chain(missing.iter()).collect());
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(error) => return Err(Cause::of(format!("finding the directory {}", quoted_path(directory)), error)),
+        }
+    }
+    Ok(directory.to_path_buf())
 }
 
 pub fn has_its_root(place: &Place) -> Result<bool, Cause> {

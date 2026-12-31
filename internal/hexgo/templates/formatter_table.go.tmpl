@@ -17,13 +17,17 @@ const missing = "<none>"
 type Column struct {
 	Title string
 	Place []string
+
+	IsHidden bool
 }
 
 type tableFormatter struct {
 	columns []Column
 }
 
-func NewTable(columns ...Column) Formatter { return &tableFormatter{columns: columns} }
+func NewTable(columns ...Column) Formatter {
+	return &tableFormatter{columns: slices.DeleteFunc(columns, func(column Column) bool { return column.IsHidden })}
+}
 
 func (f *tableFormatter) Text(data any) (string, error) {
 	items := formattingtypes.Items(data)

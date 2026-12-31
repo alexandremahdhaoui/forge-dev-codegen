@@ -17,6 +17,7 @@ crates:
     - rustix
 helpers:
   - run_files
+  - run_listing
 owns:
   - std::fs::read
   - tokio::fs::read

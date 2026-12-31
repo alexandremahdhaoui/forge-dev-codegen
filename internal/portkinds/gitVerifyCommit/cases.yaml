@@ -1,0 +1,575 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: a repository without a commit and a signed commit and an unsigned commit are told apart
+  calls:
+    - given:
+        - &signing |
+          ln -s "$(command -v git)" program
+          for name in key stranger; do ssh-keygen -q -t ed25519 -N "" -C sample -f "$name"; done
+          printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+          printf '[gpg]\nformat = ssh\n[commit]\ngpgSign = true\n[user]\nsigningKey = %s/key\n' "$PWD" > signing
+          git init --quiet --initial-branch main directory/repository
+          git -C directory/repository config include.path "$PWD/signing"
+          printf '#!/bin/sh\nGIT_COMMITTER_DATE=2026-01-02T03:04:05Z exec git -C %s/directory/repository commit --quiet --allow-empty "$@"\n' "$PWD" > commit
+          chmod +x commit
+      takes: &checked
+        path: repository
+        allowed_signers: SANDBOX/signers
+      answers: no commit
+    - given:
+        - ./commit --message one
+      takes: *checked
+      answers: &accepted "signed HASH from 2026-01-02 with KEY"
+      then:
+        - run: 'test "$(cat answer)" = "signed $(git -C directory/repository rev-parse HEAD) from 2026-01-02 with $(ssh-keygen -lf key.pub | cut -d " " -f 2)" && echo exact'
+          prints: exact
+    - given:
+        - ./commit --no-gpg-sign --message evil
+      takes: *checked
+      answers: &refused "refused HASH above HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+- name: a directory without a repository and a missing file are refused and a relative path starts in the directory of the signers
+  calls:
+    - given:
+        - *signing
+        - ./commit --message one
+        - mkdir directory/empty
+      takes:
+        path: empty
+        allowed_signers: SANDBOX/signers
+      refuses: "running git rev-parse in SANDBOX/directory/empty: SANDBOX/program ended with exit status: 128: fatal: not a git repository"
+    - takes:
+        path: repository
+        allowed_signers: keys/missing
+      refuses: "reading SANDBOX/signersDirectory/keys/missing: No such file or directory"
+    - given:
+        - mkdir -p signersDirectory/keys
+        - cp signers signersDirectory/keys/own
+      takes:
+        path: repository
+        allowed_signers: keys/own
+      answers: "signed HASH from 2026-01-02 with KEY"
+    - takes:
+        path: repository
+        allowed_signers: /dev/null
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with KEY: no line of /dev/null accepts the key on the date of the commit"
+    - takes:
+        path: repository
+        allowed_signers: SANDBOX/missing
+      refuses: "reading SANDBOX/missing: No such file or directory"
+- name: a list of keys inside of a clone is refused also through links
+  calls:
+    - given:
+        - *signing
+        - |
+          mkdir -p signersDirectory/keys code
+          cp signers signersDirectory/keys/plain
+          cp signers directory/repository/listed
+          ln -s "$PWD/directory/repository/listed" signersDirectory/keys/linked
+          ln -s linked signersDirectory/keys/twice
+          git init --quiet directory/another
+          mkdir directory/another/keys
+          cp signers directory/another/keys/listed
+          ln -s "$PWD/directory/another/keys/listed" signersDirectory/keys/other
+          ln -s "$PWD/directory/another/keys" signersDirectory/parent
+          git init --quiet code/setup
+          cp signers code/setup/listed
+          ln -s "$PWD/code/setup" directory/private
+          ln -s "$PWD/code/setup/listed" signersDirectory/keys/private
+          mkdir directory/plain
+          cp signers directory/plain/listed
+      takes:
+        path: repository
+        allowed_signers: keys/linked
+      answers: the signers stand in SANDBOX/directory/repository through SANDBOX/signersDirectory/keys/linked
+    - given:
+        - ./commit --message one
+      takes:
+        path: repository
+        allowed_signers: keys/twice
+      answers: the signers stand in SANDBOX/directory/repository through SANDBOX/signersDirectory/keys/twice
+    - takes:
+        path: repository
+        allowed_signers: keys/other
+      answers: the signers stand in SANDBOX/directory/another through SANDBOX/signersDirectory/keys/other
+    - takes:
+        path: repository
+        allowed_signers: parent/listed
+      answers: the signers stand in SANDBOX/directory/another through SANDBOX/signersDirectory/parent
+    - takes:
+        path: repository
+        allowed_signers: keys/private
+      answers: the signers stand in SANDBOX/code/setup through SANDBOX/signersDirectory/keys/private
+    - takes:
+        path: repository
+        allowed_signers: SANDBOX/directory/repository/listed
+      answers: the signers stand in SANDBOX/directory/repository through no link
+    - takes:
+        path: repository
+        allowed_signers: keys/plain
+      answers: *accepted
+    - takes:
+        path: repository
+        allowed_signers: SANDBOX/directory/plain/listed
+      answers: *accepted
+    - takes:
+        path: repository
+        allowed_signers: /dev/null
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with KEY: no line of /dev/null accepts the key on the date of the commit"
+- name: a key outside of the list and an expired key and a changed commit are refused
+  calls:
+    - given:
+        - *signing
+        - ./commit --gpg-sign="$PWD/stranger" --message one
+      takes: *checked
+      answers: &no_line "refused HASH above nothing because of 1: HASH from 2026-01-02 with KEY: no line of SANDBOX/signers accepts the key on the date of the commit"
+      then:
+        - run: 'grep -c "with $(ssh-keygen -lf stranger.pub | cut -d " " -f 2): " answer'
+          prints: "1"
+    - given:
+        - printf 'sample@example.org valid-before="20260101" %s\n' "$(cut -d ' ' -f 1,2 stranger.pub)" > signers
+      takes: *checked
+      answers: *no_line
+    - given:
+        - printf 'sample@example.org valid-before="20260104" %s\n' "$(cut -d ' ' -f 1,2 stranger.pub)" > signers
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git cat-file commit HEAD | sed 's/^one$/two/' | git hash-object -t commit -w --stdin > ../../changed
+          git update-ref HEAD "$(cat ../../changed)"
+      takes: *checked
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with no key: git cannot verify the signature: \"Could not verify signature.\""
+- name: line breaks and letters of a commit that control a terminal reach no answer
+  calls:
+    - given:
+        - *signing
+        - |
+          cd directory/repository
+          printf 'tree %s\nauthor \033[2J <a@example.org> 1 +0000\ncommitter \033[2J <a@example.org> 1767323045 +0000\ngpgsig -----BEGIN \033[2J-----\n \r\033[31m\n\n\033[2J\n' "$(git write-tree)" | git hash-object -t commit -w --stdin --literally > ../../evil
+          git update-ref HEAD "$(cat ../../evil)"
+      takes: *checked
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with no key: the signature comes from no SSH key, and only SSH keys count"
+    - given:
+        - |
+          cd directory/repository
+          printf 'tree %s\nauthor a <a@example.org> 1 +0000\ncommitter a <a@example.org> 1767323045 +0000\ngpgsig -----BEGIN SSH SIGNATURE-----\n \033[2J\n -----END SSH SIGNATURE-----\n\n\033[2J\n' "$(git write-tree)" | git hash-object -t commit -w --stdin --literally > ../../evil
+          git update-ref HEAD "$(cat ../../evil)"
+      takes: *checked
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with no key: git cannot verify the signature: \"Could not verify signature.\""
+- name: only a signed commit without a change that names its one parent trusts an unsigned commit
+  calls:
+    - given:
+        - *signing
+        - |
+          printf one > directory/repository/file
+          git -C directory/repository add file
+          ./commit --message one
+          git -C directory/repository rev-parse HEAD > first
+          ./commit --no-gpg-sign --message evil
+          git -C directory/repository rev-parse HEAD > evil
+          ./commit --message "Trust $(cat evil)"
+      takes: *checked
+      answers: *accepted
+    - given:
+        - &back_to_evil git -C directory/repository switch --quiet --detach "$(cat evil)"
+        - ./commit --message "Trust $(cat evil)" --message more
+      takes: *checked
+      answers: *refused
+    - given:
+        - *back_to_evil
+        - ./commit --message "Trust $(head -c 12 evil)"
+      takes: *checked
+      answers: *refused
+    - given:
+        - *back_to_evil
+        - ./commit --message "Trust $(cat first)"
+      takes: *checked
+      answers: *refused
+    - given:
+        - *back_to_evil
+        - printf two > directory/repository/file
+        - ./commit --all --message "Trust $(cat evil)"
+      takes: *checked
+      answers: *refused
+    - given:
+        - *back_to_evil
+        - chmod +x directory/repository/file
+        - ./commit --all --message "Trust $(cat evil)"
+      takes: *checked
+      answers: *refused
+    - given:
+        - *back_to_evil
+        - ./commit --no-gpg-sign --message "Trust $(cat evil)"
+      takes: *checked
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+    - given:
+        - git -C directory/repository update-ref HEAD "$(git -C directory/repository commit-tree -S -p "$(cat evil)" -p "$(cat first)" -m "Trust $(cat evil)" "HEAD^{tree}")"
+      takes: *checked
+      answers: *refused
+- name: a signed merge is trusted only when each side is trusted
+  calls:
+    - given:
+        - *signing
+        - |
+          ./commit --message one
+          git -C directory/repository switch --quiet --create side
+          ./commit --message side
+          git -C directory/repository switch --quiet main
+          ./commit --message two
+          git -C directory/repository merge --quiet --no-ff --no-commit side
+          ./commit --message merge
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          git -C directory/repository switch --quiet --create evil HEAD~1
+          ./commit --no-gpg-sign --message evil
+          git -C directory/repository switch --quiet main
+          git -C directory/repository merge --quiet --no-ff --no-commit evil
+          ./commit --message merge
+      takes: *checked
+      answers: &refused_merge "refused HASH above HASH HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+      then:
+        - run: 'test "$(cat answer)" = "refused $(git -C directory/repository rev-parse HEAD) above $(git -C directory/repository rev-parse HEAD^1) $(git -C directory/repository rev-parse HEAD^2^) because of 1: $(git -C directory/repository rev-parse evil) from 2026-01-02 with no key: the commit has no signature" && echo exact'
+          prints: exact
+    - given:
+        - ./commit --message three
+      takes: *checked
+      answers: *refused_merge
+    - given:
+        - ./commit --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: *accepted
+- name: foreign files that a stopped rebase left in the working directory are refused above a signed commit
+  calls:
+    - given:
+        - *signing
+        - &foreign |
+          cd directory/repository
+          printf one > file
+          git add file
+          ../../commit --message one
+          git switch --quiet --create theirs
+          printf evil > evil
+          printf theirs > file
+          git add evil file
+          ../../commit --no-gpg-sign --message evil
+          git switch --quiet main
+          printf ours > file
+          ../../commit --all --message ours
+        - |
+          cd directory/repository
+          git switch --quiet theirs
+          git rebase main > /dev/null 2>&1 || true
+          test -e evil
+          test "$(git rev-parse HEAD)" = "$(git rev-parse main)"
+      takes: *checked
+      refuses: git rebase is not finished in SANDBOX/directory/repository, so
+    - given:
+        - git -C directory/repository rebase --abort
+        - git -C directory/repository switch --quiet main
+      takes: *checked
+      answers: *accepted
+- name: foreign files that an unfinished command of git left in the working directory are refused above a signed commit
+  calls:
+    - given:
+        - *signing
+        - *foreign
+        - |
+          cd directory/repository
+          git pull --quiet --no-rebase . theirs > /dev/null 2>&1 || true
+          test -e evil
+      takes: *checked
+      refuses: |-
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git merge, or save your own edits before you cancel git merge, because git can delete them. This command shows the files:
+          git -C SANDBOX/directory/repository status
+    - given:
+        - git -C directory/repository merge --abort
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git cherry-pick theirs > /dev/null 2>&1 || true
+          test -e evil
+      takes: *checked
+      refuses: git cherry-pick is not finished in SANDBOX/directory/repository, so
+    - given:
+        - |
+          cd directory/repository
+          git cherry-pick --abort
+          git format-patch --quiet --stdout main~1..theirs > ../../patch
+          git am --quiet --3way ../../patch > /dev/null 2>&1 || true
+          test -e evil
+      takes: *checked
+      refuses: git am is not finished in SANDBOX/directory/repository, so
+    - given:
+        - |
+          cd directory/repository
+          git am --abort
+          git revert --no-commit HEAD
+      takes: *checked
+      refuses: git revert is not finished in SANDBOX/directory/repository, so
+    - given:
+        - |
+          cd directory/repository
+          git revert --abort
+          git switch --quiet --create added main~1
+          printf evil > evil
+          git add evil
+          ../../commit --no-gpg-sign --message evil
+          git switch --quiet main
+          git pull --quiet --no-rebase --no-commit . added
+          test -e evil
+      takes: *checked
+      refuses: git merge is not finished in SANDBOX/directory/repository, so
+    - given:
+        - |
+          cd directory/repository
+          git merge --abort
+          git merge --quiet --squash added > /dev/null
+          test -e evil
+      takes: *checked
+      refuses: git merge --squash is not finished in SANDBOX/directory/repository, so
+    - given:
+        - git -C directory/repository reset --quiet --merge
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git cherry-pick --no-commit added
+          test -e evil
+      takes: *checked
+      refuses: git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so
+- name: the refusal of a cherry pick without a new change and of a squashed merge names the command that ends the state
+  calls:
+    - given:
+        - *signing
+        - |
+          cd directory/repository
+          printf one > file
+          git add file
+          ../../commit --message one
+          git switch --quiet --create theirs
+          printf evil > evil
+          git add evil
+          ../../commit --no-gpg-sign --message evil
+          git switch --quiet main
+          printf evil > evil
+          git add evil
+          ../../commit --message own
+          git cherry-pick --no-commit theirs
+          test -z "$(git status --porcelain)"
+      takes: *checked
+      refuses: |-
+        git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git cherry-pick --no-commit with the first command. Or save your own edits, because git can delete them, and cancel git cherry-pick --no-commit with the second command:
+          git -C SANDBOX/directory/repository commit
+          git -C SANDBOX/directory/repository reset --merge
+    - given:
+        - git -C directory/repository reset --quiet --merge
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git switch --quiet --create added main~1
+          printf new > new
+          git add new
+          ../../commit --no-gpg-sign --message new
+          git switch --quiet main
+          git merge --quiet --squash added > /dev/null
+          git restore --staged --worktree .
+          test -z "$(git status --porcelain)"
+      takes: *checked
+      refuses: git merge --squash is not finished in SANDBOX/directory/repository, so
+    - given:
+        - git -C directory/repository reset --quiet --merge
+      takes: *checked
+      answers: *accepted
+- name: own edits and staged files and a stash are accepted and a stash with a conflict is refused
+  calls:
+    - given:
+        - *signing
+        - |
+          cd directory/repository
+          printf one > file
+          git add file
+          ../../commit --message one
+          printf edited > file
+          printf new > new
+          printf staged > staged
+          git add staged
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git stash --quiet
+          git stash pop --quiet
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git stash --quiet
+          printf later > file
+          ../../commit --all --message later
+          git stash pop > /dev/null 2>&1 || true
+      takes: *checked
+      refuses: "SANDBOX/directory/repository has an open conflict in file, solve the conflict with git first"
+- name: a commit below a trust commit stays refused on every other way to it
+  calls:
+    - given:
+        - *signing
+        - |
+          ./commit --message one
+          ./commit --no-gpg-sign --message evil
+          git -C directory/repository tag evil
+          ./commit --message repair
+          ./commit --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: *accepted
+    - given:
+        - git -C directory/repository switch --quiet --create side evil
+      takes: *checked
+      answers: *refused
+    - given:
+        - ./commit --message side
+      takes: *checked
+      answers: *refused
+    - given:
+        - |
+          git -C directory/repository switch --quiet main
+          git -C directory/repository merge --quiet --no-ff --no-commit side
+          ./commit --message merge
+      takes: *checked
+      answers: *refused_merge
+- name: the remembered signatures save time and change no answer
+  calls:
+    - given:
+        - *signing
+        - |
+          rm program
+          printf '#!/bin/sh\ncase " $* " in *" verify-commit "*) echo check >> %s/checks ;; esac\nexec git "$@"\n' "$PWD" > program
+          chmod +x program
+          for name in one two three; do ./commit --message "$name"; done
+      takes: *checked
+      answers: *accepted
+      then:
+        - run: grep -c . checks
+          prints: "3"
+    - takes: *checked
+      answers: *accepted
+      then:
+        - run: grep -c . checks
+          prints: "3"
+    - given:
+        - ./commit --message four
+      takes: *checked
+      answers: *accepted
+      then:
+        - run: grep -c . checks
+          prints: "4"
+    - given:
+        - printf 'damaged\377' > directory/repository/.git/sample-tool-good-signatures
+      takes: *checked
+      answers: *accepted
+      then:
+        - run: grep -c . checks
+          prints: "8"
+    - given:
+        - chmod 000 directory/repository/.git/sample-tool-good-signatures
+      takes: *checked
+      answers: *accepted
+      then:
+        - run: grep -c . checks
+          prints: "12"
+        - run: ls directory/repository/.git | grep good-signatures
+          prints: sample-tool-good-signatures
+    - given:
+        - mv signers with_the_key
+        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 stranger.pub)" > signers
+      takes: *checked
+      answers: "refused HASH above nothing because of 4: HASH from 2026-01-02 with KEY: no line of SANDBOX/signers accepts the key on the date of the commit"
+    - given:
+        - mv with_the_key signers
+      takes: *checked
+      answers: *accepted
+    - given:
+        - ssh-keygen -q -k -f revoked key.pub
+        - git -C directory/repository config gpg.ssh.revocationFile "$PWD/revoked"
+      takes: *checked
+      answers: "refused HASH above nothing because of 4: HASH from 2026-01-02 with no key: git cannot verify the signature: \"Could not verify signature.\""
+    - given:
+        - ssh-keygen -q -k -f revoked stranger.pub
+      takes: *checked
+      answers: *accepted
+- name: a replaced commit and a graft and a tag with the name of the head hide no unsigned commit
+  calls:
+    - given:
+        - *signing
+        - |
+          ./commit --message one
+          ./commit --no-gpg-sign --message evil
+          git -C directory/repository update-ref refs/tags/HEAD HEAD~1
+          git -C directory/repository replace HEAD HEAD~1
+      takes: *checked
+      answers: *refused
+    - given:
+        - ./commit --message two
+        - git -C directory/repository rev-parse --verify --quiet main > directory/repository/.git/info/grafts
+      takes: *checked
+      answers: *refused
+- name: a clone with only the newest commits is refused until it has all commits
+  calls:
+    - given:
+        - *signing
+        - for name in one two; do ./commit --message "$name"; done
+        - git clone --quiet --depth 1 "file://$PWD/directory/repository" directory/shallow
+      takes: &shallow
+        path: shallow
+        allowed_signers: SANDBOX/signers
+      refuses: "the clone in SANDBOX/directory/shallow holds only the newest commits and lacks the commit HASH. Get all commits with git -C SANDBOX/directory/shallow fetch --unshallow"
+    - given:
+        - git -C directory/shallow fetch --quiet --unshallow
+      takes: *shallow
+      answers: *accepted
+- name: a long woven history with invented dates is read with one question and refused until one commit trusts it
+  calls:
+    - given:
+        - *signing
+        - |
+          rm program
+          printf '#!/bin/sh\ncase " $* " in *" rev-list "*) echo list >> %s/lists ;; esac\nexec git "$@"\n' "$PWD" > program
+          chmod +x program
+          step=0
+          parents=
+          while [ $step -lt 600 ]; do
+            step=$((step + 1))
+            printf 'commit refs/heads/main\nmark :%s\ncommitter Sample <sample@example.org> 1767323045 +0000\ndata 3\nold\n%b\n' $((step * 2)) "$parents"
+            printf 'commit refs/heads/side\nmark :%s\ncommitter Sample <sample@example.org> %s +0000\ndata 3\nnew\n%b\n' $((step * 2 + 1)) $((1000000000 + step * 7919 % 100000)) "$parents"
+            parents="from :$((step * 2))\nmerge :$((step * 2 + 1))\n"
+          done | git -C directory/repository fast-import --quiet
+      takes: *checked
+      answers: "refused HASH above nothing because of 1199: HASH from 2026-01-02 with no key: the commit has no signature"
+      then:
+        - run: grep -c . lists
+          prints: "2"
+    - given:
+        - ./commit --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: *accepted

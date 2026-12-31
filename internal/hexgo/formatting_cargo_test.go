@@ -40,6 +40,7 @@ const (
 type bothPrograms struct {
 	inGo, inRust, home string
 	environment        []string
+	stdin              string
 }
 
 type answer struct {
@@ -74,7 +75,8 @@ func (b bothPrograms) run(t *testing.T, program string, words []string) answer {
 
 	command := exec.Command(program, words...)
 	command.Env = append([]string{"HOME=" + b.home}, b.environment...)
-	command.Stdout, command.Stderr = &stdout, &stderr
+	command.Dir = b.home
+	command.Stdin, command.Stdout, command.Stderr = strings.NewReader(b.stdin), &stdout, &stderr
 	_ = command.Run()
 
 	return answer{out: stdout.String(), err: stderr.String(), code: command.ProcessState.ExitCode()}
@@ -249,6 +251,85 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 			"guests --crowd=endless", "-o json guests", "--output=json guests", "--output json guests", "-ojson guests", "welcome -o json", "welcome --output=json", "-o json welcome",
 		} {
 			both.check(t, strings.Fields(words)...)
+		}
+	})
+
+	t.Run("a short flag means the same as its long flag", func(t *testing.T) {
+		for words, long := range map[string]string{
+			"guests -c none":             "guests --crowd=none",
+			"guests -cnone":              "guests --crowd=none",
+			"guests -c=none":             "guests --crowd=none",
+			"guests -cendless -oyaml":    "guests --crowd=endless --output=yaml",
+			"guests -c=":                 "guests --crowd=",
+			"guests -c many":             "guests --crowd=many",
+			"seats -s":                   "seats --with-side",
+			"seats -s=true":              "seats --with-side=true",
+			"seats -s=false":             "seats --with-side=false",
+			"seats -sc none":             "seats --with-side --crowd=none",
+			"seats -scnone -oname":       "seats --with-side --crowd=none --output=name",
+			"-c none guests":             "--crowd=none guests",
+			"-cnone guests":              "--crowd=none guests",
+			"-s seats":                   "--with-side seats",
+			"guests -s":                  "guests --with-side",
+			"cards ada -- -c":            "cards ada -- -c",
+			"guests --crowd=some -cnone": "guests --crowd=some --crowd=none",
+		} {
+			short, asLong := both.check(t, strings.Fields(words)...), both.check(t, strings.Fields(long)...)
+			if short != asLong {
+				t.Errorf("%s gives %+v\n%s gives %+v", words, short, long, asLong)
+			}
+		}
+	})
+
+	t.Run("a column with shownWith is there only while its parameter is true", func(t *testing.T) {
+		const without, with = "SEAT ROW   GUEST\n2          ada\n<none>     8080\n", "SEAT ROW   SIDE     GUEST\n2          <none>   ada\n<none>     <none>   8080\n"
+
+		for words, want := range map[string]string{
+			"seats": without, "seats --with-side=false": without, "seats --with-side": with, "seats -s": with, "seats -s --crowd=none": "", "seats -s -oname": "ada\n8080\n",
+		} {
+			if got := both.check(t, strings.Fields(words)...); got.out != want {
+				t.Errorf("%s prints\n%s\nwant\n%s", words, got.out, want)
+			}
+		}
+	})
+
+	t.Run("the help shows a short flag in front of its long flag", func(t *testing.T) {
+		for _, program := range []string{both.inGo, both.inRust} {
+			got := both.run(t, program, []string{"seats", "--help"})
+			for _, want := range []string{"  -c, --crowd <none|some|endless>  ", "  -s, --with-side[=<true|false>]  "} {
+				if !strings.Contains(got.out, want) {
+					t.Errorf("%s misses %q\n%s", program, want, got.out)
+				}
+			}
+		}
+	})
+
+	t.Run("a command that only reads gets the path as typed and the bytes of a file or of the standard input", func(t *testing.T) {
+		absolute := filepath.Join(both.home, "a.txt")
+		goprogramtest.Write(t, both.home, "a.txt", "dear \xffa")
+		goprogramtest.Write(t, both.home, "drafts/empty.txt", "")
+
+		reader := both
+		reader.stdin = "typed"
+
+		for words, want := range map[string]answer{
+			"read -l a.txt":                       {out: "a.txt holds 7 bytes: dear \ufffda\n"},
+			"read --letter=./a.txt":               {out: "./a.txt holds 7 bytes: dear \ufffda\n"},
+			"read -l " + absolute:                 {out: absolute + " holds 7 bytes: dear \ufffda\n"},
+			"read -l drafts/../a.txt":             {out: "drafts/../a.txt holds 7 bytes: dear \ufffda\n"},
+			"read -l drafts/empty.txt":            {out: "drafts/empty.txt holds 0 bytes: \n"},
+			"read -l -":                           {out: "standard input holds 5 bytes: typed\n"},
+			"read -l-":                            {out: "standard input holds 5 bytes: typed\n"},
+			"read --letter -":                     {out: "standard input holds 5 bytes: typed\n"},
+			"read --letter=-":                     {out: "standard input holds 5 bytes: typed\n"},
+			"read -l b.txt":                       {err: "party: cannot read b.txt: No such file or directory\n", code: 1},
+			"read -l drafts":                      {err: "party: cannot read drafts: Is a directory\n", code: 1},
+			"read -l a.txt/b":                     {err: "party: cannot read a.txt/b: Not a directory\n", code: 1},
+			"read -l " + strings.Repeat("a", 300): {err: "party: cannot read " + strings.Repeat("a", 300) + ": File name too long\n", code: 1},
+		} {
+			if got := reader.check(t, strings.Fields(words)...); got != want {
+				t.Errorf("%s\ngot  %+v\nwant %+v", words, got, want)
+			}
 		}
 	})
 

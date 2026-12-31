@@ -514,7 +514,7 @@ func (d *Driver) run(o operation, w *recordedAnswer, r *http.Request, inPath map
 			return nil, err
 		}
 
-		given.subject, w.userID = subject, subject.ID
+		given.subject, w.userID = subject, subject.Id
 	}
 {{ end }}
 	var (

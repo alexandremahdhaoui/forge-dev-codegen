@@ -30,6 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const (
@@ -261,7 +262,7 @@ func (defaults Defaults) runOf(name string, d declaredCase, node *document.Node,
 
 	c.Command, c.exitCodeWhenPrinted = command.Name, tool.ExitCodeWhenPrinted(command.Name)
 
-	if err := c.readWords(words[1:], tool.KeysOf(command), command.Arguments); err != nil {
+	if err := c.readWords(words[1:], command, tool); err != nil {
 		return Case{}, err
 	}
 
@@ -311,7 +312,7 @@ func (c *Case) readBeforeTheCommand(tool commands.Declaration) ([]string, error)
 	words := c.Run
 
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-		_, rest, known := c.readFlag(words, general)
+		_, rest, known := c.readFlag(tool.WithTheLongName(words, general), general)
 		if !known {
 			return nil, fmt.Errorf("run holds %q before the command, the flags of the whole tool are %s", words[0], flagsOf(general))
 		}
@@ -349,8 +350,8 @@ func (c *Case) readFlag(words []string, keys []configgen.Key) (string, []string,
 	return name, words, true
 }
 
-func (c *Case) readWords(words []string, keys []configgen.Key, names []string) error {
-	before := maps.Clone(c.Given)
+func (c *Case) readWords(words []string, command cellmanifest.Command, tool commands.Declaration) error {
+	keys, names, before := tool.KeysOf(command), command.Arguments, maps.Clone(c.Given)
 
 	arguments := make([]configgen.Key, 0, len(names))
 	for _, name := range names {
@@ -394,7 +395,7 @@ func (c *Case) readWords(words []string, keys []configgen.Key, names []string) e
 			continue
 		}
 
-		flag, rest, known := c.readFlag(words, keys)
+		flag, rest, known := c.readFlag(tool.WithTheLongName(words, keys), keys)
 		if !known {
 			flags := flagsOf(keys)
 			if len(names) > 0 {
