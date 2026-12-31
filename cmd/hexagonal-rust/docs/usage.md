@@ -648,6 +648,9 @@ with `changes: true`, `subject: true` or `stream`.
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
+The text may have more than one line, for example to show a command on its own line.
+A line break inside a value such as `{reference}` is always printed as `\n`, so a value
+never adds a line.
 `httpStatus` is the status that a REST server answers, and a gRPC server turns the
 status into its code. A program without such a server has no `httpStatus`. The
 function `error_type` gives the name of the entry, here `chatIsUnknown`. The
