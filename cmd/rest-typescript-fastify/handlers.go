@@ -168,10 +168,8 @@ function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   socket.destroy();
 }
 
-function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, route: string, handler: () => RESTAnswer): FastifyReply {
+function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
   let answer: RESTAnswer;
-
-  Object.assign(requests.get(request) ?? {}, { operation, route });
 
   try {
     answer = handler();
@@ -393,8 +391,11 @@ async function main(): Promise<void> {
   app.route({
     method: "{{ .Method }}",
     url: "{{ .ColonPath }}",
+    onRequest: async (request) => {
+      Object.assign(requests.get(request) ?? {}, { operation: {{ printf "%q" .ID }}, route: "{{ .Path }}" });
+    },
     handler: async (request, reply) =>
-      sendAnswer(request, reply, {{ printf "%q" .ID }}, "{{ .Path }}", () => handlers.{{ .GoName }}(request.params as Record<string, string>)),
+      sendAnswer(request, reply, {{ printf "%q" .ID }}, () => handlers.{{ .GoName }}(request.params as Record<string, string>)),
   });
 {{ end }}
   for (const [url, allowed] of served) {

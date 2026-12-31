@@ -49,15 +49,18 @@ func (s Server) CheckTheLog(t *testing.T) {
 		{"operation": "words", "http.route": "/words", "http.response.status_code": 200.0},
 		{"operation": "crash", "http.route": "/crash", "http.response.status_code": 500.0, "error.type": "500"},
 		{"operation": "unknown", "http.response.status_code": 404.0},
+		{"operation": "add_word", "http.route": "/words/{status}"},
 	}
 
-	for i, path := range []string{"/words", "/crash", "/secret-in-a-path"} {
-		id, isAnswered := requestIDAfter(t, address, path)
-		wanted[i]["http.request.method"], wanted[i]["url.scheme"], wanted[i]["request.id"] = "GET", "http", id
+	for i, asked := range []struct{ method, path, text string }{{"GET", "/words", ""}, {"GET", "/crash", ""}, {"GET", "/secret-in-a-path", ""}, {"POST", "/words/404", "{"}} {
+		id, status := answerAfter(t, address, asked.method, asked.path, asked.text)
+		wanted[i]["http.request.method"], wanted[i]["url.scheme"], wanted[i]["request.id"] = asked.method, "http", id
 
-		if !isAnswered {
+		if status == 0 {
 			delete(wanted[i], "http.response.status_code")
 			wanted[i]["error.type"] = "_OTHER"
+		} else if asked.text != "" {
+			wanted[i]["http.response.status_code"] = float64(status)
 		}
 	}
 
@@ -117,7 +120,7 @@ func inTheOrderOfTheRequests(ends []LogLine, wanted []map[string]any) []LogLine 
 	return slices.SortedStableFunc(slices.Values(ends), func(a, b LogLine) int { return placeOfTheEnd(a) - placeOfTheEnd(b) })
 }
 
-func requestIDAfter(t *testing.T, address, path string) (string, bool) {
+func answerAfter(t *testing.T, address, method, path, text string) (requestID string, status int) {
 	t.Helper()
 
 	connection, err := net.Dial("tcp", address)
@@ -131,16 +134,17 @@ func requestIDAfter(t *testing.T, address, path string) (string, bool) {
 		t.Fatal(err)
 	}
 
-	if _, err := fmt.Fprintf(connection, "GET %s HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTraceparent: 00-%s-00f067aa0ba902b7-01\r\n\r\n", path, traceOfALine); err != nil {
+	const form = "%s %s HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTraceparent: 00-%s-00f067aa0ba902b7-01\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
+	if _, err := fmt.Fprintf(connection, form, method, path, traceOfALine, len(text), text); err != nil {
 		t.Fatal(err)
 	}
 
 	response, err := http.ReadResponse(bufio.NewReader(connection), nil)
 	if err != nil {
-		return "", false
+		return "", 0
 	}
 
 	_ = response.Body.Close()
 
-	return response.Header.Get("X-Request-Id"), true
+	return response.Header.Get("X-Request-Id"), response.StatusCode
 }
