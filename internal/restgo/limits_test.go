@@ -838,6 +838,20 @@ func compareTheLimitOfTheHeaders(t *testing.T, inGo, inRust *program) {
 			}
 		}
 
+		const startOfARefusal = "HTTP/1.1 431 "
+
+		for i := range len(startOfARefusal) {
+			note := request("POST", "/notes", `{"links":{},"tone":"calm","text":"`+strings.Repeat("a", i)+strings.Repeat(startOfARefusal, 1000)+`"}`)
+
+			if got := statusesOf(t, p.notes, note); !slices.Equal(got, []string{"201 Created"}) {
+				t.Errorf("%s answers a note about the status 431 with %q", p.language, got)
+			}
+
+			if got := statusesOf(t, p.notes, short); !slices.Equal(got, []string{"200 OK"}) {
+				t.Errorf("%s gives the notes about the status 431 with %q", p.language, got)
+			}
+		}
+
 		awaitTheLines(t, p, `\A(refusing a request: its headers are longer than the limit of 65536 bytes\n){3}\z`)
 	}
 }

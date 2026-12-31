@@ -184,7 +184,7 @@ func (c *client) Read(into []byte) (int, error) {
 }
 
 func (c *client) Write(answer []byte) (int, error) {
-	if bytes.HasPrefix(answer, []byte("HTTP/1.1 431 ")) {
+	if bytes.HasPrefix(answer, []byte("HTTP/1.1 431 Request Header Fields Too Large\r\n")) {
 		logs.Warnf(context.Background(), "%s", c.tooLong)
 	}
 
