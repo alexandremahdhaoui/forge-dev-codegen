@@ -362,6 +362,11 @@ fn log_a_panic(panic: &std::panic::PanicHookInfo<'_>) {
     eprintln!("{}", logs::error(format_args!("{panic}{trace}")));
 }
 
+fn end_with(cause: std::fmt::Arguments<'_>) -> ! {
+    eprintln!("{}", logs::error(format_args!("{{ .Name }}: {cause}")));
+    std::process::exit(1);
+}
+
 fn first_cause(failure: &dyn Error) -> &dyn Error {
     failure.source().map_or(failure, first_cause)
 }
@@ -593,7 +598,7 @@ pub async fn serve(handlers: RESTHandlers) {
 
     let health_addr = std::env::var("{{ .EnvPrefix }}_HEALTH_ADDR").unwrap_or_else(|_| "{{ .HealthAddress }}".to_string());
     let health = health::HealthDriver::start(&health_addr, || std::process::exit(1))
-        .unwrap_or_else(|e| panic!("{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {e}"));
+        .unwrap_or_else(|e| end_with(format_args!("starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {e}")));
 
     let router = axum::Router::new(){{ range .Operations }}
         .route("{{ .Path }}", {
@@ -608,15 +613,16 @@ pub async fn serve(handlers: RESTHandlers) {
     let addr = std::env::var("{{ .EnvPrefix }}_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .unwrap_or_else(|e| panic!("{{ .Name }}: binding {addr}: {e}"));
+        .unwrap_or_else(|e| end_with(format_args!("binding {addr}: {e}")));
     let port = listener
         .local_addr()
-        .expect("{{ .Name }}: reading the bound port")
+        .unwrap_or_else(|e| end_with(format_args!("reading the bound port: {e}")))
         .port();
 
     println!("LISTENING {port}");
 
-    let mut stopped = stop_after_a_signal(|| {}).expect("{{ .Name }}: preparing the signals that stop the server");
+    let mut stopped = stop_after_a_signal(|| {})
+        .unwrap_or_else(|e| end_with(format_args!("preparing the signals that stop the server: {e}")));
     health.ready_until(stopped.clone());
 
     axum::serve(connection::Clients(listener), router.into_make_service_with_connect_info::<connection::Requests>())
@@ -624,6 +630,6 @@ pub async fn serve(handlers: RESTHandlers) {
             let _ = stopped.changed().await;
         })
         .await
-        .expect("{{ .Name }}: serving");
+        .unwrap_or_else(|e| end_with(format_args!("serving: {e}")));
 }
 `))

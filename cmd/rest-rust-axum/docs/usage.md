@@ -24,7 +24,8 @@ default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
 listens and after SIGTERM or Ctrl-C. After the signal the server finishes its
 open requests, and the process ends at most 5 seconds later. The health checks
 open at the start of `serve`, so work that the author does before `serve` runs
-without health checks.
+without health checks. The process prints one log line with the cause and ends with the
+exit code 1 when an address is wrong or taken.
 
 The server writes each log line as one JSON object to stderr. A line `request ended`
 names the operation, the status and the duration of each request, and a health check

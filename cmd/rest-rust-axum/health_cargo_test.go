@@ -106,6 +106,39 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 	server.CheckTheLog(t)
 
 	checkAServerWithoutAFreeFileHandle(t, filepath.Join(target, "debug", "words"))
+	checkTheEndAfterATakenAddress(t, filepath.Join(target, "debug", "words"))
+}
+
+func checkTheEndAfterATakenAddress(t *testing.T, program string) {
+	t.Helper()
+
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = taken.Close() }()
+
+	address := taken.Addr().String()
+
+	for name, body := range map[string]string{
+		"WORDS_ADDR":        "words: binding " + address + ": Address already in use",
+		"WORDS_HEALTH_ADDR": "words: starting the health checks on WORDS_HEALTH_ADDR: Address already in use",
+	} {
+		var stderr strings.Builder
+
+		command := exec.Command(program)
+		command.Env = []string{"WORDS_HEALTH_ADDR=" + programtest.FreeAddress(t), name + "=" + address}
+		command.Stderr = &stderr
+
+		if err := command.Run(); command.ProcessState.ExitCode() != 1 {
+			t.Errorf("a server with a taken %s ends with %v, want the exit code 1", name, err)
+		}
+
+		if lines := programtest.LogLines(t, stderr.String()); len(lines) != 1 || lines[0].SeverityText != "ERROR" || !strings.HasPrefix(lines[0].Body, body) {
+			t.Errorf("a server with a taken %s prints\n%s\nwant one ERROR with %q", name, stderr.String(), body)
+		}
+	}
 }
 
 func checkAServerWithoutAFreeFileHandle(t *testing.T, program string) {
