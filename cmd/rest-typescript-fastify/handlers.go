@@ -133,21 +133,22 @@ function sendError(reply: FastifyReply, status: number, detail = ""): FastifyRep
   return reply.status(status).type("{{ contentTypeOfAnError }}").send(textOfError(status, detail));
 }
 
-const awaitedTexts = new WeakSet<object>();
+const awaitedTexts = new WeakMap<object, LoggedRequest>();
 
-function logASlowRequest(isItsText: boolean): void {
-  const what = isItsText ? "refusing a request: the text" : "ending a connection: a request";
+function logASlowRequest(request: LoggedRequest | undefined): void {
+  const what = request === undefined ? "ending a connection: a request" : "refusing a request: the text";
 
-  log("WARN", ` + "`${what} did not arrive within ${longestWaitForARequest / 1000}s`" + `);
+  log("WARN", ` + "`${what} did not arrive within ${longestWaitForARequest / 1000}s`" + `, request);
 }
 
 function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
   const status = statusesOfBrokenHTTP[error.code] ?? 400;
   const text = textOfError(status, "");
-  const isAnswered = status === 408 && !awaitedTexts.has(socket);
+  const request = awaitedTexts.get(socket);
+  const isAnswered = status === 408 && request === undefined;
 
   if (status === 408) {
-    logASlowRequest(!isAnswered);
+    logASlowRequest(request);
   }
 
   if (socket.writable && error.code !== "ECONNRESET" && !isAnswered) {
@@ -156,10 +157,12 @@ function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void
       "content-type: {{ contentTypeOfAnError }}",
       ` + "`content-length: ${text.length}`" + `,
       "connection: close",
+      ...(request === undefined ? [] : [` + "`x-request-id: ${request.requestId}`" + `]),
       "",
       text,
     ];
     socket.write(lines.join("\r\n"));
+    Object.assign(request ?? {}, { refusal: status });
   }
 
   socket.destroy();
@@ -219,6 +222,7 @@ type Attributes = Record<string, number | string>;
 
 interface LoggedRequest {
   operation: string;
+  refusal: number;
   requestId: string;
   route: string;
   spanId: string;
@@ -232,6 +236,7 @@ function loggedRequestAfter(traceParent: unknown): LoggedRequest {
 
   return {
     operation: "",
+    refusal: 0,
     requestId: randomBytes(8).toString("hex"),
     route: "",
     spanId: randomBytes(8).toString("hex"),
@@ -319,12 +324,12 @@ function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
   const socket = request.raw.socket;
 
   requests.set(request, logged);
-  awaitedTexts.add(socket);
+  awaitedTexts.set(socket, logged);
   reply.header("x-request-id", logged.requestId);
   reply.raw.once("close", () => {
     awaitedTexts.delete(socket);
 
-    const status = reply.raw.headersSent ? reply.raw.statusCode : 0;
+    const status = reply.raw.headersSent ? reply.raw.statusCode : logged.refusal;
 
     log("INFO", "request ended", logged, performance.now() - startedAt, attributesOf(request.method, logged.route, status));
   });
