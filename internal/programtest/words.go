@@ -78,6 +78,18 @@ func CheckTheErrorsOfTheWords(t *testing.T, address string) {
 	}
 }
 
+func CheckThatNoClientLosesTheAnswerToALongText(t *testing.T, address string) {
+	t.Helper()
+
+	long := strings.Repeat("a", 1_900_000)
+
+	for range 40 {
+		checkTheForm(t, "a long text to an operation", ask(t, http.MethodPost, address, "/words/404", long), http.StatusNotFound, "Not Found", "")
+		checkTheForm(t, "a long text to an unknown path", ask(t, http.MethodPost, address, "/other", long), http.StatusNotFound, "Not Found", "")
+		checkTheForm(t, "a long text with a wrong method", ask(t, http.MethodPut, address, "/words/404", long), http.StatusMethodNotAllowed, "Method Not Allowed", "")
+	}
+}
+
 func ask(t *testing.T, method, address, path, body string) *http.Response {
 	t.Helper()
 
