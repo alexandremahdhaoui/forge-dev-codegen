@@ -73,10 +73,15 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 
 	const (
 		stopsOthers = "a_method_or_a_login_that_waits_on_each_worker_thread_does_not_stop_another_request"
+		calls       = "tokio::task::block_in_place("
 		blocking    = "\nfn blocking<T>(work: impl FnOnce() -> T) -> T {\n    work()\n}\n"
 	)
 
-	programtest.Write(t, root, driver, strings.ReplaceAll(right, "tokio::task::block_in_place(", "blocking(")+blocking)
+	if !strings.Contains(right, calls) {
+		t.Fatalf("no handler of %s contains %q", driver, calls)
+	}
+
+	programtest.Write(t, root, driver, strings.ReplaceAll(right, calls, "blocking(")+blocking)
 
 	if out, err := programtest.Cargo(t, root, target, "test", "--test", "busy", "--", "--exact", stopsOthers); err == nil || !strings.Contains(out, stopsOthers+" ... FAILED") {
 		t.Errorf("the test %s accepts a method that blocks a worker thread: %v\n%s", stopsOthers, err, out)

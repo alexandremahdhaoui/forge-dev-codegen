@@ -81,7 +81,7 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 
 	for name, wrong := range map[string]struct{ file, old, replacement string }{
 		"a_greeting_with_every_field_reaches_the_controller":           {"src/driver/rest/mod.rs", "tags: body.tags", "tags: body.tags.into_iter().skip(1).collect()"},
-		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":     {"src/driver/rest/mod.rs", "authenticate(state, &parts.headers).map(Self)", "authenticate(state, &parts.headers).map(Self).map_err(|rejection| Rejection { status: StatusCode::BAD_REQUEST, ..rejection })"},
+		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":     {"src/driver/rest/mod.rs", "authenticate(state, &parts.headers)?", "authenticate(state, &parts.headers).map_err(|rejection| Rejection { status: StatusCode::BAD_REQUEST, ..rejection })?"},
 		"a_call_with_an_unknown_ticket_is_refused":                     {"src/driver/rest/mod.rs", "if !answer.is_standard {", "if answer.is_standard {"},
 		"a_call_without_a_ticket_is_refused":                           {"src/driver/rest/mod.rs", `standard_error(StatusCode::UNAUTHORIZED, "Unauthorized")`, `own_error(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized", String::new())`},
 		"a_page_holds_each_greeting":                                   {"src/driver/rest/mod.rs", `found.text_in(&query, "after"`, `found.text_in(&query, "before"`},
