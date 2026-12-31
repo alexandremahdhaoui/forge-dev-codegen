@@ -36,6 +36,7 @@ pub struct OutboxControllerPorts {
 pub struct OutboxControllerImpl {
     ports: OutboxControllerPorts,
     state: Mutex<State>,
+    measures: Mutex<bool>,
 }
 
 struct State {
@@ -77,6 +78,7 @@ impl OutboxControllerImpl {
                 pause_after_failure: Duration::ZERO,
                 next_report: SystemTime::UNIX_EPOCH,
             }),
+            measures: Mutex::new(true),
         }
     }
 
@@ -152,7 +154,9 @@ impl OutboxControllerImpl {
         let is_first = state.next_count == SystemTime::UNIX_EPOCH;
         state.next_count = now + PAUSE_BETWEEN_LOOKS;
 
-        if waiting.count != state.counted || is_first {
+        let measures = self.measures.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if *measures && (waiting.count != state.counted || is_first) {
             self.ports
                 .observability
                 .measure(&Measurement {
@@ -305,6 +309,10 @@ impl OutboxController for OutboxControllerImpl {
                 ),
             }],
         }
+    }
+
+    fn stop_measuring(&self) {
+        *self.measures.lock().unwrap_or_else(PoisonError::into_inner) = false;
     }
 }
 

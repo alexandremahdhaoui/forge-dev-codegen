@@ -22,4 +22,5 @@ use crate::types::outbox::{Line, Round};
 pub trait OutboxController: Send + Sync {
     fn send(&self, now: SystemTime) -> Round;
     fn rest(&self) -> Vec<Line>;
+    fn stop_measuring(&self);
 }

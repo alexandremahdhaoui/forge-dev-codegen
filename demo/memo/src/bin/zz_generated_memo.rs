@@ -410,11 +410,15 @@ fn stop_after_a_signal(log_unfinished_work: impl FnOnce() + Send + 'static) -> s
         match waiting {
             Ok((runtime, signal)) => {
                 let _ = ready.send(Ok(()));
-                runtime.block_on(signal);
-                let _ = stop.send(());
-                std::thread::sleep(STOP_LIMIT);
-                log_unfinished_work();
-                std::process::exit(0);
+
+                let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime.block_on(signal);
+                    let _ = stop.send(());
+                    std::thread::sleep(STOP_LIMIT);
+                    log_unfinished_work();
+                }));
+
+                std::process::exit(i32::from(ended.is_err()));
             }
             Err(error) => {
                 let _ = ready.send(Err(error));
@@ -488,10 +492,14 @@ fn close(last_data: &std::sync::Mutex<LastData>) {
     let mut last_data = last_data.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
     if let Some(events) = last_data.events.take() {
-        events.stop();
+        events.stop(|| close_observability(&*last_data.observability));
+    } else {
+        close_observability(&*last_data.observability);
     }
+}
 
-    if let Err(error) = last_data.observability.close() {
+fn close_observability(observability: &(dyn Observability + Send + Sync)) {
+    if let Err(error) = observability.close() {
         eprintln!("{}", memo::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
 }

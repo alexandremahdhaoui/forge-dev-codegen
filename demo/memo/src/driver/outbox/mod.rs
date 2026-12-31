@@ -60,18 +60,21 @@ impl OutboxDriver {
         })
     }
 
-    pub fn stop(self) {
+    pub fn stop(self, close_observability: impl FnOnce()) {
         let instant = || (self.now)().1;
         let end = instant() + LONGEST_STOP;
         let waiting: Vec<_> = self
             .senders
             .into_iter()
             .map(|sender| {
+                sender.controller.stop_measuring();
                 drop(sender.stop);
 
                 (sender.controller, sender.ended)
             })
             .collect();
+
+        close_observability();
 
         for (controller, ended) in waiting {
             let rest = end.saturating_duration_since(instant());
