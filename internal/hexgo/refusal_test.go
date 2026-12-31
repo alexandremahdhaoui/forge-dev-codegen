@@ -165,6 +165,10 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"controllers.yaml", "              time:\n", "              format:\n",
 			`adapter "fixed": config: a field gets the Go name Format, and the generated method Format hides the secrets and the personal data, choose another name`,
 		},
+		"a setting with the name of the generated version": {
+			"controllers.yaml", "              time:\n", "              programVersion:\n",
+			`adapter "fixed": config: a field gets the Go name ProgramVersion, and the generator adds this field with the version of the program, choose another name`,
+		},
 		"a missing library": {
 			"go.mod", "\tgolang.org/x/sys v0.51.0\n", "", "the port kind readFile needs the library golang.org/x/sys, and go.mod does not require it, run go get golang.org/x/sys",
 		},

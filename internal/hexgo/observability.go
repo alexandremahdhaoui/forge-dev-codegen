@@ -68,7 +68,7 @@ func (w *writer) addObservability(version string) error {
 		w.provide(adapterPackage(observability.Port), adapter)
 
 		built := w.built[adapter.Name]
-		built.Constants = []assignment{{Name: "Service", Value: configgen.Quote(w.binary)}, {Name: "Version", Value: configgen.Quote(version)}}
+		built.Constants = []assignment{{Name: "Service", Value: configgen.Quote(w.binary)}, {Name: "Version", Value: versionOfTheBuild}}
 		w.built[adapter.Name] = built
 	}
 

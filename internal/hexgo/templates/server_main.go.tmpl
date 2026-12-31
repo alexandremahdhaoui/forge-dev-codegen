@@ -19,6 +19,8 @@ import (
 {{- end }}
 )
 
+var version = {{ quote .Version }}
+
 func main() {
 	defer logs.EndAfterACrash()
 
@@ -55,7 +57,7 @@ func (r *pathReader) directory(parameter, path string) string {
 {{- with .Server }}
 func serve(ctx context.Context, arguments []string) (failure error) {
 {{- if .Traces }}
-	logs.WriteJSON({{ quote $.Binary }}, {{ quote $.Version }})
+	logs.WriteJSON({{ quote $.Binary }}, version)
 {{ end }}
 	config, err := {{ .Loader }}(arguments)
 	if err != nil {

@@ -34,6 +34,10 @@ layout:
 
 `outputDir` is the directory of main, `cmd/` with the name of the binary.
 
+`forge://go-build` writes the version of the release into the variable `version` of main.
+`--version`, the list of tools for agents and the log lines of a server show this value.
+A program that `go build` builds without this value shows the key `version` above.
+
 | Path | Holds | Written by |
 |---|---|---|
 | `controllers.yaml` | settings, types, ports, controllers and errors | a person |
@@ -387,6 +391,10 @@ in your own files.
 The key `directory: dataDir` in the block of an adapter gives the value of the
 parameter `dataDir` to the adapter as `config.Directory`. The adapter gets no flag of
 its own for this path. The guide of `hexagonal-rust` shows every key of the block.
+
+Every adapter gets the version of the program as `config.ProgramVersion`. An adapter
+needs this version for example to start an engine of the same release. The generator
+refuses `programVersion` as a name below `config`.
 
 The generator names every missing file with its signature in one refusal. An
 adapter with `target` compiles for one system. Its files start with the line
