@@ -608,15 +608,20 @@ pub async fn serve(handlers: RESTHandlers) {
         .layer(axum::middleware::from_fn(log_the_request));
 
     let addr = std::env::var("{{ .EnvPrefix }}_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_string());
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let first = tokio::net::lookup_host(&addr)
+        .await
+        .unwrap_or_else(|e| panic!("{{ .Name }}: binding {addr}: {e}"))
+        .min_by_key(std::net::SocketAddr::is_ipv6)
+        .unwrap_or_else(|| panic!("{{ .Name }}: binding {addr}: the name has no IP address"));
+    let listener = tokio::net::TcpListener::bind(first)
         .await
         .unwrap_or_else(|e| panic!("{{ .Name }}: binding {addr}: {e}"));
-    let port = listener
+    let opened = listener
         .local_addr()
-        .expect("{{ .Name }}: reading the bound port")
-        .port();
+        .expect("{{ .Name }}: reading the bound address");
 
-    println!("LISTENING {port}");
+    eprintln!("{}", logs::info(format_args!("listening on {opened}")));
+    println!("LISTENING {}", opened.port());
 
     let mut stopped = stop_after_a_signal(|| {}).expect("{{ .Name }}: preparing the signals that stop the server");
     health.ready_until(stopped.clone());

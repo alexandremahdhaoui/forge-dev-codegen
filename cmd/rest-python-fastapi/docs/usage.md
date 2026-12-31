@@ -18,6 +18,12 @@ the server cannot drift from the spec; main binds <NAME>_ADDR (default
 pins the behavior, and a conformance stage holds all four cells to one
 answer.
 
+The server opens exactly one address. When `<NAME>_ADDR` holds a name with several
+addresses, the server opens the first IPv4 address, so `localhost:8080` opens
+`127.0.0.1:8080` and not `[::1]:8080`. The server does not start for a name without an IPv4
+address. The simple servers in Rust and TypeScript choose the same address for `localhost`.
+The log line `listening on 127.0.0.1:8080` names the open address.
+
 The server answers `/healthz` and `/readyz` on `<NAME>_HEALTH_ADDR`, and the
 default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
 `/readyz` gives 200 while the server takes requests, and 500 before the server

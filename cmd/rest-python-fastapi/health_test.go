@@ -94,3 +94,8 @@ func TestTheServerTakesEveryTypeOfTextAndItsLogNamesTheAnswerToEachRareRequest(t
 	t.Parallel()
 	serverOfWords(t).CheckRareRequests(t)
 }
+
+func TestAServerOnLocalhostOpensOnlyTheFirstIPv4AddressAndItsLogNamesIt(t *testing.T) {
+	t.Parallel()
+	serverOfWords(t).CheckTheAddressOfLocalhost(t)
+}

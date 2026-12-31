@@ -57,7 +57,7 @@ func (s Server) launch(t *testing.T, health string) (*exec.Cmd, *bufio.Reader, *
 	var complaints strings.Builder
 
 	command := s.Command()
-	command.Env = append(os.Environ(), s.Prefix+"_ADDR=127.0.0.1:0", s.Prefix+"_HEALTH_ADDR="+health)
+	command.Env = slices.Concat(os.Environ(), []string{s.Prefix + "_ADDR=127.0.0.1:0", s.Prefix + "_HEALTH_ADDR=" + health}, command.Env)
 	command.Stderr = &complaints
 
 	stdout, err := command.StdoutPipe()

@@ -86,8 +86,9 @@ var fastifyTmpl = template.Must(template.New("fastify").Funcs(restapi.WordsOfErr
 // {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 
 import { randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { createServer, ServerResponse, type IncomingMessage } from "node:http";
-import { Socket } from "node:net";
+import { Socket, type AddressInfo } from "node:net";
 import { inspect } from "node:util";
 
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
@@ -556,10 +557,13 @@ async function main(): Promise<void> {
   const addr = process.env.{{ .EnvPrefix }}_ADDR ?? "127.0.0.1:0";
   const [host, portRaw] = addr.split(":");
 
-  await app.listen({ host: host || "127.0.0.1", port: Number(portRaw ?? "0") });
+  const { address } = await lookup(host || "127.0.0.1", { order: "ipv4first" });
 
-  const bound = app.server.address();
-  const port = typeof bound === "object" && bound !== null ? bound.port : 0;
+  await app.listen({ host: address, port: Number(portRaw ?? "0") });
+
+  const { address: opened, family, port } = app.server.address() as AddressInfo;
+
+  log("INFO", ` + "`listening on ${family === \"IPv6\" ? `[${opened}]` : opened}:${port}`" + `);
   process.stdout.write(` + "`LISTENING ${port}\\n`" + `);
 
   const stop = (): void => {

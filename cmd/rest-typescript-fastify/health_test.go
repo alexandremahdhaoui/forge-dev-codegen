@@ -94,33 +94,17 @@ func checkTheAnswersBeforeABrokenRequest(t *testing.T, address string) {
 
 const lineAboutASilentReader = "ending a connection: the client did not read its answer within 60s"
 
-const secondAddressOfLocalhost = `import dns from "node:dns";
-
-const lookup = dns.lookup;
-const addresses = ["127.0.0.1", "127.0.0.2"].map((address) => ({ address, family: 4 }));
-
-dns.lookup = (host, options, answer) => {
-  if (host === "localhost" && options.all) {
-    answer(null, addresses);
-  } else {
-    lookup(host, options, answer);
-  }
-};
-`
-
-func checkTheSilentClientOnTheSecondAddressOfLocalhost(t *testing.T, root string, longestSilence time.Duration) (finish func()) {
+func checkThatEachSilentClientGivesOneLine(t *testing.T, root string, longestSilence time.Duration) (finish func()) {
 	t.Helper()
-
-	programtest.Write(t, root, "second_address.mjs", secondAddressOfLocalhost)
 
 	complaints, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	command := exec.Command("node", "--experimental-strip-types", "--import", "./second_address.mjs", "server.ts")
+	command := exec.Command("node", "--experimental-strip-types", "server.ts")
 	command.Dir, command.Stderr = root, complaints
-	command.Env = append(os.Environ(), "WORDS_ADDR=localhost:0", "WORDS_HEALTH_ADDR="+programtest.FreeAddress(t))
+	command.Env = append(os.Environ(), "WORDS_ADDR=127.0.0.1:0", "WORDS_HEALTH_ADDR="+programtest.FreeAddress(t))
 
 	printed, err := command.StdoutPipe()
 	if err != nil {
@@ -141,14 +125,18 @@ func checkTheSilentClientOnTheSecondAddressOfLocalhost(t *testing.T, root string
 
 	port, isListening := strings.CutPrefix(strings.TrimSpace(line), "LISTENING ")
 	if !isListening {
-		t.Fatalf("the server on localhost prints %q and the error %v", line, err)
+		t.Fatalf("the server prints %q and the error %v", line, err)
 	}
 
-	earlier := []string{"", "GET /words/%zz HTTP/1.1\r\nHost: a\r\n\r\n"}
+	requests := []struct{ earlier, header string }{
+		{"", ""},
+		{"GET /words/%zz HTTP/1.1\r\nHost: a\r\n\r\n", ""},
+		{"", "\r\nCONNECT a:80 HTTP/1.1\r\nHost: a:80\r\n"},
+	}
 	checks := []func(){}
 
-	for _, request := range earlier {
-		client := programtest.AskForALargeTextAfter(t, "127.0.0.2:"+port, request, "")
+	for _, request := range requests {
+		client := programtest.AskForALargeTextAfter(t, "127.0.0.1:"+port, request.earlier, request.header)
 		checks = append(checks, programtest.CheckTheEndOfASilentReader(t, client, longestSilence))
 	}
 
@@ -159,8 +147,8 @@ func checkTheSilentClientOnTheSecondAddressOfLocalhost(t *testing.T, root string
 			check()
 		}
 
-		if text, err := os.ReadFile(complaints.Name()); err != nil || strings.Count(string(text), lineAboutASilentReader) != len(earlier) {
-			t.Errorf("silent clients on the second address of localhost give the log\n%s\nand the error %v, want %d times the line %q", text, err, len(earlier), lineAboutASilentReader)
+		if text, err := os.ReadFile(complaints.Name()); err != nil || strings.Count(string(text), lineAboutASilentReader) != len(requests) {
+			t.Errorf("silent clients give the log\n%s\nand the error %v, want %d times the line %q", text, err, len(requests), lineAboutASilentReader)
 		}
 	}
 }
@@ -192,7 +180,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			lateTexts := programtest.LateTextsOfTheWords(http.StatusMethodNotAllowed)
 			finishTheLateText := programtest.CheckTheEndOfALateTextWithoutAnEnd(t, address, lateTexts["a text above the limit"])
 			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 120*time.Second)
-			finishTheSecondAddress := checkTheSilentClientOnTheSecondAddressOfLocalhost(t, root, 120*time.Second)
+			finishTheSilentClients := checkThatEachSilentClientGivesOneLine(t, root, 120*time.Second)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckThatTheServerReadsTheTextAfterItsAnswer(t, address, lateTexts)
@@ -210,7 +198,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
 			finishTheReaders()
-			finishTheSecondAddress()
+			finishTheSilentClients()
 
 			return holdHalfARequestForever(t, address)
 		},
@@ -242,6 +230,11 @@ func TestTheServerWritesEachLogLineAsJSON(t *testing.T) {
 func TestTheServerTakesEveryTypeOfTextAndItsLogNamesTheAnswerToEachRareRequest(t *testing.T) {
 	t.Parallel()
 	serverOfWords(t).CheckRareRequests(t)
+}
+
+func TestAServerOnLocalhostOpensOnlyTheFirstIPv4AddressAndItsLogNamesIt(t *testing.T) {
+	t.Parallel()
+	serverOfWords(t).CheckTheAddressOfLocalhost(t)
 }
 
 func leaveSomeTunnels(t *testing.T, address string) {

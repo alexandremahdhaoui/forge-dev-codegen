@@ -595,7 +595,9 @@ def main() -> int:
     sock.bind((host or "127.0.0.1", int(port_s or 0)))
     sock.listen(2048)
 
-    print(f"LISTENING {sock.getsockname()[1]}", flush=True)
+    host, port = sock.getsockname()
+    _log("INFO", f"listening on {host}:{port}")
+    print(f"LISTENING {port}", flush=True)
 
     try:
         server.run(sockets=[sock])
