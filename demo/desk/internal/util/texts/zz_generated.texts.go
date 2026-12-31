@@ -111,7 +111,21 @@ func NewSecrets(values ...string) Secrets {
 		}
 	}
 
-	slices.SortStableFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	return longestFirst(secrets)
+}
+
+func (s Secrets) With(others Secrets) Secrets {
+	return longestFirst(slices.Concat(s, others))
+}
+
+func longestFirst(secrets Secrets) Secrets {
+	slices.SortFunc(secrets, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+
+		return strings.Compare(a, b)
+	})
 
 	return slices.Compact(secrets)
 }
