@@ -312,8 +312,8 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 
 	root := memoCrate(t)
 	programtest.Change(t, root, "controllers.yaml", "  Write:\n    ports:\n", "  Write:\n    ports:\n      - MemoStore\n")
-	programtest.Change(t, root, "controllers.yaml", `    message: 'no memo has the title "{title}"'`,
-		"    message: |-\n      no memo has the title \"{title}\", save it with\n        memo write {title}")
+	programtest.Change(t, root, "controllers.yaml", `    message: 'no memo has the title "{memoTitle}"'`,
+		"    message: |-\n      no memo has the title \"{memoTitle}\", save it with\n        memo write {memoTitle}")
 
 	const commands = "src/driver/cli/cli.yaml"
 	programtest.Change(t, root, commands, "      enabled: false\n", "      enabled: true\n")
