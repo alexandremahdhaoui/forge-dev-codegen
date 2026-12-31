@@ -34,9 +34,9 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 		"rand::random":               {"createUuid"},
 		"std::fs::read":              {"readFile", "readFiles", "readReadableFiles"},
 		"std::fs::rename":            {"writeFile", "writeManagedFile"},
-		"std::fs::remove_file":       {"removeManagedFile", "removeOtherManagedFiles"},
+		"std::fs::remove_file":       {"removeFile", "removeManagedFile", "removeOtherManagedFiles"},
 		"rustix::fs::renameat_with":  {"writeFile", "writeManagedFile"},
-		"std::fs::File::try_lock":    {"gitClone", "gitMoveBranch", "removeManagedFile", "removeOtherManagedFiles", "writeCronTable", "writeFile", "writeManagedFile"},
+		"std::fs::File::try_lock":    {"gitClone", "gitMoveBranch", "removeFile", "removeManagedFile", "removeOtherManagedFiles", "writeCronTable", "writeFile", "writeManagedFile"},
 		"std::process::Command::new": {"editFile", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "gitReadBranch", "gitReadSkippedFiles", "gitVerifyCommit", "readCronTable", "readProgramOutput", "runProgram", "writeCronTable"},
 	} {
 		if got := owners[function]; !reflect.DeepEqual(got, want) {

@@ -51,6 +51,7 @@ func Cell() portkinds.CommandCell {
 			{Kind: "readProgramOutput", Settings: map[string]string{"program": "shellProgram"}},
 			{Kind: "writeFile", Settings: home},
 			{Kind: "writeManagedFile", Settings: home},
+			{Kind: "removeFile", Settings: home},
 			{Kind: "removeManagedFile", Settings: home},
 			{Kind: "removeOtherManagedFiles", Settings: home},
 			{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "gitProgram"}},

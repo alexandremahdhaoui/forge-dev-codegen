@@ -417,6 +417,7 @@ A port kind is an adapter that the generator writes completely.
 | `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
+| `removeFile` | `directory` | removes one file that the command read before, and refuses when the file changed after the read |
 | `removeManagedFile` | `directory` | removes one file that the program wrote for the `Owner` in the request |
 | `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of each owner in a call of `LeaveFilesOf` |
 | `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
@@ -555,6 +556,11 @@ its `Owner`. The owner is a name that the controller chooses, for example the
 repository from which the file comes. `removeOtherManagedFiles` gets the known
 owners in `Owners`. The command stops when an installed file has an owner that nobody
 named, and the error lists the files of this owner.
+
+A run that removes the last managed file removes `written.json` in the same run and the
+state directory after the run. The directory stays when it contains a file of the user.
+The command to uninstall a program calls `removeOtherManagedFiles` with an empty list
+`Keep`, and `removeFile` for each other file of the program.
 
 Call `changes.LeaveFilesOf(owner, hint)` for each owner whose files must stay as they
 are, for example in a command that works on one repository only. The command stops when

@@ -28,6 +28,8 @@ const (
 	behindASymlink = "SANDBOX/directory/deep is a symlink, and a directory is needed there, move the symlink away and start the command again"
 	replaced       = "SANDBOX/directory leads to another directory now, so each installed file below it counts as edited by the user"
 
+	contentOfTheState = "test -e state && echo $(find state | LC_ALL=C sort) || echo missing"
+
 	aRepositoryNeedsTheFile = ". --force changes nothing here, because a repository without one of its files looks like an edit of the user"
 )
 
@@ -707,6 +709,59 @@ func TestAnEditedAndAMissingFileOfAnUnchangedOwnerKeepTheirState(t *testing.T) {
 		[]string{"remove unused SANDBOX/directory/old"}, nil)
 	s.prints("cd directory && grep . *", "edited:edited\ntheirs:hello")
 	s.prints("grep -c 'second list' state/written.json", "3")
+}
+
+func (s sandbox) nothingIsWanted() []runtypes.Change {
+	return s.changesBelow("", func(changes *runtypes.SampleChanges) {
+		changes.RemoveOtherManagedFilesInDirectory(onlyTheFirstList())
+	})
+}
+
+func (s sandbox) writes(paths ...string) []runtypes.Change {
+	return s.changesBelow("", func(changes *runtypes.SampleChanges) {
+		for _, path := range paths {
+			changes.WriteManagedFileInDirectory(managed(path, "hello", "first list"))
+		}
+	})
+}
+
+func TestARunThatRemovesTheLastInstalledFileRemovesTheStateToo(t *testing.T) {
+	for given, left := range map[string]string{
+		"true":                            "missing",
+		"printf mine > state/notes":       "state state/lock state/notes",
+		"printf mine > state/shell/notes": "state state/lock state/shell state/shell/notes",
+	} {
+		t.Run(given, func(t *testing.T) {
+			s := newSandbox(t)
+			if _, _, err := s.runs(s.writes("state/shell/code", "directory/file")); err != nil {
+				t.Fatal(err)
+			}
+
+			s.run(given)
+			s.reports(s.nothingIsWanted(), []string{"remove unused SANDBOX/directory/file", "remove unused SANDBOX/state/shell/code"}, nil)
+			s.prints(contentOfTheState, left)
+		})
+	}
+}
+
+func TestAProgramThatRemovedItsStateCanChangeFilesAgain(t *testing.T) {
+	s := newSandbox(t)
+
+	run := runadapter.New(s.path("state"))
+	defer run.Release()
+
+	for _, changes := range [][]runtypes.Change{s.writes("directory/one"), s.nothingIsWanted(), s.writes("directory/two")} {
+		checked, err := run.Check(context.Background(), changes)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := checked.Perform(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s.prints("ls directory state", "directory:\ntwo\n\nstate:\nlock\nwritten.json")
 }
 
 func TestAFileOfAnUnchangedOwnerKeepsItsOwnerWhenAnotherOwnerWantsTheSameContentAndThenDropsTheFile(t *testing.T) {

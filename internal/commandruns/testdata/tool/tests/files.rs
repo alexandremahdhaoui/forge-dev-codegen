@@ -227,6 +227,57 @@ fn a_kill_or_an_error_at_each_step_without_a_home_directory_ends_in_the_state_be
     println!("REPORT kill and error without a home directory, before and after: {:?}", results.all());
 }
 
+fn that_removes_every_installed_file() -> Sandbox {
+    let sandbox = Sandbox::new();
+    sandbox.list(&["remove\t.bashrc", "remove\t.local/bin/gone", "remove\t.local/bin/morning"]);
+    sandbox
+}
+
+fn files_without_an_empty_state(sandbox: &Sandbox) -> Snapshot {
+    let mut found = files_of(sandbox);
+    if !found.keys().any(|name| name.starts_with("state/")) {
+        found.remove("state");
+    }
+    found
+}
+
+#[test]
+fn no_installed_file_is_without_the_record_or_the_log_at_any_step_of_the_run_that_removes_all_of_them() {
+    let sandbox = that_removes_every_installed_file();
+    let before = files_of(&sandbox);
+    let trace = steps(sandbox.apply());
+    let after = files_of(&sandbox);
+    assert!(!sandbox.state.exists());
+    assert!(!after.contains_key("home/.bashrc") && after.contains_key("home/.profile"));
+    sandbox.delete();
+    let commit = commit_step(&trace);
+    let every_step = all_steps(&trace);
+    let cases: Vec<(usize, bool)> = every_step.iter().flat_map(|&step| [(step, true), (step, false)]).collect();
+    each(&cases, |&(step, kill)| {
+        let sandbox = that_removes_every_installed_file();
+        if kill {
+            kill_at(sandbox.apply(), step).unwrap();
+        } else {
+            let mut command = sandbox.apply();
+            command.env("FAIL_AT", step.to_string());
+            finish(command);
+        }
+        let at = &trace[step - 1];
+        let found = files_of(&sandbox);
+        let is_installed = |name: &&str| found.contains_key(&format!("home/{name}"));
+        let is_known = |name: &String| name.starts_with("state/run.") || name == "state/written.json";
+        if [".bashrc", ".local/bin/gone", ".local/bin/morning"].iter().any(is_installed) {
+            assert!(found.keys().any(is_known), "{at}: {found:?}");
+        }
+        let output = finish(sandbox.recover());
+        assert_eq!(code(&output), 0, "{at}: {}", text(&output));
+        let wanted = if step <= commit { &before } else { &after };
+        assert_eq!(&files_without_an_empty_state(&sandbox), wanted, "{at}");
+        sandbox.delete();
+    });
+    println!("REPORT kill and error at {} steps of the run that removes every installed file", every_step.len());
+}
+
 #[test]
 fn a_kill_at_a_random_time_ends_in_the_state_before_or_after() {
     let (before, after, trace) = states();

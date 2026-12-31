@@ -73,6 +73,7 @@ var directCallOfKind = map[string]directCall{
 	"readReadableFiles":       {"std::fs::read", `std::fs::read("planted")`},
 	"readProgramOutput":       {"std::process::Command::new", `std::process::Command::new("sh").output()`},
 	"readTypedDocuments":      {"std::fs::read_to_string", `std::fs::read_to_string("planted")`},
+	"removeFile":              {"std::fs::remove_file", `std::fs::remove_file("planted")`},
 	"removeManagedFile":       {"std::fs::remove_file", `std::fs::remove_file("planted")`},
 	"removeOtherManagedFiles": {"std::fs::remove_file", `std::fs::remove_file("planted")`},
 	"runProgram":              {"std::process::Command::new", `std::process::Command::new("sh").spawn()`},

@@ -69,8 +69,8 @@
       shows:
         - "remove unused SANDBOX/directory/known: hello becomes nothing"
       then:
-        - run: "grep -c checksum state/written.json || true"
-          prints: "0"
+        - run: "ls"
+          prints: "directory"
 - name: an edited file is refused
   calls:
     - given:

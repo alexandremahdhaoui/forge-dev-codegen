@@ -1,0 +1,20 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+func planRemoveFile(_ context.Context, p *plan, change runtypes.RemoveFileChange) error {
+	target, err := newPlace(change.Directory, change.Request.Path)
+	if err != nil {
+		return err
+	}
+
+	return p.change(target, change.Request.Known, nil)
+}
+{{ end -}}

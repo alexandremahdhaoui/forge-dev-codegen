@@ -16,6 +16,7 @@ use sample_crate::everything::types::sample_ports::{SampleChanges, SampleSetting
 const MODE: u32 = 0o644;
 const STATE: &str = "cat state/written.json directory/theirs 2> /dev/null || echo missing";
 const THEIRS: &str = "grep -A 3 '\"name\": \"theirs\"' state/written.json; stat -c '%a %i' directory/theirs || echo missing; cat directory/theirs || true";
+const CONTENT_OF_THE_STATE: &str = "test -e state && echo $(find state | LC_ALL=C sort) || echo missing";
 const HINT: &str = "Start the command without --only";
 const NOT_CHANGED: &str = "SANDBOX/directory/theirs was not changed";
 const REFUSAL: &str =
@@ -687,6 +688,52 @@ fn an_edited_and_a_missing_file_of_an_unchanged_owner_keep_their_state() {
     assert!(failures.is_empty(), "{failures:?}");
     assert_eq!(sandbox.run("cd directory && grep . *"), "edited:edited\ntheirs:hello");
     assert_eq!(sandbox.run("grep -c 'second list' state/written.json"), "3");
+}
+
+fn nothing_is_wanted(sandbox: &sandbox::Sandbox) -> Vec<Change> {
+    changes_below(sandbox, "", |changes| {
+        changes.remove_other_managed_files_in_directory(only_the_first_list(&[]));
+    })
+}
+
+#[test]
+fn a_run_that_removes_the_last_installed_file_removes_the_state_too() {
+    for (given, left) in [
+        ("true", "missing"),
+        ("printf mine > state/notes", "state state/lock state/notes"),
+        ("printf mine > state/shell/notes", "state state/lock state/shell state/shell/notes"),
+    ] {
+        let sandbox = sandbox::Sandbox::new();
+        let changes = changes_below(&sandbox, "", |changes| {
+            changes.write_managed_file_in_directory(managed("state/shell/code", "hello", "first list"));
+            changes.write_managed_file_in_directory(managed("directory/file", "hello", "first list"));
+        });
+        run(&sandbox, changes).unwrap();
+        sandbox.run(given);
+
+        let (shown, _) = run(&sandbox, nothing_is_wanted(&sandbox)).unwrap();
+
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert_eq!(sandbox.run(CONTENT_OF_THE_STATE), left, "{given}");
+    }
+}
+
+#[test]
+fn a_program_that_removed_its_state_can_change_files_again() {
+    let sandbox = sandbox::Sandbox::new();
+    let system = RunSystem::new(sandbox.path("state"));
+    let written = |name: &str| {
+        changes_below(&sandbox, "", |changes| {
+            changes.write_managed_file_in_directory(managed(name, "hello", "first list"));
+        })
+    };
+
+    for changes in [written("directory/one"), nothing_is_wanted(&sandbox), written("directory/two")] {
+        let result = system.check(changes).and_then(|checked| checked.perform());
+        result.map_err(|error| sandbox.chain(&error)).unwrap();
+    }
+
+    assert_eq!(sandbox.run("ls directory state"), "directory:\ntwo\n\nstate:\nlock\nwritten.json");
 }
 
 #[test]

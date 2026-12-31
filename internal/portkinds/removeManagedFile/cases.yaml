@@ -28,12 +28,15 @@
       then:
         - run: "ls -A directory"
           prints: ""
-        - run: "grep -c checksum state/written.json || true"
-          prints: "0"
+        - run: "ls"
+          prints: "directory"
     - takes:
         path: file
         owner: first list
       shows: []
+      then:
+        - run: "ls"
+          prints: "directory"
 - name: an edited file is removed only after the user forces it
   calls:
     - given:

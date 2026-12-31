@@ -244,6 +244,7 @@ refuses two ports of one command whose lines start with the same words.
 | `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
+| `removeFile` | `restore` | removes one file that the command read before, and refuses when the file changed after the read |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote for the `owner` in the request |
 | `removeOtherManagedFiles` | `restore` | removes every file that the tool wrote below a directory, except the files of the list `keep`. The files of an owner stay as they are after a call of `leave_files_of`. The command stops without `--force` when a file belongs to an owner that nobody named |
 | `readCronTable` | none | reads the cron table of the user |
@@ -284,6 +285,13 @@ state back or finishes the run. A file that a person edited in the
 meantime stays, and the report names it. The state directory also holds
 `written.json`, the list of all managed files with their checksums.
 
+A run that removes the last managed file removes `written.json` in the
+same run. A stopped run therefore never leaves an installed file without
+its entry in the list. After the run, the tool also removes the state
+directory. The directory stays when it contains a file of the user. The
+command to uninstall a tool calls `removeOtherManagedFiles` with an empty
+list `keep`, and `removeFile` for each other file of the tool.
+
 Close open editors before a run, because a write through an old file
 handle can be lost after the last check. A file handle is old when a
 program opened the file before the run replaced it.
@@ -291,7 +299,7 @@ program opened the file before the run replaced it.
 A run cannot install a program and start it in the same run, because the
 check refuses a program that does not exist yet.
 
-`writeFile` and `writeCronTable` take the argument `known`, the content
+`writeFile`, `removeFile` and `writeCronTable` take the argument `known`, the content
 that the controller read before its decision. The run compares `known`
 with the current content and refuses a difference. A new file has no
 known content, and the run refuses when a file appeared since the read.

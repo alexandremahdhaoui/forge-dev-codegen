@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	lockName       = "lock"
 	longestPreview = 500 * time.Millisecond
 	pause          = 5 * time.Millisecond
 )
@@ -106,7 +107,7 @@ func (r *run) takeLock(ctx context.Context) error {
 		return refused(fmt.Errorf("creating %s: %w", texts.Quoted(r.stateDir), reasonOf(err)))
 	}
 
-	path := filepath.Join(r.stateDir, "lock")
+	path := filepath.Join(r.stateDir, lockName)
 
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
@@ -123,9 +124,22 @@ func (r *run) takeLock(ctx context.Context) error {
 		return refused(fmt.Errorf("locking %s: %w", texts.Quoted(path), reasonOf(err)))
 	}
 
+	if !isStillAt(file, path) {
+		_ = file.Close()
+
+		return r.takeLock(ctx)
+	}
+
 	r.lock = file
 
 	return nil
+}
+
+func isStillAt(file *os.File, path string) bool {
+	held, err := file.Stat()
+	there, errOfThePath := os.Stat(path)
+
+	return err == nil && errOfThePath == nil && os.SameFile(held, there)
 }
 
 func lockWhenNoPreviewReads(ctx context.Context, file *os.File) error {
@@ -269,7 +283,7 @@ func (r *run) Warning(context.Context) string {
 		return ""
 	}
 
-	if lock, err := os.Open(filepath.Join(r.stateDir, "lock")); err == nil {
+	if lock, err := os.Open(filepath.Join(r.stateDir, lockName)); err == nil {
 		defer func() { _ = lock.Close() }()
 
 		if errors.Is(unix.Flock(int(lock.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK) {
@@ -335,6 +349,18 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 			IsUnfinished: true,
 			Report:       report,
 			Cause:        err,
+		}
+	}
+{{ end }}
+{{- if .ReplacesEditedFiles }}
+	if c.plan.removedEveryInstalledFile() {
+		isRemoved, err := held.removeAStateWithOnlyALock()
+		if err != nil {
+			return report, stopped(err)
+		}
+
+		if isRemoved {
+			c.run.Release()
 		}
 	}
 {{ end }}
