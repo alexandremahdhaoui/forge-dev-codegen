@@ -78,7 +78,7 @@ func recordedBy(t *testing.T, p *program) []string {
 	for _, file := range []string{"metrics.jsonl", "traces.jsonl"} {
 		content := string(must(os.ReadFile(filepath.Join(p.observability, file))))
 
-		for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, "guest", "Linus"} {
+		for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, guest, "Linus"} {
 			if strings.Contains(content, secret) {
 				t.Errorf("%s of %s contains %q", file, p.language, secret)
 			}
@@ -261,7 +261,7 @@ func checkTheSentData(t *testing.T, inGo, inRust *program) {
 		}
 
 		for place, content := range map[string]string{"the metrics": sent["/v1/metrics"], "the traces": sent["/v1/traces"], "the log": log} {
-			for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, "guest"} {
+			for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, guest} {
 				if strings.Contains(content, secret) {
 					t.Errorf("%s of the %s server contain %q", place, p.language, secret)
 				}

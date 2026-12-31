@@ -16,6 +16,7 @@ package restgo_test
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -210,22 +211,22 @@ func startFake(t *testing.T, pause time.Duration, answers ...string) *fakeServer
 
 func callsOfAStory() []clientCall {
 	texts := []string{"1", "a b/ü", "../1", "?after=1", "#1", "%2e%2e", "a+b", `\1`, `"`, "🎉"}
-	calls := []clientCall{call("writeNote", ""), call("writeNote", "seven", "7"), call("dropNote", "guest-seven")}
+	calls := []clientCall{call("writeNote", ""), call("writeNote", "seven", "7"), call("dropNote", guest+"-seven")}
 
 	for _, text := range texts {
-		calls = append(calls, call("writeNote", text), call("findNote", "guest-"+text))
+		calls = append(calls, call("writeNote", text), call("findNote", guest+"-"+text))
 	}
 
-	for _, id := range []string{"unknown", "", ".", "..", "x/../guest-1", "guest-1?after=1", "guest%2D1"} {
+	for _, id := range []string{"unknown", "", ".", "..", "x/../" + guest + "-1", guest + "-1?after=1", guest + "%2D1"} {
 		calls = append(calls, call("findNote", id), call("dropNote", id))
 	}
 
 	calls = append(calls,
-		call("listNotes", "guest"), call("listNotes", "guest", "none", "2"), call("listNotes", "guest", "guest-a b/ü", "1"),
-		call("listNotes", "guest", "guest-#1"), call("listNotes", "guest", "none", "-1"), call("listNotes", "nobody & ü/=+"),
-		call("watchNotes", "guest", "an event"), call("dropNote", "guest-an event"),
-		call("dropNote", "guest-1").with("another\r\nX-Other: "+ticket), call("writeNote", "1").with("another ticket"), call("watchNotes", "guest").with("another ticket"), call("dropNote", "guest-1").with(""),
-		call("writeNote", "1").with("!the file is gone"), call("dropNote", ".").with("!the file is gone"), call("findNote", "guest-1").with("!the file is gone"),
+		call("listNotes", guest), call("listNotes", guest, "none", "2"), call("listNotes", guest, guest+"-a b/ü", "1"),
+		call("listNotes", guest, guest+"-#1"), call("listNotes", guest, "none", "-1"), call("listNotes", "nobody & ü/=+"),
+		call("watchNotes", guest, "an event"), call("dropNote", guest+"-an event"),
+		call("dropNote", guest+"-1").with("another\r\nX-Other: "+ticket), call("writeNote", "1").with("another ticket"), call("watchNotes", guest).with("another ticket"), call("dropNote", guest+"-1").with(""),
+		call("writeNote", "1").with("!the file is gone"), call("dropNote", ".").with("!the file is gone"), call("findNote", guest+"-1").with("!the file is gone"),
 	)
 
 	for _, reason := range []string{"invalid", "stale", "many", "other", "", "a reason & more"} {
@@ -233,12 +234,12 @@ func callsOfAStory() []clientCall {
 	}
 
 	for _, text := range texts {
-		calls = append(calls, call("dropNote", "guest-"+text))
+		calls = append(calls, call("dropNote", guest+"-"+text))
 	}
 
 	story := []clientCall{}
 
-	for _, next := range append(calls, call("listNotes", "guest")) {
+	for _, next := range append(calls, call("listNotes", guest)) {
 		if last := len(story) - 1; last >= 0 && story[last].token == next.token {
 			story[last] = story[last].then(next)
 		} else {
@@ -528,8 +529,9 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 	remove := "DELETE /notes/a HTTP/1.1\r\nhost: a\r\nconnection: close\r\nauthorization: Bearer the/ticket\r\n\r\n"
 
 	for name, test := range map[string]struct{ answer, want string }{
-		"a person":                          {answer("200 OK", `{"name":"linus"}`), "404 "},
-		"an answer of another form":         {answer("200 OK", `{"name":1}`), internalServerError},
+		"a person":                          {answer("200 OK", `{"accountId":"`+guest+`"}`), "404 "},
+		"a person without a UUID":           {answer("200 OK", `{"accountId":"linus"}`), internalServerError},
+		"an answer of another form":         {answer("200 OK", `{"accountId":1}`), internalServerError},
 		"a refused ticket":                  {refused("401 Unauthorized", blank), unauthorized},
 		"a ticket that is not valid":        {refused("400 Bad Request", "/errors/requestNotValid"), unauthorized},
 		"a refusal of the login server":     {refused("403 Forbidden", "/errors/personIsBlocked"), unauthorized},
@@ -557,8 +559,12 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 				t.Errorf("%s: the log of the %s program holds no reason\n%s", name, p.language, printed)
 			}
 
-			if strings.Contains(printed, "the/ticket") {
-				t.Errorf("%s: the %s program prints the ticket\n%s", name, p.language, printed)
+			if strings.Contains(printed, "the/ticket") || strings.Contains(printed, "linus") {
+				t.Errorf("%s: the %s program prints the ticket or the id\n%s", name, p.language, printed)
+			}
+
+			if strings.Contains(test.answer, "linus") && (!strings.Contains(printed, "getAccount") || !strings.Contains(printed, "accountId")) {
+				t.Errorf("%s: the log of the %s program names not the login server and the field\n%s", name, p.language, printed)
 			}
 		}
 
@@ -567,6 +573,38 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 		}
 
 		t.Log(name + ": " + told[inGo])
+	}
+}
+
+func aSettingWithoutAUUIDEndsTheStart(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const want = "the setting ticketVerifierSecretId holds no UUID, and an event names a user only by UUID"
+
+	for _, p := range []*program{inGo, inRust} {
+		for _, id := range []string{"linus", guest + "0", guest[1:], strings.ReplaceAll(guest, "-", ""), "g" + guest[1:], guest + "\n"} {
+			command := p.command(t, "--health-addr="+programtest.FreeAddress(t))
+			command.Args[slices.Index(command.Args, "--ticket-verifier-secret-id="+guest)] = "--ticket-verifier-secret-id=" + id
+
+			var printed bytes.Buffer
+
+			command.Env, command.Stderr = []string{"HOME=" + t.TempDir()}, &printed
+
+			if err := command.Start(); err != nil {
+				t.Fatal(err)
+			}
+
+			timer := time.AfterFunc(longestEnd, func() { _ = command.Process.Kill() })
+			err := command.Wait()
+
+			if isInTime := timer.Stop(); !isInTime {
+				t.Fatalf("the %s program starts with the id %q", p.language, id)
+			}
+
+			if err == nil || !strings.Contains(printed.String(), want) || strings.Contains(printed.String(), strings.TrimSpace(id)) {
+				t.Errorf("the %s program with the id %q ends with %v and prints\n%s", p.language, id, err, printed.String())
+			}
+		}
 	}
 }
 

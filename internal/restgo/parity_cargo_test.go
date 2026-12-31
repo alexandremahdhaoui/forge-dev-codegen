@@ -39,8 +39,6 @@ const (
 	longestAnswer      = time.Minute
 	longestLargeAnswer = 5 * time.Minute
 	mostDifferences    = 40
-
-	idOfTheUser = "--ticket-verifier-secret-id="
 )
 
 var (
@@ -67,11 +65,7 @@ type program struct {
 func (p *program) command(t *testing.T, more ...string) *exec.Cmd {
 	t.Helper()
 
-	settings := []string{"--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}
-	if !slices.ContainsFunc(more, func(word string) bool { return strings.HasPrefix(word, idOfTheUser) }) {
-		settings = append(settings, idOfTheUser+"guest")
-	}
-
+	settings := []string{"--ticket-verifier-secret-id=" + guest, "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}
 	command := exec.Command(p.bin, append(settings, more...)...)
 	command.Dir = t.TempDir()
 
@@ -259,7 +253,7 @@ func missingNotesOfClientsThatLeft(t *testing.T, p *program) string {
 
 	for i := range 20 {
 		text := fmt.Sprintf("left-%d", i)
-		waiting = append(waiting, "/notes/guest-"+text)
+		waiting = append(waiting, "/notes/"+guest+"-"+text)
 
 		connection, err := net.Dial("tcp", p.notes)
 		if err != nil {
@@ -307,7 +301,7 @@ func theUserOfTheTicketReachesTheOutbox(t *testing.T, p *program, printer string
 
 	for _, step := range []struct{ request, status string }{
 		{request("POST", "/notes", `{"links":{},"text":"bread","tone":"calm"}`), "201 "},
-		{request("DELETE", "/notes/guest-bread", ""), "204 "},
+		{request("DELETE", "/notes/"+guest+"-bread", ""), "204 "},
 		{request("POST", "/notes", `{"links":{},"text":"milk","tone":"calm"}`, "Authorization: Bearer wrong"), "401 "},
 	} {
 		if answer := send(t, p.notes, step.request); !strings.HasPrefix(answer, step.status) {
@@ -317,8 +311,8 @@ func theUserOfTheTicketReachesTheOutbox(t *testing.T, p *program, printer string
 
 	events, err := exec.Command(printer, database).CombinedOutput()
 
-	const want = `{"object":"Note","objectId":"guest-bread","change":"created","action":"Note.write","userId":"guest"}
-{"object":"Note","objectId":"guest-bread","change":"deleted","action":"Note.remove","userId":"guest"}
+	const want = `{"object":"Note","objectId":"` + guest + `-bread","change":"created","action":"Note.write","userId":"` + guest + `"}
+{"object":"Note","objectId":"` + guest + `-bread","change":"deleted","action":"Note.remove","userId":"` + guest + `"}
 `
 	if err != nil || string(events) != want {
 		t.Errorf("the outbox of the %s program holds, with the error %v\n%s\nwant\n%s", p.language, err, events, want)
@@ -399,6 +393,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("programs with a client", func(t *testing.T) { compareProgramsWithAClient(t, inGo, inRust) })
 	t.Run("the connection of a client", func(t *testing.T) { onlyTheTimeLimitEndsAConnectionOfAClient(t, inGo, inRust) })
 	t.Run("a login through a client", func(t *testing.T) { compareTheLoginThroughAClient(t, inGo, inRust) })
+	t.Run("a setting without a UUID", func(t *testing.T) { aSettingWithoutAUUIDEndsTheStart(t, inGo, inRust) })
 	t.Run("errors on request", func(t *testing.T) { compareTheInjection(t, inGo, inRust) })
 	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 	t.Run("concurrent calls of a client", func(t *testing.T) { bothLanguagesLimitTheConcurrentCalls(t, inGo, inRust) })

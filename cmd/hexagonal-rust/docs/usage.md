@@ -1334,6 +1334,12 @@ asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
 field of the reply. A refused ticket is an error with the type `unauthorized`.
 
+The `id` of the `Subject` must be a UUID, because an event of the table `outbox` names a
+user only by UUID. The generator refuses a REST document without `format: uuid` at this
+field. A program with another value in `ticketVerifierSecretId` ends at its start, and a
+login with another id fails with `internalServerError`. A document for gRPC has no word for
+a UUID, so only the login itself finds a wrong id there.
+
 The adapter `client` refuses the ticket when the other program answers with one of
 its declared errors, with `requestNotValid` or with a standard error of the status
 400, 401 or 403. The answer `serviceUnavailable` of the other program gives the type

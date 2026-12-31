@@ -83,6 +83,10 @@ func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.La
 		return nil, err
 	}
 
+	if err := plan.RefuseALoginWithoutUUID(program.Login, port); err != nil {
+		return nil, err
+	}
+
 	w := newWriter(spec, controllers.Spec{Types: typesOf(plan)}, types)
 	w.messages, w.checked = plan.Converter.Messages, spec.FieldsThatAClientChecks()
 

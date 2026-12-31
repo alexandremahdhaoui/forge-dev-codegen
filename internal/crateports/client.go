@@ -23,7 +23,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const ClientAdapterKind = "client"
+const (
+	ClientAdapterKind = "client"
+	IDOfTheUser       = "id"
+)
 
 const structLiteralWidth = 18
 
@@ -253,7 +256,7 @@ func ResolveSubject(owner string, decl ClientDecl, reply cellmanifest.Message) (
 }
 
 func SubjectFields() []Source {
-	return []Source{{Name: "id", Type: "String"}}
+	return []Source{{Name: IDOfTheUser, Type: "String"}}
 }
 
 func ScalarRustType(kind string) string {

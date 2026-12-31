@@ -53,6 +53,7 @@ var eventsOfTheLog = []eventOfTheLog{
 	event("WARN", `^verifying the ticket: refused: `),
 	event("ERROR", `injects this error`),
 	event("ERROR", `calling \\?"getPlace\\?": `),
+	event("ERROR", `calling \\?"getAccount\\?": `),
 	event("WARN", `^refusing \w+: the text is longer than the limit of `),
 	event("WARN", `^refusing \w+: the limit of \d+ openRequests is reached$`),
 	event("WARN", `^refusing a token for GoogleVerifier: `),

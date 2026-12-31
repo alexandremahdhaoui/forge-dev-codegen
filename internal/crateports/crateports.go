@@ -33,8 +33,34 @@ func SubjectSource(header string) string {
 pub struct Subject {
     pub id: String,
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("{place} holds no UUID, and an event names a user only by UUID")]
+pub struct IdWithoutUuid {
+    place: &'static str,
+}
+
+impl Subject {
+    pub fn with_a_uuid(self, place: &'static str) -> Result<Self, IdWithoutUuid> {
+        if is_uuid(&self.id) {
+            return Ok(self);
+        }
+
+        Err(IdWithoutUuid { place })
+    }
+}
+
+` + IsUUIDInRust + `
 `
 }
+
+const IsUUIDInRust = `fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}`
 
 func TokenSourceSource(header string) string {
 	return header + `

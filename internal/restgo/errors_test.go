@@ -68,7 +68,7 @@ func checkTheFormOfEveryError(t *testing.T, inGo, inRust *program) {
 		for name, sent := range map[string]struct{ address, raw, want, header string }{
 			"a path that is not valid UTF-8":                 {p.players, request("PUT", "/players/%ff?cursor=abc", smallest), notUTF8("tag"), ""},
 			"a path that is not valid UTF-8 without a login": {p.notes, withoutALogin(request("DELETE", "/notes/%e8%aa", "")), notUTF8("noteId"), ""},
-			"a query that is not valid UTF-8":                {p.notes, request("GET", "/authors/guest/notes?after=a%ffb", ""), notUTF8("after"), ""},
+			"a query that is not valid UTF-8":                {p.notes, request("GET", "/authors/"+guest+"/notes?after=a%ffb", ""), notUTF8("after"), ""},
 			"a required query that is not valid UTF-8":       {p.players, request("PUT", "/players/0001?cursor=%e8%aa", smallest), notUTF8("cursor"), ""},
 			"a number in a query that is not valid UTF-8":    {p.players, request("PUT", player+"&page=1%ff", smallest), notUTF8("page"), ""},
 			"a text that is not valid UTF-8": {
@@ -90,10 +90,10 @@ func checkTheFormOfEveryError(t *testing.T, inGo, inRust *program) {
 			"an unknown path":        {p.players, request("GET", "/other/%ff", ""), standard(404, "Not Found"), ""},
 			"an unknown method":      {p.players, request("DELETE", player, ""), standard(405, "Method Not Allowed"), `Allow="PUT"`},
 			"a request without a ticket": {
-				p.notes, withoutALogin(request("DELETE", "/notes/guest-1", "")), standard(401, "Unauthorized"), `Www-Authenticate="Bearer"`,
+				p.notes, withoutALogin(request("DELETE", "/notes/"+guest+"-1", "")), standard(401, "Unauthorized"), `Www-Authenticate="Bearer"`,
 			},
 			"a request with a wrong ticket": {
-				p.notes, strings.Replace(request("DELETE", "/notes/guest-1", ""), login, "Authorization: Bearer wrong", 1),
+				p.notes, strings.Replace(request("DELETE", "/notes/"+guest+"-1", ""), login, "Authorization: Bearer wrong", 1),
 				standard(401, "Unauthorized"), `Www-Authenticate="Bearer error=\"invalid_token\""`,
 			},
 			"an error of the author with a value": {

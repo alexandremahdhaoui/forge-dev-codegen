@@ -301,8 +301,13 @@ login:
       request:
         token: token
       reply:
-        id: accountId
+        id: account_id
 ```
+
+The `Id` of the `Subject` must be a UUID, because an event of the table `outbox` names a
+user only by UUID. The generator refuses a REST document without `format: uuid` at this
+field. A program with another value in `ticketVerifierSecretId` ends at its start, and a
+login with another id fails with `internalServerError`.
 
 `rpc` is the `operationId` of the method. `request` maps each field of the request
 to `token`, and `reply` maps the field `id` of the `Subject` to a field of the

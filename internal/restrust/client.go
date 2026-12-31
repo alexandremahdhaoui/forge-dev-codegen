@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
@@ -85,6 +86,15 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	plan, err := restclient.Plan(c.spec, messages, func(name string) string { return "crate::" + messages + "::" + name })
 	if err != nil {
+		return nil, manifest, err
+	}
+
+	program, err := controllers.Read(c.root)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	if err := plan.RefuseALoginWithoutUUID(program.Login, rustname.Pascal(c.name)); err != nil {
 		return nil, manifest, err
 	}
 

@@ -170,6 +170,10 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 		return err
 	}
 
+	for i := range adapters {
+		adapters[i].Fallible = true
+	}
+
 	w.adapt(adapters...)
 	w.injectInto(injectedKind(port))
 
@@ -191,7 +195,7 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 		return fmt.Errorf("login: %w", err)
 	}
 
-	shape := crateports.TicketVerifierClientShape(call, assigned, crateports.LoginServerErrors{
+	shape := crateports.TicketVerifierClientShape(call, *login.Client, assigned, crateports.LoginServerErrors{
 		Unavailable: controllers.ServiceUnavailable.Name, NotAboutTheTicket: controllers.ErrorsNotAboutTheTicket(),
 	})
 	module := crateports.ClientModule(trait)

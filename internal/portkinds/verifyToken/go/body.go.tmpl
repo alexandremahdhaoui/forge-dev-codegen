@@ -6,9 +6,17 @@ package {{ .Package }}
 import (
 	"context"
 	"crypto/subtle"
+{{- if $subject.NamesAUser }}
+	"errors"
+	"regexp"
+{{- end }}
 
 	{{ quote .Types }}
 )
+{{- if $subject.NamesAUser }}
+
+var uuid = regexp.MustCompile(`^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
+{{- end }}
 
 type SecretConfig struct {
 	Secret string
@@ -23,6 +31,11 @@ type secret struct {
 }
 
 func NewSecret(_ context.Context, config SecretConfig) ({{ .Port.Name }}, error) {
+{{- if $subject.NamesAUser }}
+	if !uuid.MatchString(config.{{ $subject.Config }}) {
+		return nil, errors.New("the setting {{ camel (printf "%s_secret_%s" .Port.Snake $subject.Config) }} holds no UUID, and an event names a user only by UUID")
+	}
+{{ end }}
 	return &secret{secret: config.Secret, subject: {{ $subject.Name }}{
 {{- range $subject.Properties }}
 		{{ .Field }}: config.{{ .Config }},

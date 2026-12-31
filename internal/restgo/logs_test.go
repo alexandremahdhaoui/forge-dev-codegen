@@ -138,14 +138,17 @@ func checkTheEndOfEachRequest(t *testing.T, p *program) {
 			end.DurationMs != nil && span != nil && *end.DurationMs >= span["durationMs"].(float64)
 
 		delete(end.Attributes, "request.id")
+		delete(end.Attributes, "user.id")
 
 		if !isRight || !reflect.DeepEqual(end.Attributes, span["attributes"]) {
 			t.Errorf("the %s server prints the end\n%+v\nof the span\n%v", p.language, end, span)
 		}
 	}
 
-	for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, "guest", "Linus"} {
-		if strings.Contains(printed, secret) {
+	withoutTheUser := strings.ReplaceAll(printed, `"user.id":"`+guest+`"`, "")
+
+	for _, secret := range []string{secretInAPath, secretInAQuery, secretInAText, ticket, guest, "Linus"} {
+		if strings.Contains(withoutTheUser, secret) {
 			t.Errorf("the log of %s contains %q", p.language, secret)
 		}
 	}
@@ -154,10 +157,8 @@ func checkTheEndOfEachRequest(t *testing.T, p *program) {
 func checkTheUserOfARequest(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	const user = "0193f0a2-6f0e-7c55-9a3b-1f2e3d4c5b6a"
-
 	for _, p := range []*program{inGo, inRust} {
-		p.start(t, idOfTheUser+user)
+		p.start(t)
 
 		written := request("POST", "/notes", `{"links":{},"text":"a","tone":"calm"}`)
 		send(t, p.notes, written)
@@ -170,7 +171,7 @@ func checkTheUserOfARequest(t *testing.T, inGo, inRust *program) {
 			users = append(users, end.Text("user.id"))
 		}
 
-		if want := []string{user, "", ""}; !slices.Equal(users, want) {
+		if want := []string{guest, "", ""}; !slices.Equal(users, want) {
 			t.Errorf("the %s server names the users %q, want %q", p.language, users, want)
 		}
 	}

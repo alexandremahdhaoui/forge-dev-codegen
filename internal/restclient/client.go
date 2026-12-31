@@ -216,6 +216,30 @@ func addField(message *cellmanifest.Message, name string, s wire.Shape) error {
 	return nil
 }
 
+func (c *Client) RefuseALoginWithoutUUID(login *controllers.Login, port string) error {
+	if login == nil || login.Client == nil || login.Client.Port != port {
+		return nil
+	}
+
+	at := slices.IndexFunc(c.Calls, func(call Call) bool { return call.ID == login.Client.Rpc })
+	if at == -1 {
+		return nil
+	}
+
+	schema := c.Calls[at].Response
+
+	for _, f := range c.spec.FieldsByType()[schema] {
+		if rustname.Snake(f.Name) != login.Client.Reply[crateports.IDOfTheUser] || f.Type.Kind != "string" || f.Type.Bounds.Format == "uuid" {
+			continue
+		}
+
+		return refusal.In(refusal.OpenAPI, fmt.Errorf("schema %s: the login takes the id of the user from %s, and an event names a user only by UUID. Add format: uuid to this property",
+			schema, f.Name), "components", "schemas", schema, "properties", f.Name)
+	}
+
+	return nil
+}
+
 func (c *Client) Port(name, module string) (cellmanifest.Port, error) {
 	port := cellmanifest.Port{Trait: name, Module: module}
 	isDirect := map[string]bool{}

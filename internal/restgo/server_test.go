@@ -25,13 +25,14 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
 	plan "github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	placed "github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restgo"
 )
 
 func eventsOf(t *testing.T, address string) *http.Response {
 	t.Helper()
 
-	asked, err := http.NewRequest(http.MethodGet, "http://"+address+"/authors/guest/notes/stream", http.NoBody)
+	asked, err := http.NewRequest(http.MethodGet, "http://"+address+"/authors/"+guest+"/notes/stream", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +217,46 @@ func TestATypeThatTwoOperationsUseIsRefusedLikeInRust(t *testing.T) {
 				t.Errorf("Go   %s\nRust %s\nwant %s", refusals["go"], refusals["rust"], test.want)
 			}
 		})
+	}
+}
+
+func TestALoginThatReadsAnIDWithoutTheFormatUUIDIsRefusedInBothLanguages(t *testing.T) {
+	t.Parallel()
+
+	const (
+		account = "components schemas Account properties accountId"
+		refused = "the login takes the id of the user from accountId, and an event names a user only by UUID. Add format: uuid to this property"
+	)
+
+	for value, want := range map[string]string{
+		"type: string":                refused,
+		"type: string\nformat: date":  refused,
+		"type: string\nminLength: 36": refused,
+		"type: string\nformat: uuid":  "",
+	} {
+		for language, generate := range map[string]func(root string) (map[string]string, error){
+			"go": func(root string) (map[string]string, error) {
+				return goprogramtest.GenerateServer(t, root, "internal/adapter/placesclientadapter")
+			},
+			"rust": func(root string) (map[string]string, error) {
+				return programtest.GenerateCell(t, root, "adapter/places_client")
+			},
+		} {
+			root := goprogramtest.Copy(t, "testdata/"+language)
+			goprogramtest.DeclarePlayers(t, root)
+			programtest.Set(t, root, "api/places.v1.yaml", account, value)
+
+			_, err := generate(root)
+			if (err == nil) != (want == "") || err != nil && (!strings.Contains(err.Error(), want) || !placed.IsPlaced(err)) {
+				t.Errorf("%q in %s gives %v, want %q with a place", value, language, err, want)
+			}
+
+			goprogramtest.Change(t, root, "controllers.yaml", "    - client\n    - secret\n  spec:\n    client:\n      port: PlacesClient\n      rpc: getAccount\n      request:\n        ticket: token\n      reply:\n        id: account_id\n", "    - secret\n")
+
+			if _, err := generate(root); err != nil {
+				t.Errorf("%q in %s without a login over this client gives %v", value, language, err)
+			}
+		}
 	}
 }
 
