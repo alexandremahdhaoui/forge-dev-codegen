@@ -15,6 +15,7 @@
 package restgo_test
 
 import (
+	"iter"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,52 @@ var partsThatCrash = map[string]map[string]placeOfACrash{
 		"driver": {"src/bin/zz_generated_players.rs", "rest_driver.serve()"},
 		"health": {"src/driver/health/mod.rs", "runtime.block_on(answer_each("},
 	},
+}
+
+const partAfterTheLimit = "end after the limit"
+
+var otherPartsThatCrash = map[string]map[string]placeOfACrash{
+	"Rust": {
+		partAfterTheLimit: {"src/bin/zz_generated_players.rs", "close(&data_after_the_limit);"},
+	},
+}
+
+func placesOfTheCrashes(language string) iter.Seq2[string, placeOfACrash] {
+	return func(yield func(string, placeOfACrash) bool) {
+		for _, places := range []map[string]placeOfACrash{partsThatCrash[language], otherPartsThatCrash[language]} {
+			for part, place := range places {
+				if !yield(part, place) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func aCrashAfterTheLimitStillEndsTheServer(t *testing.T, p *program) {
+	t.Helper()
+
+	const longestStop = 5*time.Second + 5*time.Second
+
+	p.env = []string{partToCrash + "=" + partAfterTheLimit}
+	p.start(t)
+	p.env = nil
+
+	stream := eventsOf(t, p.notes)
+	defer func() { _ = stream.Body.Close() }()
+
+	p.askToEnd(t)
+
+	timer := time.AfterFunc(longestStop, func() { _ = p.process.Kill() })
+	defer timer.Stop()
+
+	if state, err := p.process.Wait(); err != nil || state.ExitCode() != 1 {
+		t.Errorf("the %s server with an open stream ends with %v and %v, want the exit code 1 within %s", p.language, state, err, longestStop)
+	}
+
+	if log := p.log(); !strings.Contains(log, textOfThePart(partAfterTheLimit)) {
+		t.Errorf("the log of the %s server does not name the crash\n%s", p.language, log)
+	}
 }
 
 func textOfThePart(part string) string { return "the part " + part + " crashes" }
