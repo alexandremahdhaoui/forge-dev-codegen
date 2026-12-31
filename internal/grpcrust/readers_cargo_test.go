@@ -134,7 +134,7 @@ func (r *reader) allowEverythingAndReadNothing(t *testing.T) {
 		frame := append([]byte{0, 0, 4, typeOfAWindowUpdate, 0}, binary.BigEndian.AppendUint32(nil, call)...)
 		frame = binary.BigEndian.AppendUint32(frame, largestWindow/2)
 
-		if _, err := r.connection.Conn.Write(frame); err != nil {
+		if _, err := r.connection.Write(frame); err != nil {
 			t.Fatal(err)
 		}
 	}
