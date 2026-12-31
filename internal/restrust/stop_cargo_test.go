@@ -101,6 +101,8 @@ func (r *running) recorded(t *testing.T, file string) []map[string]any {
 	return lines
 }
 
+func byTheirText(a, b map[string]any) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)) }
+
 func checkTheRecordedRequests(t *testing.T, target string) {
 	t.Helper()
 
@@ -163,6 +165,9 @@ func checkTheRecordedRequests(t *testing.T, target string) {
 				}
 			}
 		}
+
+		slices.SortFunc(got, byTheirText)
+		slices.SortFunc(want, byTheirText)
 
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s holds\n%v\nand not\n%v", file, got, want)

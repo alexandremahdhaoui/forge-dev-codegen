@@ -413,11 +413,9 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 func (p *program) printed(t *testing.T) string {
 	t.Helper()
 
-	return p.bodiesOf(t, p.completeLines())
+	return p.bodiesOf(t, programtest.CompleteLines(p.log()))
 }
 
-func (p *program) completeLines() string {
-	text := string(must(os.ReadFile(p.stderr)))
-
-	return text[:strings.LastIndexByte(text, '\n')+1]
+func (p *program) log() string {
+	return string(must(os.ReadFile(p.stderr)))
 }

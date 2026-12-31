@@ -99,7 +99,7 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 		t.Errorf("a program without the switch answers a wish with %d %s", code, body)
 	}
 
-	if got := programtest.BodiesOf(t, contentOf(t, withoutSwitch)); got != "" {
+	if got := programtest.BodiesOf(t, programtest.CompleteLines(contentOf(t, withoutSwitch))); got != "" {
 		t.Errorf("a program without the switch prints %q", got)
 	}
 
@@ -107,7 +107,7 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 	m.stderr = withSwitch
 	address := m.serve(t)
 
-	if got := programtest.BodiesOf(t, contentOf(t, withSwitch)); got != warningOfTheInjection {
+	if got := programtest.BodiesOf(t, programtest.CompleteLines(contentOf(t, withSwitch))); got != warningOfTheInjection {
 		t.Errorf("a program with the switch prints %q", got)
 	}
 

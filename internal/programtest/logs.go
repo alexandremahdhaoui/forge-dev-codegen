@@ -49,6 +49,10 @@ func (l LogLine) Text(attribute string) string {
 	return text
 }
 
+func CompleteLines(printed string) string {
+	return printed[:strings.LastIndexByte(printed, '\n')+1]
+}
+
 func LogLines(t *testing.T, stderr string) []LogLine {
 	t.Helper()
 

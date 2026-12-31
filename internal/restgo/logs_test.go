@@ -17,11 +17,11 @@ package restgo_test
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,12 +30,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func requestIDOfTheAnswer(t *testing.T, method, url, body string) string {
+func requestIDOfTheAnswer(t *testing.T, method, url, token, body string) string {
 	t.Helper()
 
 	request := must(http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body)))
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+ticket)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Traceparent", "00-"+sentTrace+"-"+parentOfTraces+"-01")
 
 	response := must(http.DefaultClient.Do(request))
@@ -60,7 +60,7 @@ func checkTheLogLineOfACrash(t *testing.T, inGo, inRust *program) {
 
 		checkTheEndOfEachRequest(t, p)
 
-		lines := programtest.LogLines(t, string(must(os.ReadFile(p.stderr))))
+		lines := programtest.LogLines(t, p.log())
 		if len(lines) != 1 {
 			t.Fatalf("a crash in %s prints %d lines, want 1\n%+v", p.language, len(lines), lines)
 		}
@@ -89,11 +89,11 @@ func checkTheLogLinesOfRequests(t *testing.T, inGo, inRust *program) {
 		p.start(t, "--google-verifier-jwks-url=http://127.0.0.1:1/keys")
 
 		wanted := []struct{ severity, operation, body, requestID string }{
-			{"WARN", "putPlayer", "refusing putPlayer: the text is longer than the limit of 2097152 bytes", requestIDOfTheAnswer(t, http.MethodPut, "http://"+p.players+player, strings.Repeat("a", 2<<20+1))},
-			{"ERROR", "checkToken", "googleVerifierJwksUrl", requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.players+"/tokens", aLogin)},
+			{"WARN", "putPlayer", "refusing putPlayer: the text is longer than the limit of 2097152 bytes", requestIDOfTheAnswer(t, http.MethodPut, "http://"+p.players+player, ticket, strings.Repeat("a", 2<<20+1))},
+			{"ERROR", "checkToken", "googleVerifierJwksUrl", requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.players+"/tokens", ticket, aLogin)},
 		}
 
-		lines := programtest.LogLines(t, p.completeLines())
+		lines := programtest.LogLines(t, programtest.CompleteLines(p.log()))
 		if len(lines) != len(wanted) {
 			t.Fatalf("the %s server prints %d lines, want %d\n%+v", p.language, len(lines), len(wanted), lines)
 		}
@@ -115,7 +115,7 @@ func checkTheLogLinesOfRequests(t *testing.T, inGo, inRust *program) {
 func checkTheEndOfEachRequest(t *testing.T, p *program) {
 	t.Helper()
 
-	printed := string(must(os.ReadFile(p.stderr)))
+	printed := p.log()
 	spans := map[string]map[string]any{}
 
 	for text := range strings.Lines(string(must(os.ReadFile(filepath.Join(p.observability, "traces.jsonl"))))) {
@@ -160,18 +160,22 @@ func checkTheUserOfARequest(t *testing.T, inGo, inRust *program) {
 	for _, p := range []*program{inGo, inRust} {
 		p.start(t)
 
-		written := request("POST", "/notes", `{"links":{},"text":"a","tone":"calm"}`)
-		send(t, p.notes, written)
-		send(t, p.notes, strings.Replace(written, login, "Authorization: Bearer another", 1))
-		send(t, p.notes, request("GET", "/notes/a", ""))
-		p.end(t)
+		const note = `{"links":{},"text":"a","tone":"calm"}`
 
-		users := []string{}
-		for _, end := range programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr)))) {
-			users = append(users, end.Text("user.id"))
+		want := map[string]string{
+			requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.notes+"/notes", ticket, note):    guest,
+			requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.notes+"/notes", "another", note): "",
+			requestIDOfTheAnswer(t, http.MethodGet, "http://"+p.notes+"/notes/a", ticket, ""):     "",
 		}
 
-		if want := []string{guest, "", ""}; !slices.Equal(users, want) {
+		p.end(t)
+
+		users := map[string]string{}
+		for _, end := range programtest.LinesAboutTheUse(t, p.log()) {
+			users[end.Text("request.id")] = end.Text("user.id")
+		}
+
+		if !maps.Equal(users, want) {
 			t.Errorf("the %s server names the users %q, want %q", p.language, users, want)
 		}
 	}
@@ -187,7 +191,7 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 
 		time.Sleep(time.Second)
 
-		if ends := programtest.LinesAboutTheUse(t, p.completeLines()); len(ends) != 0 {
+		if ends := programtest.LinesAboutTheUse(t, programtest.CompleteLines(p.log())); len(ends) != 0 {
 			t.Errorf("the %s server prints the end of an open stream\n%+v", p.language, ends)
 		}
 
@@ -199,7 +203,7 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 
 		_, _ = p.process.Wait()
 
-		ends := programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr))))
+		ends := programtest.LinesAboutTheUse(t, p.log())
 		if len(ends) != 1 || ends[0].Text("operation") != "watchNotes" || ends[0].Attributes["http.response.status_code"] != 200.0 || *ends[0].DurationMs < 1000 {
 			t.Errorf("the %s server does not print the end of the stream\n%+v", p.language, ends)
 		}

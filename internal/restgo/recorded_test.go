@@ -213,7 +213,7 @@ func (p *program) ended(t *testing.T) string {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
 	}
 
-	return p.printed(t)
+	return p.bodiesOf(t, p.log())
 }
 
 func checkTheSentData(t *testing.T, inGo, inRust *program) {

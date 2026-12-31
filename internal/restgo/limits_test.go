@@ -340,7 +340,7 @@ func linesOfAStop(t *testing.T, p *program) string {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
 	}
 
-	lines := strings.SplitAfter(p.printed(t), "\n")
+	lines := strings.SplitAfter(p.bodiesOf(t, p.log()), "\n")
 	slices.Sort(lines)
 
 	return strings.Join(lines, "")
