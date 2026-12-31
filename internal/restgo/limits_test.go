@@ -320,17 +320,8 @@ func linesOfAStop(t *testing.T, p *program) string {
 	events := eventsOf(t, p.notes)
 	defer func() { _ = events.Body.Close() }()
 
-	unfinished := dial(t, p.players)
+	unfinished, _, _ := startASlip(t, p)
 	defer func() { _ = unfinished.Close() }()
-
-	head, _, _ := strings.Cut(request("POST", "/slips/open", slip, "Expect: 100-continue"), "\r\n\r\n")
-	if _, err := io.WriteString(unfinished, head+"\r\n\r\n{"); err != nil {
-		t.Fatal(err)
-	}
-
-	if line, err := bufio.NewReader(unfinished).ReadString('\n'); !strings.Contains(line, "100 Continue") {
-		t.Fatalf("%s does not read the text of a request: %q and %v", p.language, line, err)
-	}
 
 	if err := p.process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -436,27 +427,16 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 
 	answers["the open request"] = <-login.answer
 
-	unfinished, err := net.Dial("tcp", p.players)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	unfinished, answer, refused := startASlip(t, p)
 	defer func() { _ = unfinished.Close() }()
 
-	if _, err := io.WriteString(unfinished, whole[:len(whole)-1]); err != nil {
+	answers["a request beside an unfinished text"] = send(t, p.players, whole)
+
+	if _, err := io.WriteString(unfinished, slip[1:]); err != nil {
 		t.Fatal(err)
 	}
 
-	answers["a request beside an unfinished text"] = ""
-	for end := time.Now().Add(longestAnswer); !strings.HasPrefix(answers["a request beside an unfinished text"], "503 ") && time.Now().Before(end); {
-		answers["a request beside an unfinished text"] = send(t, p.players, whole)
-	}
-
-	if _, err := io.WriteString(unfinished, whole[len(whole)-1:]); err != nil {
-		t.Fatal(err)
-	}
-
-	response, err := http.ReadResponse(bufio.NewReader(unfinished), nil)
+	response, err := http.ReadResponse(answer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,13 +450,50 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 
 	answers["a request beside an open stream"] = send(t, p.notes, request("GET", "/authors/"+guest+"/notes", ""))
 
+	const line = "refusing echoSlip: the limit of 1 openRequests is reached\n"
+
+	if printed := p.printed(t); strings.Count(printed, line) != 3+refused || strings.Contains(printed, "private") {
+		t.Errorf("%s prints not exactly %d lines %q, or the content of a request\n%s", p.language, 3+refused, line, printed)
+	}
+
 	return answers
+}
+
+func startASlip(t *testing.T, p *program) (unfinished *net.TCPConn, answer *bufio.Reader, refused int) {
+	t.Helper()
+
+	head, _, _ := strings.Cut(request("POST", "/slips/open", slip, "Expect: 100-continue"), "\r\n\r\n")
+
+	for end := time.Now().Add(longestAnswer); ; refused++ {
+		unfinished = dial(t, p.players)
+		answer = bufio.NewReader(unfinished)
+
+		if _, err := io.WriteString(unfinished, head+"\r\n\r\n"+slip[:1]); err != nil {
+			t.Fatal(err)
+		}
+
+		permission, err := http.ReadResponse(answer, nil)
+		if err != nil {
+			t.Fatalf("%s does not read the text of a request: %v", p.language, err)
+		}
+
+		if permission.StatusCode == http.StatusContinue {
+			return unfinished, answer, refused
+		}
+
+		_ = permission.Body.Close()
+		_ = unfinished.Close()
+
+		if permission.StatusCode != http.StatusServiceUnavailable || time.Now().After(end) {
+			t.Fatalf("%s does not read the text of a request: %s", p.language, permission.Status)
+		}
+
+		time.Sleep(time.Second / 10)
+	}
 }
 
 func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	t.Helper()
-
-	const line = "refusing echoSlip: the limit of 1 openRequests is reached\n"
 
 	compared := comparison{}
 	fromGo, fromRust := answersOfAFullServer(t, inGo), answersOfAFullServer(t, inRust)
@@ -497,13 +514,6 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 
 		if !strings.HasPrefix(fromGo[what], start) {
 			t.Errorf("%s gets %s, want %s", what, fromGo[what], start)
-		}
-	}
-
-	for _, p := range []*program{inGo, inRust} {
-		printed := p.printed(t)
-		if strings.Count(printed, line) != 3 || strings.Contains(printed, "private") {
-			t.Errorf("%s prints not exactly three lines %q, or the content of a request\n%s", p.language, line, printed)
 		}
 	}
 
