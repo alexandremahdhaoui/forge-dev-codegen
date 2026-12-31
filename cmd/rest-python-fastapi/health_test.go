@@ -42,14 +42,19 @@ func serverOfWords(t *testing.T) programtest.Server {
 		Command: func() *exec.Cmd { return exec.Command("python3", filepath.Join(root, out.Files[0].Path)) },
 		Prefix:  "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
+			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
+
 			programtest.CheckTheErrorsOfTheWords(t, address)
 
 			for _, wrong := range []string{"text-as-status", "bytes", "surrogate", "one-value", "no-status"} {
 				programtest.CheckTheRawAnswer(t, address, "GET /words/"+wrong+" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 500, "Internal Server Error")
 			}
 
+			finishTheRequestsWithoutAnEnd()
+
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
+		Log: []string{"ending a connection: a request did not arrive within 30s"},
 
 		StartsSlowly: true,
 	}

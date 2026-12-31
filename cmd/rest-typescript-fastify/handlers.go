@@ -133,11 +133,24 @@ function sendError(reply: FastifyReply, status: number, detail = ""): FastifyRep
   return reply.status(status).type("{{ contentTypeOfAnError }}").send(textOfError(status, detail));
 }
 
+const awaitedTexts = new WeakSet<object>();
+
+function logASlowRequest(isItsText: boolean): void {
+  const what = isItsText ? "refusing a request: the text" : "ending a connection: a request";
+
+  log("WARN", ` + "`${what} did not arrive within ${longestWaitForARequest / 1000}s`" + `);
+}
+
 function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
   const status = statusesOfBrokenHTTP[error.code] ?? 400;
   const text = textOfError(status, "");
+  const isAnswered = status === 408 && !awaitedTexts.has(socket);
 
-  if (socket.writable && error.code !== "ECONNRESET") {
+  if (status === 408) {
+    logASlowRequest(!isAnswered);
+  }
+
+  if (socket.writable && error.code !== "ECONNRESET" && !isAnswered) {
     const lines = [
       ` + "`HTTP/1.1 ${status} ${titles[status]}`" + `,
       "content-type: {{ contentTypeOfAnError }}",
@@ -198,6 +211,7 @@ function sendRefusal(error: unknown, request: FastifyRequest, reply: FastifyRepl
 
 const stopLimit = 5000;
 const longestWait = 1000;
+const longestWaitForARequest = 30_000;
 const longestBody = 16_384 - 1_024;
 const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
 
@@ -250,7 +264,7 @@ function shortened(body: string): string {
   return body;
 }
 
-function log(severityText: "ERROR" | "INFO", body: string, request?: LoggedRequest, durationMs?: number, attributes: Attributes = {}): void {
+function log(severityText: "ERROR" | "INFO" | "WARN", body: string, request?: LoggedRequest, durationMs?: number, attributes: Attributes = {}): void {
   const all: Attributes = { ...attributes };
 
   if (request !== undefined) {
@@ -302,10 +316,14 @@ function attributesOf(method: string, route: string, status: number): Attributes
 function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
   const startedAt = performance.now();
   const logged = loggedRequestAfter(request.headers.traceparent);
+  const socket = request.raw.socket;
 
   requests.set(request, logged);
+  awaitedTexts.add(socket);
   reply.header("x-request-id", logged.requestId);
   reply.raw.once("close", () => {
+    awaitedTexts.delete(socket);
+
     const status = reply.raw.headersSent ? reply.raw.statusCode : 0;
 
     log("INFO", "request ended", logged, performance.now() - startedAt, attributesOf(request.method, logged.route, status));
@@ -350,7 +368,13 @@ async function main(): Promise<void> {
   await startHealthChecks(() => ready);
 
   const handlers: RESTHandlers = newRESTHandlers();
-  const app = Fastify({ clientErrorHandler: refuseBrokenHTTP, frameworkErrors: sendRefusal, logger: false });
+  const app = Fastify({
+    clientErrorHandler: refuseBrokenHTTP,
+    frameworkErrors: sendRefusal,
+    http: { connectionsCheckingInterval: longestWait, headersTimeout: longestWaitForARequest },
+    logger: false,
+    requestTimeout: longestWaitForARequest,
+  });
   const served = new Map<string, string[]>();
 
   app.addHook("onRequest", (request, reply, done) => {

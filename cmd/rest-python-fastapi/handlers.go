@@ -109,6 +109,7 @@ from starlette.routing import Match
 from handlers import new_rest_handlers
 
 _LONGEST_BODY = 16_384 - 1_024
+_LONGEST_WAIT_FOR_A_REQUEST = 30
 _METHODS = {"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}
 _TRACE_PARENT = re.compile("00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 _TITLES = {
@@ -325,6 +326,52 @@ def _add_routes(app: FastAPI, handlers) -> None:
 {{- end }}
 
 
+def _with_a_limit(protocol):
+    class Limited(protocol):
+        _arrived = None
+        _timer = None
+
+        def connection_made(self, transport) -> None:
+            super().connection_made(transport)
+            self._start_the_timer()
+
+        def data_received(self, data: bytes) -> None:
+            super().data_received(data)
+
+            if self.cycle is self._arrived or self.cycle.more_body:
+                self._start_the_timer()
+                return
+
+            self._arrived = self.cycle
+            self._stop_the_timer()
+
+        def connection_lost(self, exc) -> None:
+            self._stop_the_timer()
+            super().connection_lost(exc)
+
+        def _start_the_timer(self) -> None:
+            if self._timer is None:
+                self._timer = self.loop.call_later(_LONGEST_WAIT_FOR_A_REQUEST, self._end)
+
+        def _stop_the_timer(self) -> None:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+
+        def _end(self) -> None:
+            self._timer = None
+
+            if self._arrived is not None and not self._arrived.response_complete:
+                self._start_the_timer()
+                return
+
+            wait = f"{_LONGEST_WAIT_FOR_A_REQUEST}s"
+            _log("WARN", f"ending a connection: a request did not arrive within {wait}")
+            self.transport.close()
+
+    return Limited
+
+
 class _HealthServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -406,6 +453,8 @@ def main() -> int:
             _LoggedApp(app), log_config=None, log_level="warning", timeout_graceful_shutdown=5
         )
     )
+    server.config.load()
+    server.config.http_protocol_class = _with_a_limit(server.config.http_protocol_class)
     _start_health_checks(server)
     _add_routes(app, new_rest_handlers())
 

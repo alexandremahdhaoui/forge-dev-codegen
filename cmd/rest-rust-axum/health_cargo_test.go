@@ -45,6 +45,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 		Prefix:  "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			finishTheTextsWithoutAnEnd := programtest.CheckTheAnswersToTextsWithoutAnEnd(t, address)
+			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckThatNoClientLosesTheAnswerToALongText(t, address)
@@ -67,12 +68,14 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 			}
 
 			finishTheTextsWithoutAnEnd()
+			finishTheRequestsWithoutAnEnd()
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
 		Log: []string{
 			"refusing a request: the text is longer than the limit of 2097152 bytes",
 			"refusing a request: the text did not arrive within 30s",
+			"ending a connection: the headers of a request did not arrive within 30s",
 			"refusing a request: reading the text: Invalid chunk size line: missing size digit",
 			"refusing a request: reading the text: end of file before message length reached",
 		},

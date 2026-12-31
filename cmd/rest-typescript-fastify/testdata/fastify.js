@@ -13,12 +13,14 @@ const replyTo = (raw) => {
   return reply;
 };
 
-export default function Fastify({ clientErrorHandler }) {
+export default function Fastify({ clientErrorHandler, http, requestTimeout }) {
   const hooks = {};
   const routes = [];
   let notFound;
 
-  const server = createServer((request, response) => {
+  const server = createServer({ ...http, requestTimeout }, (request, response) => {
+    Object.assign(request, { raw: request });
+
     const reply = replyTo(response);
     const found = routes
       .filter(({ methods }) => methods.includes(request.method))

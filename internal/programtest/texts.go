@@ -177,6 +177,61 @@ func CheckTheAnswersToTextsWithoutAnEnd(t *testing.T, address string) (finish fu
 	}
 }
 
+func CheckTheEndOfRequestsWithoutAnEnd(t *testing.T, address string) (finish func()) {
+	t.Helper()
+
+	const complete = "GET /words/404 HTTP/1.1\r\nHost: a\r\n"
+
+	var clients sync.WaitGroup
+
+	for asked, test := range map[string]struct {
+		sent, later string
+		answers     int
+	}{
+		"a client that sends nothing":                       {},
+		"a client that stops inside the headers":            {sent: complete},
+		"a client that sends one header letter each second": {sent: complete, later: "a"},
+		"a client that stops inside the second headers":     {sent: complete + "\r\n" + complete, answers: 1},
+		"a client that stops inside the text":               {sent: complete + "Content-Length: 100\r\n\r\na", answers: 1},
+	} {
+		client, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = client.Close() })
+
+		if _, err := io.WriteString(client, test.sent); err != nil {
+			t.Fatal(err)
+		}
+
+		clients.Go(func() {
+			said, isEnded := allAnswers(client, test.later)
+			if got := strings.Count(said, "HTTP/1.1 "); !isEnded || got != test.answers {
+				t.Errorf("%s gets %d answers and the end of the connection is %t, want %d answers and an end\n%s", asked, got, isEnded, test.answers, said)
+			}
+		})
+	}
+
+	return clients.Wait
+}
+
+func allAnswers(client net.Conn, letter string) (said string, isEnded bool) {
+	var answers strings.Builder
+
+	for end := time.Now().Add(longestWaitForAText); time.Now().Before(end); {
+		_ = client.SetReadDeadline(time.Now().Add(pauseBetweenLetters))
+
+		if _, err := io.Copy(&answers, client); !errors.Is(err, os.ErrDeadlineExceeded) {
+			return answers.String(), true
+		}
+
+		_, _ = io.WriteString(client, letter)
+	}
+
+	return answers.String(), false
+}
+
 func CheckTheAnswerToATextThatBreaksOff(t *testing.T, address string) {
 	t.Helper()
 

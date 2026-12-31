@@ -33,6 +33,11 @@ gives no line. The answer has the request id in the header `x-request-id`. The g
 the module `logging` of Python, and the line has the ids of the request. Only a mistake
 that Python finds while it loads `handlers.py` stays plain text.
 
+A client has 30 seconds until its request has arrived completely. After this time the
+server closes the connection and prints one line. The same happens to a new connection on
+which a client sends nothing. No handler gets the text of a request, so the server can
+answer before the text has arrived.
+
 A handler answers an error with a status from 400 to 599. The server writes every
 error answer in the form of RFC 9457, the standard for errors of web servers, and
 puts the text of the handler into `detail`:
