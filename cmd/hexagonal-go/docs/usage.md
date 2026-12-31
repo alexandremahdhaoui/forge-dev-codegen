@@ -380,6 +380,7 @@ A port kind is an adapter that the generator writes completely.
 | `gitMoveBranch` | `directory`, `program` | moves the branch, the index and the working files to a commit, all of them or none |
 | `gitPush` | `directory`, `program` | pushes one commit to a branch at an address, after the files are written |
 | `gitFetch` | `directory`, `program` | fetches one branch from an address, and can refuse a commit without an allowed signature |
+| `gitVerifyCommit` | `directory`, `program` | checks the signature of the checked out commit without a network |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
@@ -596,19 +597,24 @@ belongs to the program, and a repository with a remote of this name is refused.
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
+| `runtypes.FetchedNotSigned` | the rule for signatures refuses the checked out commit or the newest commit of the server, and `Commit` describes the refused commit |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `ServerCommit` is the newest commit of the server, and is empty when the server has no such branch any more. This type comes before the check of signatures, so install nothing after it. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
 A person who takes the new history of the server ends the answer
 `runtypes.FetchedRewritten`. The README of forge-dev-codegen names the removed
 commits that `gitFetch` does not notice.
 
-With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
-the address and every commit that only the checked out branch has needs a signature of
-one of these keys, also when the server is empty. The error names each commit
-without an allowed signature. Pass the returned hash to the next call, because the
-branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
-seconds to end.
+`AllowedSigners` is the absolute path of a file with the allowed SSH keys. With this path,
+`gitFetch` checks the checked out commit and the newest commit of the server, also when the
+server does not answer or is empty. `gitVerifyCommit` checks the checked out commit without a
+network and returns `runtypes.VerifiedNoCommit`, `runtypes.VerifiedNotSigned` or
+`runtypes.VerifiedSigned` with the hash, the date and the key. Both functions use the same
+rule for trusted commits. The README of forge-dev-codegen explains the rule, the trust commit
+and the cases that the rule does not notice. Call one of the two functions before
+`gitBuildCommit` and `gitBuildMerge` with `Sign: true`, because a new signed commit must
+stand on a trusted one. Pass the returned hash to the next call, because the branch can move
+after the signatures were verified. After Ctrl-C or SIGTERM git gets 10 seconds to end.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the

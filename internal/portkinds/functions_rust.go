@@ -25,7 +25,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const AddressesOfGit = "addresses"
+const (
+	AddressesOfGit = "addresses"
+	unsignedCommit = "UnsignedCommit"
+)
 
 type rustType struct {
 	Spelled  string
@@ -49,6 +52,7 @@ var rustTypes = map[string]rustType{
 	"stringList":     {Spelled: "Vec<String>"},
 	typedDocuments:   {Spelled: "Vec<TypedDocument<" + placeOfTheSchema + ">>", Declares: "TypedDocument"},
 	"variables":      {Spelled: "Vec<Variable>", Declares: "Variable"},
+	"verified":       {Spelled: "Verified", Declares: "Verified"},
 
 	readableFiles:        {Spelled: "Option<ReadableFiles>", Declares: "ReadableFiles", Optional: true},
 	"optionalStringList": {Spelled: "Option<Vec<String>>", Optional: true},
@@ -77,7 +81,8 @@ pub enum CommitContent {
 pub enum Fetched {
     Fetched { commit: String },
     Empty,
-    Rewritten { is_gone: bool, own_commits: usize },
+    NotSigned(UnsignedCommit),
+    Rewritten { server_commit: Option<String>, own_commits: usize },
     Unreachable { reason: String },
 }
 `,
@@ -118,6 +123,25 @@ pub struct TypedDocument<T> {
     pub path: String,
     pub text: std::sync::Arc<str>,
     pub document: T,
+}
+`,
+	unsignedCommit: `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsignedCommit {
+    pub checked_commit: String,
+    pub is_checked_out: bool,
+    pub trusted_commits: Vec<String>,
+    pub count: usize,
+    pub commit: String,
+    pub date: String,
+    pub key: Option<String>,
+    pub reason: String,
+}
+`,
+	"Verified": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verified {
+    NoCommit,
+    NotSigned(UnsignedCommit),
+    Signed { commit: String, date: String, key: String },
 }
 `,
 	"Variable": `#[derive(Clone, PartialEq, Eq)]
@@ -355,6 +379,10 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 		declared[rustTypes[kind.Answers].Declares] = true
 		if kind.Answers == typedDocuments || kind.Answers == readableFiles {
 			declared[namedFile] = true
+		}
+
+		if kind.checksSignatures() {
+			declared[unsignedCommit] = true
 		}
 
 		data.Kinds = append(data.Kinds, held)

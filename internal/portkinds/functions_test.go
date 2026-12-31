@@ -45,7 +45,7 @@ func TestAFunctionKindThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedV
 		{"an argument named twice", "readFile", "kind.yaml", "  - name: path\n    type: string\n", "  - name: path\n    type: string\n  - name: path\n    type: string\n", `argument 1: its name is "path", each name is lowercase letters, digits and underscores and occurs once`},
 		{"a key of a server", "readFile", "kind.yaml", "takes:", "fails: true\ntakes:", "it names a function, and fails, methods and adapters belong to a kind of a server"},
 		{"no setting", "readFile", "kind.yaml", "spec:\n  directory:\n    type: directory\n", "", "its spec holds no setting, a function reaches the outside through a directory or a program"},
-		{"an unknown helper", "readFile", "rust/language.yaml", "- run_files", "- files", `names the helper "files", the helpers are run_cron, run_documents, run_files, run_git, run_git_commits, run_listing, run_names, run_programs`},
+		{"an unknown helper", "readFile", "rust/language.yaml", "- run_files", "- files", `names the helper "files", the helpers are run_cron, run_documents, run_files, run_git, run_git_commits, run_git_signatures, run_listing, run_names, run_programs`},
 		{"an unknown crate", "readFile", "rust/language.yaml", "- rustix\n", "- nix\n", `needs the crate "nix", the known crates are rust-lsp-common, rustix, serde, serde_json, sha2, thiserror`},
 		{"a state of a kind that only reads", "readFile", "rust/language.yaml", "helpers:", "states:\n  - Something\nhelpers:", "names states, only a kind with undo restore has them"},
 		{"a case with an unknown argument", "readFile", "cases.yaml", "path: deep/file", "name: file", "it passes name, the kind takes path"},

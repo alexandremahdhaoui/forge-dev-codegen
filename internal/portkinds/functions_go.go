@@ -53,6 +53,7 @@ var goTypes = map[string]string{
 	"string":         "string",
 	"stringList":     "[]string",
 	"variables":      "[]Variable",
+	"verified":       "Verified",
 
 	readableFiles:        "*ReadableFiles",
 	"optionalStringList": "[]string",
@@ -92,6 +93,12 @@ type goState struct{ Name, Type string }
 
 func (d goData) BuildsCommits() bool {
 	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
+}
+
+func (d goData) ChecksSignatures() bool {
+	return slices.ContainsFunc(d.Kinds, func(k goKind) bool {
+		return k.Answers == goTypes["fetched"] || k.Answers == goTypes["verified"]
+	})
 }
 
 func (d goData) NamesFiles() bool {

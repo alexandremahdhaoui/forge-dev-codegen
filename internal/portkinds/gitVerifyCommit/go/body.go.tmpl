@@ -1,0 +1,48 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"fmt"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+func gitVerifyCommit(ctx context.Context, directory, program string, request runtypes.GitVerifyCommit) (runtypes.Verified, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	commit, err := g.commitAt(ctx, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+
+	if commit == "" {
+		return runtypes.VerifiedNoCommit{}, nil
+	}
+
+	unsigned, err := g.unsignedCommit(ctx, commit, true, request.AllowedSigners)
+	if err != nil {
+		return nil, err
+	}
+
+	if unsigned != nil {
+		return runtypes.VerifiedNotSigned{Commit: *unsigned}, nil
+	}
+
+	signed, err := g.signerOf(ctx, commit, formatOfDateAndKey, request.AllowedSigners)
+	if err != nil {
+		return nil, err
+	}
+
+	if signed.key == "" {
+		return nil, fmt.Errorf("git names no key for the commit %s", commit)
+	}
+
+	return runtypes.VerifiedSigned{Commit: commit, Date: signed.date, Key: signed.key}, nil
+}
+{{ end -}}

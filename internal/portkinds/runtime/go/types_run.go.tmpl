@@ -64,9 +64,11 @@ type FetchedCommit struct{ Commit string }
 
 type FetchedEmpty struct{}
 
+type FetchedNotSigned struct{ Commit UnsignedCommit }
+
 type FetchedRewritten struct {
-	IsGone     bool
-	OwnCommits int
+	ServerCommit string
+	OwnCommits   int
 }
 
 type FetchedUnreachable struct{ Reason string }
@@ -75,9 +77,25 @@ func (FetchedCommit) isFetched() {}
 
 func (FetchedEmpty) isFetched() {}
 
+func (FetchedNotSigned) isFetched() {}
+
 func (FetchedRewritten) isFetched() {}
 
 func (FetchedUnreachable) isFetched() {}
+{{ end }}{{ if eq .Answers "Verified" }}
+type Verified interface{ isVerified() }
+
+type VerifiedNoCommit struct{}
+
+type VerifiedNotSigned struct{ Commit UnsignedCommit }
+
+type VerifiedSigned struct{ Commit, Date, Key string }
+
+func (VerifiedNoCommit) isVerified() {}
+
+func (VerifiedNotSigned) isVerified() {}
+
+func (VerifiedSigned) isVerified() {}
 {{ end }}{{ if eq .Answers "[]TypedDocument[{schema}]" }}
 type TypedDocument[T any] struct {
 	Path     string
@@ -94,6 +112,18 @@ type {{ .Name }}Change struct {
 
 func ({{ .Name }}Change) isAChange() {}
 {{ end }}{{ end }}
+{{- if .ChecksSignatures }}
+type UnsignedCommit struct {
+	CheckedCommit  string
+	IsCheckedOut   bool
+	TrustedCommits []string
+	Count          int
+	Commit         string
+	Date           string
+	Key            string
+	Reason         string
+}
+{{ end }}
 {{- if .BuildsCommits }}
 type BuiltCommit struct {
 	Commit string

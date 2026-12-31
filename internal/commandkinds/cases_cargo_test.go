@@ -200,13 +200,26 @@ func requestOf(module string, kind portkinds.Kind, takes map[string]interface{})
 	return module + "::types::run::" + rustname.Pascal(kind.Kind) + " { " + strings.Join(fields, ", ") + " }"
 }
 
+const shownUnsigned = `{
+            let place = if held.is_checked_out { "" } else { " of the server" };
+            let trusted = if held.trusted_commits.is_empty() { "nothing".to_string() } else { held.trusted_commits.join(" ") };
+            let key = held.key.unwrap_or("no key".to_string());
+            format!("refused {}{place} above {trusted} because of {}: {} from {} with {key}: {}", held.checked_commit, held.count, held.commit, held.date, held.reason)
+        }`
+
 var shownAnswers = map[string]string{
 	"bytes": "sandbox::read(answer)",
 	"fetched": `match answer {
         sample_crate::git_fetch::types::run::Fetched::Fetched { commit } => format!("fetched {commit}"),
         sample_crate::git_fetch::types::run::Fetched::Empty => "empty".to_string(),
-        sample_crate::git_fetch::types::run::Fetched::Rewritten { is_gone, own_commits } => format!("rewritten{} with {own_commits} own commits", if is_gone { " and gone" } else { "" }),
+        sample_crate::git_fetch::types::run::Fetched::NotSigned(held) => ` + shownUnsigned + `,
+        sample_crate::git_fetch::types::run::Fetched::Rewritten { server_commit, own_commits } => format!("rewritten {} with {own_commits} own commits", server_commit.map_or("and gone".to_string(), |commit| format!("to {commit}"))),
         sample_crate::git_fetch::types::run::Fetched::Unreachable { reason } => format!("unreachable: {reason}"),
+    }`,
+	"verified": `match answer {
+        sample_crate::git_verify_commit::types::run::Verified::NoCommit => "no commit".to_string(),
+        sample_crate::git_verify_commit::types::run::Verified::NotSigned(held) => ` + shownUnsigned + `,
+        sample_crate::git_verify_commit::types::run::Verified::Signed { commit, date, key } => format!("signed {commit} from {date} with {key}"),
     }`,
 	"optionalFile":  `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
 	"optionalFiles": `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,

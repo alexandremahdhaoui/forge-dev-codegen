@@ -4,23 +4,13 @@
 use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::{fetched_reference, refuse_a_bad_address, Git, RealAddress};
-use {{ .CratePath }}adapter::run_names::{path_below, quoted, quoted_path};
+use {{ .CratePath }}adapter::run_git_signatures::unsigned_commit;
+use {{ .CratePath }}adapter::run_names::path_below;
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
-use {{ .CratePath }}types::run::{Fetched, GitFetch};
+use {{ .CratePath }}types::run::{Fetched, GitFetch, UnsignedCommit};
 
 const NO_SUCH_BRANCH: i32 = 2;
-const ALLOWED_FORMAT: &str = "SSH SIGNATURE";
-const NO_SIGNATURE: &str = "the commit carries no signature";
-const SIGN_THE_LAST_COMMIT: &str = "sign the commit with git commit --amend --only --allow-empty --no-edit -S";
-const REFUSE_OTHER_FORMATS: [&str; 6] = [
-    "-c",
-    "gpg.program=false",
-    "-c",
-    "gpg.openpgp.program=false",
-    "-c",
-    "gpg.x509.program=false",
-];
 
 enum Remote {
     Newest(String),
@@ -36,10 +26,14 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
     refuse_a_bad_address(address, &repository)?;
     let reference = git.branch(branch)?;
     let remote = git.real_address(address)?;
+    let signers = request.allowed_signers.as_deref();
     let newest = match fetch(&git, address, &remote, &reference, &fetched_reference(&remote.address, branch))? {
         Remote::Newest(commit) => Some(commit),
         Remote::WithoutTheBranch => None,
-        Remote::Unreachable { reason } => return Ok(Fetched::Unreachable { reason }),
+        Remote::Unreachable { reason } => {
+            let unsigned = unsigned_side(&git, None, signers)?;
+            return Ok(unsigned.map_or(Fetched::Unreachable { reason }, Fetched::NotSigned));
+        }
     };
     let own = git.commits_without("HEAD", newest.as_deref())?;
     let mut states = Vec::from_iter(git.known_commit(&remote.address, branch)?);
@@ -58,18 +52,12 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
     if let Some(state) = first_loss {
         git.remember(&state, &remote.address, branch)?;
         return Ok(Fetched::Rewritten {
-            is_gone: newest.is_none(),
+            server_commit: newest,
             own_commits: kept.len(),
         });
     }
-    if let Some(signers) = &request.allowed_signers {
-        let here = format!("the checked out branch in {}", quoted_path(&repository));
-        refuse_a_commit_without_a_known_signature(&git, &own, &here, signers)?;
-        if let Some(commit) = &newest {
-            let new = git.commits_without(commit, Some("HEAD"))?;
-            let there = format!("{} at {}", quoted(branch), quoted(&remote.shown));
-            refuse_a_commit_without_a_known_signature(&git, &new, &there, signers)?;
-        }
+    if let Some(unsigned) = unsigned_side(&git, newest.as_deref(), signers)? {
+        return Ok(Fetched::NotSigned(unsigned));
     }
     let Some(commit) = newest else {
         git.forget(&remote.address, branch)?;
@@ -77,6 +65,28 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
     };
     git.remember(&commit, &remote.address, branch)?;
     Ok(Fetched::Fetched { commit })
+}
+
+fn unsigned_side(git: &Git, newest: Option<&str>, signers: Option<&str>) -> Result<Option<UnsignedCommit>, Cause> {
+    let Some(signers) = signers else {
+        return Ok(None);
+    };
+    let checked_out = git.commit_at("HEAD")?;
+    if let Some(commit) = &checked_out {
+        let unsigned = unsigned_commit(git, commit, true, signers)?;
+        if unsigned.is_some() {
+            return Ok(unsigned);
+        }
+    }
+    let Some(newest) = newest else {
+        return Ok(None);
+    };
+    if let Some(commit) = &checked_out {
+        if git.holds(newest, commit)? {
+            return Ok(None);
+        }
+    }
+    unsigned_commit(git, newest, false, signers)
 }
 
 fn fetch(git: &Git, address: &str, remote: &RealAddress, reference: &str, fetched: &str) -> Result<Remote, Cause> {
@@ -94,45 +104,5 @@ fn fetch(git: &Git, address: &str, remote: &RealAddress, reference: &str, fetche
             reason: String::from_utf8_lossy(&output.stderr).trim().to_string(),
         }),
     }
-}
-
-fn refuse_a_commit_without_a_known_signature(git: &Git, commits: &[String], place: &str, signers: &str) -> Result<(), Cause> {
-    let setting = format!("gpg.ssh.allowedSignersFile={signers}");
-    let mut arguments = REFUSE_OTHER_FORMATS.to_vec();
-    arguments.extend(["-c", &setting, "verify-commit"]);
-    let mut titles = Vec::new();
-    let mut newest = None;
-    for commit in commits {
-        if let Err(failed) = git.bytes(&[&arguments[..], &[commit.as_str()]].concat()) {
-            let title = git.bytes(&["rev-list", "--max-count=1", "--no-commit-header", "--format=%H %s", commit])?;
-            titles.push(String::from_utf8_lossy(&title).trim_end().to_string());
-            newest.get_or_insert((commit, failed));
-        }
-    }
-    let Some((commit, failed)) = newest else {
-        return Ok(());
-    };
-    let reason = another_format(git, commit)?.unwrap_or(failed);
-    let is_the_last_one = titles.len() == 1 && git.commit_at("HEAD")?.as_ref() == Some(commit);
-    if is_the_last_one && reason.chain() == NO_SIGNATURE {
-        return Err(Cause::new(format!("{NO_SIGNATURE}, {SIGN_THE_LAST_COMMIT}"))
-            .during(format!("no allowed key signed the commit {commit} of {place}")));
-    }
-    Err(reason.during(format!(
-        "no allowed key signed these commits of {place}:\n{}\nSign the commits, or switch off the check of signatures. The reason for the first commit",
-        titles.join("\n")
-    )))
-}
-
-fn another_format(git: &Git, commit: &str) -> Result<Option<Cause>, Cause> {
-    let content = git.bytes(&["cat-file", "commit", commit])?;
-    let content = String::from_utf8_lossy(&content);
-    let mut headers = content.lines().take_while(|line| !line.is_empty());
-    let Some(signature) = headers.find(|line| line.starts_with("gpgsig")) else {
-        return Ok(Some(Cause::new(NO_SIGNATURE)));
-    };
-    let format = signature.rsplit("-----BEGIN ").next().unwrap_or_default().trim_end_matches('-');
-    Ok((format != ALLOWED_FORMAT)
-        .then(|| Cause::new(format!("the commit carries a {format}, and only an {ALLOWED_FORMAT} counts"))))
 }
 {{ end -}}

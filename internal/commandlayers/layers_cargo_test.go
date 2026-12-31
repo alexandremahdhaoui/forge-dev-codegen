@@ -66,6 +66,7 @@ var directCallOfKind = map[string]directCall{
 	"gitPush":                 {"std::process::Command::new", `std::process::Command::new("git").arg("push").status()`},
 	"gitReadBranch":           {"std::process::Command::new", `std::process::Command::new("git").arg("symbolic-ref").status()`},
 	"gitReadSkippedFiles":     {"std::process::Command::new", `std::process::Command::new("git").arg("ls-files").status()`},
+	"gitVerifyCommit":         {"std::process::Command::new", `std::process::Command::new("git").arg("verify-commit").status()`},
 	"readCronTable":           {"std::process::Command::new", `std::process::Command::new("crontab").arg("-l").output()`},
 	"readFile":                {"std::fs::read", `std::fs::read("planted")`},
 	"readFiles":               {"std::fs::read", `std::fs::read("planted")`},

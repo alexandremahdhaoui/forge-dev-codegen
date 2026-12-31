@@ -57,6 +57,7 @@ func Cell() portkinds.CommandCell {
 			{Kind: "gitReadBranch", Settings: repositories},
 			{Kind: "gitReadSkippedFiles", Settings: repositories},
 			{Kind: "gitFetch", Settings: repositories},
+			{Kind: "gitVerifyCommit", Settings: repositories},
 			{Kind: "gitBuildCommit", Settings: repositories},
 			{Kind: "gitBuildMerge", Settings: repositories},
 			{Kind: "gitMoveBranch", Settings: repositories},
