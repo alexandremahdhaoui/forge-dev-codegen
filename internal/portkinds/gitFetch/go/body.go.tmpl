@@ -14,7 +14,7 @@ import (
 
 const noSuchBranch = 2
 
-func gitFetch(ctx context.Context, directory, program string, request runtypes.GitFetch) (runtypes.Fetched, error) {
+func gitFetch(ctx context.Context, directory, program, signersDirectory string, request runtypes.GitFetch) (runtypes.Fetched, error) {
 	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,12 @@ func gitFetch(ctx context.Context, directory, program string, request runtypes.G
 	}
 
 	if request.AllowedSigners != nil {
-		unsigned, err := unsignedSide(ctx, g, newest.Commit, *request.AllowedSigners)
+		signers, err := pathOfTheSigners(signersDirectory, *request.AllowedSigners)
+		if err != nil {
+			return nil, err
+		}
+
+		unsigned, err := unsignedSide(ctx, g, newest.Commit, signers)
 		if err != nil {
 			return nil, err
 		}

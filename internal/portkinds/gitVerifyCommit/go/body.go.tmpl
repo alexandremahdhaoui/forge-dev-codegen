@@ -10,8 +10,13 @@ import (
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 )
 
-func gitVerifyCommit(ctx context.Context, directory, program string, request runtypes.GitVerifyCommit) (runtypes.Verified, error) {
+func gitVerifyCommit(ctx context.Context, directory, program, signersDirectory string, request runtypes.GitVerifyCommit) (runtypes.Verified, error) {
 	g, err := newGitBelow(nil, directory, program, request.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	signers, err := pathOfTheSigners(signersDirectory, request.AllowedSigners)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +30,7 @@ func gitVerifyCommit(ctx context.Context, directory, program string, request run
 		return runtypes.VerifiedNoCommit{}, nil
 	}
 
-	unsigned, err := g.unsignedCommit(ctx, commit, true, request.AllowedSigners)
+	unsigned, err := g.unsignedCommit(ctx, commit, true, signers)
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +39,7 @@ func gitVerifyCommit(ctx context.Context, directory, program string, request run
 		return runtypes.VerifiedNotSigned{Commit: *unsigned}, nil
 	}
 
-	signed, err := g.signerOf(ctx, commit, formatOfDateAndKey, request.AllowedSigners)
+	signed, err := g.signerOf(ctx, commit, formatOfDateAndKey, signers)
 	if err != nil {
 		return nil, err
 	}

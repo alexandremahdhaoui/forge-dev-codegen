@@ -352,8 +352,9 @@ A fetch that breaks in the middle of the transfer is an error and none of the
 five answers, because git also ends so after a mistake on this computer.
 
 `gitFetch` and `gitVerifyCommit` check signatures with one rule. `allowed_signers`
-is the absolute path of a file that lists the allowed SSH keys, in the format that
-`man ssh-keygen` describes below ALLOWED SIGNERS. A commit is trusted when an SSH key of
+is the path of a file that lists the allowed SSH keys, in the format that `man ssh-keygen`
+describes below ALLOWED SIGNERS. A relative path starts in the directory of the key
+`signersDirectory` below `spec`, for example the home directory. A commit is trusted when an SSH key of
 this file signed the commit and when the rule trusts each parent of the commit too. A
 signature of any other format does not count.
 

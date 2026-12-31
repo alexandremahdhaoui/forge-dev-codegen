@@ -125,7 +125,10 @@ type Check struct {
 	Prints *string `json:"prints"`
 }
 
-var toolName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var (
+	toolName    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	settingName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+)
 
 func undoValues() []string { return []string{UndoKeep, UndoRestore, UndoImpossible} }
 
@@ -280,8 +283,8 @@ func checkFunctionSetting(name string, setting Setting) error {
 		return fmt.Errorf("oneProperty and everyProperty belong to a kind of a server")
 	}
 
-	if !rustname.IsModuleName(name) || name == "request" {
-		return fmt.Errorf("a name is lowercase letters, digits and underscores, and request is taken")
+	if !settingName.MatchString(name) || !rustname.IsModuleName(rustname.Snake(name)) || name == "request" {
+		return fmt.Errorf("a name is camel case such as signersDirectory and no word of Rust, and request is taken")
 	}
 
 	if types := append(cellmanifest.PathFormats(), settingOfASchema); !slices.Contains(types, setting.Type) {

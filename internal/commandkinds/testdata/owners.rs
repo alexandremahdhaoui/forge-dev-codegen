@@ -85,6 +85,7 @@ fn changes_below(sandbox: &sandbox::Sandbox, directory: &str, fill: impl FnOnce(
     let mut changes = SampleChanges::new(&SampleSettings {
         directory: sandbox.path(directory),
         program: "git".into(),
+        signers_directory: sandbox.path(""),
     });
     fill(&mut changes);
     changes.into_list()
@@ -398,6 +399,7 @@ fn a_file_removed_with_a_commit_is_a_conflict_while_the_other_branch_changes_it_
     let reads = SampleReadsSystem::new(SampleSettings {
         directory: sandbox.path(""),
         program: "git".into(),
+        signers_directory: sandbox.path(""),
     });
     let merge = || {
         reads.git_build_merge_in_directory(GitBuildMerge {

@@ -39,7 +39,7 @@
         - ./commit --no-gpg-sign --message evil
       takes: *checked
       answers: &refused "refused HASH above HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
-- name: a directory without a repository and a relative path and a missing file are refused
+- name: a directory without a repository and a missing file are refused and a relative path starts in the directory of the signers
   calls:
     - given:
         - *signing
@@ -51,8 +51,19 @@
       refuses: "running git rev-parse in SANDBOX/directory/empty: SANDBOX/program ended with exit status: 128: fatal: not a git repository"
     - takes:
         path: repository
-        allowed_signers: signers
-      refuses: signers is not an absolute path
+        allowed_signers: keys/missing
+      refuses: "reading SANDBOX/signersDirectory/keys/missing: No such file or directory"
+    - given:
+        - mkdir -p signersDirectory/keys
+        - cp signers signersDirectory/keys/own
+      takes:
+        path: repository
+        allowed_signers: keys/own
+      answers: "signed HASH from 2026-01-02 with KEY"
+    - takes:
+        path: repository
+        allowed_signers: /dev/null
+      answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with KEY: no line of /dev/null accepts the key on the date of the commit"
     - takes:
         path: repository
         allowed_signers: SANDBOX/missing
@@ -82,13 +93,13 @@
           git update-ref HEAD "$(cat ../../changed)"
       takes: *checked
       answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with no key: git cannot verify the signature: \"Could not verify signature.\""
-- name: letters of a commit that control a terminal reach no answer
+- name: line breaks and letters of a commit that control a terminal reach no answer
   calls:
     - given:
         - *signing
         - |
           cd directory/repository
-          printf 'tree %s\nauthor \033[2J <a@example.org> 1 +0000\ncommitter \033[2J <a@example.org> 1767323045 +0000\ngpgsig -----BEGIN \033[2J-----\n\n\033[2J\n' "$(git write-tree)" | git hash-object -t commit -w --stdin --literally > ../../evil
+          printf 'tree %s\nauthor \033[2J <a@example.org> 1 +0000\ncommitter \033[2J <a@example.org> 1767323045 +0000\ngpgsig -----BEGIN \033[2J-----\n \r\033[31m\n\n\033[2J\n' "$(git write-tree)" | git hash-object -t commit -w --stdin --literally > ../../evil
           git update-ref HEAD "$(cat ../../evil)"
       takes: *checked
       answers: "refused HASH above nothing because of 1: HASH from 2026-01-02 with no key: the signature comes from no SSH key, and only SSH keys count"

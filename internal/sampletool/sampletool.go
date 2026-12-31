@@ -30,6 +30,7 @@ func Cell() portkinds.CommandCell {
 	home := map[string]string{"directory": "homeDir"}
 	crontab := map[string]string{"program": "crontabProgram"}
 	repositories := map[string]string{"directory": "dataDir", "program": "gitProgram"}
+	checked := map[string]string{"directory": "dataDir", "program": "gitProgram", "signersDirectory": "homeDir"}
 
 	return portkinds.CommandCell{
 		Tool: "sample-tool",
@@ -56,8 +57,8 @@ func Cell() portkinds.CommandCell {
 			{Kind: "writeCronTable", Settings: crontab},
 			{Kind: "gitReadBranch", Settings: repositories},
 			{Kind: "gitReadSkippedFiles", Settings: repositories},
-			{Kind: "gitFetch", Settings: repositories},
-			{Kind: "gitVerifyCommit", Settings: repositories},
+			{Kind: "gitFetch", Settings: checked},
+			{Kind: "gitVerifyCommit", Settings: checked},
 			{Kind: "gitBuildCommit", Settings: repositories},
 			{Kind: "gitBuildMerge", Settings: repositories},
 			{Kind: "gitMoveBranch", Settings: repositories},

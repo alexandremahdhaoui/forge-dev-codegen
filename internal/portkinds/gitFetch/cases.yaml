@@ -163,7 +163,7 @@
         - git -C directory/repository verify-commit HEAD 2> /dev/null || git -C directory/repository -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit HEAD
       takes: *checked
       answers: *refused_here
-- name: a missing file with the allowed signers and a relative path are refused
+- name: a missing file with the allowed signers is refused and a relative path starts in the directory of the signers
   calls:
     - given:
         - *signing
@@ -177,7 +177,7 @@
         address: SANDBOX/remote
         branch: main
         allowed_signers: signers
-      refuses: signers is not an absolute path
+      refuses: "reading SANDBOX/signersDirectory/signers: No such file or directory"
 - name: a commit with an allowed signature is accepted
   calls:
     - given:

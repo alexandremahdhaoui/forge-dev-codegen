@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::{fetched_reference, refuse_a_bad_address, Git, RealAddress};
-use {{ .CratePath }}adapter::run_git_signatures::unsigned_commit;
+use {{ .CratePath }}adapter::run_git_signatures::{path_of_the_signers, unsigned_commit};
 use {{ .CratePath }}adapter::run_names::path_below;
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
@@ -18,7 +18,7 @@ enum Remote {
     Unreachable { reason: String },
 }
 
-pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetched, Cause> {
+pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request: &GitFetch) -> Result<Fetched, Cause> {
     let programs = &Programs::default();
     let repository = path_below(directory, &request.path)?;
     let git = Git::new(programs, program, &repository)?;
@@ -27,6 +27,8 @@ pub fn read(directory: &Path, program: &Path, request: &GitFetch) -> Result<Fetc
     let reference = git.branch(branch)?;
     let remote = git.real_address(address)?;
     let signers = request.allowed_signers.as_deref();
+    let signers = signers.map(|name| path_of_the_signers(signers_directory, name)).transpose()?;
+    let signers = signers.as_deref();
     let newest = match fetch(&git, address, &remote, &reference, &fetched_reference(&remote.address, branch))? {
         Remote::Newest(commit) => Some(commit),
         Remote::WithoutTheBranch => None,

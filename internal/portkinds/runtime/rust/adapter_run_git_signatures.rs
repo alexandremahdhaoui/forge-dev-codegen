@@ -51,8 +51,14 @@ pub struct Signer {
     pub key: Option<String>,
 }
 
+pub fn path_of_the_signers(directory: &Path, name: &str) -> Result<String, Cause> {
+    let path = directory.join(name);
+    refuse_a_relative_path(&path)?;
+    let text = path.to_str().map(String::from);
+    text.ok_or_else(|| Cause::new(format!("the path {} is not written in UTF-8", quoted_path(&path))))
+}
+
 pub fn unsigned_commit(git: &Git, checked: &str, is_checked_out: bool, signers: &str) -> Result<Option<UnsignedCommit>, Cause> {
-    refuse_a_relative_path(Path::new(signers))?;
     let mut history = History::default();
     let mut reached = vec![checked.to_string()];
     let mut children: BTreeMap<String, Vec<String>> = BTreeMap::from([(checked.to_string(), Vec::new())]);

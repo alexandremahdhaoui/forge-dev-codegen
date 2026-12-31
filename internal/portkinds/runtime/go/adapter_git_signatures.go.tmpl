@@ -57,11 +57,16 @@ type history struct {
 
 type signer struct{ date, key string }
 
-func (g git) unsignedCommit(ctx context.Context, checked string, isCheckedOut bool, signers string) (*runtypes.UnsignedCommit, error) {
-	if err := refuseARelativePath(signers); err != nil {
-		return nil, err
+func pathOfTheSigners(directory, name string) (string, error) {
+	path := name
+	if !filepath.IsAbs(name) {
+		path = filepath.Join(directory, name)
 	}
 
+	return path, refuseARelativePath(path)
+}
+
+func (g git) unsignedCommit(ctx context.Context, checked string, isCheckedOut bool, signers string) (*runtypes.UnsignedCommit, error) {
 	past := history{git: g, commits: map[string]commitInGit{}}
 	reached, children := []string{checked}, map[string][]string{checked: nil}
 

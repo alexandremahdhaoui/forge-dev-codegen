@@ -4,17 +4,17 @@
 use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::Git;
-use {{ .CratePath }}adapter::run_git_signatures::{signer_of, unsigned_commit, DATE_AND_KEY};
+use {{ .CratePath }}adapter::run_git_signatures::{path_of_the_signers, signer_of, unsigned_commit, DATE_AND_KEY};
 use {{ .CratePath }}adapter::run_names::path_below;
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitVerifyCommit, Verified};
 
-pub fn read(directory: &Path, program: &Path, request: &GitVerifyCommit) -> Result<Verified, Cause> {
+pub fn read(directory: &Path, program: &Path, signers_directory: &Path, request: &GitVerifyCommit) -> Result<Verified, Cause> {
     let programs = &Programs::default();
     let repository = path_below(directory, &request.path)?;
     let git = Git::new(programs, program, &repository)?;
-    let signers = &request.allowed_signers;
+    let signers = &path_of_the_signers(signers_directory, &request.allowed_signers)?;
     let Some(commit) = git.commit_at("HEAD")? else {
         return Ok(Verified::NoCommit);
     };

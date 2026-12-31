@@ -368,7 +368,11 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 
 	for _, kind := range c.kinds {
 		name := rustname.Pascal(kind.Kind)
-		held := runtimeKind{Name: name, Undo: kind.Undo, Settings: sortedKeys(kind.Settings)}
+		held := runtimeKind{Name: name, Undo: kind.Undo}
+
+		for _, setting := range sortedKeys(kind.Settings) {
+			held.Settings = append(held.Settings, rustname.Snake(setting))
+		}
 
 		for _, argument := range kind.Takes {
 			spelled := rustTypes[argument.Type]
@@ -464,7 +468,7 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 
 		for _, setting := range sortedKeys(function.kind.Settings) {
 			if function.kind.Settings[setting].Type != settingOfASchema {
-				entry.Settings = append(entry.Settings, runtimeSetting{Name: setting, Parameter: rustname.Snake(function.parameters[setting])})
+				entry.Settings = append(entry.Settings, runtimeSetting{Name: rustname.Snake(setting), Parameter: rustname.Snake(function.parameters[setting])})
 			}
 		}
 

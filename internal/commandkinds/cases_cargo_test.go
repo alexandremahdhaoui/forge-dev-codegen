@@ -251,7 +251,7 @@ func functionCases(kind portkinds.Kind) string {
 		settings := []string{}
 		for _, setting := range slices.Sorted(maps.Keys(kind.Settings)) {
 			if kind.Settings[setting].Type != typeOfASchema {
-				settings = append(settings, setting+": sandbox.path("+strconv.Quote(setting)+")")
+				settings = append(settings, rustname.Snake(setting)+": sandbox.path("+strconv.Quote(setting)+")")
 			}
 		}
 

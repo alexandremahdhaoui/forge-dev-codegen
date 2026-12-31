@@ -379,8 +379,8 @@ A port kind is an adapter that the generator writes completely.
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
 | `gitMoveBranch` | `directory`, `program` | moves the branch, the index and the working files to a commit, all of them or none |
 | `gitPush` | `directory`, `program` | pushes one commit to a branch at an address, after the files are written |
-| `gitFetch` | `directory`, `program` | fetches one branch from an address, and can refuse a commit without an allowed signature |
-| `gitVerifyCommit` | `directory`, `program` | checks the signature of the checked out commit without a network |
+| `gitFetch` | `directory`, `program`, `signersDirectory` | fetches one branch from an address, and can refuse a commit without an allowed signature |
+| `gitVerifyCommit` | `directory`, `program`, `signersDirectory` | checks the signature of the checked out commit without a network |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
@@ -605,7 +605,8 @@ A person who takes the new history of the server ends the answer
 `runtypes.FetchedRewritten`. The README of forge-dev-codegen names the removed
 commits that `gitFetch` does not notice.
 
-`AllowedSigners` is the absolute path of a file with the allowed SSH keys. With this path,
+`AllowedSigners` is the path of a file with the allowed SSH keys, and a relative path starts
+in the directory of the setting `signersDirectory`. With this path,
 `gitFetch` checks the checked out commit and the newest commit of the server, also when the
 server does not answer or is empty. `gitVerifyCommit` checks the checked out commit without a
 network and returns `runtypes.VerifiedNoCommit`, `runtypes.VerifiedNotSigned` or

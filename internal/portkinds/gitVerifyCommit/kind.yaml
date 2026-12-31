@@ -19,6 +19,8 @@ spec:
     type: directory
   program:
     type: program
+  signersDirectory:
+    type: directory
 takes:
   - name: path
     type: string
