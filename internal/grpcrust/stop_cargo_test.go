@@ -78,6 +78,7 @@ func start(t *testing.T, target string, settings ...string) *server {
 func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Build(t, root)
+	shortenThePings(t, root)
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
 
@@ -98,6 +99,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 	t.Run("a call that the stop cuts off gives its line", func(t *testing.T) { checkACallThatTheStopCutsOff(t, start(t, target)) })
 	t.Run("a message that arrives too slowly ends its call", func(t *testing.T) { checkTheTimeLimitOfAMessage(t, target) })
 	t.Run("a connection that never speaks HTTP/2 ends", func(t *testing.T) { checkTheConnectionsWithoutHTTP2(t, target) })
+	t.Run("a connection ends when its client answers no ping", func(t *testing.T) { checkThePings(t, start(t, target)) })
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -118,7 +120,20 @@ func checkPauses(t *testing.T, s *server) {
 	}
 }
 
+func transportOfHTTP2() *http.Transport {
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+
+	return &http.Transport{Protocols: protocols}
+}
+
 func callList(t *testing.T, s *server, body io.Reader) (*http.Response, error) {
+	t.Helper()
+
+	return callListOver(t, transportOfHTTP2(), s, body)
+}
+
+func callListOver(t *testing.T, transport *http.Transport, s *server, body io.Reader) (*http.Response, error) {
 	t.Helper()
 
 	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", body)
@@ -130,10 +145,7 @@ func callList(t *testing.T, s *server, body io.Reader) (*http.Response, error) {
 	request.Header.Set("TE", "trailers")
 	request.Header.Set("Traceparent", "00-"+traceOfTheCall+"-"+parentOfTheCall+"-01")
 
-	protocols := new(http.Protocols)
-	protocols.SetUnencryptedHTTP2(true)
-
-	return (&http.Transport{Protocols: protocols}).RoundTrip(request)
+	return transport.RoundTrip(request)
 }
 
 func checkACallThatTheStopCutsOff(t *testing.T, s *server) {

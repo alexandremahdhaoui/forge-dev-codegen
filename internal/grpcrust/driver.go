@@ -649,6 +649,8 @@ impl GrpcDriver {
 
         let server = tonic::transport::Server::builder()
             .max_concurrent_streams(self.config.open_requests.saturating_mul(2))
+            .http2_keepalive_interval(Some(zz_generated_connection::PAUSE_BEFORE_A_PING))
+            .http2_keepalive_timeout(Some(zz_generated_connection::LONGEST_WAIT_FOR_AN_ANSWER))
             .add_service(LoggedService {
                 service: pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service).max_decoding_message_size(LONGEST_MESSAGE),
                 places: Places {

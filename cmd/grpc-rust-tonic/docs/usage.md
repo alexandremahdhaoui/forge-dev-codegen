@@ -150,6 +150,16 @@ A new connection has the same time for the first 24 bytes of HTTP/2. Each client
 bytes at once. The server ends a connection without them and logs one line. After these bytes
 a client can keep its connection open without a call.
 
+The server sends a ping of HTTP/2 to each client that was silent for 60 seconds. The library of
+the client answers by itself, so the author of a client does nothing for the pings. When no
+answer comes within 20 seconds, the server ends the connection and logs one line. A machine
+that is gone therefore holds its connection for at most about 80 seconds.
+
+A hostile client can answer every ping and hold many connections without a call. The server
+has no limit for them. The operating system limits how many files a program can open, and each
+connection counts as one file. A program at this limit accepts no new connection. For a server
+that strangers can reach, limit the connections of each client in the load balancer.
+
 When accepting a connection fails, for example because the program has too many open
 files, the server pauses for 1 second and logs one line for each pause. The server of
 rest-rust does the same. The guide of hexagonal-rust lists every fixed number in one
