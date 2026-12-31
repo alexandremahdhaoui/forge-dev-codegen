@@ -20,7 +20,7 @@ use crate::adapter::read_typed_documents;
 use crate::port::archive_reads::ArchiveReads;
 use crate::port::failure::Cause;
 use crate::types::archive_ports::ArchiveSettings;
-use crate::types::run::{ReadTypedDocuments, TypedDocument};
+use crate::types::run::{NamedFile, ReadTypedDocuments, TypedDocument};
 
 type Kept<Request, Answer> = Mutex<Vec<(Request, Result<Answer, Cause>)>>;
 
@@ -67,5 +67,9 @@ impl ArchiveReads for ArchiveReadsSystem {
         read_or_reuse(self.read_typed_documents_in_archive_dir.as_ref(), request, |request| {
             read_typed_documents::read(&self.settings.archive_dir, "Menu", request)
         })
+    }
+
+    fn read_typed_documents_of(&self, files: Vec<NamedFile>) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause> {
+        read_typed_documents::read_files("Menu", files)
     }
 }

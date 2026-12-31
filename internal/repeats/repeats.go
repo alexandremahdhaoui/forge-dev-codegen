@@ -14,14 +14,33 @@
 
 package repeats
 
-import _ "embed"
+import (
+	_ "embed"
+	"fmt"
+	"strings"
+)
 
-const pausesOfARead = `const PAUSES_OF_A_READ: [std::time::Duration; 2] =
-    [std::time::Duration::from_millis(100), std::time::Duration::from_millis(200)];
+var millisecondsBetweenReads = []int{100, 200}
 
-`
+func written(pause string) []string {
+	pauses := make([]string, 0, len(millisecondsBetweenReads))
+	for _, milliseconds := range millisecondsBetweenReads {
+		pauses = append(pauses, fmt.Sprintf(pause, milliseconds))
+	}
 
-const PausesInGo = "[]time.Duration{100 * time.Millisecond, 200 * time.Millisecond}"
+	return pauses
+}
+
+func DelaysOfARead() []string { return written("%dms") }
+
+func PausesInGo() string {
+	return "[]time.Duration{" + strings.Join(written("%d * time.Millisecond"), ", ") + "}"
+}
+
+func pausesOfARead() string {
+	return fmt.Sprintf("const PAUSES_OF_A_READ: [std::time::Duration; %d] =\n    [%s];\n\n",
+		len(millisecondsBetweenReads), strings.Join(written("std::time::Duration::from_millis(%d)"), ", "))
+}
 
 //go:embed repeated.rs
 var repeated string
@@ -31,7 +50,7 @@ var within string
 
 func Rust(aCallOnlyReads bool) string {
 	if aCallOnlyReads {
-		return pausesOfARead + repeated + "\n" + within
+		return pausesOfARead() + repeated + "\n" + within
 	}
 
 	return repeated + "\n" + within

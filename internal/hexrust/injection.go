@@ -114,8 +114,10 @@ func (w *writer) addInjection(wiring program.Wiring) error {
 	hasClients := slices.ContainsFunc(w.injected, func(port injectedPort) bool {
 		return slices.ContainsFunc(port.Methods, func(m injectedMethod) bool { return m.Refusal != "" })
 	})
+	notValid := controllers.RequestNotValid.Name
 	view := map[string]any{
-		"Header": header, "Ports": w.injected, "HasStores": len(w.spec.Stores) > 0, "HasClients": hasClients, "NotValid": controllers.RequestNotValid,
+		"Header": header, "Ports": w.injected, "HasStores": len(w.spec.Stores) > 0, "HasClients": hasClients,
+		"TypeOfNotValid": controllers.PlaceOfOwnTypes + notValid, "TitleOfNotValid": controllers.TitleOf(notValid), "ContentTypeOfAnError": controllers.ContentTypeOfAnError,
 	}
 
 	for _, layer := range []string{rustlayers.Types, rustlayers.Adapter} {
@@ -614,10 +616,11 @@ impl<Store: ?Sized> Transactional<Store> for InjectedStore<Store> {
 {{ .Header }}
 
 use axum::extract::Request;
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, Next};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router};
+use axum::Router;
 
 use crate::types::injection::{wish_of, Carried, HEADER};
 
@@ -634,9 +637,14 @@ async fn carry(request: Request, next: Next) -> Response {
     match sent.as_deref().map(wish_of).transpose() {
         Ok(wish) => Carried::new(wish, next.run(request)).await,
         Err(error) => {
-            let answer = serde_json::json!({"type": "{{ .NotValid.Type }}", "status": {{ .NotValid.HTTPStatus }}, "message": error.to_string()});
+            let answer = serde_json::json!({
+                "type": "{{ .TypeOfNotValid }}",
+                "title": "{{ .TitleOfNotValid }}",
+                "status": StatusCode::BAD_REQUEST.as_u16(),
+                "detail": error.to_string(),
+            });
 
-            (StatusCode::BAD_REQUEST, Json(answer)).into_response()
+            (StatusCode::BAD_REQUEST, [(CONTENT_TYPE, "{{ .ContentTypeOfAnError }}")], answer.to_string()).into_response()
         }
     }
 }

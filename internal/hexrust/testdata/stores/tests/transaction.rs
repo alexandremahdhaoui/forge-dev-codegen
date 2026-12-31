@@ -234,18 +234,19 @@ fn a_listener_that_never_reads_stops_no_write_and_no_other_listener() {
     for hotel in [hotel_in_sqlite(&free_path("silent_listener")), hotel_in_memory()] {
         let _silent = hotel.feed.subscribe("101").unwrap();
         let events = hotel.feed.subscribe("101").unwrap();
-        let (finished, all_written) = std::sync::mpsc::channel();
+        let (finished, written) = std::sync::mpsc::channel();
         let stays = hotel.stays.clone();
 
         std::thread::spawn(move || {
             for count in 0..500 {
                 stays.put(same_stay_of(count)).unwrap();
+                finished.send(count).unwrap();
             }
-
-            finished.send(()).unwrap();
         });
 
-        all_written.recv_timeout(Duration::from_secs(60)).unwrap();
+        for count in 0..500 {
+            assert_eq!(written.recv_timeout(Duration::from_secs(60)), Ok(count), "the write waits for the listener");
+        }
 
         let expected: Vec<Stay> = (0..500).map(same_stay_of).collect();
         assert_eq!(waiting(&events), expected);
@@ -362,7 +363,7 @@ fn a_failed_commit_in_sqlite_undoes_the_writes_in_memory_too() {
 fn assert_busy_and_unchanged(hotel: &Hotel) {
     let refused = hotel.front_desk.book(booking("ada", "101")).unwrap_err();
 
-    assert_eq!(refused.error_type(), "unavailable");
+    assert_eq!(refused.error_type(), "serviceUnavailable");
     assert_eq!(refused.to_string(), "the database is busy, try again");
     assert!(std::error::Error::source(&refused).is_some());
 }
@@ -406,7 +407,7 @@ fn a_method_that_only_reads_ends_with_a_busy_database_during_a_long_commit_of_an
     let transaction = Arc::new(Transaction::read_only());
     let refused = hotel.stays_in_transaction.in_transaction(&transaction).page_by_room("101", None, None).unwrap_err();
 
-    assert_eq!(ControllerError::from(refused).error_type(), "unavailable");
+    assert_eq!(ControllerError::from(refused).error_type(), "serviceUnavailable");
 }
 
 #[test]

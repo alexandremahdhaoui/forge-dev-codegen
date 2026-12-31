@@ -1,8 +1,7 @@
+import asyncio
 import signal
 import threading
 import time
-
-from fastapi import Request
 
 
 class Config:
@@ -21,11 +20,20 @@ class Server:
         self.should_exit = True
 
     def answer(self, connection):
-        path = connection.recv(8192).split(b" ")[1].decode()
-        response = self.config.app.routes[path](Request({}))
-        body = response.content.encode()
-        head = f"HTTP/1.1 {response.status_code} OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
-        connection.sendall(head.encode() + body)
+        request = connection.makefile("rb")
+        method, path = request.readline().decode().split(" ")[:2]
+        length = 0
+
+        while (header := request.readline().decode().lower()) != "\r\n":
+            if header.startswith("content-length:"):
+                length = int(header.partition(":")[2])
+
+        request.read(length)
+        response = asyncio.run(self.config.app.answer(method, path))
+        body = response.content
+        headers = {**response.headers, "content-length": len(body), "connection": "close"}
+        lines = [f"HTTP/1.1 {response.status_code} OK", *(f"{name}: {value}" for name, value in headers.items()), "", ""]
+        connection.sendall("\r\n".join(lines).encode() + body)
         connection.close()
 
     def run(self, sockets):

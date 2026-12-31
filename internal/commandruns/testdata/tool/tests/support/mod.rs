@@ -187,7 +187,7 @@ impl Sandbox {
             .args(arguments)
             .env("SAMPLE_STATE", &self.state)
             .env("SAMPLE_HOME", &self.home)
-            .env("SAMPLE_REPOSITORY", self.root.join("repository"))
+            .env("SAMPLE_DATA", &self.root)
             .env("CRONTAB_PROGRAM", fake_crontab())
             .env("CRON_TABLE", &self.cron)
             .env("HOME", &self.root)

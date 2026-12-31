@@ -17,6 +17,8 @@ import (
 )
 
 func main() {
+	defer logs.EndAfterACrash()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	err := serve(ctx, os.Args[1:])

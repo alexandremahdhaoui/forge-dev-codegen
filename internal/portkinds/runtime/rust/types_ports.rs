@@ -32,6 +32,16 @@ impl {{ .Command.Name }}Changes {
     pub fn announce(&mut self, text: impl Into<String>) {
         self.changes.push(Change::Announcement(text.into()));
     }
+
+    pub fn fail_after(&mut self, text: impl Into<String>) {
+        self.changes.push(Change::FailAfter(text.into()));
+    }
+{{- if .Command.ReplacesEditedFiles }}
+
+    pub fn overwrite_edited_files(&mut self, overwrites: bool) {
+        self.changes.push(Change::OverwriteEditedFiles(overwrites));
+    }
+{{- end }}
 {{- range .Command.Changes }}
 
     pub fn {{ .Function }}(&mut self, request: {{ .Kind }}) {

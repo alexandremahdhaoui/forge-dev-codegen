@@ -77,6 +77,8 @@ func (s *Spec) parallelPort(declared layoutports.Spec) (ParallelPort, error) {
 		return ParallelPort{}, fmt.Errorf("calls: %s carries subject: true, and only a driver checks a ticket", call)
 	case method.Changes:
 		return ParallelPort{}, fmt.Errorf("calls: %s carries changes: true, and only a command can show the changes and ask", call)
+	case method.FailsAfter:
+		return ParallelPort{}, fmt.Errorf("calls: %s carries failAfter: true, and only a command gives an answer together with a failure", call)
 	case method.Stream != "":
 		return ParallelPort{}, fmt.Errorf("calls: %s gives a stream, and each call gives one answer", call)
 	}

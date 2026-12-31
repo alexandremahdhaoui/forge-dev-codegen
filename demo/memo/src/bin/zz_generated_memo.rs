@@ -119,7 +119,7 @@ static PROGRAM: Program = Program {
             help: "Name of the memo [env: MEMO_TITLE] [default: today]",
         },
             ],
-            asks: false,
+            force: None,
         },
         Command {
             name: "show",
@@ -171,7 +171,7 @@ static PROGRAM: Program = Program {
             help: "The sqlite file of the domain memos [env: MEMO_MEMOS_STORAGE_SQLITE_PATH] [required when memos_storage is sqlite]",
         },
             ],
-            asks: false,
+            force: None,
         },
         Command {
             name: "write",
@@ -215,7 +215,7 @@ static PROGRAM: Program = Program {
             help: "Name of the memo [env: MEMO_TITLE] [default: today]",
         },
             ],
-            asks: true,
+            force: Some("Perform the changes without the question"),
         },
         Command {
             name: "serve",
@@ -280,11 +280,11 @@ static PROGRAM: Program = Program {
             help: "Which Observability adapter to build, one of observability_collector, observability_directory [env: MEMO_OBSERVABILITY] [default: observability_directory]",
         },
         Flag {
-            name: "observability-collector-time-limit",
+            name: "observability-collector-default-operation-time-limit",
             value: "DURATION",
             switch: false,
             secret: false,
-            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT] [default: 5s]",
+            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_DEFAULT_OPERATION_TIME_LIMIT] [default: 5s]",
         },
         Flag {
             name: "observability-collector-url",
@@ -315,7 +315,7 @@ static PROGRAM: Program = Program {
             help: "Largest number of requests that the rest server works on at the same time [env: MEMO_REST_OPEN_REQUESTS] [default: 256]",
         },
             ],
-            asks: false,
+            force: None,
         },
     ],
 };
@@ -437,14 +437,17 @@ fn json_line(line: &memo::types::logs::Line) -> String {
     memo::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
 }
 
-fn log_a_panic(panic: &std::panic::PanicHookInfo<'_>) {
-    let trace = std::backtrace::Backtrace::capture();
-    let trace = match trace.status() {
-        std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
-        _ => String::new(),
-    };
+fn log_panics(secrets: memo::controller::HiddenSecrets) {
+    std::panic::set_hook(Box::new(move |panic| {
+        let trace = std::backtrace::Backtrace::capture();
+        let trace = match trace.status() {
+            std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
+            _ => String::new(),
+        };
+        let text = secrets.in_text(&format!("{panic}{trace}"));
 
-    eprintln!("{}", memo::types::logs::error(format_args!("{panic}{trace}")));
+        eprintln!("{}", memo::types::logs::error(format_args!("{text}")));
+    }));
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -464,6 +467,7 @@ async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut mem
 fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
+    log_panics(secrets.clone());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -559,6 +563,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
 fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
+    log_panics(secrets.clone());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -586,7 +591,7 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
 
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     memo::types::logs::write_as(json_line);
-    std::panic::set_hook(Box::new(log_a_panic));
+    log_panics(memo::controller::HiddenSecrets::default());
 
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
@@ -632,7 +637,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let observability: Arc<dyn Observability + Send + Sync> = match config.observability.as_str() {
         "observability_collector" => Arc::new(
             ObservabilityCollector::new(ObservabilityCollectorConfig {
-                time_limit: u64::try_from(config.observability_collector_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_time_limit: the time is not above 0")?,
+                time_limit: u64::try_from(config.observability_collector_default_operation_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_default_operation_time_limit: the time is not above 0")?,
                 url: config.observability_collector_url.clone(),
                 service: env!("CARGO_BIN_NAME").to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),

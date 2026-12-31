@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
@@ -39,7 +40,7 @@ type recordEntry struct {
 }
 
 func newPlan(stateDir string) (*plan, error) {
-	p := &plan{stateDir: stateDir, named: map[string]bool{}, written: map[place]recordedFile{}}
+	p := &plan{stateDir: stateDir, named: map[string]bool{}, moved: map[string]string{}, written: map[place]recordedFile{}, unchangedOwners: map[string]string{}}
 
 	if facts, err := os.Stat(stateDir); err != nil || !facts.IsDir() {
 		return p, nil
@@ -171,17 +172,24 @@ func (p *plan) writeManaged(target place, wanted runtypes.FileContent, owner str
 		return err
 	}
 
+	kind := " managed"
+
 	if current != nil && fingerprintOf(current) != checksum {
 		if wanted.Mode&writtenByUser != 0 && p.recorded[target].checksum == checksum {
 			return nil
 		}
 
-		if err := p.refuseAFileOfSomebodyElse(target, current); err != nil {
+		isEdited, err := p.replacesAnEditedFile(target, current, "overwrite")
+		if err != nil {
 			return err
+		}
+
+		if isEdited {
+			kind = " edited managed"
 		}
 	}
 
-	p.changeFile(" managed", target, current, &wanted)
+	p.changeFile(kind, target, current, &wanted)
 
 	return nil
 }
@@ -197,13 +205,30 @@ func (p *plan) removeManaged(kind string, target place) error {
 	}
 
 	if current != nil {
-		if err := p.refuseAFileOfSomebodyElse(target, current); err != nil {
+		isEdited, err := p.replacesAnEditedFile(target, current, "remove")
+		if err != nil {
 			return err
+		}
+
+		if isEdited {
+			kind = " edited" + kind
 		}
 	}
 
 	delete(p.written, target)
 	p.changeFile(kind, target, current, nil)
+
+	return nil
+}
+
+func (p *plan) leaveUnchanged(owners []string, hint string) error {
+	for _, owner := range owners {
+		if hint == "" {
+			return fmt.Errorf("the hint for the unchanged owner %s is empty", owner)
+		}
+
+		p.unchangedOwners[owner] = hint
+	}
 
 	return nil
 }
@@ -218,8 +243,8 @@ func (p *plan) refuseAChangeOfAnUnchangedOwner() error {
 		owner := p.recorded[target].owner
 		_, isStillWritten := p.written[target]
 
-		if slices.Contains(p.unchangedOwners, owner) && (changed[target.path()] || !isStillWritten) {
-			return fmt.Errorf("cannot change %s, because it belongs to %s. Start the command again and include %s", target, owner, owner)
+		if hint := p.unchangedOwners[owner]; hint != "" && (changed[target.path()] || !isStillWritten) {
+			return fmt.Errorf("cannot change %s, because it belongs to %s. %s", target, owner, hint)
 		}
 	}
 
@@ -235,7 +260,7 @@ func (p *plan) removeOtherManaged(directory string, kept []place, owners []strin
 		}
 
 		owner := p.recorded[target].owner
-		if slices.Contains(p.unchangedOwners, owner) {
+		if p.unchangedOwners[owner] != "" {
 			continue
 		}
 
@@ -271,15 +296,56 @@ func (p *plan) removeOtherManaged(directory string, kept []place, owners []strin
 	return nil
 }
 
-func (p *plan) refuseAFileOfSomebodyElse(target place, current *runtypes.FileContent) error {
+func (p *plan) replacesAnEditedFile(target place, current *runtypes.FileContent, verb string) (bool, error) {
 	recorded, isRecorded := p.recorded[target]
+	reason, force := fmt.Sprintf("%s was edited after %s wrote it", target, tool), ""
 
 	switch {
 	case !isRecorded:
-		return fmt.Errorf("%s did not write %s", tool, target)
-	case recorded.checksum != fingerprintOf(current):
-		return fmt.Errorf("%s was edited after %s wrote it. Save your edits in another file, delete this file and start the command again", target, tool)
-	default:
-		return nil
+		reason = fmt.Sprintf("%s did not write %s", tool, target)
+	case recorded.checksum == fingerprintOf(current):
+		return false, nil
+	case p.overwritesEditedFiles != nil && *p.overwritesEditedFiles:
+		return true, nil
+	case p.overwritesEditedFiles != nil:
+		force = fmt.Sprintf(", or %s your file with --force", verb)
 	}
+
+	command, err := commandThatMovesAway(target)
+	if err != nil {
+		return false, err
+	}
+
+	return false, fmt.Errorf("%s. Move your file away%s and start the command again%s", reason, command, force)
+}
+
+func commandThatMovesAway(target place) (string, error) {
+	free := place{Root: target.Root, Name: target.Name + ".backup"}
+
+	for number := 2; ; number++ {
+		isThere, err := exists(free)
+		if err != nil {
+			return "", err
+		}
+
+		if !isThere {
+			break
+		}
+
+		free.Name = fmt.Sprintf("%s.backup-%d", target.Name, number)
+	}
+
+	if strings.ContainsFunc(target.path(), unicode.IsControl) {
+		return "", nil
+	}
+
+	return " with mv -n " + shellWord(target.path()) + " " + shellWord(free.path()), nil
+}
+
+func shellWord(text string) string {
+	if texts.Quoted(text) == text {
+		return text
+	}
+
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }

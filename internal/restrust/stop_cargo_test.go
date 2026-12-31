@@ -418,7 +418,7 @@ func checkManyOpenRequests(t *testing.T, target string) {
 	}))
 	t.Cleanup(behind.Close)
 
-	r := start(t, target, "--places-client-base-url="+behind.URL, "--places-client-time-limit=1m", fmt.Sprintf("--players-open-requests=%d", aboveTheThreadsOfTokio))
+	r := start(t, target, "--places-client-base-url="+behind.URL, "--places-client-default-operation-time-limit=1m", fmt.Sprintf("--players-open-requests=%d", aboveTheThreadsOfTokio))
 
 	ask := func() int {
 		answer, err := http.Get(r.urls[0] + "/places/a")
@@ -558,7 +558,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		const longerThanEachHiddenLimit = 10 * time.Minute
 
 		silent := programtest.SilentServer(t)
-		r := start(t, target, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+		r := start(t, target, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-default-operation-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
 
 		client, err := net.Dial("tcp", strings.TrimPrefix(r.urls[0], "http://"))
 		if err != nil {

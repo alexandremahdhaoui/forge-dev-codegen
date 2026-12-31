@@ -17,6 +17,7 @@ undo: restore
 function: remove_other_managed_files_in_{directory}
 shows:
   - "remove unused {directory}/"
+  - "remove edited unused {directory}/"
 spec:
   directory:
     type: directory
@@ -27,3 +28,5 @@ takes:
     type: stringList
   - name: unchanged_owners
     type: stringList
+  - name: unchanged_owners_hint
+    type: string

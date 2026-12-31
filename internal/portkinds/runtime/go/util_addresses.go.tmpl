@@ -1,0 +1,47 @@
+{{ .Header }}
+
+package addresses
+
+import (
+	"slices"
+	"strings"
+)
+
+func HasAUserOrAPassword(address string) bool {
+	scheme, rest, isURL := strings.Cut(address, "://")
+
+	switch {
+	case !isURL:
+		return !isAPath(address) && hasAPassword(address)
+	case scheme == "file":
+		return false
+	case scheme == "ssh", scheme == "git+ssh", scheme == "ssh+git":
+		return hasAPassword(rest)
+	default:
+		return strings.ContainsAny(rest, "@?#")
+	}
+}
+
+func WithoutASecretPath(address string) string {
+	scheme, rest, isURL := strings.Cut(address, "://")
+	if !isURL || slices.Contains([]string{"file", "ssh", "git+ssh", "ssh+git"}, scheme) {
+		return address
+	}
+
+	host, _, _ := strings.Cut(rest, "/")
+
+	return scheme + "://" + host
+}
+
+func hasAPassword(rest string) bool {
+	host, _, _ := strings.Cut(rest, "/")
+	first, last := strings.Index(rest, "@"), strings.LastIndex(host, "@")
+
+	return strings.Contains(rest[:max(first, 0)], ":") || strings.Contains(host[:max(last, 0)], ":")
+}
+
+func isAPath(address string) bool {
+	start, _, _ := strings.Cut(address, ":")
+
+	return strings.Contains(start, "/")
+}

@@ -14,8 +14,8 @@ import (
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-func gitBuildMerge(ctx context.Context, program, repository string, request runtypes.GitBuildMerge) (*runtypes.BuiltCommit, error) {
-	g, err := newGit(program, repository)
+func gitBuildMerge(ctx context.Context, directory, program string, request runtypes.GitBuildMerge) (*runtypes.BuiltCommit, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -39,6 +39,15 @@ func gitBuildMerge(ctx context.Context, program, repository string, request runt
 		if isPart {
 			return g.built(ctx, pair[1])
 		}
+	}
+
+	shared, err := g.sharedCommits(ctx, ours, theirs)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(shared) == 0 {
+		return nil, errors.New("the two branches have no common history")
 	}
 
 	tree, err := mergedTree(ctx, g, ours, theirs)

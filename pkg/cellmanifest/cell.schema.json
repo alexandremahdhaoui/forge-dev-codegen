@@ -94,6 +94,7 @@
         "parameters": { "$ref": "#/$defs/parameterList" },
         "arguments": { "$ref": "#/$defs/parameterList" },
         "input": { "$ref": "#/$defs/parameterList" },
+        "force": { "type": "string", "minLength": 1 },
         "calls": { "$ref": "#/$defs/call" },
         "changes": { "type": "boolean" },
         "preview": { "$ref": "#/$defs/commandName" },
@@ -170,7 +171,17 @@
         "fallible": { "type": "boolean" },
         "ports": { "$ref": "#/$defs/traitList" },
         "rpc": { "$ref": "#/$defs/rustIdent" },
+        "operations": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/operation" } },
         "config": { "$ref": "#/$defs/config" }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "mayBeRepeated": { "type": "boolean" }
       }
     },
     "port": {

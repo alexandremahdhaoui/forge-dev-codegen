@@ -8,7 +8,17 @@ fn words(_: &HashMap<String, String>) -> (u16, String) {
     (200, "slow".to_string())
 }
 
+fn find_word(params: &HashMap<String, String>) -> (u16, String) {
+    let status = params["status"].parse().expect("the reason of the crash");
+
+    (status, "the status \"\\\n\u{1}ü🎉".to_string())
+}
+
+fn add_word(params: &HashMap<String, String>) -> (u16, String) {
+    (find_word(params).0, String::new())
+}
+
 #[tokio::main]
 async fn main() {
-    zz_generated_rest::serve(zz_generated_rest::RESTHandlers { words }).await;
+    zz_generated_rest::serve(zz_generated_rest::RESTHandlers { words, find_word, add_word }).await;
 }

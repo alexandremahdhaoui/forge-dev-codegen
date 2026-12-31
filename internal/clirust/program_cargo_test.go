@@ -675,7 +675,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memos_storage: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorDefaultOperationTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})
@@ -757,7 +757,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
 		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
 
-		const refused = "keys: --force takes no value, so the word false behind it is unclear, leave --force out to get the question, or put -- before false\n"
+		const refused = "keys: --force takes no value, so the word false behind it is unclear, leave --force out, or put -- before false\n"
 
 		for _, test := range []struct {
 			words     []string

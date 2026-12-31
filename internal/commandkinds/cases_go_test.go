@@ -44,6 +44,25 @@ func shownFile(file *runtypes.FileContent) string {
 }
 `
 
+const namedInGo = `
+func shownNames(names []string) string {
+	if names == nil {
+		return "nothing"
+	}
+
+	shown := ""
+	for i, name := range names {
+		if i > 0 {
+			shown += "\n"
+		}
+
+		shown += name
+	}
+
+	return shown
+}
+`
+
 const listedInGo = `
 func shownFiles(files []runtypes.NamedFile) string {
 	if files == nil {
@@ -77,6 +96,25 @@ func shownCommit(built *runtypes.BuiltCommit) string {
 	}
 
 	return shown
+}
+`
+
+const fetchedInGo = `
+func shownFetched(answer runtypes.Fetched) string {
+	switch held := answer.(type) {
+	case runtypes.FetchedCommit:
+		return "fetched " + held.Commit
+	case runtypes.FetchedEmpty:
+		return "empty"
+	case runtypes.FetchedRewritten:
+		gone := map[bool]string{true: " and gone"}[held.IsGone]
+
+		return fmt.Sprintf("rewritten%s with %d own commits", gone, held.OwnCommits)
+	case runtypes.FetchedUnreachable:
+		return "unreachable: " + held.Reason
+	default:
+		return fmt.Sprintf("%T", answer)
+	}
 }
 `
 
@@ -214,7 +252,7 @@ func goCases(kind portkinds.Kind) string {
 		out += changedInGo
 	}
 
-	out += map[string]string{"builtCommit": builtInGo, "optionalFiles": listedInGo}[kind.Answers]
+	out += map[string]string{"builtCommit": builtInGo, "fetched": fetchedInGo, "optionalFiles": listedInGo, "optionalStringList": namedInGo}[kind.Answers]
 
 	for i, c := range kind.FunctionCases() {
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\ts := newSandbox(t)\n", i, c.Name)
@@ -242,10 +280,16 @@ func goCases(kind portkinds.Kind) string {
 			case "":
 				out += "\t\tanswer, err := runadapter.NewSampleReads(settings)." + function + "(context.Background()" + passed + ")\n"
 			default:
-				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
+				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n"
+
+				if call.OverwriteEditedFiles != nil {
+					out += fmt.Sprintf("\t\tchanges.OverwriteEditedFiles(%t)\n", *call.OverwriteEditedFiles)
+				}
+
+				out += "\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"builtCommit": "shownCommit(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
+			shown := map[string]string{"builtCommit": "shownCommit(answer)", "fetched": "shownFetched(answer)", "optionalFile": "shownFile(answer)", "optionalFiles": "shownFiles(answer)", "optionalStringList": "shownNames(answer)", "bytes": "string(answer)", "string": "answer", "programOutput": outputInGo, "typedDocuments": "shownDocuments(answer)"}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":

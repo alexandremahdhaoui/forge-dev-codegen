@@ -34,8 +34,8 @@ enum Reason {
 impl ControllerError {
     pub fn error_type(&self) -> &'static str {
         match self.0 {
-            Reason::Port(_) => "internalError",
-            Reason::Unavailable { .. } => "unavailable",
+            Reason::Port(_) => "internalServerError",
+            Reason::Unavailable { .. } => "serviceUnavailable",
         }
     }
 }

@@ -32,7 +32,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
-const Path = "e2e/cases.yaml"
+const (
+	Path = "e2e/cases.yaml"
+
+	DirectoryOfGit = ".git"
+)
 
 type Case struct {
 	Name    string
@@ -472,7 +476,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool commands.De
 	}
 
 	for _, path := range slices.Sorted(maps.Keys(e.Files)) {
-		if err := checkPath(path, tool); err != nil {
+		if err := checkExpectedPath(path, tool); err != nil {
 			return fmt.Errorf("expect.files holds %q, %w", path, err)
 		}
 
@@ -498,7 +502,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool commands.De
 }
 
 func (c *Case) expectMode(path string, held any, tool commands.Declaration, modeOfANewFile string) error {
-	if err := checkPath(path, tool); err != nil {
+	if err := checkExpectedPath(path, tool); err != nil {
 		return fmt.Errorf(", %w", err)
 	}
 
@@ -543,6 +547,14 @@ func textOf(held any) (*string, error) {
 	default:
 		return nil, fmt.Errorf("with a value that is no text, so put it in quotes")
 	}
+}
+
+func checkExpectedPath(path string, tool commands.Declaration) error {
+	if strings.Contains(path, "/"+DirectoryOfGit+"/") {
+		return fmt.Errorf("the runner never compares the content of a directory %s, check it with a step that starts git", DirectoryOfGit)
+	}
+
+	return checkPath(path, tool)
 }
 
 func checkPath(path string, tool commands.Declaration) error {

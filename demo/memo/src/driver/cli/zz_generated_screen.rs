@@ -64,6 +64,12 @@ impl Screen {
         DriverError(self.hide(&parts.join(": ")))
     }
 
+    pub fn failure(&self, texts: &[String]) -> DriverError {
+        let lines: Vec<String> = self.hide(&texts.join("\n")).lines().map(printable).collect();
+
+        DriverError(lines.join("\n"))
+    }
+
     pub fn show(&self, change: &ShownChange) -> Result<(), DriverError> {
         if change.is_announcement() {
             return self.write(&[&printable(&self.hide(&change.action)), "\n"].concat());

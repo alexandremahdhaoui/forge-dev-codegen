@@ -46,7 +46,17 @@
         owner: first list
         mode: "0644"
         content: new
-      refuses: sample-tool did not write SANDBOX/directory/file
+      refuses: sample-tool did not write SANDBOX/directory/file. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup and start the command again
+      then:
+        - run: "cat directory/file"
+          prints: mine
+    - takes:
+        path: file
+        owner: first list
+        mode: "0644"
+        content: new
+      overwriteEditedFiles: true
+      refuses: sample-tool did not write SANDBOX/directory/file. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup and start the command again
       then:
         - run: "cat directory/file"
           prints: mine
@@ -120,7 +130,68 @@
         owner: first list
         mode: "0644"
         content: second
-      refuses: SANDBOX/directory/file was edited after sample-tool wrote it
+      refuses: SANDBOX/directory/file was edited after sample-tool wrote it. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup and start the command again
+- name: a controller can let the user overwrite an edited file and the list names the change
+  calls:
+    - given:
+        - "mkdir directory"
+      takes: &first
+        path: file
+        owner: first list
+        mode: "0644"
+        content: first
+      overwriteEditedFiles: false
+      shows:
+        - "create managed SANDBOX/directory/file: nothing becomes first"
+    - given:
+        - "printf edited > directory/file"
+        - "touch directory/file.backup"
+        - "ln -s nothing directory/file.backup-2"
+      takes: &second
+        path: file
+        owner: first list
+        mode: "0644"
+        content: second
+      overwriteEditedFiles: false
+      refuses: SANDBOX/directory/file was edited after sample-tool wrote it. Move your file away with mv -n SANDBOX/directory/file SANDBOX/directory/file.backup-3 and start the command again, or overwrite your file with --force
+      then:
+        - run: "cat directory/file"
+          prints: edited
+    - takes: *first
+      overwriteEditedFiles: true
+      shows: []
+      then:
+        - run: "cat directory/file"
+          prints: edited
+    - takes: *second
+      overwriteEditedFiles: true
+      shows:
+        - "change edited managed SANDBOX/directory/file: edited becomes second"
+      then:
+        - run: "cat directory/file"
+          prints: second
+    - takes: *second
+      overwriteEditedFiles: false
+      shows: []
+- name: the command that moves a file away works in a shell for every name
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf mine > \"directory/it's \\$HOME\""
+      takes:
+        path: "it's $HOME"
+        owner: first list
+        mode: "0644"
+        content: new
+      refuses: "Move your file away with mv -n 'SANDBOX/directory/it'\\''s $HOME' 'SANDBOX/directory/it'\\''s $HOME.backup' and start"
+    - given:
+        - "printf mine > \"$(printf 'directory/two\\nlines')\""
+      takes:
+        path: "two\nlines"
+        owner: first list
+        mode: "0644"
+        content: new
+      refuses: "two\\nlines\". Move your file away and start the command again"
 - name: a list of written files that this version cannot read is refused and no file changes
   calls:
     - given:

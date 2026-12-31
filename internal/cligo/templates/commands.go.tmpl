@@ -23,7 +23,7 @@ import (
 )
 {{ end }}
 {{- $view := . }}
-{{- range .Commands }}
+{{- range $command := .Commands }}
 type {{ .Pascal }}Driver struct {
 	controller {{ .Package }}.Controller
 {{- if $view.Changes }}
@@ -43,7 +43,10 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 {{- if $view.Changes }}
 	d.screen.warn(d.state.Warning(ctx))
 {{ end }}
-	{{ if or .Line .Data }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
+{{- if .FailsAfter }}
+	failures := &failuretypes.Failures{}
+{{ end }}
+	{{ if or .Line .Data }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }}{{ if .FailsAfter }}, failures{{ end }})
 	if err != nil {
 		return 1, d.screen.Explain(err)
 	}
@@ -52,6 +55,11 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 {{- with .SelectedBy }}
 
 	if len(input.{{ .Field }}) == 1 {
+{{- if $command.FailsAfter }}
+		if len(answer) == 0 && len(failures.Texts) > 0 {
+			return 1, d.screen.failure(failures.Texts)
+		}
+{{ end }}
 		if len(answer) != 1 {
 			return 1, d.screen.Explain(fmt.Errorf("one value in {{ .Name }} selects one item, and the answer holds %d", len(answer)))
 		}
@@ -77,32 +85,51 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 	if err := d.screen.print(lines); err != nil {
 		return 1, err
 	}
-{{- if .ExitCode }}
-
-	if len(answer) > 0 {
-		return {{ .ExitCode }}, nil
-	}
-{{- end }}
 {{ else if .Line }}
 	if err := d.screen.print(fmt.Sprintf({{ quote .Line }}{{ range .Values }}, answer.{{ . }}{{ end }})); err != nil {
 		return 1, err
+	}
+{{ end }}
+{{- if .FailsAfter }}
+	if err := d.screen.failure(failures.Texts); err != nil {
+		return 1, err
+	}
+{{ end }}
+{{- if .ExitCode }}
+	if len(answer) > 0 {
+		return {{ .ExitCode }}, nil
 	}
 {{ end }}
 	return 0, nil
 }
 {{ if .IsTool }}
 func (d *{{ .Pascal }}Driver) Answer(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}) (any, error) {
-	{{ if .Conversion }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
+{{- if .FailsAfter }}
+	failures := &failuretypes.Failures{}
+{{ end }}
+	{{ if .Conversion }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }}{{ if .FailsAfter }}, failures{{ end }})
 	if err != nil {
 		return nil, d.screen.explainToAnAgent(err)
 	}
-{{ if .IsList }}
-	return d.screen.answer(map[string]any{"items": {{ .Conversion }}})
+{{ if and .FailsAfter .Conversion }}
+	shown, err := d.screen.answer({{ template "answer_of_the_tool" . }})
+	if err != nil {
+		return nil, err
+	}
+
+	return shown, d.screen.failure(failures.Texts)
 {{- else if .Conversion }}
-	return d.screen.answer({{ .Conversion }})
+	return d.screen.answer({{ template "answer_of_the_tool" . }})
 {{- else }}
+{{- if .FailsAfter }}
+	if err := d.screen.failure(failures.Texts); err != nil {
+		return nil, err
+	}
+{{ end }}
 	return map[string]any{}, nil
 {{- end }}
 }
 {{ end }}
 {{- end }}
+
+{{- define "answer_of_the_tool" }}{{ if .IsList }}map[string]any{"items": {{ .Conversion }}}{{ else }}{{ .Conversion }}{{ end }}{{ end }}

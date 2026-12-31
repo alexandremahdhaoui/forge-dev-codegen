@@ -72,10 +72,19 @@ func (f fixed) Show() []runtypes.ShownChange {
 		return []runtypes.ShownChange{announcement}
 	case "announcement":
 		return []runtypes.ShownChange{announcement, change}
-	case "only the record":
+	case "only the record", "only a failure":
 		return nil
 	default:
 		return []runtypes.ShownChange{change}
+	}
+}
+
+func (f fixed) Failures() []string {
+	switch f.name {
+	case "failure", "only a failure", "failed":
+		return []string{"cannot fetch\n\x1b[31mthe disk", "cannot push"}
+	default:
+		return nil
 	}
 }
 
@@ -129,7 +138,7 @@ func run(words []string) error {
 	case "preview":
 		return changes.Preview(ctx, desktypes.Draft{})
 	default:
-		return changes.Perform(ctx, desktypes.Draft{}, true)
+		return changes.Perform(ctx, desktypes.Draft{}, words[0] != "ask")
 	}
 }
 

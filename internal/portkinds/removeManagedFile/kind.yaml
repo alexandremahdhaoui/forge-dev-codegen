@@ -17,6 +17,7 @@ undo: restore
 function: remove_managed_file_in_{directory}
 shows:
   - "remove managed {directory}/"
+  - "remove edited managed {directory}/"
 spec:
   directory:
     type: directory

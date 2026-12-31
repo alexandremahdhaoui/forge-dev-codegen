@@ -60,7 +60,9 @@ func (p program) requestOf(test testView, d driver, v vector) (testView, error) 
 	r := request{vector: v, op: d.operations[v.Operation], call: d.calls[v.Operation]}
 
 	if v.ExpectedError != "" {
-		expected, err := p.errorNamed(v.ExpectedError, controllers.RequestNotValid, controllers.LoginMissing, controllers.LoginRefused)
+		refusedTicket := controllers.DeclaredError{Name: controllers.Unauthorized.Name, HTTPStatus: controllers.Unauthorized.HTTPStatus}
+
+		expected, err := p.errorNamed(v.ExpectedError, controllers.RequestNotValid, refusedTicket)
 		if err != nil {
 			return test, err
 		}
@@ -82,12 +84,7 @@ func (p program) requestOf(test testView, d driver, v vector) (testView, error) 
 	}
 
 	if r.isRefusedTicket() {
-		reason := v.ExpectedErrorSubstring
-		if reason == "" {
-			reason = filler
-		}
-
-		login := fmt.Sprintf("Some((%s, Err(%s)))", configgen.Quote(v.Bearer), configgen.Quote(reason))
+		login := fmt.Sprintf("Some((%s, Err(%s)))", configgen.Quote(v.Bearer), configgen.Quote(filler))
 		if v.Bearer == "" {
 			login = "None"
 		}
@@ -121,7 +118,7 @@ func (r request) replies() bool {
 }
 
 func (r request) isRefusedTicket() bool {
-	return r.ExpectedError == controllers.LoginMissing.Type || r.ExpectedError == controllers.LoginRefused.Type
+	return r.ExpectedError == controllers.Unauthorized.Name
 }
 
 func (r request) checkForm() error {
@@ -144,10 +141,8 @@ func (r request) checkForm() error {
 		return errors.New("subject belongs to the ticket in bearer, and bearer is missing")
 	case r.isRefusedTicket() && r.Subject != "":
 		return errors.New("a refused ticket has no subject, drop subject or name another error")
-	case r.ExpectedError == controllers.LoginMissing.Type && r.Bearer != "":
-		return fmt.Errorf("the request has a ticket, so expectedError is %s, not %s", controllers.LoginRefused.Type, r.ExpectedError)
-	case r.ExpectedError == controllers.LoginRefused.Type && r.Bearer == "":
-		return fmt.Errorf("the request has no ticket, so expectedError is %s, not %s", controllers.LoginMissing.Type, r.ExpectedError)
+	case r.isRefusedTicket() && r.ExpectedErrorSubstring != "":
+		return refusal.At(fmt.Errorf("the standard error %s has no text of its own, drop expectedErrorSubstring", r.ExpectedError), "expectedErrorSubstring")
 	case r.op.Auth && !r.isRefusedTicket() && r.Subject == "":
 		return fmt.Errorf("%s reads a ticket, so it needs bearer and subject, the id of the person that the ticket names", r.op.ID)
 	case r.replies() && r.op.Stream && len(r.ExpectedBody) == 0:
@@ -176,7 +171,14 @@ func (r request) fields(document *restapi.Spec) ([]wire.Field, map[string]json.R
 }
 
 func (r request) view(held map[string]json.RawMessage) (restView, error) {
-	v := restView{Method: r.op.Method, URI: r.op.Path, Bearer: r.Bearer, Status: r.ExpectedStatus, Stream: r.op.Stream, Error: r.ExpectedError, Message: r.ExpectedErrorSubstring}
+	v := restView{Method: r.op.Method, URI: r.op.Path, Bearer: r.Bearer, Status: r.ExpectedStatus, Stream: r.op.Stream, Message: r.ExpectedErrorSubstring}
+
+	switch {
+	case r.isRefusedTicket():
+		v.Error = controllers.NoOwnType
+	case r.ExpectedError != "":
+		v.Error = controllers.PlaceOfOwnTypes + r.ExpectedError
+	}
 
 	query := url.Values{}
 	body := map[string]json.RawMessage{}

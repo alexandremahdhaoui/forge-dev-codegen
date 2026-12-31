@@ -81,10 +81,13 @@ type plan struct {
 	states   []loggedState
 	shown    []runtypes.ShownChange
 	named    map[string]bool
+	moved    map[string]string
 
 	record            *runtypes.FileContent
 	recorded, written map[place]recordedFile
-	unchangedOwners   []string
+	unchangedOwners   map[string]string
+
+	overwritesEditedFiles *bool
 }
 
 type journalLog struct {

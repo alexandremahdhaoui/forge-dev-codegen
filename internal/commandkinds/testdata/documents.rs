@@ -6,7 +6,7 @@ mod sandbox;
 use sample_crate::interrupted::adapter::sample_reads_system::SampleReadsSystem;
 use sample_crate::interrupted::port::sample_reads::SampleReads;
 use sample_crate::interrupted::types::resource::Resource;
-use sample_crate::interrupted::types::run::ReadTypedDocuments;
+use sample_crate::interrupted::types::run::{NamedFile, ReadTypedDocuments};
 use sample_crate::interrupted::types::sample_ports::SampleSettings;
 use sample_crate::steps;
 
@@ -45,6 +45,53 @@ fn a_thousand_files_arrive_in_the_order_of_their_paths() {
             panic!("{} is no profile", held.path);
         };
         assert_eq!(profile.metadata.name, format!("laptop-{number}"));
+    }
+}
+
+fn file(path: &str, content: &[u8]) -> NamedFile {
+    NamedFile {
+        path: path.to_string(),
+        mode: 0o644,
+        content: content.to_vec(),
+    }
+}
+
+#[test]
+fn files_that_are_not_on_the_disk_give_the_same_documents_as_the_directory() {
+    let sandbox = sandbox::Sandbox::new();
+    let reads = reads(&sandbox);
+    let files: Vec<NamedFile> = ["deep-one.yaml", "deep/two.yml", "a.yaml", "deep/notes.txt"]
+        .iter()
+        .map(|name| file(name, PROFILE.as_bytes()))
+        .collect();
+    for file in &files {
+        std::fs::write(sandbox.path("directory").join(&file.path), &file.content).expect("writing a file");
+    }
+
+    let on_the_disk = reads.read_typed_documents_in_directory(every_file()).expect("reading the directory");
+    let documents = reads.read_typed_documents_of(files).expect("reading the files");
+
+    assert_eq!(documents, on_the_disk);
+    let paths: Vec<&str> = documents.iter().map(|document| document.path.as_str()).collect();
+    assert_eq!(paths, ["a.yaml", "deep/two.yml", "deep-one.yaml"]);
+    assert_eq!(reads.read_typed_documents_of(Vec::new()).expect("reading no file"), Vec::new());
+}
+
+#[test]
+fn a_refusal_of_files_that_are_not_on_the_disk_names_their_own_paths() {
+    let sandbox = sandbox::Sandbox::new();
+    let reads = reads(&sandbox);
+    let wrong_type = "kind: Server\nmetadata:\n  name: web\nport: 9223372036854775808\n";
+
+    for (files, want) in [
+        (
+            vec![file("private/resources/git.yaml", b"kind: Profil\n"), file("private/b.yaml", b"kind: \xff\n")],
+            "invalid resource files:\nprivate/b.yaml:1:7: the text is not written in UTF-8, save the file in UTF-8\nprivate/resources/git.yaml:1:7: unknown kind \"Profil\"",
+        ),
+        (vec![file("private/web.yaml", wrong_type.as_bytes())], "invalid resource files:\nprivate/web.yaml:4:7: the value"),
+    ] {
+        let refusal = reads.read_typed_documents_of(files).expect_err("the files were accepted").to_string();
+        assert!(refusal.starts_with(want), "{refusal}");
     }
 }
 

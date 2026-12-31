@@ -75,9 +75,14 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	files, err := c.filesOf("client", view, converter)
 
+	operations := make([]cellmanifest.Operation, 0, len(c.service.Rpcs))
+	for _, r := range c.service.Rpcs {
+		operations = append(operations, cellmanifest.Operation{Name: r.Name, MayBeRepeated: r.OnlyReads})
+	}
+
 	manifest.Provides.Ports = []cellmanifest.Port{port}
 	manifest.Provides.Adapters = []cellmanifest.Adapter{{
-		Name: c.name, Type: rustname.Pascal(base) + "GrpcClient", Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true,
+		Name: c.name, Type: rustname.Pascal(base) + "GrpcClient", Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true, Operations: operations,
 		Config: map[string]cellmanifest.ConfigField{
 			"endpoint":                  {Type: cellmanifest.FieldTypeString, Required: true, Description: "The grpc endpoint the " + c.name + " dials"},
 			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(c.name),
@@ -233,14 +238,17 @@ fn failure(operation: &str, status: tonic::Status) -> Failure<{{ .Trait }}Error>
 fn decode_status(operation: &str, status: tonic::Status) -> {{ .Trait }}Error {
     let operation = operation.to_string();
     let message = status.message().to_string();
-    let error_type = status.metadata().get(ERROR_TYPE).and_then(|value| value.to_str().ok());
+    let own_type = status.metadata().get(ERROR_TYPE).and_then(|value| value.to_str().ok());
+    let error_type = match status.code() {
+        _ if own_type.is_some() => own_type,
+        _ if std::error::Error::source(&status).is_some() => None,
+{{- range .Codes }}
+        tonic::Code::{{ .Name }} => Some("{{ .StandardError.Name }}"),
+{{- end }}
+        _ => None,
+    };
 
     match error_type {
-        Some("{{ .InternalError.Type }}") => {{ .Trait }}Error::Runtime {
-            operation,
-            message,
-            source: None,
-        },
         Some(error_type) => {{ .Trait }}Error::Refused {
             operation,
             error_type: error_type.to_string(),

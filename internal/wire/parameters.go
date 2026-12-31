@@ -30,6 +30,12 @@ type Parameter struct {
 	Directory bool
 }
 
+func Force() Parameter {
+	return Parameter{Key: configgen.Key{Name: controllers.Force, Flag: controllers.Force, Type: configgen.TypeBool}}
+}
+
+func (p Parameter) IsForce() bool { return p.Name == controllers.Force }
+
 func Parameters(program controllers.Spec, crate, input string, given []Parameter) ([]Assignment, error) {
 	if input == "" {
 		if len(given) > 0 {
@@ -124,6 +130,8 @@ func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f 
 	}
 
 	switch {
+	case p.IsForce():
+		return controllers.Force, nil
 	case p.Directory:
 		return "directory_text(" + configgen.Quote(p.Name) + ", &" + value + ")?", nil
 	case p.Type == configgen.TypeInt || p.Type == configgen.TypeDuration || p.Type == configgen.TypeBool:

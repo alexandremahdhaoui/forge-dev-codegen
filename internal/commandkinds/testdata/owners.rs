@@ -37,7 +37,6 @@ fn changes_below(sandbox: &sandbox::Sandbox, directory: &str, fill: Fill) -> Vec
     let mut changes = SampleChanges::new(&SampleSettings {
         directory: sandbox.path(directory),
         program: "sh".into(),
-        repository: sandbox.path("repository"),
     });
     fill(&mut changes);
     changes.into_list()
@@ -49,6 +48,7 @@ fn only_the_first_list_changes(sandbox: &sandbox::Sandbox) -> Vec<Change> {
             keep: vec!["theirs".to_string()],
             owners: vec!["first list".to_string()],
             unchanged_owners: vec!["second list".to_string()],
+            unchanged_owners_hint: "Start the command without --only".to_string(),
         });
     })
 }
@@ -104,7 +104,7 @@ fn no_change_touches_a_file_of_an_unchanged_owner() {
             changes.splice(position..position, changes_below(&sandbox, directory, fill));
 
             let refusal = run(&sandbox, changes).expect_err(name);
-            let expected = "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command again and include second list";
+            let expected = "cannot change SANDBOX/directory/theirs, because it belongs to second list. Start the command without --only";
             assert!(refusal.ends_with(expected), "{name}: {refusal}");
             assert_eq!(sandbox.run(STATE), before, "{name}");
         }

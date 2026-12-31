@@ -76,6 +76,10 @@ type Announcement struct{ Text string }
 
 func (Announcement) isAChange() {}
 
+type FailAfter struct{ Text string }
+
+func (FailAfter) isAChange() {}
+
 type ShownChange struct {
 	Action string
 	Target string

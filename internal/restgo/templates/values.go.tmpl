@@ -4,7 +4,6 @@ package {{ .Package }}
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -20,15 +19,138 @@ import (
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
 
-const deepestValue = 127
+const (
+	deepestValue          = 127
+	longestListOfMistakes = {{ longestListOfMistakes }}
+	longestName           = {{ longestNameInAMistake }}
+	mostListedMistakes    = {{ mostListedMistakes }}
 
-type invalidValue struct {
-	place string
-	cause error
+	mustBePresent = {{ quote mustBePresent }}
+)
+
+type place struct {
+	parameter string
+	outside   *place
+	name      string
 }
 
-func (e *invalidValue) Error() string {
-	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
+func (p *place) in(name string) *place { return &place{outside: p, name: name} }
+
+func (p *place) pointer() string {
+	if p.parameter != "" {
+		return "/" + p.parameter
+	}
+
+	var pointer strings.Builder
+
+	p.writeTo(&pointer)
+
+	return pointer.String()
+}
+
+func (p *place) writeTo(pointer *strings.Builder) {
+	if p.outside == nil {
+		return
+	}
+
+	p.outside.writeTo(pointer)
+	pointer.WriteByte('/')
+
+	for _, letter := range []byte(shortened(p.name)) {
+		switch {
+		case letter == '~':
+			pointer.WriteString("~0")
+		case letter == '/':
+			pointer.WriteString("~1")
+		case letter >= 'a' && letter <= 'z', letter >= 'A' && letter <= 'Z', letter >= '0' && letter <= '9', strings.IndexByte("-._!$&'()*+,;=:@?", letter) >= 0:
+			pointer.WriteByte(letter)
+		default:
+			_, _ = fmt.Fprintf(pointer, "%%%02X", letter)
+		}
+	}
+}
+
+func shortened(name string) string {
+	start, isCut := texts.StartOf(name, longestName, func(rune) int { return 1 })
+	if isCut {
+		return start + "..."
+	}
+
+	return name
+}
+
+type mistake struct {
+	Detail    string  `json:"detail"`
+	Parameter string  `json:"parameter,omitempty"`
+	Pointer   *string `json:"pointer,omitempty"`
+	Type      string  `json:"type"`
+}
+
+type mistakes struct {
+	count  int
+	length int
+	listed []mistake
+}
+
+func (m *mistakes) add(at *place, must string) {
+	isCut := len(m.listed) < m.count || len(m.listed) == mostListedMistakes
+	m.count++
+
+	if isCut {
+		return
+	}
+
+	pointer := at.pointer()
+
+	found := mistake{Type: {{ quote valueHasWrongForm }}, Detail: "The body " + must + ".", Parameter: at.parameter}
+	if must == mustBePresent {
+		found.Type = {{ quote valueIsMissing }}
+	}
+
+	if pointer != "" {
+		found.Detail = "The value " + pointer[1:] + " " + must + "."
+	}
+
+	if at.parameter == "" {
+		found.Pointer = new("#" + pointer)
+	}
+
+	text, _ := jsonvalues.Text(found)
+	if m.length += len(text); m.length <= longestListOfMistakes {
+		m.listed = append(m.listed, found)
+	}
+}
+
+func (m *mistakes) asError() error {
+	if m.count == 0 {
+		return nil
+	}
+
+	return m
+}
+
+func (m *mistakes) summary() string {
+	switch {
+	case m.count == 1:
+		return "1 value of the request is wrong."
+	case m.count > len(m.listed):
+		return fmt.Sprintf("%d values of the request are wrong. The list errors holds the first %d.", m.count, len(m.listed))
+	default:
+		return fmt.Sprintf("%d values of the request are wrong.", m.count)
+	}
+}
+
+func (m *mistakes) Error() string {
+	if len(m.listed) == 0 {
+		return {{ quote placeIsTooLong }}
+	}
+
+	sentences := make([]string, 0, len(m.listed))
+	for _, found := range m.listed {
+		sentences = append(sentences, found.Detail)
+	}
+
+	return strings.Join(sentences, " ")
 }
 
 type kind int
@@ -44,22 +166,22 @@ const (
 	isText
 )
 
+type rule struct {
+	must  string
+	holds func(string) bool
+}
+
 type shape struct {
-	kind     kind
-	orNull   bool
-	item     *shape
-	body     string
-	fault    string
-	admits   func(string) bool
-	floor    int64
-	ceiling  int64
-	lowest   float64
-	highest  float64
-	values   []string
-	shortest int
-	longest  *int
-	pattern  *regexp.Regexp
-	declared string
+	kind    kind
+	orNull  bool
+	item    *shape
+	body    string
+	must    string
+	floor   int64
+	ceiling int64
+	lowest  float64
+	highest float64
+	rules   []rule
 }
 
 type property struct {
@@ -73,8 +195,6 @@ var (
 	clock     = regexp.MustCompile(`^([01]\d|2[0-3])(:[0-5]\d){2}(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
 	uuid      = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 )
-
-func compiled(pattern string) *regexp.Regexp { return regexp.MustCompile(pattern) }
 
 func isBase64(text string) bool { return len(text)%4 == 0 && letters64.MatchString(text) }
 
@@ -92,139 +212,112 @@ func isDateTime(text string) bool {
 
 func isUUID(text string) bool { return uuid.MatchString(text) }
 
-func (s shape) wrong(value any, place string) (string, string) {
-	if value == nil && s.orNull {
-		return "", ""
-	}
+func isOneOf(values ...string) func(string) bool {
+	return func(text string) bool { return slices.Contains(values, text) }
+}
 
-	found := func(fault string) (string, string) { return cmp.Or(place, "body"), fault }
+func matches(pattern string) func(string) bool { return regexp.MustCompile(pattern).MatchString }
+
+func hasLetters(shortest, longest int) func(string) bool {
+	return func(text string) bool {
+		length := utf8.RuneCountInString(text)
+
+		return length >= shortest && length <= longest
+	}
+}
+
+func (s shape) check(value any, at *place, found *mistakes) {
+	if value == nil && s.orNull {
+		return
+	}
 
 	switch s.kind {
 	case isFlag:
 		if _, fits := value.(bool); !fits {
-			return found("the value is not a boolean")
+			found.add(at, {{ quote mustBeAFlag }})
 		}
 	case isNumber:
 		number, fits := numberIn(value)
-		if !fits {
-			return found("the value is not a number")
-		}
 
-		if isInside := number >= s.lowest && number <= s.highest; s.fault != "" && !isInside {
-			return found(s.fault)
+		switch {
+		case !fits:
+			found.add(at, {{ quote mustBeANumber }})
+		case s.must != "" && (number < s.lowest || number > s.highest):
+			found.add(at, s.must)
 		}
 	case isInteger:
 		number, fits := value.(int64)
-		if !fits {
-			return found("the value is not an integer")
-		}
 
-		if s.fault != "" && (number < s.floor || number > s.ceiling) {
-			return found(s.fault)
+		switch {
+		case !fits:
+			found.add(at, {{ quote mustBeAnInteger }})
+		case s.must != "" && (number < s.floor || number > s.ceiling):
+			found.add(at, s.must)
 		}
 	case isText:
 		text, fits := value.(string)
 		if !fits {
-			return found("the value is not a text")
+			found.add(at, {{ quote mustBeAText }})
+
+			return
 		}
 
-		if s.admits != nil && !s.admits(text) {
-			return found(s.fault)
+		if broken := slices.IndexFunc(s.rules, func(r rule) bool { return !r.holds(text) }); broken >= 0 {
+			found.add(at, s.rules[broken].must)
 		}
 	case isList:
 		held, fits := value.([]any)
 		if !fits {
-			return found("the value is not a list")
+			found.add(at, {{ quote mustBeAList }})
 		}
 
-		for _, item := range held {
-			if place, fault := s.item.wrong(item, place+"[]"); fault != "" {
-				return place, fault
-			}
+		for i, item := range held {
+			s.item.check(item, at.in(strconv.Itoa(i)), found)
 		}
-	case isMap:
+	case isMap, isObject:
 		held, fits := value.(map[string]any)
 		if !fits {
-			return found("the value is not an object")
+			found.add(at, {{ quote mustBeAnObject }})
+
+			return
 		}
 
+		s.checkInside(held, at, found)
+	}
+}
+
+func (s shape) checkInside(held map[string]any, at *place, found *mistakes) {
+	if s.kind == isMap {
 		for _, name := range slices.Sorted(maps.Keys(held)) {
-			if place, fault := s.item.wrong(held[name], place+".*"); fault != "" {
-				return place, fault
-			}
-		}
-	case isObject:
-		held, fits := value.(map[string]any)
-		if !fits {
-			return found("the value is not an object")
+			s.item.check(held[name], at.in(name), found)
 		}
 
-		for _, p := range bodies[s.body] {
-			value, isPresent := held[p.name]
-			inside := strings.TrimPrefix(place+"."+p.name, ".")
-
-			if !isPresent && p.isRequired {
-				return inside, "the property is required"
-			}
-
-			if !isPresent {
-				continue
-			}
-
-			if place, fault := p.shape.wrong(value, inside); fault != "" {
-				return place, fault
-			}
-		}
+		return
 	}
 
-	return "", ""
+	for _, p := range bodies[s.body] {
+		value, isPresent := held[p.name]
+
+		switch {
+		case isPresent:
+			p.shape.check(value, at.in(p.name), found)
+		case p.isRequired:
+			found.add(at.in(p.name), mustBePresent)
+		}
+	}
 }
 
-func (s shape) excess(value any, place string) (string, string) {
-	switch held := value.(type) {
-	case string:
-		return place, s.excessOfAText(held)
-	case []any:
-		for _, item := range held {
-			if s.item == nil {
-				break
-			}
+func checkBody(raw []byte, body string, found *mistakes) any {
+	value, isJSON := valueOf(raw)
+	if !isJSON {
+		found.add(&place{}, {{ quote mustBeJSON }})
 
-			if place, fault := s.item.excess(item, place+"[]"); fault != "" {
-				return place, fault
-			}
-		}
-	case map[string]any:
-		for _, p := range bodies[s.body] {
-			value, isPresent := held[p.name]
-			if !isPresent {
-				continue
-			}
-
-			if place, fault := p.shape.excess(value, strings.TrimPrefix(place+"."+p.name, ".")); fault != "" {
-				return place, fault
-			}
-		}
+		return nil
 	}
 
-	return "", ""
-}
+	shape{kind: isObject, body: body}.check(value, &place{}, found)
 
-func (s shape) excessOfAText(text string) string {
-	length := utf8.RuneCountInString(text)
-
-	switch {
-	case len(s.values) > 0 && !slices.Contains(s.values, text):
-		return "the value is not one of " + strings.Join(s.values, ", ")
-	case s.longest != nil && (length < s.shortest || length > *s.longest):
-		return fmt.Sprintf("the value holds %d characters and the property takes %d to %d", length, s.shortest, *s.longest)
-	case length < s.shortest:
-		return fmt.Sprintf("the value holds %d characters and the property takes at least %d", length, s.shortest)
-	case s.pattern != nil && !s.pattern.MatchString(text):
-		return "the value does not match the pattern " + s.declared
-	default:
-		return ""
-	}
+	return value
 }
 
 func numberIn(value any) (float64, bool) {
@@ -292,31 +385,13 @@ func numberOf(text string) (any, bool) {
 	return number, err == nil
 }
 
-func read[T any](from map[string]any, name string, convert func(any) (T, error), into *T) error {
-	value, isPresent := from[name]
-	if !isPresent {
-		return nil
+func read[T any](from map[string]any, name string, convert func(any) T, into *T) {
+	if value, isPresent := from[name]; isPresent {
+		*into = convert(value)
 	}
-
-	converted, err := convert(value)
-	if err != nil {
-		return &invalidValue{place: name, cause: err}
-	}
-
-	*into = converted
-
-	return nil
 }
 
-func inside(err error) error {
-	if wrong, isWrong := err.(*invalidValue); isWrong {
-		return fmt.Errorf("%s: %w", wrong.place, wrong.cause)
-	}
-
-	return err
-}
-
-func plain[T any](value any) (T, error) {
+func plain[T any](value any) T {
 	if number, isWhole := value.(int64); isWhole {
 		value = any(float64(number))
 
@@ -327,76 +402,50 @@ func plain[T any](value any) (T, error) {
 
 	converted, _ := value.(T)
 
-	return converted, nil
+	return converted
 }
 
-func oneOf[T ~string](values ...T) func(any) (T, error) {
-	return func(value any) (T, error) {
-		text, _ := value.(string)
-		if slices.Contains(values, T(text)) {
-			return T(text), nil
-		}
+func valueOfAnEnum[T ~string](value any) T { return T(plain[string](value)) }
 
-		names := make([]string, 0, len(values))
-		for _, name := range values {
-			names = append(names, string(name))
-		}
-
-		return "", fmt.Errorf("the value is not one of %s", strings.Join(names, ", "))
-	}
-}
-
-func optional[T any](convert func(any) (T, error)) func(any) (*T, error) {
-	return func(value any) (*T, error) {
+func optional[T any](convert func(any) T) func(any) *T {
+	return func(value any) *T {
 		if value == nil {
-			return nil, nil
+			return nil
 		}
 
 		return present(convert)(value)
 	}
 }
 
-func present[T any](convert func(any) (T, error)) func(any) (*T, error) {
-	return func(value any) (*T, error) {
-		converted, err := convert(value)
-
-		return &converted, err
+func present[T any](convert func(any) T) func(any) *T {
+	return func(value any) *T {
+		return new(convert(value))
 	}
 }
 
-func listOf[T any](convert func(any) (T, error)) func(any) ([]T, error) {
-	return func(value any) ([]T, error) {
+func listOf[T any](convert func(any) T) func(any) []T {
+	return func(value any) []T {
 		held, _ := value.([]any)
 		list := make([]T, len(held))
 
 		for i, item := range held {
-			converted, err := convert(item)
-			if err != nil {
-				return nil, err
-			}
-
-			list[i] = converted
+			list[i] = convert(item)
 		}
 
-		return list, nil
+		return list
 	}
 }
 
-func mapOf[T any](convert func(any) (T, error)) func(any) (map[string]T, error) {
-	return func(value any) (map[string]T, error) {
+func mapOf[T any](convert func(any) T) func(any) map[string]T {
+	return func(value any) map[string]T {
 		held, _ := value.(map[string]any)
 		entries := make(map[string]T, len(held))
 
-		for _, name := range slices.Sorted(maps.Keys(held)) {
-			converted, err := convert(held[name])
-			if err != nil {
-				return nil, err
-			}
-
-			entries[name] = converted
+		for name, item := range held {
+			entries[name] = convert(item)
 		}
 
-		return entries, nil
+		return entries
 	}
 }
 

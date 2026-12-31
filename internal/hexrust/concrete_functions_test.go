@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
@@ -117,6 +118,38 @@ func TestAFunctionMaySpellItsSignatureWithOtherNamesPathsAndLines(t *testing.T) 
 
 	if _, err := programtest.GenerateRoot(t, root); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const (
+	ownDirectory = "            config:\n              root:\n                type: string\n                format: directory\n" +
+		"                default: \"{homeDir}\"\n                description: Directory that holds every path\n"
+	sharedDirectory = "            directory: homeDir\n"
+)
+
+func TestAnAdapterReadsADirectoryOfTheProgramWithoutASecondSetting(t *testing.T) {
+	root := pasteProgram(t)
+	programtest.Change(t, root, "controllers.yaml", ownDirectory, sharedDirectory)
+
+	files, err := programtest.GenerateRoot(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if spec := files[hexrust.ConfigSpecFile]; strings.Contains(spec, "directoryFacts") || !strings.Contains(spec, "homeDir:") {
+		t.Errorf("the config spec holds a setting of the adapter or no home directory\n%s", spec)
+	}
+
+	for _, named := range []string{"homeDirectory", "path", "stateDir"} {
+		root := pasteProgram(t)
+		programtest.Change(t, root, "controllers.yaml", ownDirectory, "            directory: "+named+"\n")
+
+		_, err := programtest.GenerateRoot(t, root)
+
+		want := `runConcreteFunctions port "DirectoryFacts": adapter "linux": its directory is "` + named + `", and no parameter with format: directory has this name, the names are homeDir`
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
 	}
 }
 
