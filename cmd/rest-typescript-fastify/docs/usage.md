@@ -53,7 +53,8 @@ without a standard name, such as 499, gives 500 too, and the server prints the n
 of the operation. A status below 400 answers the text of the handler as plain text.
 
 A request that is not valid HTTP and a request with an unknown method such as `FOO` get
-400 in this form. A request with more than 16 KB of headers gets 431 in this form.
+400 in this form. A request with more than 16 KB of headers gets 431 in this form. The log
+holds one line with the reason, such as `refusing a request: Parse Error: Header overflow`.
 
 A request with HTTP/1.1 and without the header `Host` also gets 400 in this form, and the
 log holds the line `refusing a request: the header Host is missing`.

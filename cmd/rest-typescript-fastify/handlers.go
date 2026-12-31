@@ -147,11 +147,15 @@ function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   const request = awaitedTexts.get(socket);
   const isAnswered = status === 408 && request === undefined;
 
+  const isRefused = error.code !== "ECONNRESET";
+
   if (status === 408) {
     logASlowRequest(request);
+  } else if (isRefused) {
+    log("WARN", ` + "`refusing a request: ${error.message}`" + `, request);
   }
 
-  if (socket.writable && error.code !== "ECONNRESET" && !isAnswered) {
+  if (socket.writable && isRefused && !isAnswered) {
     const lines = [
       ` + "`HTTP/1.1 ${status} ${titles[status]}`" + `,
       "content-type: {{ contentTypeOfAnError }}",

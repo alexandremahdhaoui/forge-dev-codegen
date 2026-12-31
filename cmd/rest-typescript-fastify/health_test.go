@@ -81,6 +81,9 @@ func serverOfWords(t *testing.T) programtest.Server {
 		Log: []string{
 			"ending a connection: a request did not arrive within 30s",
 			"refusing a request: the header Host is missing",
+			"refusing a request: Parse Error: Invalid method encountered",
+			"refusing a request: Parse Error: Invalid header token",
+			"refusing a request: Parse Error: Header overflow",
 		},
 
 		StartsSlowly: true,
