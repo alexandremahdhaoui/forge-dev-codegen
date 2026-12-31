@@ -16,6 +16,7 @@ package restgo_test
 
 import (
 	"iter"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -41,12 +42,58 @@ var partsThatCrash = map[string]map[string]placeOfACrash{
 	},
 }
 
-const partAfterTheLimit = "end after the limit"
+const (
+	partAfterTheLimit  = "end after the limit"
+	partInAHealthCheck = "health check"
+)
 
 var otherPartsThatCrash = map[string]map[string]placeOfACrash{
-	"Rust": {
-		partAfterTheLimit: {"src/bin/zz_generated_players.rs", "close(&data_after_the_limit);"},
+	"Go": {
+		partInAHealthCheck: {"internal/driver/healthdriver/zz_generated.health.go", "status, text := http.StatusNotFound"},
 	},
+	"Rust": {
+		partAfterTheLimit:  {"src/bin/zz_generated_players.rs", "close(&data_after_the_limit);"},
+		partInAHealthCheck: {"src/driver/health/mod.rs", "let head = head_of(&mut connection)"},
+	},
+}
+
+func aCrashInsideAHealthCheckEndsOnlyThisCheck(t *testing.T, p *program) {
+	t.Helper()
+
+	p.env = []string{partToCrash + "=" + partInAHealthCheck}
+	p.start(t)
+	p.env = nil
+
+	const checks = 2
+
+	for range checks {
+		if answer, err := http.Get("http://" + p.health + "/healthz"); err == nil {
+			_ = answer.Body.Close()
+
+			t.Errorf("a health check of the %s server that crashes answers %s", p.language, answer.Status)
+		}
+	}
+
+	if answer := send(t, p.notes, request("GET", "/notes/unknown", "")); !strings.HasPrefix(answer, "404 ") {
+		t.Errorf("the %s server answers %s after the crash of a health check", p.language, answer)
+	}
+
+	p.askToEnd(t)
+
+	if state, err := p.process.Wait(); err != nil || !state.Success() {
+		t.Errorf("the %s server ends with %v and %v after the crash of a health check", p.language, state, err)
+	}
+
+	crashes := 0
+	for _, line := range programtest.LogLines(t, p.log()) {
+		if line.SeverityText == "ERROR" && strings.Contains(line.Body, textOfThePart(partInAHealthCheck)) {
+			crashes++
+		}
+	}
+
+	if crashes != checks {
+		t.Errorf("the log of the %s server names %d crashes, want %d\n%s", p.language, crashes, checks, p.log())
+	}
 }
 
 func placesOfTheCrashes(language string) iter.Seq2[string, placeOfACrash] {

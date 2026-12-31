@@ -408,6 +408,11 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 			aCrashOutsideOfARequestEndsTheServer(t, p)
 		}
 	})
+	t.Run("a crash inside a health check", func(t *testing.T) {
+		for _, p := range []*program{inGo, inRust} {
+			aCrashInsideAHealthCheckEndsOnlyThisCheck(t, p)
+		}
+	})
 	t.Run("a crash after the limit of a stop", func(t *testing.T) { aCrashAfterTheLimitStillEndsTheServer(t, inRust) })
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the time limit of a request", func(t *testing.T) { compareTheTimeLimitOfARequest(t, inGo, inRust) })
