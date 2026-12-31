@@ -465,6 +465,16 @@ func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
 		})
 	}
 
+	t.Run("a crash of the main part ends the program with 1", func(t *testing.T) {
+		command := exec.Command(builtBinary(root, "social"), "--lines-addr=crash", "--identity-client-endpoint=here")
+		command.Env = environmentOf(t.TempDir())
+
+		out, _ := command.CombinedOutput()
+		if code := command.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "the main part crashes") {
+			t.Errorf("the program ends with %d and prints %q", code, out)
+		}
+	})
+
 	for _, signal := range []os.Signal{syscall.SIGTERM, os.Interrupt} {
 		t.Run("the signal "+signal.String()+" is no failure", func(t *testing.T) {
 			running := start(t, builtBinary(root, "social"), t.TempDir(), "--driver-spare=true", "--identity-client-endpoint=here")

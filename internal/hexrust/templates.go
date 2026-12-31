@@ -106,7 +106,7 @@ use {{ . }};
 {{- if .Secrets }}
     let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
 {{ end }}
-    if let Err(error) = {{ if .Traces }}end_after_a_crash({{ end }}run({{ if .Secrets }}&mut secrets{{ end }}){{ if .Traces }}){{ end }}.await {
+    if let Err(error) = end_after_a_crash(run({{ if .Secrets }}&mut secrets{{ end }})).await {
 {{- else }}
 fn main() {
     if let Err(error) = run() {
@@ -189,7 +189,6 @@ fn log_requests(running: &std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>) {
     }
 }
 {{ end }}
-{{- if .Traces }}
 async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T {
     let mut server = std::pin::pin!(server);
 
@@ -200,7 +199,7 @@ async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T
     })
     .await
 }
-
+{{ if .Traces }}
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }

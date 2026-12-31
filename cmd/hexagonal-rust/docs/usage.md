@@ -2166,6 +2166,10 @@ Rust. Such a crash can happen in a driver, in the health checks or in the part t
 the events. The log gets the text of the crash first. A crash while the server answers a
 request ends only this request.
 
+A crash in code that you start beside the server follows the rules of the language. A
+crash in a goroutine that your own Go code starts ends the program with the exit code 2. A
+crash in a thread that your own Rust code starts ends only this thread.
+
 Main builds each driver with one struct, also a driver written by hand. For the driver
 `LineDriver` main calls `LineDriver::new(LineDriverParts { .. })`. The struct
 `LineDriverParts` holds the configuration in `config` and one field for each
