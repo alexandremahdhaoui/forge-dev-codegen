@@ -127,6 +127,7 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 	}
 
 	handler := c.rpc(r)
+	handler.Parameter = "_request"
 
 	sources := make([]wire.Source, 0, len(request.Fields))
 	for _, f := range request.Fields {
@@ -134,6 +135,7 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 	}
 
 	if len(sources) > 0 {
+		handler.Parameter = "request"
 		handler.Lines = []string{"let message = request.into_inner();"}
 	}
 
@@ -349,23 +351,6 @@ impl Places {
     }
 }
 
-#[derive(Clone, Default)]
-struct Arrival(Arc<tokio::sync::Notify>);
-
-impl Arrival {
-    fn of<T>(request: &tonic::Request<T>) {
-        if let Some(Self(arrival)) = request.extensions().get() {
-            arrival.notify_one();
-        }
-    }
-
-    async fn is_later_than(&self, limit: std::time::Duration) {
-        if tokio::time::timeout(limit, self.0.notified()).await.is_ok() {
-            std::future::pending::<()>().await;
-        }
-    }
-}
-
 ` + wire.Accepting + `
 
 impl tonic::codegen::tokio_stream::Stream for Accepting {
@@ -521,7 +506,7 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
         std::task::Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, mut request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+    fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
         let called = request.uri().path().rsplit('/').next();
         let operation = OPERATIONS.into_iter().find(|operation| Some(*operation) == called);
         let mut record = self.record(operation, request.headers());
@@ -535,17 +520,14 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
 
         let places = self.places.clone();
         let limit = self.request_time_limit;
-        let arrival = Arrival::default();
-        request.extensions_mut().insert(arrival.clone());
-        let answer = tonic::codegen::Service::call(&mut self.service, request);
+        let answer = tokio::time::timeout(limit, tonic::codegen::Service::call(&mut self.service, request));
 
         Box::pin(with_ids(Some(ids.clone()), async move {
             let _running = running;
             let mut response = match operation.map(|operation| places.take(operation)).transpose() {
-                Ok(_place) => tokio::select! {
-                    biased;
-                    answered = answer => answered?,
-                    () = arrival.is_later_than(limit) => {
+                Ok(_place) => match answer.await {
+                    Ok(answered) => answered?,
+                    Err(_) => {
                         eprintln!("{}", logs::warn(format_args!("refusing {}: the message did not arrive within {limit:?}", operation.unwrap_or("an unknown rpc"))));
 
                         tonic::Status::deadline_exceeded("{{ .RequestTimeout.Title }}").into_http()
@@ -687,8 +669,7 @@ impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
 {{- range $i, $rpc := .Rpcs }}
 {{- if $i }}
 {{ end }}
-    async fn {{ .Ident }}(&self, request: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
-        Arrival::of(&request);
+    async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
 {{- range .Lines }}
         {{ . }}
 {{- end }}

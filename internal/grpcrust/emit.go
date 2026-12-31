@@ -50,13 +50,14 @@ type cell struct {
 }
 
 type rpcView struct {
-	Ident    string
-	Name     string
-	Request  string
-	Response string
-	Lines    []string
-	Answer   string
-	Pauses   string
+	Ident     string
+	Name      string
+	Request   string
+	Response  string
+	Parameter string
+	Lines     []string
+	Answer    string
+	Pauses    string
 }
 
 func Generate(doc []byte, opts Options) ([]File, error) {
