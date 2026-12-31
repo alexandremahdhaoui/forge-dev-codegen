@@ -16,10 +16,12 @@ package restgo_test
 
 import (
 	"bufio"
+	"compress/gzip"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -35,6 +37,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/collectorgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/collectortest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
@@ -51,7 +55,7 @@ const (
 
 var (
 	fewestEvents  = flag.Int("events", 300, "how many events the kill test saves at least in each language")
-	realCollector = flag.String("collector", "", "path of the program otelcol-contrib, which the kill test then kills too")
+	realCollector = flag.Bool("collector", false, "the kill test starts the real collector with the settings of collector-gen and kills it too")
 )
 
 type collectorOfEvents struct {
@@ -240,7 +244,7 @@ func noDeathLosesAnEvent(t *testing.T, inGo, inRust *program, printer string) {
 
 	for _, p := range []*program{inGo, inRust} {
 		t.Run(p.language, func(t *testing.T) {
-			if *realCollector != "" {
+			if *realCollector {
 				noDeathOfTheProgramLosesAnEvent(t, p, printer, *fewestEvents, "http://"+addressOfTheRealCollector, killTheRealCollectorAgainAndAgain(t))
 
 				return
@@ -256,33 +260,21 @@ func killTheRealCollectorAgainAndAgain(t *testing.T) (received func() map[string
 	t.Helper()
 
 	const (
-		longestLife = 2500 * time.Millisecond
-		settings    = `receivers:
-  otlp:
-    protocols:
-      http:
-        endpoint: ` + addressOfTheRealCollector + `
-exporters:
-  file/lake:
-    path: DIRECTORY/events.jsonl
-    rotation:
-      max_megabytes: 100
-      max_backups: 1000
-service:
-  telemetry:
-    metrics:
-      level: none
-  pipelines:
-    logs:
-      receivers:
-        - otlp
-      exporters:
-        - file/lake
-`
+		longestLife  = 2500 * time.Millisecond
+		longestDrain = time.Minute
 	)
 
-	directory := t.TempDir()
-	programtest.Write(t, directory, "config.yaml", strings.Replace(settings, "DIRECTORY", directory, 1))
+	program, directory := collectortest.Program(t), t.TempDir()
+	store, holds := newStoreThatIsOftenAway(t)
+
+	settings := must(collectorgen.Read(map[string]any{
+		"addr":      addressOfTheRealCollector,
+		"directory": directory,
+		"exporters": []any{map[string]any{"name": "fast-store", "url": store, "signals": []any{collectorgen.Events, collectorgen.Metrics, collectorgen.Traces}}},
+	}))
+	for _, file := range must(collectorgen.Generate(settings)) {
+		programtest.Write(t, directory, file.Path, file.Content)
+	}
 
 	stop, deaths := make(chan struct{}), make(chan int, 1)
 
@@ -291,7 +283,7 @@ service:
 		defer func() { deaths <- count }()
 
 		for isRunning := true; isRunning; {
-			collector := exec.Command(*realCollector, "--config="+filepath.Join(directory, "config.yaml"))
+			collector := exec.Command(program, "--config="+filepath.Join(directory, collectorgen.CollectorFile), "--set=service.telemetry.metrics.level=none")
 			if err := collector.Start(); err != nil {
 				t.Errorf("starting the collector: %v", err)
 
@@ -311,12 +303,9 @@ service:
 	}()
 
 	return func() map[string]int {
-		close(stop)
-		t.Logf("the collector died %d times", <-deaths)
-
 		kept := &collectorOfEvents{times: map[string]int{}}
 
-		for _, file := range must(filepath.Glob(filepath.Join(directory, "events*.jsonl"))) {
+		for _, file := range must(filepath.Glob(filepath.Join(directory, "events", "*.jsonl"))) {
 			for line := range strings.Lines(string(must(os.ReadFile(file)))) {
 				if json.Valid([]byte(line)) {
 					kept.keep(t, []byte(line))
@@ -324,7 +313,54 @@ service:
 			}
 		}
 
-		return kept.received()
+		times := kept.received()
+		missing := slices.Collect(maps.Keys(times))
+
+		for end := time.Now().Add(longestDrain); len(missing) > 0 && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			missing = slices.DeleteFunc(missing, holds)
+		}
+
+		if len(missing) > 0 {
+			t.Errorf("the store never received %d of %d events, for example %s", len(missing), len(times), missing[0])
+		}
+
+		close(stop)
+		t.Logf("the collector died %d times, and the store holds %d events", <-deaths, len(times)-len(missing))
+
+		return times
+	}
+}
+
+func newStoreThatIsOftenAway(t *testing.T) (url string, holds func(id string) bool) {
+	t.Helper()
+
+	var (
+		lock  sync.Mutex
+		calls int
+		texts strings.Builder
+	)
+
+	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lock.Lock()
+		defer lock.Unlock()
+
+		if calls++; calls%3 == 0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return
+		}
+
+		if text, err := gzip.NewReader(r.Body); err == nil {
+			_, _ = io.Copy(&texts, text)
+		}
+	}))
+	t.Cleanup(store.Close)
+
+	return store.URL, func(id string) bool {
+		lock.Lock()
+		defer lock.Unlock()
+
+		return strings.Contains(texts.String(), id)
 	}
 }
 

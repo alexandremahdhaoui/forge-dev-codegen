@@ -81,12 +81,12 @@ inside bubblewrap. `demo/menu.nvim` holds the generated plugin of the demo, and
 the stage `demo-menu-nvim` runs the plugin in a real Neovim.
 
 The stage `unit` kills a Go server and a Rust server many times and checks that a
-collector receives every event. The long form of this test also kills a real collector.
-Run the long form before a release that changes the sender of the events, with the path
-of the program `otelcol-contrib`:
+collector receives every event. The long form of this test also kills the real collector
+`otelcol-contrib`, which runs with the settings of `collector-gen`. Run the long form
+before a release that changes the sender of the events or `collector-gen`:
 
 ```sh
-go test ./internal/restgo -run 'TestGoAndRustAnswerEveryRequestInTheSameWay/outbox/many' -v -timeout 60m -events=3000 -collector=/path/to/otelcol-contrib
+go test ./internal/restgo -run 'TestGoAndRustAnswerEveryRequestInTheSameWay/outbox/many' -v -timeout 60m -events=3000 -collector
 ```
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
