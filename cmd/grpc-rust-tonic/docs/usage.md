@@ -144,7 +144,21 @@ from the end of the headers of a call until its message has arrived. The server 
 a slower call with the code `DeadlineExceeded` and the text `Request Timeout`, and it
 logs one line with the rpc and the limit. An operator changes the limit with
 `--grpc-request-time-limit`. The limit ends no method, because the method starts after
-its message has arrived. The server does not close a connection without a call.
+its message has arrived.
+
+A new connection has the same time for the first 24 bytes of HTTP/2. Each client sends these
+bytes at once. The server ends a connection without them and logs one line. After these bytes
+a client can keep its connection open without a call.
+
+The server sends a ping of HTTP/2 to each client that was silent for 60 seconds. The library of
+the client answers by itself, so the author of a client does nothing for the pings. When no
+answer comes within 20 seconds, the server ends the connection and logs one line. A machine
+that is gone therefore holds its connection for at most about 80 seconds.
+
+A hostile client can answer every ping and hold many connections without a call. The server
+has no limit for them. The operating system limits how many files a program can open, and each
+connection counts as one file. A program at this limit accepts no new connection. For a server
+that strangers can reach, limit the connections of each client in the load balancer.
 
 When accepting a connection fails, for example because the program has too many open
 files, the server pauses for 1 second and logs one line for each pause. The server of
@@ -238,6 +252,7 @@ runtime.
 |---|---|
 | `mod.rs` | the driver or the client |
 | `zz_generated_wire.rs` | the conversions between the proto messages and the types |
+| `zz_generated_connection.rs` | the connection of a client, only for a driver |
 | `zz_generated_<service>.proto` | a copy of the proto document |
 | `zz_generated_build.rs` | the function `build_<cell>` that compiles the proto document |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |

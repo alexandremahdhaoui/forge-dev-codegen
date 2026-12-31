@@ -217,7 +217,7 @@ function answerATunnel(request: IncomingMessage, answer: (request: IncomingMessa
     socket.destroy();
   });
   socket.on("timeout", () => {
-    endASilentConnection(socket);
+    socket.destroy();
   });
   afterTheAnswersToRightRequests(socket, () => {
     const reply = new ServerResponse(request);
@@ -253,12 +253,16 @@ function closeOnlyAfterTheText(request: IncomingMessage): void {
   };
 }
 
-function endASilentConnection(socket: Socket): void {
-  if (socket.writableLength > 0) {
-    log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+function logASilentReader(socket: Socket): void {
+  if (openReplies.has(socket)) {
+    return;
   }
 
-  socket.destroy();
+  socket.prependListener("timeout", () => {
+    if (socket.writableLength > 0) {
+      log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+    }
+  });
 }
 
 function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
@@ -423,6 +427,7 @@ function logTheEnd(request: FastifyRequest, reply: FastifyReply): LoggedRequest 
   const logged = loggedRequestAfter(request.headers.traceparent);
   const socket = request.raw.socket;
 
+  logASilentReader(socket);
   requests.set(request, logged);
   openReplies.set(socket, [...openRepliesOf(socket), reply]);
   reply.header("x-request-id", logged.requestId);
@@ -488,7 +493,6 @@ async function main(): Promise<void> {
 
   const answer = (request: IncomingMessage, reply: ServerResponse): boolean => app.server.emit("request", request, reply);
 
-  app.server.on("timeout", endASilentConnection);
   app.server.on("checkExpectation", answer);
   app.server.on("connect", (request: IncomingMessage) => {
     answerATunnel(request, answer);

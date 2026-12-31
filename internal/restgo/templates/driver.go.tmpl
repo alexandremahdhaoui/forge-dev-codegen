@@ -3,6 +3,7 @@
 package {{ .Package }}
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -33,9 +34,11 @@ import (
 )
 
 const (
-	longestBody    = 2 << 20
-	longestStop    = 5 * time.Second
-	pauseOfAStream = 15 * time.Second
+	longestHeaders  = 64 << 10
+	bytesThatGoAdds = 4 << 10
+	longestBody     = 2 << 20
+	longestStop     = 5 * time.Second
+	pauseOfAStream  = 15 * time.Second
 
 	jsonContent = "application/json"
 
@@ -61,6 +64,7 @@ type Config struct {
 
 type Driver struct {
 	config     Config
+	stop       context.Context
 	open       chan struct{}
 	operations []operation
 	listener   net.Listener
@@ -233,11 +237,22 @@ func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
 }
 
 func (d *Driver) Serve(ctx context.Context) error {
-	server := &http.Server{Handler: d, ReadTimeout: d.config.RequestTimeLimit, ConnState: followState, DisableGeneralOptionsHandler: true}
-	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit)
+	server := &http.Server{
+		Handler:                      d,
+		ReadTimeout:                  d.config.RequestTimeLimit,
+		MaxHeaderBytes:               longestHeaders - bytesThatGoAdds,
+		ConnState:                    followState,
+		DisableGeneralOptionsHandler: true,
+	}
+	connections := clients{
+		Listener: d.listener,
+		tooSlow:  fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit),
+		tooLong:  fmt.Sprintf("refusing a request: its headers are longer than the limit of %d bytes", longestHeaders),
+	}
+	d.stop = ctx
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
+	go func() { ended <- server.Serve(connections) }()
 
 	select {
 	case err := <-ended:
@@ -468,7 +483,15 @@ func (a *recordedAnswer) dropTheRestOfTheText() {
 
 	defer a.driver.leave()
 
-	if _, err := io.Copy(io.Discard, a.text); errors.Is(err, os.ErrDeadlineExceeded) {
+	defer context.AfterFunc(a.driver.stop, func() { _ = http.NewResponseController(a).SetReadDeadline(time.Now()) })()
+
+	_, err := io.Copy(io.Discard, a.text)
+
+	switch {
+	case !errors.Is(err, os.ErrDeadlineExceeded):
+	case a.driver.stop.Err() != nil:
+		logs.Warnf(a.ctx, "ending %s: the server stops before the rest of the text has arrived", a.operation())
+	default:
 		logs.Warnf(a.ctx, "refusing %s: the text did not arrive within %s", a.operation(), a.driver.config.RequestTimeLimit)
 	}
 }

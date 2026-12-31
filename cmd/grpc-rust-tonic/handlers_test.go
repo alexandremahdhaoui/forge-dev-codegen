@@ -193,9 +193,10 @@ func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
 	for cell, tc := range map[string]struct {
 		layout map[string]any
 		holds  string
+		files  []string
 	}{
-		"src/adapter/ledger_client": {nil, "pub struct LedgerGrpcClient {"},
-		"src/driver/grpc":           {calls, "pub struct GrpcDriver {"},
+		"src/adapter/ledger_client": {nil, "pub struct LedgerGrpcClient {", []string{"mod.rs", "zz_generated_build.rs", "zz_generated_cell.yaml", "zz_generated_ledger.proto", "zz_generated_wire.rs"}},
+		"src/driver/grpc":           {calls, "pub struct GrpcDriver {", []string{"mod.rs", "zz_generated_build.rs", "zz_generated_cell.yaml", "zz_generated_connection.rs", "zz_generated_ledger.proto", "zz_generated_wire.rs"}},
 	} {
 		input := inputOf(t, cell)
 		input.Layout = tc.layout
@@ -217,8 +218,8 @@ func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
 
 		slices.Sort(paths)
 
-		if want := []string{"mod.rs", "zz_generated_build.rs", "zz_generated_cell.yaml", "zz_generated_ledger.proto", "zz_generated_wire.rs"}; !slices.Equal(paths, want) || !out.Manifest {
-			t.Errorf("%s has the files %v, want %v", cell, paths, want)
+		if !slices.Equal(paths, tc.files) || !out.Manifest {
+			t.Errorf("%s has the files %v, want %v", cell, paths, tc.files)
 		}
 	}
 }

@@ -48,8 +48,10 @@ operation. A status below 400 answers the text of the handler as plain text.
 
 Some errors do not have this form. The library hyper answers without a text before the
 generated code runs, and hyper has no setting for these answers. The answer is 400 for
-a request that is not valid HTTP, 414 for an address longer than 65534 bytes and 431
-for more than 100 headers or too many bytes of headers.
+a request that is not valid HTTP and 431 for more than 100 headers.
+
+A request with more than 65536 bytes of headers gets 431 without a text, and the server
+prints one line. The address of the request counts too.
 
 No handler gets the text of a request, so the server accepts a text with any `Content-Type`
 and also a text without this header. The server still reads the whole text before the

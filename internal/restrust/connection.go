@@ -20,7 +20,6 @@ const connectionTemplate = `
 {{- define "connection" -}}
 {{ .Header }}
 
-use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -35,9 +34,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use super::RunningRequest;
 use crate::types::logs;
 
-const MOST_UNREAD_BYTES: usize = 262_144;
-
-const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);
+const AWAITED: &str = "the headers of a request";
 
 pub type OfTheRequest = Option<Extension<ConnectInfo<Connection>>>;
 
@@ -103,8 +100,7 @@ pub struct Client {
     connection: Connection,
     has_left: bool,
     is_sending: bool,
-    discarded: usize,
-    end: Option<Pin<Box<tokio::time::Sleep>>>,
+    unread: Option<UnreadBytes>,
 }
 
 impl AsyncRead for Client {
@@ -124,6 +120,10 @@ impl AsyncRead for Client {
         let read = ready!(Pin::new(&mut self.stream).poll_read(context, buffer));
         if read.is_ok() && (buffer.filled().len() > before || buffer.remaining() == 0) {
             return Poll::Ready(Ok(()));
+        }
+
+        if matches!(&read, Err(error) if error.kind() == io::ErrorKind::InvalidData) {
+            return Poll::Ready(read);
         }
 
         self.has_left = true;
@@ -172,29 +172,17 @@ impl AsyncWrite for Client {
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let client = &mut *self;
 
-        if client.end.is_none() {
+        if client.unread.is_none() {
             ready!(Pin::new(&mut client.stream).poll_shutdown(context))?;
         }
 
-        let end = client.end.get_or_insert_with(|| Box::pin(tokio::time::sleep(LONGEST_WAIT_FOR_UNREAD_BYTES)));
+        let unread = client.unread.get_or_insert_with(UnreadBytes::new);
+        let has_left = ready!(unread.poll_until_the_client_leaves(context, &mut client.stream));
 
-        while client.discarded < MOST_UNREAD_BYTES {
-            let mut unread = [0; 8_192];
-            let mut buffer = ReadBuf::new(&mut unread);
-
-            match Pin::new(&mut client.stream).poll_read(context, &mut buffer) {
-                Poll::Pending => break,
-                Poll::Ready(Ok(())) if !buffer.filled().is_empty() => client.discarded += buffer.filled().len(),
-                Poll::Ready(_) => return Poll::Ready(Ok(())),
-            }
-        }
-
-        ready!(end.as_mut().poll(context));
-
-        if client.discarded > 0 {
+        if !has_left && unread.count > 0 {
             let line = logs::warn(format_args!(
                 "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
-                client.discarded
+                unread.count
             ));
 
             eprintln!("{line}");
@@ -228,8 +216,7 @@ impl Listener for Clients {
             connection,
             has_left: false,
             is_sending: false,
-            discarded: 0,
-            end: None,
+            unread: None,
         };
 
         (client, address)

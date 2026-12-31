@@ -264,9 +264,11 @@ class _LoggedApp:
 
 class _Text:
     def __init__(self, scope, receive) -> None:
+        headers = dict(scope["headers"])
         self._receive = receive
-        self._length = int(dict(scope["headers"]).get(b"content-length", b"0"))
+        self._length = int(headers.get(b"content-length", b"0"))
         self._arrived = 0
+        self.is_allowed = b"expect" not in headers
         self.is_complete = False
         self.is_lost = False
 
@@ -275,6 +277,7 @@ class _Text:
         return max(self._length, self._arrived) > _LONGEST_TEXT
 
     async def drop_a_part(self) -> None:
+        self.is_allowed = True
         message = await self._receive()
         self._arrived += len(message.get("body", b""))
         self.is_lost = message["type"] == "http.disconnect"
@@ -322,7 +325,8 @@ class _TextFirst:
         if text.is_too_long:
             limit = f"the limit of {_LONGEST_TEXT} bytes"
             _log("WARN", f"refusing a request: the text is longer than {limit}")
-            await _error(413, headers={"connection": "close"})(scope, receive, send_before_the_rest)
+            answer = send_before_the_rest if text.is_allowed else send
+            await _error(413, headers={"connection": "close"})(scope, receive, answer)
         elif not text.is_lost:
             await self.app(scope, receive, send)
 
