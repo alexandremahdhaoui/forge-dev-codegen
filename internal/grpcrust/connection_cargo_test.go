@@ -34,7 +34,7 @@ const (
 	longestWaitForAnAnswer = time.Second
 	fileOfTheConnection    = "src/driver/grpc/zz_generated_connection.rs"
 	pauseBeforeAPingInRust = "pub const PAUSE_BEFORE_A_PING: std::time::Duration = std::time::Duration::from_secs("
-	longestWaitInRust      = "pub const LONGEST_WAIT_FOR_AN_ANSWER: std::time::Duration = std::time::Duration::from_secs("
+	longestWaitInRust      = "\nconst LONGEST_WAIT_FOR_AN_ANSWER: std::time::Duration = std::time::Duration::from_secs("
 )
 
 func shortenThePings(t *testing.T, root string) {

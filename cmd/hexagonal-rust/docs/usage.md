@@ -1489,7 +1489,8 @@ which requests count.
 time until a request has arrived completely, for example `30s`. A REST server answers a
 slower request with 408, and a gRPC server answers with the code `DeadlineExceeded`.
 Both servers also end a new connection when its client does not begin to speak HTTP within
-this time.
+this time, and a connection whose client reads nothing of its answer for this time. An event
+stream has no such limit.
 
 A driver for UDP and a driver of your own have neither of the two keys, so they have no
 `limits`. The generator refuses `limits` without a value.
@@ -1795,7 +1796,7 @@ line goes to stderr.
 | 16384 bytes | gRPC server | a call with more bytes of headers is refused | only the library knows this, no log line |
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 60 seconds | gRPC server | the server sends a ping of HTTP/2 to a client that was silent for this time. The library of each client answers by itself | nothing is dropped, no log line |
-| 20 seconds | gRPC server | the server ends a connection when its client does not answer a ping within this time | one line |
+| 20 seconds | gRPC server | the server ends a connection when its client does not answer a ping within this time. After an answer the server waits one more second for each 8192 bytes, at most 1280 seconds more | one line |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
 | 16384 bytes | log line of a server | a longer `body` is cut. The cut `body` has at most 15360 bytes in JSON, so 1024 bytes stay free for the other keys and the mark | the line itself, because its end names the original length |

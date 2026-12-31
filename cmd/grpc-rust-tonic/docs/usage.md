@@ -155,6 +155,15 @@ the client answers by itself, so the author of a client does nothing for the pin
 answer comes within 20 seconds, the server ends the connection and logs one line. A machine
 that is gone therefore holds its connection for at most about 80 seconds.
 
+A ping waits behind an answer that a slow client still reads. The server therefore waits one more
+second for each 8192 bytes that it sent before the ping, and at most 1280 seconds more. The wait
+also starts again when the client sends something or takes a part of an answer.
+
+A client can answer every ping and still read nothing of its answers. When the server can send
+no part of any answer for the `requestTimeLimit`, it ends the connection with all its calls and
+logs one line. The time starts again after each part, so a slow client keeps its answers. One
+answer that nobody reads ends nothing while other answers on the same connection move on.
+
 A hostile client can answer every ping and hold many connections without a call. The server
 has no limit for them. The operating system limits how many files a program can open, and each
 connection counts as one file. A program at this limit accepts no new connection. For a server

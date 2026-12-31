@@ -434,138 +434,20 @@ mod connection {
 
 {{ .TimedStream }}
 
-    const LONGEST_WAIT_FOR_HEADERS: std::time::Duration = std::time::Duration::from_secs(30);
-    const LONGEST_WAIT_FOR_A_READER: std::time::Duration = std::time::Duration::from_secs(30);
-    const PAUSE_BETWEEN_WRITES: std::time::Duration = std::time::Duration::from_secs(1);
-
-    pub struct Client {
-        stream: TimedStream,
-        sending: Option<OpenRequest>,
-        latest: std::time::Instant,
-        next_write: Pin<Box<tokio::time::Sleep>>,
-    }
-
-    impl Client {
-        fn new(stream: TimedStream) -> Self {
-            Self {
-                stream,
-                sending: None,
-                latest: std::time::Instant::now(),
-                next_write: Box::pin(tokio::time::sleep(PAUSE_BETWEEN_WRITES)),
-            }
-        }
-
-        #[cfg(unix)]
-        fn second_handle(&self) -> io::Result<std::net::TcpStream> {
-            use std::os::fd::AsFd;
-
-            Ok(self.stream.stream.as_fd().try_clone_to_owned()?.into())
-        }
-
-        #[cfg(windows)]
-        fn second_handle(&self) -> io::Result<std::net::TcpStream> {
-            use std::os::windows::io::AsSocket;
-
-            Ok(self.stream.stream.as_socket().try_clone_to_owned()?.into())
-        }
-
-        fn write_before_the_system_reports_room(&self, bytes: &[u8]) -> io::Result<usize> {
-            let Ok(mut handle) = self.second_handle() else {
-                return Err(io::ErrorKind::WouldBlock.into());
-            };
-
-            io::Write::write(&mut handle, bytes)
-        }
-
-        fn write_again_later(&mut self) {
-            self.next_write.as_mut().reset(tokio::time::Instant::now() + PAUSE_BETWEEN_WRITES);
-        }
-
-        fn with_an_end(&mut self, context: &mut Context<'_>, written: Poll<io::Result<usize>>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-            if written.is_ready() {
-                self.sending = None;
-
-                return written;
-            }
-
-            if self.sending.is_none() {
-                self.sending = Some(self.stream.requests.open());
-                self.latest = std::time::Instant::now() + LONGEST_WAIT_FOR_A_READER;
-                self.write_again_later();
-            }
-
-            loop {
-                ready!(std::future::Future::poll(self.next_write.as_mut(), context));
-
-                let written = self.write_before_the_system_reports_room(bytes);
-                if !matches!(&written, Err(failure) if failure.kind() == io::ErrorKind::WouldBlock) {
-                    self.sending = None;
-
-                    return Poll::Ready(written);
-                }
-
-                if std::time::Instant::now() >= self.latest {
-                    break;
-                }
-
-                self.write_again_later();
-            }
-
-            let line = logs::warn(format_args!("ending a connection: the client did not read its answer within {LONGEST_WAIT_FOR_A_READER:?}"));
-
-            eprintln!("{line}");
-
-            Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
-        }
-    }
-
-    impl AsyncRead for Client {
-        fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-            Pin::new(&mut self.get_mut().stream).poll_read(context, buffer)
-        }
-    }
-
-    impl AsyncWrite for Client {
-        fn poll_write(self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-            let client = self.get_mut();
-            let written = Pin::new(&mut client.stream).poll_write(context, bytes);
-
-            client.with_an_end(context, written, bytes)
-        }
-
-        fn poll_write_vectored(self: Pin<&mut Self>, context: &mut Context<'_>, parts: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
-            let client = self.get_mut();
-            let written = Pin::new(&mut client.stream).poll_write_vectored(context, parts);
-            let bytes = parts.iter().find(|part| !part.is_empty()).map_or(&[][..], |part| part);
-
-            client.with_an_end(context, written, bytes)
-        }
-
-        fn is_write_vectored(&self) -> bool {
-            self.stream.is_write_vectored()
-        }
-
-        fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-            Pin::new(&mut self.get_mut().stream).poll_flush(context)
-        }
-
-        fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-            Pin::new(&mut self.get_mut().stream).poll_shutdown(context)
-        }
-    }
+    const LONGEST_WAIT_FOR_A_CLIENT: std::time::Duration = std::time::Duration::from_secs(30);
 
     pub struct Clients(pub tokio::net::TcpListener);
 
     impl Listener for Clients {
-        type Io = Client;
+        type Io = TimedStream;
         type Addr = SocketAddr;
 
-        async fn accept(&mut self) -> (Client, SocketAddr) {
+        async fn accept(&mut self) -> (TimedStream, SocketAddr) {
             let (stream, address) = Listener::accept(&mut self.0).await;
 
             let now = || (std::time::SystemTime::now(), std::time::Instant::now());
 
-            (Client::new(TimedStream::new(stream, LONGEST_WAIT_FOR_HEADERS, now)), address)
+            (TimedStream::new(stream, LONGEST_WAIT_FOR_A_CLIENT, now), address)
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -575,7 +457,7 @@ mod connection {
 
     impl Connected<IncomingStream<'_, Clients>> for Requests {
         fn connect_info(stream: IncomingStream<'_, Clients>) -> Self {
-            stream.io().stream.requests()
+            stream.io().requests()
         }
     }
 }
