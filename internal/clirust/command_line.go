@@ -100,7 +100,7 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
         return Err(2);
     }
 
-    let arguments: Vec<String> = words.into_iter().filter_map(|word| word.into_string().ok()).collect();
+    let mut arguments: Vec<String> = words.into_iter().filter_map(|word| word.into_string().ok()).collect();
 
     if has_dashes_in_front_of_the_command(program, &arguments) {
         eprintln!("{}: unknown argument \"--\", see --help", program.name);
@@ -112,6 +112,8 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
         return tools_with(program, &arguments, at);
     }
 {{- end }}
+
+    join_the_words_of_the_command(program, &mut arguments)?;
 
     let parse = |usage| {
         let line = std::iter::once(program.name).chain(arguments.iter().map(String::as_str));
@@ -158,6 +160,50 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
         format: chosen_format(command, words),
 {{- end }}
     })
+}
+
+fn join_the_words_of_the_command(program: &'static Program, words: &mut Vec<String>) -> Result<(), i32> {
+    let Some(at) = place_of_the_command(program, words) else {
+        return Ok(());
+    };
+
+    let behind: Vec<&str> = program.commands.iter().filter_map(|command| command.name.strip_prefix(&words[at])?.strip_prefix(' ')).collect();
+    if behind.is_empty() {
+        return Ok(());
+    }
+
+    if let Some(command) = command_at(program, &words[at..]) {
+        words.splice(at..at + 2, [command.name.to_string()]);
+        return Ok(());
+    }
+
+    if words.get(at + 1).is_some_and(|word| word == "--help" || word == "-h") {
+        *words = vec!["--help".to_string()];
+        return Ok(());
+    }
+
+    eprintln!("{}: {} needs one of these words behind it: {}", program.name, words[at], behind.join(", "));
+
+    Err(2)
+}
+
+fn place_of_the_command(program: &'static Program, words: &[String]) -> Option<usize> {
+    let flags: Vec<&'static Flag> = program.flags.iter().collect();
+    let mut at = 0;
+
+    while let Some((name, has_value)) = flag_of(&flags, words.get(at)?) {
+        let flag = flags.iter().find(|flag| flag.name == name)?;
+        at += if flag.switch || has_value { 1 } else { 2 };
+    }
+
+    Some(at)
+}
+
+fn command_at<Word: AsRef<str>>(program: &'static Program, words: &[Word]) -> Option<&'static Command> {
+    let first = words.first()?.as_ref();
+    let both = words.get(1).map(|second| format!("{first} {}", second.as_ref()));
+
+    program.commands.iter().find(|command| command.name == first || Some(command.name) == both.as_deref())
 }
 {{- if .Tools }}
 
@@ -261,7 +307,7 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
         at += if takes_a_word && !has_value { 2 } else { 1 };
     }
 
-    Some((at, program.commands.iter().find(|command| command.name == words[at])?))
+    Some((at, command_at(program, &words[at..])?))
 }
 
 fn misplaced(program: &'static Program, words: &[&str]) -> Option<(&'static str, &'static str)> {

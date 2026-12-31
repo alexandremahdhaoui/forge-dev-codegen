@@ -230,6 +230,24 @@ func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 	}
 }
 
+func TestARunNamesACommandWithTwoWords(t *testing.T) {
+	tool := toolOf(t, strings.Replace(commands, "  edit:\n", "  note edit:\n", 1), program)
+
+	got, err := vectorcase.Read([]byte("edit:\n"+runOf("--home-dir=/a, note, edit, --text=b")+refuses), tool)
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	if c := got[0]; c.Command != "note edit" || !reflect.DeepEqual(c.Given["text"], []string{"b"}) {
+		t.Errorf("the case holds the command %q with %v", c.Command, c.Given)
+	}
+
+	_, err = vectorcase.Read([]byte("edit:\n"+runOf("note, dance")+refuses), tool)
+	if err == nil || !strings.Contains(err.Error(), `run starts with "note", the commands are note edit`) {
+		t.Errorf("an unknown second word gives %v", err)
+	}
+}
+
 func TestTheFlagOfTheWholeToolStandsBeforeOrAfterTheCommand(t *testing.T) {
 	for run, test := range map[string]struct {
 		given map[string][]string

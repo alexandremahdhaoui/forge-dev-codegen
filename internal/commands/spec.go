@@ -19,8 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -35,14 +35,10 @@ const (
 	largestExitCode = 125
 )
 
-var (
-	commandName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-
-	reservedCommands = map[string]string{
-		"serve": "hexagonal-rust adds it to every tool with a server",
-		"help":  "every tool has the flag --help",
-	}
-)
+var reservedCommands = map[string]string{
+	"serve": "hexagonal-rust adds it to every tool with a server",
+	"help":  "every tool has the flag --help",
+}
 
 type document struct {
 	Parameters map[string]configgen.Entry `json:"parameters"`
@@ -158,7 +154,27 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		mistakes = append(mistakes, inCommand(c.Name, c.MCP.refuseAnEditor(called), mcpKey, enabledKey))
 	}
 
-	return s, errors.Join(append(mistakes, s.checkPreviews())...)
+	return s, errors.Join(append(mistakes, s.checkPreviews(), s.refuseUnclearNames())...)
+}
+
+func (s *spec) refuseUnclearNames() error {
+	mistakes := []error{}
+
+	for i, c := range s.Commands {
+		if first, second, hasTwoWords := strings.Cut(c.Name, " "); hasTwoWords {
+			if _, declared := s.commandNamed(first); declared {
+				mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("the command %s exists too, so %s could also be an argument of %s, rename one of them", first, second, first)))
+			}
+		}
+
+		for _, other := range s.Commands[:i] {
+			if cellmanifest.ToolNameOf(other.Name) == cellmanifest.ToolNameOf(c.Name) {
+				mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("the command %s gives the same name to its tool, rename one of them", other.Name)))
+			}
+		}
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func (s *spec) keepTheNameOf(parameter string) {
@@ -291,11 +307,12 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		Preview:     d.Preview,
 	}
 
-	reason, reserved := reservedCommands[name]
+	first, _, _ := strings.Cut(name, " ")
+	reason, reserved := reservedCommands[first]
 
 	switch {
-	case !commandName.MatchString(name):
-		return c, fmt.Errorf("the name is not kebab case")
+	case !cellmanifest.IsCommandName(name):
+		return c, fmt.Errorf("the name is not %s", cellmanifest.FormOfACommandName)
 	case reserved:
 		return c, fmt.Errorf("the name is reserved, %s", reason)
 	case d.Description == "":

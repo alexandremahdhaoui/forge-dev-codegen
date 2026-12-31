@@ -36,6 +36,9 @@ const (
 	adaptersKey         = "adapters"
 	adapterPolicyKey    = "adapterPolicy"
 	defaultOperationKey = "defaultOperation"
+	mainKey             = "main"
+	handwritten         = "handwritten"
+	valuesOfMain        = "the only value is handwritten, and without the key the generator writes main"
 )
 
 var (
@@ -51,7 +54,11 @@ type Wiring struct {
 	InjectErrors *WiringSwitch           `json:"injectErrors,omitempty"`
 
 	Storage map[string]WiringStorage `json:"storage,omitempty"`
+
+	Main string `json:"main,omitempty"`
 }
+
+func (w Wiring) HasAHandwrittenMain() bool { return w.Main == handwritten }
 
 func (w Wiring) PrefixOfVariables() string {
 	if w.EnvPrefix != nil {
@@ -220,8 +227,12 @@ func unknownKeys(doc []byte) error {
 
 	injectErrors, _ := held["injectErrors"].(map[string]any)
 	mistakes := []error{
-		unknownIn(held, "binary", "drivers", "envPrefix", "injectErrors", "ports", cellmanifest.StorageKey),
+		unknownIn(held, "binary", "drivers", "envPrefix", "injectErrors", mainKey, "ports", cellmanifest.StorageKey),
 		refusal.At(unknownIn(injectErrors, "default"), "injectErrors"),
+	}
+
+	if value, isPresent := held[mainKey]; isPresent && (value == nil || value == "") {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("main is empty, %s", valuesOfMain), mainKey))
 	}
 
 	if prefix, isPresent := held["envPrefix"]; isPresent && prefix == nil {
@@ -330,7 +341,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit", key), key))
 		}
 	}
 
@@ -361,6 +372,10 @@ func (w Wiring) validate() error {
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors names no default, write default: false"), "injectErrors"))
 	case *w.InjectErrors.Default:
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors has default: true, and a program must never fail on request without a decision of its environment, write default: false and switch the injection on in the test environment"), "injectErrors", "default"))
+	}
+
+	if w.Main != "" && !w.HasAHandwrittenMain() {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("main is %q, %s", w.Main, valuesOfMain), mainKey))
 	}
 
 	for _, trait := range slices.Sorted(maps.Keys(w.Ports)) {

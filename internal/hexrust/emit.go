@@ -232,6 +232,10 @@ func Generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
+	if wiring.HasAHandwrittenMain() {
+		return nil, fmt.Errorf("writing the root: main: handwritten exists only for a program in Go, remove the key")
+	}
+
 	files, err := generate(opts, wiring)
 	if err != nil {
 		return nil, fmt.Errorf("writing the root: %w", err)

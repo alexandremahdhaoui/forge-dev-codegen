@@ -255,14 +255,14 @@ func (defaults Defaults) runOf(name string, d declaredCase, node *document.Node,
 		return Case{}, err
 	}
 
-	command, declared := tool.Tool.Command(words[0])
+	command, others, declared := tool.Tool.CommandOf(words)
 	if !declared {
 		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", words[0], commandsOf(tool))
 	}
 
 	c.Command, c.exitCodeWhenPrinted = command.Name, tool.ExitCodeWhenPrinted(command.Name)
 
-	if err := c.readWords(words[1:], command, tool); err != nil {
+	if err := c.readWords(others, command, tool); err != nil {
 		return Case{}, err
 	}
 

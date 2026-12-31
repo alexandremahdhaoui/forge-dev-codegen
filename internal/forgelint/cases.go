@@ -863,7 +863,7 @@ func (e example) text() string {
 	}
 
 	lines = append(lines, "  run:")
-	for _, word := range slices.Concat(e.words, e.arguments) {
+	for _, word := range slices.Concat(strings.Fields(e.words[0]), e.words[1:], e.arguments) {
 		lines = append(lines, "    - "+configgen.Quote(word))
 	}
 

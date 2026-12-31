@@ -61,7 +61,7 @@ func (v *cellView) addTool(c commands.Command, declared []commands.Command, tool
 		return err
 	}
 
-	v.Tools = append(v.Tools, toolView{Name: c.Name, Description: c.Description, Snake: rustname.Snake(c.Name), Schema: schema, MCP: *c.MCP})
+	v.Tools = append(v.Tools, toolView{Name: cellmanifest.ToolNameOf(c.Name), Description: c.Description, Snake: rustname.Snake(c.Name), Schema: schema, MCP: *c.MCP})
 
 	return nil
 }

@@ -85,9 +85,15 @@ const (
 func Formats() []string { return []string{FormatJSON, FormatName, FormatTable, FormatYAML} }
 
 var (
-	commandNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	commandNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*( [a-z][a-z0-9]*(-[a-z0-9]+)*)?$`)
 	parameterNamePattern = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
 )
+
+const FormOfACommandName = "one or two words in kebab case"
+
+func IsCommandName(name string) bool { return commandNamePattern.MatchString(name) }
+
+func ToolNameOf(command string) string { return strings.ReplaceAll(command, " ", "-") }
 
 const (
 	FormatConfigFile = "config-file"
@@ -125,6 +131,16 @@ func ConfigProperty(property map[string]any) map[string]any {
 	}
 
 	return out
+}
+
+func (t Tool) CommandOf(words []string) (command Command, others []string, isDeclared bool) {
+	for count := min(2, len(words)); count > 0; count-- {
+		if command, isDeclared = t.Command(strings.Join(words[:count], " ")); isDeclared {
+			return command, words[count:], true
+		}
+	}
+
+	return Command{}, words, false
 }
 
 func (t Tool) Command(name string) (Command, bool) {
@@ -188,8 +204,8 @@ func (t Tool) validate(cell string) error {
 
 		seen[command.Name] = true
 
-		if !commandNamePattern.MatchString(command.Name) {
-			return fmt.Errorf("command name %q of tool %q is not kebab case", command.Name, t.Name)
+		if !IsCommandName(command.Name) {
+			return fmt.Errorf("command name %q of tool %q is not %s", command.Name, t.Name, FormOfACommandName)
 		}
 	}
 

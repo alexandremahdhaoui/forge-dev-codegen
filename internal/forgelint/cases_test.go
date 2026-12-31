@@ -357,6 +357,10 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			"parameter title of the command show", "show_reads_title:\n  run:\n    - \"show\"\n    - \"<REPLACE text>\"\n",
 		},
+		"a command with two words": {
+			[]edit{{commands, "  show:\n", "  list all:\n    description: Print a memo\n    arguments:\n      - title\n    calls: Show.find\n    print: \"{text}\"\n  show:\n"}},
+			"command list all", "  run:\n    - \"list\"\n    - \"all\"\n",
+		},
 		"an argument behind another argument": {
 			[]edit{{commands, argumentTitle, argumentTitle + "      - mood\n"}, {program, typeTitle, typeTitle + "    mood: Mood\n"}},
 			"value loud of the parameter mood of the command show", "show_reads_mood_loud:\n  run:\n    - \"show\"\n    - \"<REPLACE text>\"\n    - \"loud\"\n",
