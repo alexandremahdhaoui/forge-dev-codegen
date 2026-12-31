@@ -132,6 +132,8 @@ commands:
 - The generator refuses the command `test` beside `test run`, because `run` could
   also be an argument of `test`. The generator also refuses `test-run` beside
   `test run`, because both tools would have the same name.
+- A program with a language server has the commands `lsp` and `lint`. The generator
+  refuses a command of two words that begins with one of them, such as `lint all`.
 
 ### Calls
 

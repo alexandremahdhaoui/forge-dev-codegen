@@ -216,6 +216,13 @@ func (p *planner) addLanguageServer(server cellmanifest.Driver) error {
 			return fmt.Errorf("the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", c.Name)
 		}
 
+		for _, other := range p.Merged.Tool.Tool.Commands {
+			if second, isBehind := strings.CutPrefix(other.Name, c.Name+" "); isBehind {
+				return fmt.Errorf("the command %s begins with %s, and the driver adds the command %s, so %s could also be an argument of %s, rename the command in cli.yaml",
+					other.Name, c.Name, c.Name, second, c.Name)
+			}
+		}
+
 		if err := p.addWithItsPorts(c, needed); err != nil {
 			return err
 		}
