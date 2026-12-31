@@ -39,3 +39,23 @@ controllers:
       show:
         input: Entry
         answer: Entry
+  Shelf:
+    ports:
+      - kind: runConcreteFunctions
+        name: Drawer
+        adapters:
+          - wooden
+        spec:
+          methods:
+            - name: code
+              answers: string
+          wooden:
+            config:
+              code:
+                type: string
+                x-secret: true
+                description: Code of the drawer
+    methods:
+      open:
+        input: Entry
+        answer: Entry

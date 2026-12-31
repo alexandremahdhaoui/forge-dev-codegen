@@ -9,3 +9,15 @@ commands:
       - name
     calls: Vault.show
     print: "{name}"
+    mcp:
+      enabled: true
+      readOnly: false
+  open:
+    description: Open the drawer of an entry
+    arguments:
+      - name
+    calls: Shelf.open
+    print: "{name}"
+    mcp:
+      enabled: true
+      readOnly: false

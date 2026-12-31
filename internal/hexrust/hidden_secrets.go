@@ -120,6 +120,15 @@ impl HiddenSecrets {
         }
 
         texts.retain(|text| !text.is_empty());
+
+        Self::longest_first(texts)
+    }
+
+    pub fn with(&self, others: &Self) -> Self {
+        Self::longest_first([self.texts(), others.texts()].concat())
+    }
+
+    fn longest_first(mut texts: Vec<String>) -> Self {
         texts.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         texts.dedup();
 
