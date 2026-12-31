@@ -25,12 +25,11 @@ import (
 )
 
 const (
-	memoryOfSignatures   = "{{ .Tool }}-good-signatures"
-	commitsOfOneQuestion = "--max-count=500"
-	timeWithoutAMessage  = 3 * time.Second
-	formatOfDate         = "--format=%cs"
-	formatOfDateAndKey   = "--format=%cs%n%GF"
-	sshSignature         = "-----BEGIN SSH SIGNATURE-----"
+	memoryOfSignatures  = "{{ .Tool }}-good-signatures"
+	timeWithoutAMessage = 3 * time.Second
+	formatOfDate        = "--format=%cs"
+	formatOfDateAndKey  = "--format=%cs%n%GF"
+	sshSignature        = "-----BEGIN SSH SIGNATURE-----"
 )
 
 var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
@@ -203,7 +202,7 @@ func (h history) commit(ctx context.Context, name string) (commitInGit, error) {
 }
 
 func (h history) readFrom(ctx context.Context, name string) error {
-	listed, err := h.git.text(ctx, "rev-list", commitsOfOneQuestion, name)
+	listed, err := h.git.text(ctx, "rev-list", name)
 	if err != nil {
 		return err
 	}

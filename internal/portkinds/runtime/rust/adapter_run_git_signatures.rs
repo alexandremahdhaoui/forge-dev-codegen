@@ -15,7 +15,6 @@ use {{ .CratePath }}types::run::UnsignedCommit;
 pub const DATE_AND_KEY: &str = "--format=%cs%n%GF";
 const DATE: &str = "--format=%cs";
 const MEMORY: &str = "{{ .Tool }}-good-signatures";
-const COMMITS_OF_ONE_QUESTION: &str = "--max-count=500";
 const TIME_WITHOUT_A_MESSAGE: Duration = Duration::from_secs(3);
 const SSH_SIGNATURE: &str = "-----BEGIN SSH SIGNATURE-----";
 const REFUSE_OTHER_FORMATS: [&str; 6] = [
@@ -146,7 +145,7 @@ impl History {
     }
 
     fn read_from(&mut self, git: &Git, name: &str) -> Result<(), Cause> {
-        let listed = git.text(&["rev-list", COMMITS_OF_ONE_QUESTION, name])?;
+        let listed = git.text(&["rev-list", name])?;
         let names: Vec<&str> = listed.lines().collect();
         for (name, content) in names.iter().zip(git.contents(&names)?) {
             self.commits.insert((*name).to_string(), read_commit(&content));

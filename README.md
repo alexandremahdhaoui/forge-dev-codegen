@@ -354,9 +354,12 @@ five answers, because git also ends so after a mistake on this computer.
 `gitFetch` and `gitVerifyCommit` check signatures with one rule. `allowed_signers`
 is the path of a file that lists the allowed SSH keys, in the format that `man ssh-keygen`
 describes below ALLOWED SIGNERS. A relative path starts in the directory of the key
-`signersDirectory` below `spec`, for example the home directory. A commit is trusted when an SSH key of
-this file signed the commit and when the rule trusts each parent of the commit too. A
-signature of any other format does not count.
+`signersDirectory` below `spec`, for example the home directory, and never in the repository.
+The list of keys must not stand inside the repository that it protects, also not through a
+symbolic link, because a commit of another person could then add a key to the list.
+
+A commit is trusted when an SSH key of this file signed the commit and when the rule trusts
+each parent of the commit too. A signature of any other format does not count.
 
 A trust commit is the one exception. A trust commit has a signature of an allowed key, one
 parent, no change and the message `Trust HASH`, where `HASH` is the complete hash of the

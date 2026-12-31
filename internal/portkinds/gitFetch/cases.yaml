@@ -169,7 +169,7 @@
         - *signing
         - *one
         - *clone_signing
-        - rm signers
+        - mv signers directory/repository
       takes: *checked
       refuses: "reading SANDBOX/signers: No such file or directory"
     - takes:

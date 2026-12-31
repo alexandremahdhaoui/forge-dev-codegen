@@ -311,18 +311,27 @@
         - git -C directory/shallow fetch --quiet --unshallow
       takes: *shallow
       answers: *accepted
-- name: a long history without signatures is refused until one commit trusts it
+- name: a long woven history with invented dates is read with one question and refused until one commit trusts it
   calls:
     - given:
         - *signing
         - |
-          commits=0
-          while [ $commits -lt 1200 ]; do
-            commits=$((commits + 1))
-            printf 'commit refs/heads/main\ncommitter Sample <sample@example.org> 1767323045 +0000\ndata 3\nold\n'
+          rm program
+          printf '#!/bin/sh\ncase " $* " in *" rev-list "*) echo list >> %s/lists ;; esac\nexec git "$@"\n' "$PWD" > program
+          chmod +x program
+          step=0
+          parents=
+          while [ $step -lt 600 ]; do
+            step=$((step + 1))
+            printf 'commit refs/heads/main\nmark :%s\ncommitter Sample <sample@example.org> 1767323045 +0000\ndata 3\nold\n%b\n' $((step * 2)) "$parents"
+            printf 'commit refs/heads/side\nmark :%s\ncommitter Sample <sample@example.org> %s +0000\ndata 3\nnew\n%b\n' $((step * 2 + 1)) $((1000000000 + step * 7919 % 100000)) "$parents"
+            parents="from :$((step * 2))\nmerge :$((step * 2 + 1))\n"
           done | git -C directory/repository fast-import --quiet
       takes: *checked
-      answers: "refused HASH above nothing because of 1200: HASH from 2026-01-02 with no key: the commit has no signature"
+      answers: "refused HASH above nothing because of 1199: HASH from 2026-01-02 with no key: the commit has no signature"
+      then:
+        - run: grep -c . lists
+          prints: "2"
     - given:
         - ./commit --message "Trust $(git -C directory/repository rev-parse HEAD)"
       takes: *checked
