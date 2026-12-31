@@ -30,9 +30,14 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-const Path = "e2e/cases.yaml"
+const (
+	Path = "e2e/cases.yaml"
+
+	DirectoryOfGit = ".git"
+)
 
 type Case struct {
 	Name    string
@@ -257,7 +262,7 @@ func (defaults Defaults) runOf(name string, d declaredCase, node *document.Node,
 
 	c.Command, c.exitCodeWhenPrinted = command.Name, tool.ExitCodeWhenPrinted(command.Name)
 
-	if err := c.readWords(words[1:], tool.KeysOf(command), command.Arguments); err != nil {
+	if err := c.readWords(words[1:], command, tool); err != nil {
 		return Case{}, err
 	}
 
@@ -307,7 +312,7 @@ func (c *Case) readBeforeTheCommand(tool commands.Declaration) ([]string, error)
 	words := c.Run
 
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-		_, rest, known := c.readFlag(words, general)
+		_, rest, known := c.readFlag(tool.WithTheLongName(words, general), general)
 		if !known {
 			return nil, fmt.Errorf("run holds %q before the command, the flags of the whole tool are %s", words[0], flagsOf(general))
 		}
@@ -345,8 +350,8 @@ func (c *Case) readFlag(words []string, keys []configgen.Key) (string, []string,
 	return name, words, true
 }
 
-func (c *Case) readWords(words []string, keys []configgen.Key, names []string) error {
-	before := maps.Clone(c.Given)
+func (c *Case) readWords(words []string, command cellmanifest.Command, tool commands.Declaration) error {
+	keys, names, before := tool.KeysOf(command), command.Arguments, maps.Clone(c.Given)
 
 	arguments := make([]configgen.Key, 0, len(names))
 	for _, name := range names {
@@ -390,7 +395,7 @@ func (c *Case) readWords(words []string, keys []configgen.Key, names []string) e
 			continue
 		}
 
-		flag, rest, known := c.readFlag(words, keys)
+		flag, rest, known := c.readFlag(tool.WithTheLongName(words, keys), keys)
 		if !known {
 			flags := flagsOf(keys)
 			if len(names) > 0 {
@@ -472,7 +477,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool commands.De
 	}
 
 	for _, path := range slices.Sorted(maps.Keys(e.Files)) {
-		if err := checkPath(path, tool); err != nil {
+		if err := checkExpectedPath(path, tool); err != nil {
 			return fmt.Errorf("expect.files holds %q, %w", path, err)
 		}
 
@@ -498,7 +503,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool commands.De
 }
 
 func (c *Case) expectMode(path string, held any, tool commands.Declaration, modeOfANewFile string) error {
-	if err := checkPath(path, tool); err != nil {
+	if err := checkExpectedPath(path, tool); err != nil {
 		return fmt.Errorf(", %w", err)
 	}
 
@@ -543,6 +548,14 @@ func textOf(held any) (*string, error) {
 	default:
 		return nil, fmt.Errorf("with a value that is no text, so put it in quotes")
 	}
+}
+
+func checkExpectedPath(path string, tool commands.Declaration) error {
+	if strings.Contains(path, "/"+DirectoryOfGit+"/") {
+		return fmt.Errorf("the runner never compares the content of a directory %s, check it with a step that starts git", DirectoryOfGit)
+	}
+
+	return checkPath(path, tool)
 }
 
 func checkPath(path string, tool commands.Declaration) error {

@@ -29,7 +29,7 @@ type sandbox struct {
 	root string
 }
 
-var hexadecimal = regexp.MustCompile("[0-9a-fA-F]+")
+var hexadecimalOrKey = regexp.MustCompile("SHA256:[0-9A-Za-z+/]{43}|[0-9a-fA-F]+")
 
 func newSandbox(t *testing.T) sandbox {
 	t.Helper()
@@ -50,7 +50,11 @@ func (s sandbox) path(name string) string { return filepath.Join(s.root, name) }
 func (s sandbox) text(text string) string { return strings.ReplaceAll(text, "SANDBOX", s.root) }
 
 func (s sandbox) hidden(text string) string {
-	return hexadecimal.ReplaceAllStringFunc(strings.ReplaceAll(text, s.root, "SANDBOX"), func(word string) string {
+	return hexadecimalOrKey.ReplaceAllStringFunc(strings.ReplaceAll(text, s.root, "SANDBOX"), func(word string) string {
+		if strings.HasPrefix(word, "SHA256:") {
+			return "KEY"
+		}
+
 		if len(word) == 40 {
 			return "HASH"
 		}

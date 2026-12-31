@@ -57,6 +57,6 @@ impl MemoControllerWithPorts {
 
 impl MemoController for MemoControllerWithPorts {
     fn create(&self, input: Memo) -> Result<Memo, ControllerError> {
-        self.call(Transaction::default(), |ports| MemoMethods::create(&MemoControllerImpl, ports, input))
+        self.call(Transaction::default().by("Memo.create", None), |ports| MemoMethods::create(&MemoControllerImpl, ports, input))
     }
 }

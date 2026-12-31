@@ -25,6 +25,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+const (
+	AddressesOfGit = "addresses"
+	unsignedCommit = "UnsignedCommit"
+)
+
 type rustType struct {
 	Spelled  string
 	Declares string
@@ -36,6 +41,7 @@ var rustTypes = map[string]rustType{
 	"builtCommit":    {Spelled: "BuiltCommit", Declares: "BuiltCommit"},
 	"bytes":          {Spelled: "Vec<u8>"},
 	"commitContent":  {Spelled: "CommitContent", Declares: "CommitContent"},
+	"fetched":        {Spelled: "Fetched", Declares: "Fetched"},
 	"mode":           {Spelled: "u32"},
 	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
 	"optionalFiles":  {Spelled: "Option<Vec<NamedFile>>", Declares: "NamedFile", Optional: true},
@@ -46,6 +52,10 @@ var rustTypes = map[string]rustType{
 	"stringList":     {Spelled: "Vec<String>"},
 	typedDocuments:   {Spelled: "Vec<TypedDocument<" + placeOfTheSchema + ">>", Declares: "TypedDocument"},
 	"variables":      {Spelled: "Vec<Variable>", Declares: "Variable"},
+	"verified":       {Spelled: "Verified", Declares: "Verified"},
+
+	readableFiles:        {Spelled: "Option<ReadableFiles>", Declares: "ReadableFiles", Optional: true},
+	"optionalStringList": {Spelled: "Option<Vec<String>>", Optional: true},
 }
 
 var rustDeclarations = map[string]string{
@@ -65,6 +75,15 @@ pub struct BuiltCommit {
 pub enum CommitContent {
     WorkingDirectory,
     OldCommit { commit: String, paths: Vec<String> },
+}
+`,
+	"Fetched": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fetched {
+    Fetched { commit: String },
+    Empty,
+    NotSigned(UnsignedCommit),
+    Rewritten { server_commit: Option<String>, own_commits: usize },
+    Unreachable { reason: String },
 }
 `,
 	"FileContent": `#[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,11 +106,43 @@ pub struct ProgramOutput {
     pub stderr: Vec<u8>,
 }
 `,
+	"ReadableFiles": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadableFiles {
+    pub files: Vec<NamedFile>,
+    pub unreadable: Vec<UnreadableFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableFile {
+    pub path: String,
+    pub reason: String,
+}
+`,
 	"TypedDocument": `#[derive(Debug, Clone, PartialEq)]
 pub struct TypedDocument<T> {
     pub path: String,
     pub text: std::sync::Arc<str>,
     pub document: T,
+}
+`,
+	unsignedCommit: `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsignedCommit {
+    pub checked_commit: String,
+    pub is_checked_out: bool,
+    pub trusted_commits: Vec<String>,
+    pub count: usize,
+    pub commit: String,
+    pub date: String,
+    pub key: Option<String>,
+    pub reason: String,
+}
+`,
+	"Verified": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verified {
+    NoCommit,
+    NotSigned(UnsignedCommit),
+    Signed { commit: String, date: String, key: String },
+    SignersInRepository { repository: String, link: Option<String> },
 }
 `,
 	"Variable": `#[derive(Clone, PartialEq, Eq)]
@@ -137,6 +188,8 @@ type runtimeData struct {
 	Schemas      []documenttypes.Type
 	Schema       documenttypes.Type
 	Command      runtimeCommand
+
+	ReplacesEditedFiles bool
 }
 
 type runtimeKind struct {
@@ -156,6 +209,8 @@ type runtimeCommand struct {
 	ChangeImports string
 	ReadImports   string
 	ReadModules   []string
+
+	ReplacesEditedFiles bool
 }
 
 type runtimeFunction struct {
@@ -163,6 +218,8 @@ type runtimeFunction struct {
 	Kind     string
 	Module   string
 	Takes    bool
+	OfFiles  bool
+	Argument string
 	Answers  string
 	Schema   string
 	Settings []runtimeSetting
@@ -193,8 +250,13 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 		files = append(files, File{Layer: "adapter", Alias: "run_journal"})
 	}
 
-	for _, helper := range c.helpers(data) {
+	helpers := c.helpers(data)
+	for _, helper := range helpers {
 		files = append(files, File{Layer: "adapter", Alias: helper})
+	}
+
+	if slices.Contains(helpers, "run_git") {
+		files = append(files, File{Layer: "util", Alias: AddressesOfGit})
 	}
 
 	for i := range files {
@@ -307,7 +369,11 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 
 	for _, kind := range c.kinds {
 		name := rustname.Pascal(kind.Kind)
-		held := runtimeKind{Name: name, Undo: kind.Undo, Settings: sortedKeys(kind.Settings)}
+		held := runtimeKind{Name: name, Undo: kind.Undo}
+
+		for _, setting := range sortedKeys(kind.Settings) {
+			held.Settings = append(held.Settings, rustname.Snake(setting))
+		}
 
 		for _, argument := range kind.Takes {
 			spelled := rustTypes[argument.Type]
@@ -316,7 +382,16 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 		}
 
 		declared[rustTypes[kind.Answers].Declares] = true
+		if kind.Answers == typedDocuments || kind.Answers == readableFiles {
+			declared[namedFile] = true
+		}
+
+		if kind.checksSignatures() {
+			declared[unsignedCommit] = true
+		}
+
 		data.Kinds = append(data.Kinds, held)
+		data.ReplacesEditedFiles = data.ReplacesEditedFiles || kind.ReplacesEditedFiles()
 
 		for _, state := range kind.languages[Rust].States {
 			data.States = append(data.States, state)
@@ -387,19 +462,21 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 			Kind:     kind,
 			Module:   rustname.Snake(function.kind.Kind),
 			Takes:    len(function.kind.Takes) > 0,
+			Argument: function.rustArgument(),
 			Answers:  function.answers(cratePath),
 			Schema:   function.schema(),
 		}
 
 		for _, setting := range sortedKeys(function.kind.Settings) {
 			if function.kind.Settings[setting].Type != settingOfASchema {
-				entry.Settings = append(entry.Settings, runtimeSetting{Name: setting, Parameter: rustname.Snake(function.parameters[setting])})
+				entry.Settings = append(entry.Settings, runtimeSetting{Name: rustname.Snake(setting), Parameter: rustname.Snake(function.parameters[setting])})
 			}
 		}
 
 		if function.kind.Undo != "" {
 			changes[kind], changes[kind+"Change"] = true, true
 			held.Changes = append(held.Changes, entry)
+			held.ReplacesEditedFiles = held.ReplacesEditedFiles || function.kind.ReplacesEditedFiles()
 
 			continue
 		}
@@ -417,11 +494,27 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 		}
 	}
 
+	if function, isThere := c.readingFiles(); isThere {
+		reads[namedFile] = true
+		held.Reads = append(held.Reads, runtimeFunction{
+			Function: nameOfReadingFiles, Module: rustname.Snake(function.kind.Kind), OfFiles: true,
+			Argument: argumentOfReadingFiles, Answers: function.answers(cratePath), Schema: function.schema(),
+		})
+	}
+
 	held.ChangeImports = rustImports(sortedKeys(changes))
 	held.ReadImports = rustImports(sortedKeys(reads))
 	held.ReadModules = sortedKeys(modules)
 
 	return held
+}
+
+func (f portFunction) rustArgument() string {
+	if len(f.kind.Takes) == 0 {
+		return ""
+	}
+
+	return "request: " + rustname.Pascal(f.kind.Kind)
 }
 
 type ReadingFunction struct {
@@ -443,11 +536,12 @@ func (c CommandPorts) RustReads(name, cratePath string) ([]ReadingFunction, stri
 				continue
 			}
 
-			method := RustMethod{Name: function.name, Answers: function.answers(cratePath)}
-			if len(function.kind.Takes) > 0 {
-				method.Args = "request: " + rustname.Pascal(function.kind.Kind)
-			}
+			method := RustMethod{Name: function.name, Args: function.rustArgument(), Answers: function.answers(cratePath)}
+			functions = append(functions, ReadingFunction{RustMethod: method, Kind: function.kind.Kind})
+		}
 
+		if function, isThere := command.readingFiles(); isThere {
+			method := RustMethod{Name: nameOfReadingFiles, Args: argumentOfReadingFiles, Answers: function.answers(cratePath)}
 			functions = append(functions, ReadingFunction{RustMethod: method, Kind: function.kind.Kind})
 		}
 

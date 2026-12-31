@@ -28,6 +28,7 @@ import (
 type Flag struct {
 	Key      string
 	Name     string
+	Short    string
 	Value    string
 	Switch   bool
 	Required bool
@@ -48,14 +49,17 @@ func FlagOf(key configgen.Key, property map[string]any) Flag {
 	switch {
 	case key.ConfigFile:
 		value = "FILE"
-	case cellmanifest.IsPath(property):
+	case cellmanifest.IsPath(property), property["format"] == cellmanifest.FormatFile:
 		value = strings.ToUpper(fmt.Sprint(property["format"]))
 	case value == "":
 		value = "TEXT"
 	}
 
+	short, _ := property[cellmanifest.ShortFlag].(string)
+
 	return Flag{
 		Name:   key.Flag,
+		Short:  short,
 		Value:  value,
 		Switch: key.Type == configgen.TypeBool,
 		Secret: key.Secret,
@@ -78,20 +82,20 @@ func ArgumentOf(key configgen.Key) Flag {
 		Name:     key.Flag,
 		Value:    strings.ToUpper(strings.ReplaceAll(key.Flag, "-", "_")),
 		Required: key.Required,
-		Repeats:  repeats(key),
+		Repeats:  holdsSeveralValues(key),
 		Secret:   key.Secret,
 		Help:     helpOf(key, values),
 	}
 }
 
-func repeats(key configgen.Key) bool {
+func holdsSeveralValues(key configgen.Key) bool {
 	return key.Type == configgen.TypeList || key.Type == configgen.TypeMap
 }
 
 func helpOf(key configgen.Key, howToRepeat string) string {
 	help := []string{key.Doc}
 
-	if repeats(key) {
+	if holdsSeveralValues(key) {
 		help = append(help, howToRepeat)
 	}
 

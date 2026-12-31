@@ -36,6 +36,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"example.org/desk/internal/util/jsonvalues"
+	"example.org/desk/internal/util/logs"
 	"example.org/desk/internal/util/texts"
 )
 
@@ -80,7 +81,7 @@ func callTool(ctx context.Context, program, tool string, input map[string]any, t
 
 	var ended *OtherDeskError
 	if errors.As(err, &ended) && ended.Failure == OtherDeskTooSlow {
-		_, _ = fmt.Fprintln(os.Stderr, ended.Error())
+		logs.Warnf(ctx, "%s", ended.Error())
 	}
 
 	return answer, err

@@ -41,7 +41,7 @@ var requestIDsTemplate = template.Must(template.New("request_ids").Parse(`{{ .He
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 
 thread_local! {
@@ -55,6 +55,7 @@ pub struct RequestIds {
     pub span_id: String,
     pub parent_span_id: Option<String>,
     pub trace_flags: String,
+    pub operation: OnceLock<&'static str>,
 }
 
 impl RequestIds {
@@ -71,7 +72,12 @@ impl RequestIds {
             span_id: random_id(),
             parent_span_id,
             trace_flags,
+            operation: OnceLock::new(),
         }
+    }
+
+    pub fn belong_to(&self, operation: &'static str) {
+        let _ = self.operation.set(operation);
     }
 
     pub fn current() -> Option<Arc<Self>> {

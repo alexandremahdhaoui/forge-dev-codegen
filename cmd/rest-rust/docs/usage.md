@@ -118,45 +118,110 @@ refused, because a server cannot show the changes and ask a person.
 
 ### Errors
 
-An entry below `errors` in `controllers.yaml` holds the status and the text of one
-error:
+Every error answer has the form of RFC 9457, the standard for errors of web
+servers. The content type of the answer is `application/problem+json`. The server
+gives three kinds of errors.
+
+An entry below `errors` in `controllers.yaml` declares an error of your own:
 
 ```yaml
 errors:
   memoIsUnknown:
     httpStatus: 404
-    message: 'no memo has the title "{title}"'
+    message: 'no memo has the title "{memoTitle}"'
+  tooManyMemos:
+    httpStatus: 429
+    message: you wrote too many memos
+    retryAfter: 1m30s
 ```
-
-The answer of the server holds `type`, which is the name of the entry, `status`
-and `message`:
 
 ```json
-{"type":"memoIsUnknown","status":404,"message":"no memo has the title \"today\""}
+{
+  "type": "/errors/memoIsUnknown",
+  "title": "Memo is unknown",
+  "status": 404,
+  "detail": "no memo has the title \"today\"",
+  "memoTitle": "today"
+}
 ```
+
+| Field | Content |
+|---|---|
+| `type` | `/errors/` and the name of the entry |
+| `title` | the name of the entry as words |
+| `status` | `httpStatus` |
+| `detail` | the text of `message` with its values |
+| `memoTitle` | each value of `message` stands in its own field as a text |
 
 `httpStatus` is a number from 400 to 599. A missing `httpStatus` is refused with
 the line of the entry. A program without a REST server and without a gRPC server
 sends no status, so the generator refuses `httpStatus` there.
 
-The server gives nine errors itself. No entry below `errors` can have one of these
-names:
+`retryAfter` is optional and says how long a client waits before it tries again.
+The server sends the number of seconds in the header `Retry-After`. The time has
+whole seconds, such as `60s` or `1m30s`, and only an error with the status 429 or
+503 can have the key.
 
-| Type | Status | Reason |
+The name of a value has at least three letters, and the name is not `type`,
+`title`, `status`, `detail`, `instance` or `errors`.
+
+The second kind is a wrong request. The answer lists every wrong value, so a client
+can show all of them at once:
+
+```json
+{
+  "type": "/errors/requestNotValid",
+  "title": "Request not valid",
+  "status": 400,
+  "detail": "2 values of the request are wrong.",
+  "errors": [
+    {
+      "type": "/errors/valueIsMissing",
+      "detail": "The value homes/1/street is required.",
+      "pointer": "#/homes/1/street"
+    },
+    {
+      "type": "/errors/valueHasWrongForm",
+      "detail": "The value limit must be an integer.",
+      "parameter": "limit"
+    }
+  ]
+}
+```
+
+`pointer` is the place of a value in the body, in the form of a JSON Pointer. `#`
+is the whole body. `parameter` is the name of a parameter in the path or in the
+query. The list holds at most 100 values and 16384 bytes, and `detail` always counts
+all wrong values. A name in a place that has more than 64 letters ends with `...`.
+
+The third kind is a standard error. The answer has only the standard name and the
+status, because the reason is nothing that a client can change:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Service Unavailable",
+  "status": 503
+}
+```
+
+| Status | Title | Reason |
 |---|---|---|
-| `requestNotValid` | 400 | a value of the request is missing, has another form or is outside of a bound |
-| `loginMissing` | 401 | the request has no ticket |
-| `loginRefused` | 401 | the ticket is not valid |
-| `pathNotFound` | 404 | no operation has the path of the request |
-| `methodNotAllowed` | 405 | no operation of the path has the method of the request |
-| `bodyTooLarge` | 413 | the body is larger than 2097152 bytes |
-| `contentTypeNotJson` | 415 | the content type is not `application/json` |
-| `internalError` | 500 | an adapter failed |
-| `unavailable` | 503 | the database is busy for more than 5 seconds, the adapter `jwks` cannot load the keys of the login server, or the server works on `openRequests` requests already |
+| 401 | Unauthorized | the request has no ticket, or the ticket is not valid |
+| 404 | Not Found | no operation has the path of the request |
+| 405 | Method Not Allowed | no operation of the path has the method of the request, and the header `Allow` lists the methods |
+| 413 | Content Too Large | the body is larger than 2097152 bytes |
+| 415 | Unsupported Media Type | the content type is not `application/json` |
+| 500 | Internal Server Error | an adapter failed |
+| 503 | Service Unavailable | the database is busy for more than 5 seconds, the adapter `jwks` cannot load the keys of the login server, or the server works on `openRequests` requests already |
 
-The message of `internalError` is always `internal error`. The driver prints the
-whole cause of an `internalError` to stderr. The driver also prints the cause when
-the database is busy or the login server is not available.
+The driver prints the whole cause of a 500 and of a 503 to stderr. The client
+never sees the cause.
+
+An entry below `errors` cannot have the name `requestNotValid`, `valueIsMissing` or
+`valueHasWrongForm`. The name of a standard error of HTTP, such as `conflict` or
+`serviceUnavailable`, is refused too. Choose a name that says what happened, such as
+`roomIsTaken`.
 
 ## Login
 
@@ -167,9 +232,10 @@ controller method. The method carries `subject: true` in `controllers.yaml`. An
 operation with `x-auth` and a method without `subject` are refused, and the
 opposite pair is refused too.
 
-A request without a ticket gets 401 and the type `loginMissing`, and no controller
-runs. A refused ticket gets 401, the type `loginRefused` and the reason. A
-verifier that cannot answer gives 500.
+A request without a ticket gets 401 with the header `WWW-Authenticate: Bearer`, and
+no controller runs. A refused ticket gets 401 with the header
+`WWW-Authenticate: Bearer error="invalid_token"`, and the driver prints the reason to
+stderr. A verifier that cannot answer gives 500.
 
 ## Parameters
 
@@ -180,8 +246,8 @@ are refused by name, because the engine generates none of them.
 
 A missing required parameter, an integer that cannot be read and a parameter that
 is not valid UTF-8, such as `/notes/%FF` or `/notes?after=%FF`, answer 400 with
-the type `requestNotValid`. The message names the parameter, and the controller
-never runs. The server never replaces a wrong byte with the sign `�`.
+the type `/errors/requestNotValid`. An entry of `errors` names each wrong parameter,
+and the controller never runs. The server never replaces a wrong byte with the sign `�`.
 
 ```yaml
 parameters:
@@ -199,30 +265,27 @@ text without those characters removes them in the controller.
 ## Body of a request
 
 The driver compares a body with its schema before the controller runs. A body of
-another form answers 400 and the type `requestNotValid`. The message names the
-place of the first wrong value, such as `homes[].street`, and says what the place
-must hold. The message never repeats a value or a name that the client sent,
-because the value can be a secret. `[]` stands for an entry of a list, and `.*`
-stands for an entry of an object with free names.
+another form answers 400 and the type `/errors/requestNotValid`. The list `errors`
+names the place of every wrong value, such as `#/homes/1/street`, and says what the
+place must hold. The answer never repeats a value that the client sent, because the
+value can be a secret. The place holds the real keys of an object with free names.
 
-A text that is no JSON answers 400 and the type `requestNotValid`. A request
-without the content type `application/json` answers 415 and the type
-`contentTypeNotJson`. A body above 2097152 bytes answers 413 and the type
-`bodyTooLarge`, and the server logs one line with the operation and this limit.
+A text that is no JSON answers 400 with the place `#`. A request without the content
+type `application/json` answers 415. A body above 2097152 bytes answers 413, and the
+server logs one line with the operation and this limit.
 
 ## Bounds
 
 A string may declare the bounds `enum`, `minLength`, `maxLength` and `pattern`.
 The driver checks the bounds of every path parameter, every query parameter and
 every string of a request body before the driver calls the controller. A string
-inside a named schema or inside an array is checked too, and its name in a
-message is its place, such as `homes[].street`. A bound applies to the text as
-sent, so `minLength: 1` accepts a text of one space. A length counts characters
-and never bytes. An optional value is checked only when the request carries the
-value, and null is never checked.
+inside a named schema or inside an array is checked too. A bound applies to the
+text as sent, so `minLength: 1` accepts a text of one space. A length counts
+characters and never bytes. An optional value is checked only when the request
+carries the value, and null is never checked.
 
-A value outside a bound gives the type `requestNotValid`. The message names the
-property and the bound, and the message never repeats the value.
+A value outside a bound gives the type `/errors/requestNotValid`. An entry of
+`errors` names the place and the bound, and the entry never repeats the value.
 
 A `pattern` is a regular expression of JavaScript, as JSON Schema says. A pattern
 without `^` and `$` matches a part of the text. The driver compiles each pattern
@@ -265,7 +328,7 @@ runs no check for the text. The generated client checks no bound.
 The driver checks the `format` of every parameter and of every value in a request
 body. The driver also checks `minimum` and `maximum` of an integer and of a
 number, and both limits belong to the right values. A wrong value gives the type
-`requestNotValid`, and the message names the place of the value. The check also
+`/errors/requestNotValid`, and an entry of `errors` names the place. The check also
 reaches the values of an object with free names and a schema that holds itself. JSON
 has no NaN and no infinity, so the driver refuses both.
 
@@ -358,9 +421,9 @@ drivers:
       openRequests: 256
 ```
 
-The server answers each request above the limit at once with status 503 and the
-type `unavailable`. It also logs one line with the operation and the limit. An
-operator changes the limit with `--rest-open-requests`.
+The server answers each request above the limit at once with status 503. It also logs
+one line with the operation and the limit. An operator changes the limit with
+`--rest-open-requests`.
 
 A request counts after its text arrived completely, and it counts until its method
 ends. The check of a login counts too. The server checks the login before it reads
@@ -474,14 +537,15 @@ ports:
     adapters:
       identity_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
 ```
 
 A call without an answer in this time is a `Runtime` error. The client also logs
 one line with the operation and the time limit. For a stream, the time limit ends
 when the server accepts the request, so an open stream has no time limit. An
-operator changes the time with `--identity-client-time-limit`.
+operator changes the time with `--identity-client-default-operation-time-limit`.
 
 The key `maxConcurrentCalls` is optional and limits the calls of the client that run at
 the same time. The next call waits until another call ends, and the waiting time counts as
@@ -491,12 +555,19 @@ changes the number with `--identity-client-max-concurrent-calls`. A client witho
 key makes every call at once.
 
 The error of a client has two variants. `Refused` holds the `error_type` and the
-message of the other server, and `error_type` is the `type` of its answer. A
-controller compares `error_type` with a name of the other server, such as
-`memoIsUnknown`. The client itself gives `Refused` with the type `requestNotValid`
-for the texts `.` and `..` in a path. Every other failure is `Runtime`: the server
-is not reachable, the answer has the type `internalError`, or the answer has no
-`type`.
+message of the other server. A controller compares `error_type` with a name:
+
+| Answer of the other server | `error_type` |
+|---|---|
+| `type` is `/errors/memoIsUnknown` | `memoIsUnknown` |
+| `type` is `about:blank` or is missing | the standard name of the status, such as `notFound` for 404 or `serviceUnavailable` for 503 |
+| `type` is any other address | the whole address |
+
+The message is `detail`, followed by the `detail` of each entry in `errors`. An
+answer without `detail` gives its `title`. The client itself gives `Refused` with the
+type `requestNotValid` for the texts `.` and `..` in a path. Every other failure is
+`Runtime`: the server is not reachable, the answer is a standard error with the
+status 500, or the content type of the answer is not `application/problem+json`.
 
 A client never replaces a byte that is not valid UTF-8. Such an answer is a
 `Runtime` error. The client drops such an event of a stream and logs one line.

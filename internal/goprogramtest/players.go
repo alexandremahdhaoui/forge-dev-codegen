@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	PolicyOfThePlaces = "  PlacesClient:\n    adapters:\n      places_client:\n        adapterPolicy:\n          timeLimit: 5s\n"
-	PolicyOfTheLogin  = "  GoogleVerifier:\n    adapters:\n      google_verifier_jwks:\n        adapterPolicy:\n          timeLimit: 60s\n"
+	PolicyOfThePlaces = "  PlacesClient:\n    adapters:\n      places_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n"
+	PolicyOfTheLogin  = "  GoogleVerifier:\n    adapters:\n      google_verifier_jwks:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 60s\n"
 
 	playersInRust = "../restrust/testdata/players"
 
@@ -124,16 +124,21 @@ func DeclarePlayers(t *testing.T, root string) {
 		"types:\n":                           typesOfTokens,
 		"errors:\n":                          errorOfTokens,
 		loginWithASecret:                     loginThatAsksThePlaces,
+		"    adapters:\n      - memory\n":    "    adapters:\n      - memory\n      - sqlite\n",
 	} {
 		declared = exchanged(t, declared, old, replacement)
 	}
+
+	const prefix = "envPrefix: GAME\n"
+
+	wiring := exchanged(t, Read(t, playersInRust, "wiring.yaml"), PolicyOfThePlaces, PolicyOfThePlaces+PolicyOfTheLogin+verifierWithASecret)
 
 	files := map[string]string{
 		"controllers.yaml":    declared,
 		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
 		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
-		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), PolicyOfThePlaces, PolicyOfThePlaces+PolicyOfTheLogin+verifierWithASecret),
+		"wiring.yaml":         exchanged(t, wiring, prefix, prefix+"storage:\n  notes:\n    default: memory\n"),
 	}
 
 	for file, content := range files {

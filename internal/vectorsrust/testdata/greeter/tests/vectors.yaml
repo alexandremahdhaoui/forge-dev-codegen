@@ -186,15 +186,13 @@ cases:
       greetingId: g1
       step: 1
     expectedStatus: 401
-    expectedError: loginMissing
-    expectedErrorSubstring: bearer
+    expectedError: unauthorized
   - case: a_wrong_input_without_a_ticket_is_refused_for_the_ticket
     operation: countGreeting
     input:
       greetingId: g1
     expectedStatus: 401
-    expectedError: loginMissing
-    expectedErrorSubstring: bearer
+    expectedError: unauthorized
   - case: a_call_with_an_unknown_ticket_is_refused
     operation: countGreeting
     input:
@@ -202,8 +200,7 @@ cases:
       step: 1
     bearer: wrong
     expectedStatus: 401
-    expectedError: loginRefused
-    expectedErrorSubstring: unknown ticket
+    expectedError: unauthorized
   - case: a_subject_that_the_controller_does_not_know_is_refused
     operation: countGreeting
     input:

@@ -66,8 +66,9 @@
     },
     "parameterList": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
+      "items": { "$ref": "#/$defs/parameterName" }
     },
+    "parameterName": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
     "tool": {
       "type": "object",
       "additionalProperties": false,
@@ -94,6 +95,7 @@
         "parameters": { "$ref": "#/$defs/parameterList" },
         "arguments": { "$ref": "#/$defs/parameterList" },
         "input": { "$ref": "#/$defs/parameterList" },
+        "force": { "type": "string", "minLength": 1 },
         "calls": { "$ref": "#/$defs/call" },
         "changes": { "type": "boolean" },
         "preview": { "$ref": "#/$defs/commandName" },
@@ -109,7 +111,8 @@
       "properties": {
         "default": { "$ref": "#/$defs/format" },
         "formats": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/format" } },
-        "columns": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/column" } }
+        "columns": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/column" } },
+        "selectedBy": { "$ref": "#/$defs/parameterName" }
       }
     },
     "column": {
@@ -118,7 +121,8 @@
       "required": ["name", "value"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
-        "value": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$" }
+        "value": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$" },
+        "shownWith": { "$ref": "#/$defs/parameterName" }
       }
     },
     "format": { "enum": ["json", "name", "table", "yaml"] },
@@ -170,7 +174,17 @@
         "fallible": { "type": "boolean" },
         "ports": { "$ref": "#/$defs/traitList" },
         "rpc": { "$ref": "#/$defs/rustIdent" },
+        "operations": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/operation" } },
         "config": { "$ref": "#/$defs/config" }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "mayBeRepeated": { "type": "boolean" }
       }
     },
     "port": {

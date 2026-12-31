@@ -70,8 +70,17 @@ impl CheckedChanges for Fixed {
         match self.case.as_str() {
             "only an announcement" => vec![announcement],
             "announcement" => vec![announcement, self.change()],
-            "only the record" => Vec::new(),
+            "only the record" | "only a failure" => Vec::new(),
             _ => vec![self.change()],
+        }
+    }
+
+    fn failures(&self) -> Vec<String> {
+        match self.case.as_str() {
+            "failure" | "only a failure" | "failed" => {
+                vec!["cannot fetch\n\u{1b}[31mthe disk".to_string(), "cannot push".to_string()]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -138,7 +147,7 @@ fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
             .run(Title { title: String::new() })
             .map(|_| ()),
         "preview" => ChangesDriver::new(Arc::new(fixed), state, screen).preview(&input),
-        _ => ChangesDriver::new(Arc::new(fixed), state, screen).perform(&input, true),
+        _ => ChangesDriver::new(Arc::new(fixed), state, screen).perform(&input, command != "ask"),
     }
 }
 

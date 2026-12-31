@@ -234,18 +234,19 @@ fn a_listener_that_never_reads_stops_no_write_and_no_other_listener() {
     for hotel in [hotel_in_sqlite(&free_path("silent_listener")), hotel_in_memory()] {
         let _silent = hotel.feed.subscribe("101").unwrap();
         let events = hotel.feed.subscribe("101").unwrap();
-        let (finished, all_written) = std::sync::mpsc::channel();
+        let (finished, written) = std::sync::mpsc::channel();
         let stays = hotel.stays.clone();
 
         std::thread::spawn(move || {
             for count in 0..500 {
                 stays.put(same_stay_of(count)).unwrap();
+                finished.send(count).unwrap();
             }
-
-            finished.send(()).unwrap();
         });
 
-        all_written.recv_timeout(Duration::from_secs(60)).unwrap();
+        for count in 0..500 {
+            assert_eq!(written.recv_timeout(Duration::from_secs(60)), Ok(count), "the write waits for the listener");
+        }
 
         let expected: Vec<Stay> = (0..500).map(same_stay_of).collect();
         assert_eq!(waiting(&events), expected);
@@ -295,14 +296,14 @@ fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_writ
     open.put(profile("bob")).unwrap_err();
     transaction.end::<_, TransactionError>(Ok(())).unwrap();
 
-    let audited: i64 = rusqlite::Connection::open(&path)
+    let waiting: i64 = rusqlite::Connection::open(&path)
         .unwrap()
-        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM outbox", [], |row| row.get(0))
         .unwrap();
 
     assert_eq!(profiles.get("ada").unwrap(), Some(profile("ada")));
     assert_eq!(profiles.get("bob").unwrap(), None);
-    assert_eq!(audited, 1);
+    assert_eq!(waiting, 1);
 }
 
 fn guests_in_a_full_file(name: &str) -> GuestSqliteStore {
@@ -362,7 +363,7 @@ fn a_failed_commit_in_sqlite_undoes_the_writes_in_memory_too() {
 fn assert_busy_and_unchanged(hotel: &Hotel) {
     let refused = hotel.front_desk.book(booking("ada", "101")).unwrap_err();
 
-    assert_eq!(refused.error_type(), "unavailable");
+    assert_eq!(refused.error_type(), "serviceUnavailable");
     assert_eq!(refused.to_string(), "the database is busy, try again");
     assert!(std::error::Error::source(&refused).is_some());
 }
@@ -406,7 +407,7 @@ fn a_method_that_only_reads_ends_with_a_busy_database_during_a_long_commit_of_an
     let transaction = Arc::new(Transaction::read_only());
     let refused = hotel.stays_in_transaction.in_transaction(&transaction).page_by_room("101", None, None).unwrap_err();
 
-    assert_eq!(ControllerError::from(refused).error_type(), "unavailable");
+    assert_eq!(ControllerError::from(refused).error_type(), "serviceUnavailable");
 }
 
 #[test]
@@ -469,4 +470,94 @@ fn two_programs_with_one_sqlite_file_never_both_give_away_the_last_room() {
     let path = free_path("two_programs");
 
     two_people_want_the_last_room(&hotel_in_sqlite(&path), &hotel_in_sqlite(&path));
+}
+
+#[test]
+fn the_hotel_works_after_a_person_deleted_the_rows_of_every_guest() {
+    let path = free_path("without_guests");
+    let before = hotel_in_sqlite(&path);
+    before.front_desk.book(booking("ada", "101")).unwrap();
+    before.front_desk.book(booking("bob", "102")).unwrap();
+    drop(before);
+
+    let person = rusqlite::Connection::open(&path).unwrap();
+    person
+        .execute_batch("PRAGMA secure_delete = ON; DELETE FROM guest; VACUUM;")
+        .unwrap();
+    drop(person);
+
+    let bytes = std::fs::read(&path).unwrap();
+    for name in ["guest ada", "guest bob"] {
+        assert!(!bytes.windows(name.len()).any(|part| part == name.as_bytes()), "the file still holds {name:?}");
+    }
+
+    let hotel = hotel_in_sqlite(&path);
+    assert_eq!(hotel.guests.get("ada").unwrap(), None);
+    assert_eq!(stays_in(&hotel, "101"), [stay("ada", "101")]);
+    assert_eq!(
+        hotel.front_desk.book(booking("eve", "101")).unwrap_err().to_string(),
+        r#"the room "101" is taken"#
+    );
+    assert_eq!(hotel.front_desk.book(booking("ada", "103")).unwrap(), stay("ada", "103"));
+    assert_eq!(hotel.guests.get("ada").unwrap(), Some(guest("ada", "guest ada".to_string())));
+}
+
+#[test]
+fn the_position_of_an_event_gives_the_order_and_no_position_comes_twice() {
+    let path = free_path("positions");
+    let hotel = hotel_in_sqlite(&path);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let positions = || -> String {
+        other
+            .query_row(
+                "SELECT group_concat(position || ' ' || (event ->> 'change'), ', ' ORDER BY position) FROM outbox",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+
+    let transaction = Arc::new(Transaction::default());
+    let stays = hotel.stays_in_transaction.in_transaction(&transaction);
+    stays.put(stay("ada", "101")).unwrap();
+    stays.delete("ada in 101").unwrap();
+    stays.put(stay("ada", "101")).unwrap();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap();
+    assert_eq!(positions(), "1 created, 2 deleted, 3 created");
+
+    other.execute_batch("DELETE FROM outbox WHERE position > 1; VACUUM;").unwrap();
+    hotel.stays.delete("ada in 101").unwrap();
+    assert_eq!(positions(), "1 created, 4 deleted");
+}
+
+#[test]
+fn an_event_in_the_outbox_names_the_method_and_the_user_of_the_change() {
+    let path = free_path("origin");
+    let hotel = hotel_in_sqlite(&path);
+    hotel.front_desk.book(booking("ada", "101")).unwrap();
+
+    let transaction = Arc::new(Transaction::default().by("FrontDesk.move", Some("user-7")));
+    let stays = hotel.stays_in_transaction.in_transaction(&transaction);
+    stays.put(stay("bob", "102")).unwrap();
+    stays.delete("ada in 101").unwrap();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap();
+
+    hotel.stays.put(stay("eve", "103")).unwrap();
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut events = connection
+        .prepare("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY position")
+        .unwrap();
+    let events: Vec<String> = events.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+
+    assert_eq!(
+        events,
+        [
+            r#"{"object":"Guest","objectId":"ada","change":"created","action":"FrontDesk.book"}"#,
+            r#"{"object":"Stay","objectId":"ada in 101","change":"created","action":"FrontDesk.book"}"#,
+            r#"{"object":"Stay","objectId":"bob in 102","change":"created","action":"FrontDesk.move","userId":"user-7"}"#,
+            r#"{"object":"Stay","objectId":"ada in 101","change":"deleted","action":"FrontDesk.move","userId":"user-7"}"#,
+            r#"{"object":"Stay","objectId":"eve in 103","change":"created"}"#,
+        ]
+    );
 }

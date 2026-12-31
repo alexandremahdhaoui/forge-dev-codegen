@@ -211,9 +211,9 @@ impl ObservabilityCollector {
     fn report_late(&self, lost: &str) {
         let count = self.late.fetch_add(1, Ordering::AcqRel) + 1;
 
-        eprintln!(
+        print_error(format_args!(
             "losing {lost}, because it came after the stop of the program began. Lost for this reason so far: {count}"
-        );
+        ));
     }
 
     fn metrics_stop_within(&self, longest: Duration) -> bool {
@@ -375,10 +375,10 @@ impl PushMetricExporter for MetricExporter {
     async fn export(&self, all: &ResourceMetrics) -> OTelSdkResult {
         for metric in all.scope_metrics().flat_map(|scope| scope.metrics()) {
             if has_too_many_attributes(metric) {
-                eprintln!(
+                print_error(format_args!(
                     "losing attributes of the metric {:?}, because it has too many different attributes",
                     metric.name()
-                );
+                ));
             }
         }
 
@@ -399,10 +399,10 @@ impl PushMetricExporter for MetricExporter {
 
         match sent {
             Err(cause) if is_last => self.0.report_loss(&cause),
-            Err(cause) if !self.0.stops.load(Ordering::Acquire) => eprintln!(
+            Err(cause) if !self.0.stops.load(Ordering::Acquire) => print_error(format_args!(
                 "sending the metrics to {:?}: {cause:?}. The next call sends their sums again",
                 self.0.calls.url
-            ),
+            )),
             _ => {}
         }
 
@@ -428,10 +428,10 @@ impl MetricsToCollector {
             return;
         }
 
-        eprintln!(
+        print_error(format_args!(
             "losing the last metrics, because the program stops and sending them to {:?} failed: {cause:?}",
             self.calls.url
-        );
+        ));
     }
 }
 
@@ -457,10 +457,10 @@ impl SpanExporter for TraceExporter {
         self.0.report_refused();
 
         if let Some(cause) = sent.err().filter(|_| !was_reported) {
-            eprintln!(
+            print_error(format_args!(
                 "losing spans, because sending {count} spans to {:?} failed: {cause:?}",
                 self.0.calls.url
-            );
+            ));
         }
 
         Ok(())
@@ -478,11 +478,11 @@ impl SpansToCollector {
 
         let lost = self.waiting.swap(0, Ordering::AcqRel);
         if lost > 0 {
-            eprintln!(
+            print_error(format_args!(
                 "losing {lost} spans, because the program stops before {:?} took them: {:?}",
                 self.calls.url,
                 no_answer(self.calls.time_limit)
-            );
+            ));
         }
     }
 
@@ -490,12 +490,16 @@ impl SpansToCollector {
         let refused = self.refused.swap(0, Ordering::AcqRel);
 
         if refused > 0 {
-            eprintln!(
+            print_error(format_args!(
                 "losing {refused} spans, because {SPANS_THAT_MAY_WAIT} spans already waited for {:?}",
                 self.calls.url
-            );
+            ));
         }
     }
+}
+
+fn print_error(body: std::fmt::Arguments<'_>) {
+    eprintln!("{}", crate::types::logs::error(body));
 }
 
 impl Calls {

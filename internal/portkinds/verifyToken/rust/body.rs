@@ -145,7 +145,7 @@ impl {{ $a.Struct }} {
         if !keeps_the_keys {
             let fetched = tokio::runtime::Handle::current().block_on(self.fetch());
             if fetched.as_ref().is_err_and(|cause| cause.is_timeout()) {
-                eprintln!("calling the login server of {{ $p.Name }}: no answer came within the timeLimit of {:?}", self.time_limit);
+                eprintln!("{}", crate::types::logs::warn(format_args!("calling the login server of {{ $p.Name }}: no answer came within the timeLimit of {:?}", self.time_limit)));
             }
 
             let pause = fetched.as_ref().map_or(PAUSE_BETWEEN_FETCHES, |(_, lifetime)| *lifetime);
@@ -168,7 +168,7 @@ impl {{ $a.Struct }} {
         keys.get(kid).cloned().ok_or_else(|| {
             if keeps_the_keys {
                 let pause = cache.next_fetch.saturating_duration_since(Instant::now()).as_secs();
-                eprintln!("refusing a token for {{ $p.Name }}: no published key has its key id, and the program loads the keys again in {pause}s");
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing a token for {{ $p.Name }}: no published key has its key id, and the program loads the keys again in {pause}s")));
             }
 
             refused(format!("no published key carries the key id {kid:?}"))

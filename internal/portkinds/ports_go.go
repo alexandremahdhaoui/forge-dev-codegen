@@ -31,6 +31,7 @@ type GoPlace struct {
 	Package    string
 	Types      string
 	JSONValues string
+	Logs       string
 }
 
 type goPortData struct {
@@ -171,7 +172,7 @@ func (p Port) GoAdapters() []cellmanifest.Adapter {
 	for _, adapter := range p.adapters {
 		adapters = append(adapters, cellmanifest.Adapter{
 			Name: rustname.AdapterName(p.Name, adapter.kind), Type: goname.Exported(adapter.kind), Module: "adapter",
-			Implements: p.Name, Config: adapter.config, Settings: settings, Fallible: true,
+			Implements: p.Name, Config: adapter.config, Settings: settings, Fallible: true, Operations: p.operations(),
 		})
 	}
 

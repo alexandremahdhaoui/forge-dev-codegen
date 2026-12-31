@@ -6,12 +6,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
+	{{ printf "%q" (printf "%s/internal/util/addresses" .Module) }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -19,7 +24,19 @@ var variablesOfAnotherRepository = []string{
 	"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_WORK_TREE",
 }
 
+var nameOfARun = regexp.MustCompile(`(?s)^\..+\.{{ .Tool }}-[0-9]{19}$`)
+
 var codesOfAnUnknownName = []int{1, 2}
+
+const (
+	lettersOfADirectory = 80
+	remoteOfTheAddress  = "{{ .Tool }}:address"
+)
+
+type realAddress struct {
+	address, shown string
+	remotes        []string
+}
 
 type git struct {
 	program, repository string
@@ -36,7 +53,7 @@ func whenTheNameIsUnknown(cause, refusal error) error {
 	return cause
 }
 
-func newGit(program, repository string) (git, error) {
+func newGit(lock *os.File, program, repository string) (git, error) {
 	if err := refuseARelativePath(repository); err != nil {
 		return git{}, err
 	}
@@ -47,14 +64,16 @@ func newGit(program, repository string) (git, error) {
 		}
 	}
 
-	return git{program: program, repository: repository}, nil
+	return git{program: program, repository: repository, lock: lock}, nil
 }
 
-func newGitThatHolds(lock *os.File, program, repository string) (git, error) {
-	g, err := newGit(program, repository)
-	g.lock = lock
+func newGitBelow(lock *os.File, directory, program, path string) (git, error) {
+	repository, err := pathBelow(directory, path)
+	if err != nil {
+		return git{}, err
+	}
 
-	return g, err
+	return newGit(lock, program, repository)
 }
 
 func refuseAnOption(name string) error {
@@ -63,6 +82,134 @@ func refuseAnOption(name string) error {
 	}
 
 	return nil
+}
+
+func refuseABadAddress(address, repository string) error {
+	if err := refuseAnOption(address); err != nil {
+		return err
+	}
+
+	if !strings.ContainsAny(address, "/:") {
+		return fmt.Errorf("the address %s for %s is no URL and no path, and a path contains a /", texts.Quoted(address), texts.Quoted(repository))
+	}
+
+	if addresses.HasAUserOrAPassword(address) {
+		return fmt.Errorf("the address for %s holds a user name or a password, use a credential helper of git", texts.Quoted(repository))
+	}
+
+	return nil
+}
+
+func (r realAddress) refuseAnotherAddressThan(listed string) error {
+	if r.address == listed {
+		return nil
+	}
+
+	shown := addresses.WithoutASecretPath(listed)
+
+	now := texts.Quoted(r.shown) + " and no longer to " + texts.Quoted(shown)
+	if r.shown == shown {
+		now = "another address at " + texts.Quoted(shown)
+	}
+
+	return fmt.Errorf("nothing was sent, because this run installed new settings of git, and git now pushes to %s", now)
+}
+
+func (g git) refuseTheNameOfARemote(ctx context.Context, address string) error {
+	names, err := g.bytes(ctx, "remote")
+	if err != nil {
+		return err
+	}
+
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(names), "\n"), "\n") {
+		switch name {
+		case address:
+			return fmt.Errorf("%s is the name of a remote in %s, and only a URL or a path can be an address", texts.Quoted(address), texts.Quoted(g.repository))
+		case remoteOfTheAddress:
+			return fmt.Errorf("{{ .Tool }} needs the name %s itself, so rename the remote with this name in %s", name, texts.Quoted(g.repository))
+		}
+	}
+
+	return nil
+}
+
+func (g git) realAddress(ctx context.Context, address string) (realAddress, error) {
+	if err := g.refuseTheNameOfARemote(ctx, address); err != nil {
+		return realAddress{}, err
+	}
+
+	answer, err := g.bytes(ctx, "-c", "remote."+remoteOfTheAddress+".url="+address, "remote", "--verbose")
+	if err != nil {
+		return realAddress{}, err
+	}
+
+	fetches, pushes := map[string][]string{}, map[string][]string{}
+
+	for remote := range strings.SplitSeq(string(answer), "\n") {
+		name, line, _ := strings.Cut(remote, "\t")
+
+		for end, found := range map[string]map[string][]string{" (fetch)": fetches, " (push)": pushes} {
+			if at := strings.LastIndex(line, end); at >= 0 {
+				found[name] = append(found[name], line[:at])
+			}
+		}
+	}
+
+	if len(fetches[remoteOfTheAddress]) != 1 || len(pushes[remoteOfTheAddress]) != 1 {
+		return realAddress{}, fmt.Errorf("git does not name one address for %s", texts.Quoted(addresses.WithoutASecretPath(address)))
+	}
+
+	fetched, pushed := fetches[remoteOfTheAddress][0], pushes[remoteOfTheAddress][0]
+	short := texts.Quoted(addresses.WithoutASecretPath(address))
+	showTheSettings := fmt.Sprintf("The command git -C %s config --get-regexp insteadof shows the settings of git that replace addresses", texts.Quoted(g.repository))
+	shown, shownPush := addresses.WithoutASecretPath(fetched), addresses.WithoutASecretPath(pushed)
+
+	switch {
+	case addresses.HasAUserOrAPassword(fetched) || addresses.HasAUserOrAPassword(pushed):
+		return realAddress{}, fmt.Errorf("git replaces the address %s by an address with a user name or a password. Use a credential helper of git and remove the setting. %s", short, showTheSettings)
+	case fetched == pushed:
+		delete(fetches, remoteOfTheAddress)
+		maps.DeleteFunc(fetches, func(_ string, found []string) bool { return !slices.Contains(found, fetched) })
+
+		return realAddress{address: fetched, shown: shown, remotes: slices.Sorted(maps.Keys(fetches))}, nil
+	case shown == shownPush:
+		return realAddress{}, fmt.Errorf("git fetches from one address and pushes to another address at %s. Write an address into the config that git uses for both. %s",
+			texts.Quoted(shown), showTheSettings)
+	default:
+		return realAddress{}, fmt.Errorf("git fetches from %s and pushes to %s. Write an address into the config that git uses for both. %s",
+			texts.Quoted(shown), texts.Quoted(shownPush), showTheSettings)
+	}
+}
+
+func fetchedReference(address, branch string) string {
+	return referenceOfARemote("fetched", address, branch)
+}
+
+func knownReference(address, branch string) string {
+	return referenceOfARemote("known", address, branch)
+}
+
+func referenceOfARemote(state, address, branch string) string {
+	return "refs/{{ .Tool }}/" + state + "/" + inAReference(address) + "/" + inAReference(branch)
+}
+
+func inAReference(text string) string {
+	var escaped strings.Builder
+
+	for at, letter := range []byte(text) {
+		if at > 0 && at%lettersOfADirectory == 0 {
+			escaped.WriteString("_/")
+		}
+
+		if letter < utf8.RuneSelf && (unicode.IsLetter(rune(letter)) || unicode.IsDigit(rune(letter))) {
+			escaped.WriteByte(letter)
+			continue
+		}
+
+		_, _ = fmt.Fprintf(&escaped, "_%02X", letter)
+	}
+
+	return escaped.String()
 }
 
 func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
@@ -75,7 +222,8 @@ func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
 }
 
 func gitCommand(ctx context.Context, program string, arguments ...string) *exec.Cmd {
-	command := commandWithTimeToStop(ctx, program, append([]string{"-c", "core.fsync=all"}, arguments...)...)
+	settings := []string{"-c", "core.fsync=all", "-c", "push.pushOption=", "--no-replace-objects"}
+	command := commandWithTimeToStop(ctx, program, append(settings, arguments...)...)
 	command.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 
@@ -95,13 +243,33 @@ func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
 }
 
 func (g git) failed(arguments []string, cause error) error {
+	for arguments[0] == "-c" {
+		arguments = arguments[2:]
+	}
+
 	return fmt.Errorf("running git %s in %s: %w", arguments[0], texts.Quoted(g.repository), cause)
 }
 
-func (g git) inTheTerminal(ctx context.Context, arguments ...string) error {
-	_, err := g.answer(g.command(ctx, arguments), arguments)
+func (g git) withTheRemote(ctx context.Context, address string, remote realAddress, arguments ...string) error {
+	hidden := strings.NewReplacer(remote.address, remote.shown, address, addresses.WithoutASecretPath(address))
+	if err := runWithARemote(g.program, hidden, g.command(ctx, arguments)); err != nil {
+		return g.failed(arguments, err)
+	}
 
-	return err
+	return nil
+}
+
+func runWithARemote(program string, hidden *strings.Replacer, command *exec.Cmd) error {
+	_, err := answerOf(program, command)
+
+	var ended endOfProgram
+	if !errors.As(err, &ended) {
+		return err
+	}
+
+	ended.text, ended.stderr = hidden.Replace(ended.text), hidden.Replace(ended.stderr)
+
+	return ended
 }
 
 func (g git) bytes(ctx context.Context, arguments ...string) ([]byte, error) {
@@ -125,14 +293,84 @@ func (g git) textOf(arguments []string, answer []byte) (string, error) {
 	return strings.TrimRight(string(answer), "\n"), nil
 }
 
+func wordsBetweenZeros(text string) []string {
+	return strings.FieldsFunc(text, func(letter rune) bool { return letter == 0 })
+}
+
+func hasTheNameOfARun(path string) bool {
+	for part := range strings.SplitSeq(path, "/") {
+		if nameOfARun.MatchString(part) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (g git) filesOutsideOfACommit(ctx context.Context) ([]string, error) {
+	files := []string{}
+
+	for _, listed := range []struct {
+		arguments []string
+		nameOf    func(line string) string
+	}{
+		{[]string{"--others", "--ignored", "--exclude-standard"}, func(line string) string { return line }},
+		{[]string{"--others", "--exclude-standard"}, nameOfARepositoryOrOfARun},
+		{[]string{"--stage"}, nameOfASubmodule},
+	} {
+		lines, err := g.bytes(ctx, slices.Concat([]string{"ls-files", "-z"}, listed.arguments)...)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, line := range wordsBetweenZeros(string(lines)) {
+			name := strings.TrimRight(listed.nameOf(line), "/")
+
+			if !utf8.ValidString(name) {
+				return nil, fmt.Errorf(`git leaves "%s" in %s out of a commit, and its name is not written in UTF-8`, texts.Escape(name), texts.Quoted(g.repository))
+			}
+
+			if name != "" {
+				files = append(files, name)
+			}
+		}
+	}
+
+	slices.Sort(files)
+
+	return slices.Compact(files), nil
+}
+
+func nameOfARepositoryOrOfARun(line string) string {
+	if strings.HasSuffix(line, "/") || hasTheNameOfARun(line) {
+		return line
+	}
+
+	return ""
+}
+
+func nameOfASubmodule(line string) string {
+	facts, name, _ := strings.Cut(line, "\t")
+	if strings.HasPrefix(facts, "160000 ") {
+		return name
+	}
+
+	return ""
+}
+
 func (g git) commit(ctx context.Context, name string) (string, error) {
 	if err := refuseAnOption(name); err != nil {
 		return "", err
 	}
 
+	refusal := fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository))
+	if name == "HEAD" {
+		refusal = fmt.Errorf("the repository %s has no commit yet, create the first commit", texts.Quoted(g.repository))
+	}
+
 	commit, err := g.text(ctx, "rev-parse", "--verify", "--quiet", name+"^{commit}")
 	if err != nil {
-		return "", whenTheNameIsUnknown(err, fmt.Errorf("%s names no commit in %s", texts.Quoted(name), texts.Quoted(g.repository)))
+		return "", whenTheNameIsUnknown(err, refusal)
 	}
 
 	return commit, nil
@@ -145,4 +383,130 @@ func (g git) branch(ctx context.Context, name string) (string, error) {
 	}
 
 	return reference, nil
+}
+
+func (g git) checkedOutBranch(ctx context.Context) (string, error) {
+	refusal := fmt.Errorf("no branch is checked out in %s", texts.Quoted(g.repository))
+
+	reference, err := g.text(ctx, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return "", whenTheNameIsUnknown(err, refusal)
+	}
+
+	branch, isBranch := strings.CutPrefix(reference, "refs/heads/")
+	if !isBranch {
+		return "", refusal
+	}
+
+	return branch, nil
+}
+
+func (g git) knownCommit(ctx context.Context, address, branch string) (string, error) {
+	return g.commitAt(ctx, knownReference(address, branch))
+}
+
+func (g git) commitAt(ctx context.Context, reference string) (string, error) {
+	return g.textIfThere(ctx, "rev-parse", "--verify", "--quiet", reference)
+}
+
+func (g git) textIfThere(ctx context.Context, arguments ...string) (string, error) {
+	text, err := g.text(ctx, arguments...)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return "", nil
+	}
+
+	return text, err
+}
+
+func (g git) commitsOfTheRemotes(ctx context.Context, remotes []string, branch string) ([]string, error) {
+	commits := []string{}
+
+	for _, name := range remotes {
+		commit, err := g.commitAt(ctx, "refs/remotes/"+name+"/"+branch)
+		if err != nil {
+			return nil, err
+		}
+
+		commits = append(commits, commit)
+	}
+
+	return commits, nil
+}
+
+func (g git) commitsWithout(ctx context.Context, commit, other string) ([]string, error) {
+	if commit == "" {
+		return nil, nil
+	}
+
+	arguments := []string{"rev-list", "--ignore-missing", commit}
+	if other != "" {
+		arguments = append(arguments, "--not", other)
+	}
+
+	commits, err := g.text(ctx, arguments...)
+
+	return strings.Fields(commits), err
+}
+
+func (g git) remember(ctx context.Context, commit, address, branch string) error {
+	_, err := g.bytes(ctx, "update-ref", knownReference(address, branch), commit)
+
+	return err
+}
+
+func (g git) forget(ctx context.Context, address, branch string) error {
+	_, err := g.bytes(ctx, "update-ref", "-d", knownReference(address, branch))
+
+	return err
+}
+
+func (g git) holds(ctx context.Context, ancestor, commit string) (bool, error) {
+	_, err := g.bytes(ctx, "merge-base", "--is-ancestor", ancestor, commit)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+func numberOfCommits(count int) string {
+	if count == 1 {
+		return "1 commit"
+	}
+
+	return fmt.Sprintf("%d commits", count)
+}
+
+func (g git) countCommits(ctx context.Context, commit, known string) (int, error) {
+	arguments := []string{"rev-list", "--count", commit}
+	if known != "" {
+		arguments = append(arguments, "--not", known)
+	}
+
+	answer, err := g.text(ctx, arguments...)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := strconv.Atoi(answer)
+	if err != nil {
+		return 0, g.failed(arguments, fmt.Errorf("reading the answer: %w", err))
+	}
+
+	return count, nil
+}
+
+func (g git) sharedCommits(ctx context.Context, one, two string) ([]string, error) {
+	commits, err := g.text(ctx, "merge-base", "--all", one, two)
+
+	var ended endOfProgram
+	if errors.As(err, &ended) && ended.code == 1 {
+		return nil, nil
+	}
+
+	return strings.Fields(commits), err
 }

@@ -52,6 +52,7 @@ type sharedStoreView struct {
 	Types         string
 	Texts         string
 	JSONValues    string
+	Logs          string
 	SqliteLibrary string
 	HasSecret     bool
 	JSON          *jsonTypes
@@ -339,7 +340,7 @@ func (w *writer) addStores() error {
 
 	shared := sharedStoreView{
 		Header: header, Types: w.packageOf(w.typesPlace()), Texts: w.packageOf("internal/util/texts"),
-		JSONValues: w.packageOf(jsonValuesPlace), SqliteLibrary: sqliteLibrary, JSON: w.newJSONTypes(),
+		JSONValues: w.packageOf(jsonValuesPlace), Logs: w.packageOf(logsPlace), SqliteLibrary: sqliteLibrary, JSON: w.newJSONTypes(),
 	}
 	files := map[string]string{"transaction": "transaction", "values": "store_values"}
 

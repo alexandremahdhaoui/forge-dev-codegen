@@ -26,7 +26,7 @@ var program = clidriver.Program{
 		{
 			Name:      {{ quote .Name }},
 			About:     {{ quote .About }},
-			Asks:      {{ .Asks }},
+			Force:     {{ quote .Force }},
 			Arguments: []clidriver.Argument{
 {{- range .Arguments }}
 				{Key: {{ quote .Key }}, Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsRequired: {{ .Required }}, Repeats: {{ .Repeats }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
@@ -50,6 +50,8 @@ var program = clidriver.Program{
 }
 
 func main() {
+	defer logs.EndAfterACrash()
+
 	called, code, isCommand := clidriver.Read(program, os.Args[1:])
 	if !isCommand {
 		os.Exit(code)
@@ -62,7 +64,7 @@ func main() {
 	stop()
 
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "{{ .Binary }}: %v\n", err)
+		logs.ErrorOfTheProgram({{ quote .Binary }}, err)
 		code = 1
 	}
 
@@ -92,7 +94,11 @@ func tools(general []string) []clidriver.Tool {
 	return []clidriver.Tool{
 {{- range .Commands }}{{ if .Tool }}
 		clidriver.ToolOf{{ .Pascal }}(func(ctx context.Context, arguments []string) (any, error) {
-			driver, input, err := build{{ .Pascal }}(ctx, append(general[:len(general):len(general)], arguments...))
+			defer logs.EndAfterACrash()
+{{ if .ReadsForce }}
+			arguments, isForced := clidriver.WithoutForce(arguments)
+{{ end }}
+			driver, input, err := build{{ .Pascal }}(ctx, append(general[:len(general):len(general)], arguments...){{ if .ReadsForce }}, isForced{{ end }}{{ if .File }}, useradapter.RefusalOfTheStandardInput(true, false){{ end }})
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +112,7 @@ func tools(general []string) []clidriver.Tool {
 {{- $view := . }}
 {{- range .Commands }}
 func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, error) {
-	driver, input, err := build{{ .Pascal }}(ctx, called.Arguments)
+	driver, input, err := build{{ .Pascal }}(ctx, called.Arguments{{ if .ReadsForce }}, called.IsForced{{ end }}{{ if .File }}, useradapter.RefusalOfTheStandardInput(false, {{ if .Asks }}!called.IsForced{{ else }}false{{ end }}){{ end }})
 	if err != nil {
 		return 1, err
 	}
@@ -119,7 +125,7 @@ func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, er
 {{- end }}
 }
 
-func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
+func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string{{ if .ReadsForce }}, isForced bool{{ end }}{{ if .File }}, refusal string{{ end }}) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
 	var input {{ .InputType }}
 
 	{{ if .ReadsConfig }}config{{ else }}_{{ end }}, err := {{ .Loader }}(arguments)
@@ -127,7 +133,9 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
-	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
+{{ if .Secrets }}	logs.HideSecrets(texts.NewSecrets({{ range $i, $secret := .Secrets }}{{ if $i }}, {{ end }}{{ $secret }}{{ end }}))
+
+{{ end }}	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
 {{- if $view.ReadsAnyPath }}
 	paths := &pathReader{}
 {{- end }}
@@ -137,6 +145,13 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 {{- end }}
+{{- with .File }}
+
+	path, content, err := useradapter.ReadFile({{ . }}, refusal)
+	if err != nil {
+		return nil, input, err
+	}
+{{ end }}
 {{- if .Input }}
 	input = {{ .InputType }}{ {{- template "assignments" .Input }}}
 {{- end }}
@@ -162,7 +177,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	var injected *injection.Injection
 
 	if config.InjectErrors {
-		_, _ = fmt.Fprintln(os.Stderr, "{{ .Binary }}: a test can make the ports of this program fail, because {{ .Variable }} is true")
+		logs.Warnf(ctx, "{{ .Binary }}: a test can make the ports of this program fail, because {{ .Variable }} is true")
 {{ if .IsOfACommand }}
 		wish, err := injection.ReadVariable()
 		if err != nil {
@@ -228,6 +243,6 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 
 {{- define "flags" }}
 {{- range . }}
-				{Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsSwitch: {{ .Switch }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
+				{Name: {{ quote .Name }}, {{ if .Short }}Short: {{ quote .Short }}, {{ end }}Value: {{ quote .Value }}, IsSwitch: {{ .Switch }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
 {{- end }}
 {{ end }}

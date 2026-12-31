@@ -32,6 +32,23 @@ impl {{ .Command.Name }}Changes {
     pub fn announce(&mut self, text: impl Into<String>) {
         self.changes.push(Change::Announcement(text.into()));
     }
+
+    pub fn fail_after(&mut self, text: impl Into<String>) {
+        self.changes.push(Change::FailAfter(text.into()));
+    }
+{{- if .Command.ReplacesEditedFiles }}
+
+    pub fn force(&mut self, is_forced: bool) {
+        self.changes.push(Change::Force(is_forced));
+    }
+
+    pub fn leave_files_of(&mut self, owner: impl Into<String>, hint: impl Into<String>) {
+        self.changes.push(Change::LeaveFilesOf {
+            owner: owner.into(),
+            hint: hint.into(),
+        });
+    }
+{{- end }}
 {{- range .Command.Changes }}
 
     pub fn {{ .Function }}(&mut self, request: {{ .Kind }}) {

@@ -46,7 +46,7 @@ fn main() {
 
 async fn run_program() {
     if let Err(error) = run().await {
-        eprintln!("demo-tui-rust: {}", error_chain(&*error));
+        eprintln!("{}", demo_tui_rust::types::logs::error_of_the_program("demo-tui-rust", &error_chain(&*error)));
         std::process::exit(1);
     }
 }

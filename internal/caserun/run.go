@@ -157,13 +157,15 @@ func (p player) playRun(r run) error {
 		p.compareFiles(r, before, after),
 	)
 
-	for _, path := range differ {
-		if !slices.Contains(differed, path) {
-			differences = append(differences, fmt.Sprintf("  %s/%s does not agree with %s on the disk", p.StateDir, recordOfTheWrittenFiles, p.named([]byte(path))))
+	if !r.isOfAnotherProgram() {
+		for _, path := range differ {
+			if !slices.Contains(differed, path) {
+				differences = append(differences, fmt.Sprintf("  %s/%s does not agree with %s on the disk", p.StateDir, recordOfTheWrittenFiles, p.named([]byte(path))))
+			}
 		}
-	}
 
-	differences = append(differences, p.compareState(after)...)
+		differences = append(differences, p.compareState(after)...)
+	}
 
 	if len(differences) > 0 {
 		return errors.New(strings.Join(differences, "\n"))

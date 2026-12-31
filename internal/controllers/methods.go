@@ -61,6 +61,8 @@ type Method struct {
 	Answer  *Shape
 	Stream  string
 	Changes bool
+
+	FailsAfter bool
 }
 
 type Login struct {
@@ -79,6 +81,8 @@ type declaredMethod struct {
 	Answer  json.RawMessage `json:"answer"`
 	Stream  string          `json:"stream"`
 	Changes bool            `json:"changes"`
+
+	FailsAfter bool `json:"failAfter"`
 }
 
 type declaredLogin struct {
@@ -117,6 +121,20 @@ func (s *Spec) NeedsSubject() bool {
 
 func (s *Spec) Changes() bool {
 	return s.anyMethod(func(m Method) bool { return m.Changes })
+}
+
+func (s *Spec) FailsAfter() bool {
+	return s.anyMethod(func(m Method) bool { return m.FailsAfter })
+}
+
+func (s *Spec) RefuseAFailureAfterTheAnswer(calls []string) error {
+	for _, call := range calls {
+		if _, method, _ := s.Call(call); method.FailsAfter {
+			return fmt.Errorf("it calls %s, which carries failAfter: true, and only a command gives an answer together with a failure", call)
+		}
+	}
+
+	return nil
 }
 
 func (s *Spec) Functions(tool string) (portkinds.CommandPorts, error) {
@@ -336,7 +354,7 @@ func (s *Spec) methodOf(name string, raw json.RawMessage, use portkinds.CommandU
 		return Method{}, err
 	}
 
-	m := Method{Name: name, Ident: rustname.RustIdent(name), Subject: d.Subject, Input: d.Input, Stream: d.Stream, Changes: d.Changes}
+	m := Method{Name: name, Ident: rustname.RustIdent(name), Subject: d.Subject, Input: d.Input, Stream: d.Stream, Changes: d.Changes, FailsAfter: d.FailsAfter}
 
 	for _, message := range []struct{ key, name string }{{"input", d.Input}, {"stream", d.Stream}} {
 		if message.name == "" {
@@ -364,6 +382,12 @@ func (s *Spec) methodOf(name string, raw json.RawMessage, use portkinds.CommandU
 		return Method{}, fmt.Errorf("it carries answer and stream, a method gives one of them")
 	case m.Changes && (m.Answer != nil || m.Stream != ""):
 		return Method{}, fmt.Errorf("it changes something and answers, the driver prints the list of changes instead of an answer")
+	case m.Changes && m.FailsAfter:
+		return Method{}, fmt.Errorf("it carries changes: true and failAfter: true, and the list of changes has the function for a failure already, so remove failAfter")
+	case m.Subject && m.FailsAfter:
+		return Method{}, fmt.Errorf("it carries subject and failAfter: true, only a command prints an answer together with a failure, and a command has no ticket")
+	case m.Stream != "" && m.FailsAfter:
+		return Method{}, fmt.Errorf("it carries stream and failAfter: true, only a command prints an answer together with a failure, and a command prints no stream")
 	case m.Changes && !use.Changes:
 		return Method{}, fmt.Errorf("it carries changes: true and no port of the controller changes something")
 	default:

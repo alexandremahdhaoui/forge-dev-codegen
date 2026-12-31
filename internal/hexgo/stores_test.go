@@ -16,12 +16,15 @@ package hexgo_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
@@ -105,26 +108,71 @@ func TestATypeWithTheNameOfTheFunctionThatMakesAStoredRowIsRefused(t *testing.T)
 	}
 }
 
+var longestWrite = regexp.MustCompile(`the longest write of .* ms`)
+
 type exchange struct {
 	goRoot, rustRoot, directory string
+}
+
+var stepsInRust = map[string]string{
+	"TestBothLanguagesUseOneFile":              "both_languages_use_one_file",
+	"TestAWriterAmongOtherWritersLosesNoWrite": "a_writer_among_other_writers_loses_no_write",
+}
+
+func (e exchange) command(language, test, file string, settings ...string) *exec.Cmd {
+	command := exec.Command("go", "test", "-v", "-count=1", "-run", "^"+test+"$", "./internal/adapter/exchangeadapter")
+	command.Dir = e.goRoot
+
+	if language == "rust" {
+		command = exec.Command("cargo", "test", "--test", "exchange", "--", "--exact", "--nocapture", stepsInRust[test])
+		command.Dir = e.rustRoot
+	}
+
+	command.Env = append(os.Environ(), "GOWORK=off", "CARGO_TARGET_DIR="+filepath.Join(e.rustRoot, "target"), "EXCHANGED_FILE="+filepath.Join(e.directory, file))
+	command.Env = append(command.Env, settings...)
+
+	return command
+}
+
+func (e exchange) everyWriterSavesItsRows(t *testing.T, file string) {
+	t.Helper()
+
+	languages := map[string]string{"go-1": "go", "go-2": "go", "rust-1": "rust", "rust-2": "rust"}
+	names := strings.Join(slices.Sorted(maps.Keys(languages)), ",")
+
+	var writers sync.WaitGroup
+	for writer, language := range languages {
+		writers.Go(func() {
+			out, err := e.command(language, "TestAWriterAmongOtherWritersLosesNoWrite", file, "WRITER="+writer, "WRITERS="+names).CombinedOutput()
+			if err != nil {
+				t.Errorf("%s: %v\n%s", writer, err, out)
+
+				return
+			}
+
+			t.Log(longestWrite.FindString(string(out)))
+		})
+	}
+
+	writers.Wait()
+
+	tables := e.run(t, "go", "TestEveryTableAsText", file, "tables-of-the-writers")
+
+	for writer := range languages {
+		for what, line := range map[string]string{"rows": `"alias":"` + writer + `"`, "events": `"objectId":"` + writer + `-`} {
+			if saved := strings.Count(tables, line); saved != 500 {
+				t.Errorf("the file holds %d %s of %s, want 500", saved, what, writer)
+			}
+		}
+	}
 }
 
 func (e exchange) run(t *testing.T, language, test, file, answers string) string {
 	t.Helper()
 
-	command := exec.Command("go", "test", "-count=1", "-run", "^"+test+"$", "./internal/adapter/exchangeadapter")
-	command.Dir = e.goRoot
-
-	if language == "rust" {
-		command = exec.Command("cargo", "test", "--test", "exchange")
-		command.Dir = e.rustRoot
-	}
-
-	place := filepath.Join(e.directory, answers)
-	command.Env = append(os.Environ(), "GOWORK=off", "CARGO_TARGET_DIR="+filepath.Join(e.rustRoot, "target"), "EXCHANGED_FILE="+filepath.Join(e.directory, file))
-
+	command := e.command(language, test, file)
 	if answers != "" {
-		command.Env = append(command.Env, "ANSWERS_FILE="+place)
+		command.Env = append(command.Env, "ANSWERS_FILE="+filepath.Join(e.directory, answers))
 	}
 
 	if out, err := command.CombinedOutput(); err != nil {
@@ -172,6 +220,8 @@ func TestGoAndRustReadAndWriteTheSameDatabaseFile(t *testing.T) {
 	same("the tables", e.run(t, "go", tables, "from-go.db", "go-tables"), e.run(t, "go", tables, "from-rust.db", "rust-tables"))
 	same("the answers", e.run(t, "go", steps, "from-rust.db", "go-answers"), e.run(t, "rust", steps, "from-go.db", "rust-answers"))
 	same("the tables after the exchange", e.run(t, "go", tables, "from-rust.db", "go-tables"), e.run(t, "go", tables, "from-go.db", "rust-tables"))
+
+	e.everyWriterSavesItsRows(t, "from-go.db")
 }
 
 func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
@@ -232,9 +282,9 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 	inTheOldFile := "--records-storage-sqlite-path=" + old
 	created := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
 
-	expect("stores: building BadgeStore: the sqlite file "+strconv.Quote(old)+` is not empty and lacks these tables of the program: "order", "sample", "audit". `+
+	expect("stores: building BadgeStore: the sqlite file "+strconv.Quote(old)+` is not empty and lacks these tables of the program: "order", "sample", "outbox". `+
 		"Check the path of the file. If the file is the right one, "+
 		"start the program once with --records-storage-sqlite-create-missing-tables, and the program creates the tables without rows\n", 1, "file", inTheOldFile)
-	expect(fmt.Sprintf(created+created+created, "order", "sample", "audit"), 0, "file", inTheOldFile, "--records-storage-sqlite-create-missing-tables")
+	expect(fmt.Sprintf(created+created+created, "order", "sample", "outbox"), 0, "file", inTheOldFile, "--records-storage-sqlite-create-missing-tables")
 	expect("", 0, "file", inTheOldFile)
 }

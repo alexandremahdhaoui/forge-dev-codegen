@@ -19,6 +19,7 @@ import (
 	"context"
 	"database/sql"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -165,7 +166,7 @@ func noEvent(t *testing.T, events <-chan storestypes.Stay) {
 }
 
 func inTransaction(work func(transaction *storeadapter.Transaction) error) error {
-	_, err := storeadapter.InTransaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
+	_, err := storeadapter.InTransaction(storeadapter.Origin{}, func(transaction *storeadapter.Transaction) (struct{}, error) {
 		return struct{}{}, work(transaction)
 	})
 
@@ -273,25 +274,21 @@ func TestAListenerThatNeverReadsStopsNoWriteAndNoOtherListener(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
 		_ = must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
-		written := make(chan error, 1)
+		written := make(chan error, 500)
 
 		go func() {
 			for count := range 500 {
-				if err := hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(count), Room: "101"}); err != nil {
-					written <- err
-
-					return
-				}
+				written <- hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(count), Room: "101"})
 			}
-
-			written <- nil
 		}()
 
-		select {
-		case err := <-written:
-			done(t, err)
-		case <-time.After(time.Minute):
-			t.Fatal("the writes wait for the listener that never reads")
+		for count := range 500 {
+			select {
+			case err := <-written:
+				done(t, err)
+			case <-time.After(time.Minute):
+				t.Fatalf("the write %d waits for the listener that never reads", count)
+			}
 		}
 
 		for count := range 500 {
@@ -365,11 +362,11 @@ func TestAWriteThatFailsHalfwayLeavesNoRowWhenTheMethodIgnoresTheError(t *testin
 	path, databases := freePath(t), storeadapter.NewSqliteDatabases()
 	guests := guestsAt(t, path, databases)
 	database := must[*storeadapter.SqliteDatabase](t)(databases.Open(t.Context(), path, storeadapter.DomainOfHotel, false))
-	done(t, database.Create(t.Context(), "DROP TABLE audit"))
+	done(t, database.Create(t.Context(), "DROP TABLE outbox"))
 
 	done(t, inTransaction(func(transaction *storeadapter.Transaction) error {
 		err := guests.InTransaction(transaction).Put(t.Context(), storestypes.Guest{Id: "ada", Name: "Ada"})
-		fails(t, err, "no such table: audit")
+		fails(t, err, "no such table: outbox")
 
 		return nil
 	}))
@@ -483,7 +480,7 @@ func isBusyAndUnchanged(t *testing.T, hotel hotel, release func()) {
 	_, err := hotel.frontDesk.Book(t.Context(), booking("ada", "101"))
 
 	release()
-	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "unavailable", Message: "the database is busy, try again"})
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "serviceUnavailable", Message: "the database is busy, try again"})
 	fails(t, err, "database is locked")
 	same(t, must[*storestypes.Guest](t)(hotel.guests.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
 	must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
@@ -543,7 +540,7 @@ func TestAMethodThatOnlyReadsEndsWithABusyDatabaseDuringALongCommitOfAnotherProg
 
 	_, err := staysOfAReader(t, hotel)
 
-	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "unavailable", Message: "the database is busy, try again"})
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "serviceUnavailable", Message: "the database is busy, try again"})
 }
 
 func TestAMethodEndsWithABusyDatabaseWhileAnotherMethodWorksForALongTime(t *testing.T) {
@@ -619,4 +616,100 @@ func TestTwoRequestsOfOneProgramNeverBothGetTheLastRoom(t *testing.T) {
 func TestTwoProgramsWithOneSqliteFileNeverBothGiveAwayTheLastRoom(t *testing.T) {
 	path := freePath(t)
 	twoPeopleWantTheLastRoom(t, hotelInSqlite(t, path), hotelInSqlite(t, path))
+}
+
+func TestTheHotelWorksAfterAPersonDeletedTheRowsOfEveryGuest(t *testing.T) {
+	path := freePath(t)
+	before := hotelInSqlite(t, path)
+	booked := must[storestypes.Stay](t)
+
+	stay := booked(before.frontDesk.Book(t.Context(), booking("ada", "101")))
+	booked(before.frontDesk.Book(t.Context(), booking("bob", "102")))
+
+	otherProgram(t, path, "PRAGMA secure_delete = ON", "DELETE FROM guest", "VACUUM")
+
+	bytes := must[[]byte](t)(os.ReadFile(path))
+	for _, name := range []string{"guest ada", "guest bob"} {
+		if strings.Contains(string(bytes), name) {
+			t.Errorf("the file still holds %q", name)
+		}
+	}
+
+	hotel, found := hotelInSqlite(t, path), must[*storestypes.Guest](t)
+	same(t, found(hotel.guests.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
+	same(t, staysIn(t, hotel, "101"), []storestypes.Stay{stay})
+
+	_, err := hotel.frontDesk.Book(t.Context(), booking("eve", "101"))
+	fails(t, err, `the room "101" is taken`)
+
+	booked(hotel.frontDesk.Book(t.Context(), booking("ada", "103")))
+	same(t, found(hotel.guests.Get(t.Context(), "ada")), &storestypes.Guest{Id: "ada", Name: "guest ada"})
+}
+
+func TestThePositionOfAnEventGivesTheOrderAndNoPositionComesTwice(t *testing.T) {
+	path := freePath(t)
+	hotel, other := hotelInSqlite(t, path), otherProgram(t, path)
+	stay := storestypes.Stay{Id: "ada in 101", GuestId: "ada", Room: "101"}
+
+	positions := func(want string) {
+		t.Helper()
+
+		var got string
+
+		done(t, other.QueryRowContext(t.Context(), "SELECT group_concat(position || ' ' || (event ->> 'change'), ', ' ORDER BY position) FROM outbox").Scan(&got))
+		same(t, got, want)
+	}
+
+	done(t, inTransaction(func(transaction *storeadapter.Transaction) error {
+		stays := hotel.stays.InTransaction(transaction)
+		done(t, stays.Put(t.Context(), stay))
+		done(t, stays.Delete(t.Context(), stay.Id))
+
+		return stays.Put(t.Context(), stay)
+	}))
+	positions("1 created, 2 deleted, 3 created")
+
+	must[sql.Result](t)(other.ExecContext(t.Context(), "DELETE FROM outbox WHERE position > 1"))
+	must[sql.Result](t)(other.ExecContext(t.Context(), "VACUUM"))
+	done(t, hotel.stays.Delete(t.Context(), stay.Id))
+	positions("1 created, 4 deleted")
+}
+
+func waitingEvents(t *testing.T, path string) []string {
+	t.Helper()
+
+	database := must[*sql.DB](t)(sql.Open("sqlite", path))
+
+	defer func() { _ = database.Close() }()
+
+	var events string
+
+	done(t, database.QueryRowContext(t.Context(), "SELECT group_concat(json_remove(event, '$.time', '$.changedFields'), char(10) ORDER BY position) FROM outbox").Scan(&events))
+
+	return strings.Split(events, "\n")
+}
+
+func TestAnEventInTheOutboxNamesTheMethodAndTheUserOfTheChange(t *testing.T) {
+	path := freePath(t)
+	hotel := hotelInSqlite(t, path)
+
+	_, err := hotel.frontDesk.Book(t.Context(), booking("ada", "101"))
+	done(t, err)
+
+	_, err = storeadapter.InTransaction(storeadapter.Origin{Action: "FrontDesk.move", UserID: "user-7"}, func(transaction *storeadapter.Transaction) (struct{}, error) {
+		stays := hotel.stays.InTransaction(transaction)
+		done(t, stays.Put(t.Context(), storestypes.Stay{Id: "bob in 102", GuestId: "bob", Room: "102"}))
+
+		return struct{}{}, stays.Delete(t.Context(), "ada in 101")
+	})
+	done(t, err)
+	done(t, hotel.stays.Put(t.Context(), storestypes.Stay{Id: "eve in 103", GuestId: "eve", Room: "103"}))
+
+	same(t, waitingEvents(t, path), []string{
+		`{"object":"Guest","objectId":"ada","change":"created","action":"FrontDesk.book"}`,
+		`{"object":"Stay","objectId":"ada in 101","change":"created","action":"FrontDesk.book"}`,
+		`{"object":"Stay","objectId":"bob in 102","change":"created","action":"FrontDesk.move","userId":"user-7"}`,
+		`{"object":"Stay","objectId":"ada in 101","change":"deleted","action":"FrontDesk.move","userId":"user-7"}`,
+		`{"object":"Stay","objectId":"eve in 103","change":"created"}`,
+	})
 }

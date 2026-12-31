@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -35,18 +36,24 @@ const (
 )
 
 var (
-	formats = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+	formats           = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+	formatsOfCommands = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatFile, cellmanifest.FormatProgram}
 
 	reservedParameters = map[string]string{
 		StateDir: "the generator adds it to every tool that changes something",
 		Force:    "the generator adds the flag --force to every command that changes something",
 		"help":   "every command has the flag --help",
 	}
+
+	shortFlag = regexp.MustCompile(`^[A-Za-z]$`)
+
+	reservedShortFlags = map[string]string{"h": "--help", "o": "--output", "V": "--version"}
 )
 
 type Parameters struct {
 	Properties map[string]map[string]any
 	Required   []string
+	OfCommands bool
 }
 
 type parameter struct {
@@ -58,6 +65,7 @@ type parameter struct {
 	MinLength            *int            `json:"minLength"`
 	Items                json.RawMessage `json:"items"`
 	AdditionalProperties json.RawMessage `json:"additionalProperties"`
+	ShortFlag            *string         `json:"shortFlag"`
 	XEnv                 string          `json:"x-env"`
 	XSecret              bool            `json:"x-secret"`
 }
@@ -80,7 +88,7 @@ func (p *Parameters) Add(name string, raw configgen.Entry) error {
 		return err
 	}
 
-	if err := declared.check(); err != nil {
+	if err := declared.check(p.OfCommands); err != nil {
 		return err
 	}
 
@@ -115,7 +123,12 @@ func (p *Parameters) Add(name string, raw configgen.Entry) error {
 	return nil
 }
 
-func (p parameter) check() error {
+func (p parameter) check(isOfCommands bool) error {
+	formats := formats
+	if isOfCommands {
+		formats = formatsOfCommands
+	}
+
 	if p.Description == "" {
 		return fmt.Errorf("it has no description, --help prints the description")
 	}
@@ -138,8 +151,28 @@ func (p parameter) check() error {
 		return refusal.At(fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", ")), "format")
 	}
 
-	if slices.Contains(cellmanifest.PathFormats(), p.Format) && (p.Type != "string" || p.Enum != nil) {
+	if slices.Contains(append(cellmanifest.PathFormats(), cellmanifest.FormatFile), p.Format) && (p.Type != "string" || p.Enum != nil) {
 		return refusal.At(fmt.Errorf("format %s needs type: string and no enum", p.Format), "format")
+	}
+
+	return refusal.At(p.checkShortFlag(isOfCommands), cellmanifest.ShortFlag)
+}
+
+func (p parameter) checkShortFlag(isOfCommands bool) error {
+	if p.ShortFlag == nil {
+		return nil
+	}
+
+	if !isOfCommands {
+		return fmt.Errorf("it carries shortFlag, and only a parameter in the file of the commands has a short flag")
+	}
+
+	if !shortFlag.MatchString(*p.ShortFlag) {
+		return fmt.Errorf("shortFlag is %q, a short flag is one letter, such as shortFlag: f", *p.ShortFlag)
+	}
+
+	if long, reserved := reservedShortFlags[*p.ShortFlag]; reserved {
+		return fmt.Errorf("shortFlag is %q, and the generator uses -%s for %s, choose another letter", *p.ShortFlag, *p.ShortFlag, long)
 	}
 
 	return nil
@@ -234,6 +267,12 @@ func (s *Spec) SettingsReadBy(controller Controller, functions portkinds.Command
 	for _, port := range s.KindPorts {
 		if slices.Contains(controller.Ports, port.Name) {
 			names = append(names, port.SettingNames()...)
+		}
+	}
+
+	for _, port := range s.ConcretePorts {
+		if slices.Contains(controller.Ports, port.Name) {
+			names = append(names, slices.Collect(maps.Values(port.Directories()))...)
 		}
 	}
 

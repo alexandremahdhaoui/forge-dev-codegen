@@ -25,7 +25,8 @@ ports:
     adapters:
       bell_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
   Guests:
     adapters:
       guests_threads:
@@ -41,7 +42,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
   Openings:
     adapters:
       openings_threads:

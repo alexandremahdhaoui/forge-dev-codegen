@@ -125,6 +125,46 @@ func TestATextThatLooksLikeACommentHidesNoRealComment(t *testing.T) {
 	}
 }
 
+func TestOnlyTheExactLineThatExportsAGoFunctionToCIsNoComment(t *testing.T) {
+	const (
+		start    = "package main\n\nimport \"C\"\n\n"
+		function = "func search(a *C.char) *C.char { return a }\n"
+	)
+
+	if found := commentsOf(t, "main.go", start+"//export search\n"+function+"\n//export größe_2\nfunc größe_2() {}\n"); found != nil {
+		t.Errorf("a line that exports a function counts as a comment: %q", found)
+	}
+
+	for name, test := range map[string]struct{ file, source, want string }{
+		"a space in front of export":         {"main.go", start + "// export search\n" + function, "5 // export search"},
+		"no name":                            {"main.go", start + "//export\n" + function, "5 //export"},
+		"a space in place of the name":       {"main.go", start + "//export \n" + function, "5 //export"},
+		"two spaces in front of the name":    {"main.go", start + "//export  search\n" + function, "5 //export  search"},
+		"the name of another function":       {"main.go", start + "//export searching\n" + function, "5 //export searching"},
+		"the start of the name":              {"main.go", start + "//export sear\n" + function, "5 //export sear"},
+		"a text after the name":              {"main.go", start + "//export search the files\n" + function, "5 //export search the files"},
+		"a space after the name":             {"main.go", start + "//export search \n" + function, "5 //export search"},
+		"an empty line above the function":   {"main.go", start + "//export search\n\n" + function, "5 //export search"},
+		"another line above the function":    {"main.go", start + "//export search\nvar a = 1\n" + function, "5 //export search"},
+		"a line above a method":              {"main.go", start + "//export search\nfunc (a b) search() {}\n", "5 //export search"},
+		"a line above a variable":            {"main.go", start + "//export search\nvar search = 1\n", "5 //export search"},
+		"a line above a function with types": {"main.go", start + "//export search\nfunc search[T any](a T) {}\n", "5 //export search"},
+		"a line behind code":                 {"main.go", start + "var a = 1 //export search\n" + function, "5 //export search"},
+		"a line at the end of the file":      {"main.go", start + "//export search", "5 //export search"},
+		"a block":                            {"main.go", start + "/*export search*/\n" + function, "5 /*export search*/"},
+		"another line for the compiler":      {"main.go", start + "//go:noinline\n" + function, "5 //go:noinline"},
+		"the line in Rust":                   {"lib.rs", "fn a() {}\n//export search\nfn search() {}\n", "2 //export search"},
+		"the line in Rust above a Go line":   {"lib.rs", "fn a() {}\n//export search\nfunc search() {}\n", "2 //export search"},
+		"the line in TypeScript":             {"main.ts", "let a = 1;\n//export search\nfunc search() {}\n", "2 //export search"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if found := commentsOf(t, test.file, test.source); !slices.Equal(found, []string{test.want}) {
+				t.Errorf("want %q, got %q", test.want, found)
+			}
+		})
+	}
+}
+
 func TestACommentIsReportedOnceWithItsLine(t *testing.T) {
 	for name, test := range map[string]struct {
 		file, source string

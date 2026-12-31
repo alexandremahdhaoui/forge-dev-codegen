@@ -281,12 +281,12 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `audit` in a new file and in
+The program creates the tables, the indexes and the table `outbox` in a new file and in
 a file without any table. The program refuses to start with a file that holds other
 tables and lacks a table of the domain:
 
 ```text
-the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "audit". Check the path of the file. If the file is the right one, start the program once with --hotel-storage-sqlite-create-missing-tables, and the program creates the tables without rows
+the sqlite file "hotel.db" is not empty and lacks these tables of the program: "stay", "outbox". Check the path of the file. If the file is the right one, start the program once with --hotel-storage-sqlite-create-missing-tables, and the program creates the tables without rows
 ```
 
 The missing rows can be in another file, and a hotel without its stays would show a
@@ -322,6 +322,47 @@ no row on its own. A test starts with rows through testenv-sqlite.
 Give each domain its own file. Several domains and several programs can write to the
 same sqlite file, but then the first start of the second one needs the setting.
 
+Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
+table `outbox` in the same transaction. The event says which fields changed and
+never holds a value of a field, except the key of the row:
+
+```json
+{"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}
+```
+
+`action` is the method of the controller that made the change. `userId` is the `id`
+of the `Subject`, and only a method with `subject: true` has one. An event has no
+`action` when code outside of a controller method calls the store.
+
+`objectId` is the key of the row in plain text. Use a UUID as the key when a row
+belongs to a person, and never a name or an email address. The generator refuses a
+key with `personalData: true`. A key without this mark is not checked.
+
+`change` is `created`, `updated` or `deleted`. A write that changes no field adds
+no event. No program sends or deletes the events yet, so the table grows.
+
+The table `outbox` has the columns `position`, `id` and `event`. `position` is a number
+that grows with each event of the file, and no number comes a second time after an event
+was deleted. Two events of one method can have the same `time`, so read and send the
+events in the order of `position`, and send the number with each event:
+
+```sh
+sqlite3 hotel.db "SELECT json_set(event, '$.position', position) FROM outbox ORDER BY position"
+```
+
+A file of an older version has no table `outbox`, so the first start needs the setting
+`create-missing-tables`. The file keeps its table `audit` with the complete old rows.
+An operator deletes that table once by hand. Stop every program that uses the file
+before, also a program of the older version:
+
+```sh
+sqlite3 hotel.db "PRAGMA secure_delete = ON; DROP TABLE audit; VACUUM;"
+```
+
+Delete the old table `audit` before a new version of the program gets a store with the
+name `AuditStore`. The program would otherwise use the old table for this store, and
+every write would fail.
+
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
 and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A
@@ -337,7 +378,7 @@ domain. When each store has its own file, start the new program once with the pa
 a new file, stop the program, and copy the rows of each old file:
 
 ```sh
-sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay; INSERT INTO main.audit SELECT * FROM old.audit;"
+sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay;"
 ```
 
 A changed or deleted row gets overwritten with zeros in the file, because the
@@ -346,7 +387,7 @@ Copies of deleted text can still stay in five cases:
 
 | Place | Reason | What removes the text |
 |---|---|---|
-| the table `audit` | each change writes the old row and the new row into the table, with every field that has no `personalData: true` | mark the field with `personalData: true`, so that new rows of `audit` miss the field. An operator must delete the older rows of `audit` and run `VACUUM` afterwards |
+| the table `audit` of an older version | an older version of the program wrote the old row and the new row of each change into this table | an operator deletes the table and runs `VACUUM` afterwards |
 | a database file from before this setting | a program without this setting deleted the text and did not overwrite it, for example an older version of your program or another program. The adapter never overwrites this old text later | run `VACUUM` once, for example `sqlite3 hotel.db VACUUM` while the program does not run |
 | every database file | SQLite moves rows between pages when a table grows or shrinks, and leaves old copies in the unused part of a page. A measurement found 1 of 840 changed or deleted texts in tables with 60 rows, and 30 of 8400 in tables with 600 rows | `VACUUM`, which writes the whole file again |
 | the file with the ending `-wal` | another program switched the file to the journal mode WAL. At the start, the adapter switches the file back and writes one line to stderr. When another program has the file open, the file stays in WAL, and the line says so | the next start of the program while no other program has the file open |
@@ -377,7 +418,13 @@ The first store call waits up to 5 seconds for another method of the program, an
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
 `the database is busy, try again` and nothing has changed. The error has the type
-`unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+`serviceUnavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+
+A program that waits for another program tries again every millisecond. A program that
+writes without a pause starts its next write at least 2 milliseconds after its last
+commit, so a waiting program finds a free moment after each write. In a measurement,
+four programs wrote 2000 rows to one file without a pause, and no write failed. The
+write-ahead log stays off, because this log keeps deleted text.
 
 Read a file, call a server or compute a long result before the first store call,
 because other methods wait during the transaction.
@@ -550,7 +597,7 @@ in its `Debug` text, and an error of the store never shows the text.
 
 A row whose secret is not a digest is never found, so an old database opens and
 every old ticket is unknown. The old rows and their plain texts stay in the file
-and in the table `audit` until an operator deletes them. An old row still holds
+and in the old table `audit` until an operator deletes them. An old row still holds
 its other values in a unique index, so a `put` with the same values and another
 key answers `Duplicate`. An operator stops the program and then deletes the old
 rows, or deletes the file and the files with the endings `-wal` and `-shm`.
@@ -563,7 +610,7 @@ a field that no lookup reads.
 Personal data is information about a person, such as a name, an email address or a
 street. `personalData: true` marks a field with personal data. The generated code
 then leaves the value of the field out of the errors of a store, which a server
-writes into its log, and out of the table `audit`.
+writes into its log.
 
 ```yaml
 types:
@@ -582,22 +629,36 @@ types:
 | the `Debug` text of a message of a client | the value, because the API document has no mark for personal data. Never print such a message |
 | an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
 | an error for a saved row that does not fit its type | no part of the row |
-| the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
+| the table `outbox` | the name of the changed field and never its value |
 | the answer of a command | the value, because the person at the terminal asked for the answer |
 
 The store itself still keeps the value, and a controller, a client and a subscriber
-of an event still read the value. The table `audit` keeps the old rows that a
-program wrote before the field had the mark, so delete these rows yourself.
+of an event still read the value.
 
 A field of an event needs `personalData: true` when the field of the row has the mark.
+
+Keep the personal data of a guest in its own store, for example `GuestDetailsStore`,
+and write only the UUID of the guest into every other row. An operator can then delete
+the names of all guests without a loss of any other row. Delete the rows and not the
+table, while the program does not run:
+
+```sh
+sqlite3 hotel.db "PRAGMA secure_delete = ON; DELETE FROM guest_details; VACUUM;"
+```
+
+The program starts and works without these rows. A read of a deleted guest answers
+`None` in Rust and `nil` in Go. A program refuses to start when the whole table
+`guest_details` is missing, and the same rule counts for every table. In this case,
+start the program once with `--hotel-storage-sqlite-create-missing-tables`.
 
 Never put personal data into the `message` of an entry below `errors`. A UDP server
 prints the message to stderr, and a program that calls the server can write the
 message into its own log. A message such as `no guest has the email "{email}"`
 shows the value there.
 
-The generator refuses a store whose `key` is personal data, because an audit event
-holds the key as plain text. Use a UUID as the key, and add a lookup by the field.
+The generator refuses a store whose `key` is personal data, because each event in the
+table `outbox` holds the key as plain text. Use a UUID as the key, and add a lookup by
+the field.
 The key of `publishes` and the answer of a tool of the kind `callTool` cannot be
 personal data either, because their errors show the value.
 
@@ -620,15 +681,47 @@ command prints the text as an own line before the list, also with `--force` and 
 a preview. The text is no change, so a list with only such texts prints
 `Nothing to do`.
 
+A controller calls `changes.fail_after(TEXT)` when a part of the work is not
+possible and the rest is still useful. The command performs every change and then
+ends with the exit code 1 and the text. A preview ends in the same way after its
+list.
+
+The key `failAfter: true` gives the same function to a method that only reads:
+
+```yaml
+methods:
+  list:
+    input: Selection
+    answer:
+      list: Resource
+    failAfter: true
+```
+
+The method gets the last argument `failures: &mut Failures` from
+`crate::types::failures` and calls `failures.fail_after(TEXT)`. The command prints
+the answer and then ends with the exit code 1 and the text. A command with
+`selectedBy` prints only the text when one value selects one item and the answer
+holds no item. When the method ends with an error, the command prints only this
+error, without the answer and without a text of `fail_after`. Only a command can
+call a method with `failAfter: true`, and the generator refuses the key together
+with `changes: true`, `subject: true` or `stream`.
+
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
 `ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
-`httpStatus` is the status that a REST server answers, and a gRPC server turns the
-status into its code. A program without such a server has no `httpStatus`. The
-function `error_type` gives the name of the entry, here `chatIsUnknown`. The
-operator `?` turns the error of a port into a `ControllerError` with the type
-`internalError`, and the error keeps every cause. The guide of rest-rust lists the
-names that no entry can have, because a server gives these errors itself.
+The text may have more than one line, for example to show a command on its own line.
+A line break inside a value such as `{reference}` is always printed as `\n`, so a value
+never adds a line. The generator does not quote a value for a shell. So a command in the
+text may only contain values without special letters, for example a hash, because a title
+such as `a; rm file` would start a second command when a person copies the line.
+Each value of `message`, such as `{reference}`, also stands in its own field of the
+error answer. `httpStatus` is the status that a REST server answers, and a gRPC
+server turns the status into its code. `retryAfter` is optional and tells a client
+when it can try again. A program without such a server has neither `httpStatus` nor
+`retryAfter`. The function `error_type` gives the name of the entry, here
+`chatIsUnknown`. The operator `?` turns the error of a port into a `ControllerError`
+with the type `internalServerError`, and the error keeps every cause. The guide of
+rest-rust describes the error answers and lists the names that no entry can have.
 
 ### Ports of a kind
 
@@ -728,13 +821,13 @@ unknown key id. A token that is signed with a new key is therefore refused until
 next load, and the program logs one line with the time until this load. After a
 failed load, the adapter waits 60 seconds before the next one. Until a load works
 again, each login fails with the text
-`the login server is not available, try again` and the type `unavailable`. A REST
-server answers 503 and never 401, because 401 tells a client that its token is
+`the login server is not available, try again` and the type `serviceUnavailable`. A
+REST server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
-The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in `wiring.yaml`.
-`timeLimit` is the longest time of one load of the keys:
+The adapter `jwks` needs `defaultOperation` with a `timeLimit` in its `adapterPolicy` in
+`wiring.yaml`. `timeLimit` is the longest time of one load of the keys:
 
 ```yaml
 binary: notes
@@ -744,7 +837,8 @@ ports:
     adapters:
       google_verifier_jwks:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 ```
 
 The adapter `secret` waits for no answer, so `google_verifier_secret` has no entry below
@@ -752,7 +846,7 @@ The adapter `secret` waits for no answer, so `google_verifier_secret` has no ent
 `google_verifier_secret`, because an operator can change the choice.
 
 `timeLimit` has no default. An operator changes the value with
-`--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
+`--google-verifier-jwks-default-operation-time-limit`. When a load takes longer, the program logs one
 line with the name of the port and the limit.
 
 A key of the configuration is required only while the wiring picks its adapter.
@@ -812,6 +906,13 @@ The list has the order of the paths. A file with several YAML documents gives on
 document. A directory without a YAML file gives an empty list. A missing
 `archiveDir` also gives an empty list, because a new program has no files yet. The
 adapter refuses a `path` that does not exist and prints the missing directory.
+
+`ports.reads.read_typed_documents_of(files)` checks files that are not on the disk,
+for example the files of a git commit. Each file is a `NamedFile` with a `path` and a
+`content`. The answer equals the answer for a directory with the same files, so the
+function skips a name without the ending `.yaml` or `.yml`. An error names the path
+that the controller passed. The function exists when the ports of the controller name
+exactly one schema.
 
 The command `lint` of a language server calls the controller once for each file. The
 adapter of this command keeps each answer until the command ends, for every port that
@@ -982,6 +1083,11 @@ spec:
   uses the words of the block `settings`: `type`, `format`, `default`,
   `description` and `x-secret`. The type is `string`, `integer` or `boolean`. A
   value without a `default` is required, and only a `string` can be required.
+- `directory` names a parameter with `format: directory`, such as
+  `directory: dataDir`. `open` then receives the path in `config.directory`. The
+  adapter gets no flag, no variable and no key of the config file for this path.
+  Use `directory` when the program knows the directory already, and `config` for a
+  value that only the adapter needs.
 - `format` is `directory` or `program`, and `open` then receives a `PathBuf`. An
   empty value is refused, and a relative directory becomes an absolute path. A
   default can name a setting, such as `{homeDir}/notes`.
@@ -1088,10 +1194,11 @@ ports:
     adapters:
       forge_program_system:
         adapterPolicy:
-          timeLimit: 20s
+          defaultOperation:
+            timeLimit: 20s
 ```
 
-An operator changes the value with `--forge-program-system-time-limit`. When the time is
+An operator changes the value with `--forge-program-system-default-operation-time-limit`. When the time is
 over, the adapter ends the program, and the call fails with `TooSlow`. The adapter also
 logs one line, such as
 `calling the tool lint of /usr/bin/forge: no answer came within the timeLimit of 20s`.
@@ -1203,8 +1310,8 @@ fn call_in_parallel(&self, inputs: Vec<Visit>) -> Vec<Result<Booking, GuestsErro
   entry gets lost. The flag of this example is `--guests-threads-max-concurrent-calls`.
 - All other calls go on after one call fails. `GuestsError` keeps the error of the
   method, so `?` and `ControllerError::from` give back the same `error_type()`.
-- A call that crashes undoes its rows and gives the type `internalError`. All other
-  calls go on, and the place of the crash stands on stderr. A program with
+- A call that crashes undoes its rows and gives the type `internalServerError`. All
+  other calls go on, and the place of the crash stands on stderr. A program with
   `panic = "abort"` in `Cargo.toml` ends at the first crash, so keep the default
   `panic = "unwind"`.
 - Two calls that change the same store run one after the other from their first use of
@@ -1225,13 +1332,14 @@ decisions with the generated mock, such as `MockGuests`.
 `secret` accepts one secret text from the configuration. The adapter `client`
 asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
-field of the reply. A refused ticket is an error with the type `loginRefused`.
+field of the reply. A refused ticket is an error with the type `unauthorized`.
 
 The adapter `client` refuses the ticket when the other program answers with one of
-its declared errors, with `requestNotValid` or with `loginRefused`. The answer
-`unavailable` of the other program gives the type `unavailable`. Every other error
-of the other program, such as `pathNotFound` for a wrong address, gives the type
-`internalError`, because the ticket is not the cause.
+its declared errors, with `requestNotValid` or with a standard error of the status
+400, 401 or 403. The answer `serviceUnavailable` of the other program gives the type
+`serviceUnavailable`. Every other standard error of the other program, such as
+`notFound` for a wrong address, gives the type `internalServerError`, because the
+ticket is not the cause.
 
 The adapter `secret` compares both values in constant time with the crate
 `aws-lc-rs`. The time of the comparison can still show the length of the secret,
@@ -1250,14 +1358,16 @@ ports:
     adapters:
       identity_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
   Observability:
     default: observability_directory
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -1286,9 +1396,12 @@ name of the adapter. The client in the directory `identity_client` has the name
 `guests_threads` for the port `Guests` with the adapter `threads`. An adapter without
 rules has no entry.
 
-An `adapterPolicy` has two keys:
+An `adapterPolicy` has two keys. `defaultOperation` holds the numbers that count for each
+single operation of the adapter, and its only key is `timeLimit`. An operation is one
+function of the other program, for example `findBill` of a payment server.
+`maxConcurrentCalls` counts for all operations of the adapter together:
 
-| Adapter | `timeLimit` | `maxConcurrentCalls` |
+| Adapter | `defaultOperation` | `maxConcurrentCalls` |
 |---|---|---|
 | client for REST or gRPC | required | optional |
 | client for UDP with a method that waits for an answer | required | optional |
@@ -1302,7 +1415,7 @@ An `adapterPolicy` has two keys:
 is one number with a unit, such as `500ms`, `5s` or `2m`. There is no default, so the
 generator, the linter and the editor report a missing `timeLimit` with its line. A call
 that takes longer fails, and the program logs one line with the call and the limit. The
-adapter `threads` refuses `timeLimit`, because nothing can stop a call that already runs.
+adapter `threads` refuses `defaultOperation`, because nothing can stop a call that already runs.
 The clients of the called method have their own `timeLimit`.
 
 `maxConcurrentCalls` is the largest number of calls that run at the same time. In a
@@ -1316,8 +1429,43 @@ stream occupies no place, because the call ends when the server accepts the stre
 method of a UDP client without an answer occupies no place either.
 
 Every number in `wiring.yaml` is the default of a setting. An operator changes the two
-numbers of the example with `--identity-client-time-limit` and
+numbers of the example with `--identity-client-default-operation-time-limit` and
 `--identity-client-max-concurrent-calls`. A key that is not in `wiring.yaml` has no flag.
+
+The generator writes the final numbers of each operation into
+`zz_generated.adapter_policies.yaml` beside `wiring.yaml`. Commit the file, and a review
+shows each changed number. A program of your own can read the file too. A part of the file
+for the example:
+
+```yaml
+formatVersion: 1
+ports:
+  IdentityClient:
+    adapters:
+      identity_client:
+        maxConcurrentCalls: 20
+        operations:
+          VerifyTicket:
+            mayBeRepeated: true
+            retries:
+              exponentialBackoff:
+                initialDelay: 100ms
+                largestDelays:
+                - 100ms
+                - 200ms
+              maxRetries: 2
+            timeLimit: 5s
+program: hello
+```
+
+`formatVersion` is the version of the form of the file. `mayBeRepeated` is `true` when the
+client repeats a failed call of the operation. A client for REST repeats a `GET` with one
+answer, a client for gRPC repeats an rpc with `idempotency_level = NO_SIDE_EFFECTS`, and
+no other adapter repeats a call. `maxRetries` is the largest number of repeated calls after
+the first call, and `largestDelays` lists the pause before each repeated call. No setting
+changes `maxRetries` and the pauses. A method of a UDP client without an answer is not in
+the file, because such a method never waits. The file does not know the values that an
+operator sets on a running machine.
 
 On Linux, no other limit of a library ends a call earlier. The operating system has
 one limit of its own: when a server cannot be reached, Linux gives up opening the
@@ -1373,7 +1521,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
 ```
 
 | Adapter | Writes to | Setting |
@@ -1483,6 +1632,90 @@ layer-adapter = [
 The crate `reqwest` needs the feature `blocking`. The guide of hexagonal-go lists the
 libraries of a Go program.
 
+## Log lines
+
+A program with a REST, gRPC or UDP server writes each log line as one JSON object to
+stderr. A command writes plain text for the person at the terminal. The generated Go
+program works in the same way.
+
+The server writes this line when a client sends a text that is too long. The line is
+shown here on several lines:
+
+```json
+{
+  "time": "2026-12-30T13:20:00.123Z",
+  "service": "hello",
+  "version": "0.1.0",
+  "severityText": "WARN",
+  "body": "refusing saveGreeting: the text is longer than the limit of 2097152 bytes",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7",
+  "attributes": {
+    "operation": "saveGreeting",
+    "request.id": "f04dcf40d0894f61"
+  }
+}
+```
+
+| Key | Value |
+|---|---|
+| `time`, `service`, `version` | the same as in `metrics.jsonl` and `traces.jsonl` |
+| `severityText` | `INFO` for a fact, `WARN` when the server refuses or drops something of a caller, `ERROR` when the server itself fails or loses data |
+| `body` | the text for the operator |
+| `traceId`, `spanId` | the ids of the request in `traces.jsonl` and in the collector |
+| `operation` | the `operationId` of the OpenAPI document or the name of the rpc |
+| `request.id` | the value of the header `x-request-id` in the answer of a REST or gRPC server |
+
+The names `severityText`, `body`, `traceId` and `spanId` come from the log format of
+[OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/). A line that
+belongs to no request has no `traceId`, no `spanId` and no `attributes`, for example a
+line about the start of the program.
+
+This command shows every line of one request:
+
+```sh
+jq 'select(.attributes["request.id"] == "f04dcf40d0894f61")' server.log
+```
+
+These lines stay plain text:
+
+- the answer to a wrong flag or a wrong command, because the program has not started a
+  server yet
+- the crash of a goroutine in Go that your own code started, because the Go runtime
+  prints the text and ends the program
+
+A crash while a server answers a request gives one line with `ERROR`, the ids of the
+request and the text of the crash, in Rust and in Go. The program keeps running.
+
+A line of the generated code has at most 16384 bytes, because the container programs of
+Kubernetes split a longer line into parts. A longer `body` ends with a mark that names the
+original length:
+
+```text
+calling the login server: ... cut, the whole text has 2097152 bytes
+```
+
+The line of a crash holds the text of the crash first and the list of the called functions
+after it, so the end of a long list can be missing.
+
+An adapter that you write yourself uses the same functions. In Rust, the module
+`types::logs` forms the line and the adapter prints the line:
+
+```rust
+eprintln!("{}", crate::types::logs::warn(format_args!("skipping the file {path:?}")));
+```
+
+In Go, the package `internal/util/logs` prints the line and reads the ids from the
+context:
+
+```go
+logs.Warnf(ctx, "skipping the file %q", path)
+```
+
+A line that your code or a library writes with `log/slog` has the same form. Each text and
+each error in such a line is cut in the same way, and a secret in them becomes the word
+`hidden`. A secret inside of a value of another type, for example a struct, stays visible.
+
 ## Fixed numbers
 
 `timeLimit`, `maxConcurrentCalls` and `openRequests` are the numbers that you choose.
@@ -1509,7 +1742,12 @@ line goes to stderr.
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
-| 5 seconds | sqlite and memory databases | a method fails with the type `unavailable` when the database is busy for this time | the cause of the error |
+| 16384 bytes | log line of a server | a longer `body` is cut. The cut `body` has at most 15360 bytes in JSON, so 1024 bytes stay free for the other keys and the mark | the line itself, because its end names the original length |
+| 5 seconds | sqlite and memory databases | a method fails with the type `serviceUnavailable` when the database is busy for this time | the cause of the error |
+| 1 millisecond | sqlite databases | a program that waits for another program pauses for this time between two attempts | nothing is dropped, no log line |
+| 2 milliseconds | sqlite databases | the shortest time between a commit and the next write of the same program, so that other programs can write | nothing is dropped, no log line |
+| 100 wrong values and 16384 bytes | REST server | the list `errors` in the answer to a wrong request ends before it exceeds one of these numbers | nothing in the log, because `detail` of the answer counts all wrong values |
+| 64 letters | REST server and client | a longer name in the place of a wrong value ends with `...` after this number of letters | nothing in the log, because the mark `...` shows the cut |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
 | 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |
@@ -1595,7 +1833,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | every `type` that the other server gives, such as `memoIsUnknown` or `unavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
+| client of another program | the name of every error that the other server gives, such as `memoIsUnknown` or `serviceUnavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names
@@ -1670,7 +1908,7 @@ writes the loader from this file.
 | `<domain>_storage_memory_capacity` | the most rows of each table of this domain in memory |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
-| `<adapter>_time_limit` | the time limit of an adapter that waits for an answer, `timeLimit` in the `adapterPolicy` gives the default |
+| `<adapter>_default_operation_time_limit` | the time limit of each operation of an adapter that waits for an answer, `defaultOperation.timeLimit` in the `adapterPolicy` gives the default |
 | `<adapter>_max_concurrent_calls` | the limit of calls at the same time, `maxConcurrentCalls` in the `adapterPolicy` gives the default. The key exists only when the wiring has the number |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
@@ -1699,11 +1937,18 @@ adapter or a driver fails. The first driver that fails stops the whole program, 
 a supervisor such as Kubernetes starts the program again.
 
 A program with an `x-secret` setting prints the word `hidden` in place of the
-value in every error of main and of a controller. The rule also covers the log
-of a server and an error that an adapter written by hand gives. The rule does
-not cover a panic, a secret in another encoding such as base64 or the percent
-encoding of a URL, and a secret that arrives in a request. A single line of a
-secret with several lines stays visible when the line has fewer than 8 bytes.
+value in every error of main and of a controller. The rule also covers the log of a
+server, the crash of a command or of a request, and an error that an adapter written
+by hand gives. The text of a crash still names the file and the line of the mistake.
+
+Some secrets stay visible, so do not print them:
+
+- a secret in the crash of a goroutine that your own Go code starts, because no
+  generated code can catch this crash
+- a secret inside of a struct that your Go code gives to `log/slog`
+- a secret in another encoding, such as base64 or the percent encoding of a URL
+- a secret that arrives in a request
+- a single line of a secret with several lines, when the line has fewer than 8 bytes
 
 A client that sends the exact text of a secret can read `hidden` in a refusal
 that repeats the text. A client can therefore test a guess, so use a long and

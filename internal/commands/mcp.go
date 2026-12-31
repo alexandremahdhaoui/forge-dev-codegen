@@ -118,6 +118,10 @@ func (c Command) InputOfTheTool(declared []Command, tool cellmanifest.Tool) (str
 		properties[name] = property
 	}
 
+	if called.Force != "" {
+		properties[force] = map[string]any{"type": "boolean", "default": false, "description": called.Force, "x-flag": force}
+	}
+
 	slices.Sort(required)
 
 	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
@@ -194,11 +198,15 @@ var factsOfKinds = map[string]factsOfAPort{
 	"gitFetch":                {replaces: true, isOutside: true},
 	"gitMoveBranch":           {needsChanges: true, replaces: true},
 	"gitPush":                 {needsChanges: true, replaces: true, isOutside: true},
+	"gitReadBranch":           {},
+	"gitReadSkippedFiles":     {},
+	"gitVerifyCommit":         {},
 	"readClock":               {},
 	"readConfig":              {isRepeatable: true},
 	"readCronTable":           {},
 	"readFile":                {},
 	"readFiles":               {},
+	"readReadableFiles":       {},
 	"readProgramOutput":       unknownPort,
 	"readTypedDocuments":      {},
 	"removeManagedFile":       {needsChanges: true, replaces: true, isRepeatable: true},

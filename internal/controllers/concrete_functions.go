@@ -33,7 +33,8 @@ const (
 	StructFile = "adapter"
 	Open       = "open"
 
-	methodsKey = "methods"
+	methodsKey   = "methods"
+	directoryKey = "directory"
 )
 
 var (
@@ -65,6 +66,18 @@ type ConcreteAdapter struct {
 	Config map[string]cellmanifest.ConfigField
 }
 
+func (p ConcretePort) Directories() map[string]string {
+	named := map[string]string{}
+
+	for _, adapter := range p.Adapters {
+		if setting := adapter.Config[directoryKey].Setting; setting != "" {
+			named[adapter.Name] = setting
+		}
+	}
+
+	return named
+}
+
 type declaredFunction struct {
 	Name    string            `json:"name"`
 	Takes   []json.RawMessage `json:"takes"`
@@ -77,8 +90,9 @@ type declaredArgument struct {
 }
 
 type declaredAdapter struct {
-	Target string                     `json:"target"`
-	Config map[string]json.RawMessage `json:"config"`
+	Target    string                     `json:"target"`
+	Directory string                     `json:"directory"`
+	Config    map[string]json.RawMessage `json:"config"`
 }
 
 type declaredConfig struct {
@@ -277,7 +291,7 @@ func concreteAdapterOf(name string, raw json.RawMessage) (ConcreteAdapter, error
 		return ConcreteAdapter{}, err
 	}
 
-	if d.Target == "" && len(d.Config) == 0 {
+	if d.Target == "" && d.Directory == "" && len(d.Config) == 0 {
 		return ConcreteAdapter{}, fmt.Errorf("its block in spec holds nothing, leave the block out")
 	}
 
@@ -300,6 +314,16 @@ func concreteAdapterOf(name string, raw json.RawMessage) (ConcreteAdapter, error
 		adapter.Config[key] = field
 	}
 
+	if d.Directory == "" {
+		return adapter, nil
+	}
+
+	if _, isThere := adapter.Config[directoryKey]; isThere {
+		return ConcreteAdapter{}, fmt.Errorf("it names %s twice, as a key of its block and below config", directoryKey)
+	}
+
+	adapter.Config[directoryKey] = cellmanifest.ConfigField{Type: cellmanifest.FieldTypeString, Format: cellmanifest.FormatDirectory, Setting: d.Directory}
+
 	return adapter, nil
 }
 
@@ -313,7 +337,7 @@ func concreteConfigOf(raw json.RawMessage) (cellmanifest.ConfigField, error) {
 		Type: d.Type, Required: d.Default == nil, Secret: d.XSecret, Default: d.Default, Description: d.Description, Format: d.Format,
 	}
 
-	if err := (parameter{Type: d.Type, Format: d.Format, Default: d.Default, Description: d.Description, XSecret: d.XSecret}).check(); err != nil {
+	if err := (parameter{Type: d.Type, Format: d.Format, Default: d.Default, Description: d.Description, XSecret: d.XSecret}).check(false); err != nil {
 		return field, err
 	}
 

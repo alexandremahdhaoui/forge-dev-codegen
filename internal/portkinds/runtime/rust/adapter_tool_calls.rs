@@ -39,7 +39,7 @@ pub struct Answer {
 pub fn call(program: &Path, tool: &'static str, input: Value, time_limit: Duration) -> Result<Answer, Failure> {
     let answer = answer_of(program, tool, input, time_limit);
     if let Err(Failure::TooSlow(cause)) = &answer {
-        eprintln!("calling the tool {tool} of {}: {cause}", quoted_path(program));
+        eprintln!("{}", crate::types::logs::warn(format_args!("calling the tool {tool} of {}: {cause}", quoted_path(program))));
     }
     answer
 }

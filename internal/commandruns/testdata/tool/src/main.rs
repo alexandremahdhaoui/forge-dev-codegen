@@ -4,11 +4,12 @@ mod adapter;
 mod port;
 mod steps;
 mod types;
+mod util;
 
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use adapter::run_journal::files_that_differ_from_the_record;
 use adapter::run_system::RunSystem;
@@ -16,11 +17,13 @@ use adapter::sample_reads_system::SampleReadsSystem;
 use port::run::{Run, RunError};
 use port::sample_reads::SampleReads;
 use types::run::{
-    BuiltCommit, CommitContent, CommittedFile, FileContent, GitBuildCommit, GitBuildMerge, GitClone, GitFetch,
-    GitMoveBranch, GitPush, ReadFile, RemoveManagedFile, RunProgram, RunReport, Variable, WriteCronTable, WriteFile,
+    BuiltCommit, CommitContent, CommittedFile, Fetched, FileContent, GitBuildCommit, GitBuildMerge, GitClone,
+    GitFetch, GitMoveBranch, GitPush, ReadFile, RemoveManagedFile, RunProgram, RunReport, Variable, WriteCronTable, WriteFile,
     WriteManagedFile,
 };
 use types::sample_ports::{SampleChanges, SampleSettings};
+
+const REPOSITORY: &str = "repository";
 
 type Failure = Box<dyn Error>;
 
@@ -38,9 +41,9 @@ impl Controller {
     fn new() -> Self {
         let settings = SampleSettings {
             crontab_program: variable("CRONTAB_PROGRAM"),
+            data_dir: variable("SAMPLE_DATA"),
             git_program: "git".into(),
             home_dir: variable("SAMPLE_HOME"),
-            repository: variable("SAMPLE_REPOSITORY"),
             shell_program: "sh".into(),
         };
         Self {
@@ -66,7 +69,10 @@ impl Controller {
                     content: content.as_bytes().to_vec(),
                     owner: "sample".to_string(),
                 }),
-                ["remove", path] => changes.remove_managed_file_in_home_dir(RemoveManagedFile { path: path.to_string() }),
+                ["remove", path] => changes.remove_managed_file_in_home_dir(RemoveManagedFile {
+                    path: path.to_string(),
+                    owner: "sample".to_string(),
+                }),
                 ["cron", table] => changes.write_cron_table_with_crontab_program(WriteCronTable {
                     table: format!("{table}\n").into_bytes(),
                     known: self.reads.read_cron_table_with_crontab_program()?,
@@ -75,9 +81,10 @@ impl Controller {
                     address: address.to_string(),
                     path: path.to_string(),
                 }),
-                ["push", branch] => changes.git_push_in_repository(GitPush {
-                    commit: "HEAD".to_string(),
-                    remote: "origin".to_string(),
+                ["push", branch] => changes.git_push_in_data_dir(GitPush {
+                    path: REPOSITORY.to_string(),
+                    commit: self.git(&["rev-parse", "HEAD"])?,
+                    address: self.address()?,
                     branch: branch.to_string(),
                 }),
                 ["run", script, value] => changes.run_program_shell_program(RunProgram {
@@ -99,7 +106,8 @@ impl Controller {
     }
 
     fn local_edits(&self) -> Result<BuiltCommit, Failure> {
-        Ok(self.reads.git_build_commit_in_repository(GitBuildCommit {
+        Ok(self.reads.git_build_commit_in_data_dir(GitBuildCommit {
+            path: REPOSITORY.to_string(),
             parent: "HEAD".to_string(),
             content: CommitContent::WorkingDirectory,
             message: "Local edits".to_string(),
@@ -107,14 +115,32 @@ impl Controller {
         })?)
     }
 
+    fn address(&self) -> Result<String, Failure> {
+        self.git(&["config", "--get", "remote.origin.url"])
+    }
+
+    fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.settings.data_dir.join(REPOSITORY))
+            .args(arguments)
+            .output()?;
+        Ok(String::from_utf8(output.stdout)?.trim().to_string())
+    }
+
     fn sync(&self) -> Result<SampleChanges, Failure> {
-        let theirs = self.reads.git_fetch_in_repository(GitFetch {
-            remote: "origin".to_string(),
+        let fetched = self.reads.git_fetch_in_data_dir(GitFetch {
+            path: REPOSITORY.to_string(),
+            address: self.address()?,
             branch: "main".to_string(),
             allowed_signers: None,
         })?;
+        let Fetched::Fetched { commit: theirs } = fetched else {
+            return Err(format!("the fetch answered {fetched:?}").into());
+        };
         let local = self.local_edits()?;
-        let new = self.reads.git_build_merge_in_repository(GitBuildMerge {
+        let new = self.reads.git_build_merge_in_data_dir(GitBuildMerge {
+            path: REPOSITORY.to_string(),
             ours: local.commit.clone(),
             theirs: theirs.clone(),
             message: "Merge".to_string(),
@@ -122,9 +148,10 @@ impl Controller {
         })?;
         let mut changes = self.move_to(local.commit, &new, "sync")?;
         if new.commit != theirs {
-            changes.git_push_in_repository(GitPush {
+            changes.git_push_in_data_dir(GitPush {
+                path: REPOSITORY.to_string(),
                 commit: new.commit,
-                remote: "origin".to_string(),
+                address: self.address()?,
                 branch: "main".to_string(),
             });
         }
@@ -133,7 +160,8 @@ impl Controller {
 
     fn restore(&self, commit: &str, paths: &[String]) -> Result<SampleChanges, Failure> {
         let local = self.local_edits()?;
-        let new = self.reads.git_build_commit_in_repository(GitBuildCommit {
+        let new = self.reads.git_build_commit_in_data_dir(GitBuildCommit {
+            path: REPOSITORY.to_string(),
             parent: local.commit.clone(),
             content: CommitContent::OldCommit {
                 commit: commit.to_string(),
@@ -147,7 +175,8 @@ impl Controller {
 
     fn move_to(&self, from: String, new: &BuiltCommit, message: &str) -> Result<SampleChanges, Failure> {
         let mut changes = SampleChanges::new(&self.settings);
-        changes.git_move_branch_in_repository(GitMoveBranch {
+        changes.git_move_branch_in_data_dir(GitMoveBranch {
+            path: REPOSITORY.to_string(),
             from,
             to: new.commit.clone(),
             message: message.to_string(),
@@ -165,7 +194,10 @@ impl Controller {
             }
         }
         for path in old {
-            changes.remove_managed_file_in_home_dir(RemoveManagedFile { path });
+            changes.remove_managed_file_in_home_dir(RemoveManagedFile {
+                path,
+                owner: "sample".to_string(),
+            });
         }
         if !self.settings.crontab_program.as_os_str().is_empty() {
             let table = new.files.get("cron").map(|CommittedFile { content, .. }| content.clone());

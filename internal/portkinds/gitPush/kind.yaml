@@ -14,18 +14,20 @@
 
 kind: gitPush
 undo: impossible
-function: git_push_in_{repository}
+function: git_push_in_{directory}
 shows:
-  - "push from {repository}: "
+  - "push "
 spec:
+  directory:
+    type: directory
   program:
     type: program
-  repository:
-    type: directory
 takes:
+  - name: path
+    type: string
   - name: commit
     type: string
-  - name: remote
+  - name: address
     type: string
   - name: branch
     type: string

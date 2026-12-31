@@ -29,6 +29,7 @@ parameters:
   text:
     type: string
     default: a
+    shortFlag: t
     description: Text
 commands:
   edit:
@@ -204,6 +205,9 @@ func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 		help  bool
 	}{
 		"a value after the flag":             {"--text, b", map[string][]string{"text": {"b"}}, false},
+		"a value after the short flag":       {"-t, b", map[string][]string{"text": {"b"}}, false},
+		"a value in the short flag":          {"-tb", map[string][]string{"text": {"b"}}, false},
+		"a value behind an equals sign":      {"-t=b, --force", map[string][]string{"text": {"b"}, "force": {"true"}}, false},
 		"a value that looks like a flag":     {"--text, --editor=vim", map[string][]string{"text": {"--editor=vim"}}, false},
 		"a value that looks like help":       {"--text, --help", map[string][]string{"text": {"--help"}}, false},
 		"a flag that appears twice":          {"--text=a, --text, b", map[string][]string{"text": {"a", "b"}}, false},
@@ -257,6 +261,7 @@ func TestTheFlagOfTheWholeToolStandsBeforeOrAfterTheCommand(t *testing.T) {
 func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 	const parameterText, argumentText = "    parameters:\n      - text\n", "    arguments:\n      - text\n"
 
+	commands := strings.Replace(commands, "    shortFlag: t\n", "", 1)
 	doc := strings.Replace(commands, parameterText, argumentText+"      - tags\n", 1)
 	doc = strings.Replace(doc, "commands:\n", "  tags:\n    type: array\n    items:\n      type: string\n    default: []\n    description: Tags\ncommands:\n", 1)
 
@@ -386,6 +391,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"a file below a program":              {"    editor:", "    editor/a:", `files holds "editor/a", and editor is a program, so the path ends after the name`},
 		"a directory as a file":               {"    noteDir/a.txt: \"old\\n\"", "    noteDir: \"old\\n\"", `files holds "noteDir", and noteDir is a directory, so the name of a file follows`},
 		"a file outside of its place":         {"    noteDir/a.txt: \"old\\n\"", "    noteDir/../a.txt: \"old\\n\"", `files holds "noteDir/../a.txt", a path holds no empty part and no . or .. as a part`},
+		"a file of git":                       {"      noteDir/a.txt:\n", "      noteDir/set/.git/HEAD:\n", `expect.files holds "noteDir/set/.git/HEAD", the runner never compares the content of a directory .git, check it with a step that starts git`},
 		"a file of the generator":             {"      noteDir/a.txt:\n", "      stateDir/lock:\n", `expect.files holds "stateDir/lock", the generated code owns stateDir and no case compares it`},
 		"a file without a text":               {"    noteDir/a.txt: \"old\\n\"", "    noteDir/a.txt:", `files holds "noteDir/a.txt" without a text`},
 		"a file that holds a number":          {"    noteDir/a.txt: \"old\\n\"", "    noteDir/a.txt: 5", `files holds "noteDir/a.txt" with a value that is no text, so put it in quotes`},

@@ -24,7 +24,7 @@ use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
 
 const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#;
+CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"#;
 
 pub struct MemoSqliteStoreConfig {
     pub path: String,
@@ -95,7 +95,7 @@ impl MemoSqliteStore {
         self.database.run(self.transaction.as_deref(), work)
     }
 
-    fn put_row(connection: &mut rusqlite::Connection, v: &Memo) -> Result<(), MemoSqliteError> {
+    fn put_row(transaction: &Transaction, connection: &mut rusqlite::Connection, v: &Memo) -> Result<(), MemoSqliteError> {
         let id = v.id.clone();
         let sql = |source| MemoSqliteError::Sql {
             id: id.clone(),
@@ -116,15 +116,15 @@ impl MemoSqliteStore {
         )
         .map_err(sql)?;
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), 'memo', ?1, 'put', ?2, ?3)",
-            (&id, &before, &after),
+            "INSERT INTO outbox (id, event) SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), json_patch(json_object('time', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'object', 'Memo', 'objectId', ?1, 'change', iif(?4 IS NULL, 'created', 'updated'), 'changedFields', json(names)), json_object('action', nullif(?2, ''), 'userId', nullif(?3, ''))) FROM (SELECT json_group_array(key) AS names FROM (SELECT key FROM (SELECT key, value FROM json_each(?4) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(?5) WHERE value IS NOT NULL) UNION SELECT key FROM (SELECT key, value FROM json_each(?5) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(?4) WHERE value IS NOT NULL) ORDER BY key)) WHERE names <> '[]'",
+            (&id, transaction.action(), transaction.user_id(), &before, &after),
         )
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
         Ok(())
     }
 
-    fn delete_row(connection: &mut rusqlite::Connection, id: &str) -> Result<(), MemoSqliteError> {
+    fn delete_row(transaction: &Transaction, connection: &mut rusqlite::Connection, id: &str) -> Result<(), MemoSqliteError> {
         let sql = |source| MemoSqliteError::Sql {
             id: id.to_string(),
             source,
@@ -140,8 +140,8 @@ impl MemoSqliteStore {
         tx.execute("DELETE FROM \"memo\" WHERE \"id\" = ?1", [id])
             .map_err(sql)?;
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), 'memo', ?1, 'delete', ?2, NULL)",
-            (id, &before),
+            "INSERT INTO outbox (id, event) SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), json_patch(json_object('time', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'object', 'Memo', 'objectId', ?1, 'change', 'deleted', 'changedFields', json(names)), json_object('action', nullif(?2, ''), 'userId', nullif(?3, ''))) FROM (SELECT json_group_array(key) AS names FROM (SELECT key FROM (SELECT key, value FROM json_each(?4) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(NULL) WHERE value IS NOT NULL) UNION SELECT key FROM (SELECT key, value FROM json_each(NULL) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(?4) WHERE value IS NOT NULL) ORDER BY key)) WHERE names <> '[]'",
+            (id, transaction.action(), transaction.user_id(), &before),
         )
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
@@ -176,8 +176,8 @@ impl Transactional<dyn MemoStore> for MemoSqliteStore {
 
 impl MemoStore for MemoSqliteStore {
     fn put(&self, v: Memo) -> Result<(), MemoStoreError> {
-        self.run(|_, connection| {
-            Self::put_row(connection, &v)?;
+        self.run(|transaction, connection| {
+            Self::put_row(transaction, connection, &v)?;
 
             Ok(())
         })
@@ -198,7 +198,7 @@ impl MemoStore for MemoSqliteStore {
     }
 
     fn delete(&self, id: &str) -> Result<(), MemoStoreError> {
-        self.run(|_, connection| Self::delete_row(connection, id))
+        self.run(|transaction, connection| Self::delete_row(transaction, connection, id))
             .map_err(|source| {
                 source.into_port_error(|source| MemoStoreError::Delete {
                     id: id.to_string(),

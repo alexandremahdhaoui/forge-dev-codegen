@@ -64,7 +64,7 @@ async fn answer_each(listener: TcpListener, stopped: Stopped) {
                 tokio::spawn(answer_in_time(connection, stopped.clone()));
             }
             Err(error) => {
-                eprintln!("accepting no health check for {PAUSE_AFTER_A_FAILURE:?}: {error}");
+                eprintln!("{}", logs::error(format_args!("accepting no health check for {PAUSE_AFTER_A_FAILURE:?}: {error}")));
                 tokio::time::sleep(PAUSE_AFTER_A_FAILURE).await;
             }
         }
@@ -73,7 +73,7 @@ async fn answer_each(listener: TcpListener, stopped: Stopped) {
 
 async fn answer_in_time(connection: TcpStream, stopped: Stopped) {
     if tokio::time::timeout(LONGEST_WAIT, answer(connection, stopped)).await.is_err() {
-        eprintln!("ending a health check: it took longer than {LONGEST_WAIT:?}");
+        eprintln!("{}", logs::warn(format_args!("ending a health check: it took longer than {LONGEST_WAIT:?}")));
     }
 }
 
@@ -93,7 +93,7 @@ async fn head_of(connection: &mut TcpStream) -> Result<String> {
 
     while !head[searched..].windows(END_OF_HEAD.len()).any(|part| part == END_OF_HEAD) {
         if head.len() > LONGEST_REQUEST {
-            eprintln!("ending a health check: its request is longer than {LONGEST_REQUEST} bytes");
+            eprintln!("{}", logs::warn(format_args!("ending a health check: its request is longer than {LONGEST_REQUEST} bytes")));
 
             return Err(ErrorKind::InvalidData.into());
         }

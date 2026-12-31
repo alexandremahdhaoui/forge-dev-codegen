@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	plan "github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restgo"
 )
@@ -112,15 +113,15 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 	}{
 		"no driver at all": {
 			[]string{"--driver-players=false", "--driver-rest=false"},
-			"players: starting players: every driver is disabled, enable at least one of players, rest\n",
+			"starting players: every driver is disabled, enable at least one of players, rest\n",
 		},
 		"an address that is none": {
 			[]string{"--rest-addr=my-secret"},
-			"players: binding the rest driver, which reads --rest-addr, GAME_REST_ADDR or the config file: binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: missing port in address\n",
+			"binding the rest driver, which reads --rest-addr, GAME_REST_ADDR or the config file: binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: missing port in address\n",
 		},
 		"an address for the health checks that is none": {
 			[]string{"--health-addr=my-secret"},
-			"players: starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: missing port in address\n",
+			"starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: missing port in address\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -131,7 +132,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 			command := built.command(t, append([]string{"--health-addr=" + programtest.FreeAddress(t)}, test.words...)...)
 			command.Stderr = &stderr
 
-			if err := command.Run(); err == nil || stderr.String() != test.want {
+			if err := command.Run(); err == nil || programtest.BodiesOf(t, stderr.String()) != test.want {
 				t.Errorf("got  %v %s\nwant %s", err, stderr.String(), test.want)
 			}
 		})
@@ -224,35 +225,35 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 	for name, test := range map[string]struct{ old, new, want string }{
 		"a login without a time limit": {
 			goprogramtest.PolicyOfTheLogin, "",
-			`adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`,
+			`adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy.defaultOperation`,
 		},
 		"a login with a time limit in the old place": {
 			goprogramtest.PolicyOfTheLogin, "  GoogleVerifier:\n    timeLimit: 60s\n",
-			`unknown key "timeLimit" below ports.GoogleVerifier, write timeLimit below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`,
+			`unknown key "timeLimit" below ports.GoogleVerifier, write timeLimit below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy.defaultOperation`,
 		},
 		"a login with a limit of concurrent calls": {
 			goprogramtest.PolicyOfTheLogin, goprogramtest.PolicyOfTheLogin + "          maxConcurrentCalls: 5\n",
 			`adapter "google_verifier_jwks" of port "GoogleVerifier" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
 		},
 		"a server without a time limit for its metrics": {
-			"    default: observability_directory\n    adapters:\n      observability_collector:\n        adapterPolicy:\n          timeLimit: 5s\n", "    default: observability_directory\n",
-			`adapter "observability_collector" of port "Observability" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability.adapters.observability_collector.adapterPolicy`,
+			"    default: observability_directory\n    adapters:\n      observability_collector:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n", "    default: observability_directory\n",
+			`adapter "observability_collector" of port "Observability" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.Observability.adapters.observability_collector.adapterPolicy.defaultOperation`,
 		},
 		"a server with the time limit of its metrics in the old place": {
 			"    default: observability_directory\n", "    default: observability_directory\n    timeLimit: 5s\n",
-			`unknown key "timeLimit" below ports.Observability, write timeLimit below ports.Observability.adapters.observability_collector.adapterPolicy`,
+			`unknown key "timeLimit" below ports.Observability, write timeLimit below ports.Observability.adapters.observability_collector.adapterPolicy.defaultOperation`,
 		},
 		"a client without a time limit": {
 			goprogramtest.PolicyOfThePlaces, "",
-			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation`,
 		},
 		"a client with a time limit in the old place": {
 			goprogramtest.PolicyOfThePlaces, "  PlacesClient:\n    timeLimit: 5s\n",
-			`unknown key "timeLimit" below ports.PlacesClient, write timeLimit below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+			`unknown key "timeLimit" below ports.PlacesClient, write timeLimit below ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation`,
 		},
 		"a client with a limit of concurrent calls and no time limit": {
-			goprogramtest.PolicyOfThePlaces, strings.Replace(goprogramtest.PolicyOfThePlaces, "timeLimit: 5s", "maxConcurrentCalls: 5", 1),
-			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy`,
+			goprogramtest.PolicyOfThePlaces, strings.Replace(goprogramtest.PolicyOfThePlaces, "defaultOperation:\n            timeLimit: 5s", "maxConcurrentCalls: 5", 1),
+			`adapter "places_client" of port "PlacesClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation`,
 		},
 		"a server without a limit of open requests": {
 			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",
@@ -277,7 +278,7 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 func TestAnAdapterThatIsNotTheDefaultNeedsItsTimeLimitToo(t *testing.T) {
 	t.Parallel()
 
-	const want = `adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy`
+	const want = `adapter "google_verifier_jwks" of port "GoogleVerifier" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier.adapters.google_verifier_jwks.adapterPolicy.defaultOperation`
 
 	for language, generator := range map[string]struct {
 		build    func(*testing.T, string) map[string]string
@@ -295,6 +296,22 @@ func TestAnAdapterThatIsNotTheDefaultNeedsItsTimeLimitToo(t *testing.T) {
 		if _, err := generator.generate(t, root); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got  %v\nwant %s", language, err, want)
 		}
+	}
+}
+
+func TestGoAndRustWriteTheSameFinalNumbers(t *testing.T) {
+	t.Parallel()
+
+	written := map[string]string{}
+
+	for language, build := range map[string]func(*testing.T, string) map[string]string{"go": goprogramtest.Build, "rust": programtest.Build} {
+		root := goprogramtest.Copy(t, "testdata/"+language)
+		goprogramtest.DeclarePlayers(t, root)
+		_, written[language], _ = strings.Cut(build(t, root)[plan.PoliciesFile], "\n")
+	}
+
+	if written["go"] != written["rust"] || !strings.Contains(written["go"], "  PlacesClient:\n") {
+		t.Errorf("Go\n%s\nRust\n%s", written["go"], written["rust"])
 	}
 }
 

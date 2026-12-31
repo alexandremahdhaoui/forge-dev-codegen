@@ -25,6 +25,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const warningOfTheInjection = "memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true\n"
@@ -105,7 +107,7 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 	m.stderr = withSwitch
 	address := m.serve(t)
 
-	if got := contentOf(t, withSwitch); got != warningOfTheInjection {
+	if got := programtest.BodiesOf(t, contentOf(t, withSwitch)); got != warningOfTheInjection {
 		t.Errorf("a program with the switch prints %q", got)
 	}
 
@@ -200,7 +202,7 @@ func TestAWishThatCannotComeTrueIsRefusedByName(t *testing.T) {
 		wish("a", `{"port": "MemoStore.put", "delay": "0s", "calls": "every"}`):                             `the delay \"0s\" is no time`,
 		wish("a", `{"port": "MemoStore.put", "delay": "1s", "calls": "every", "times": 1}`):                 "unknown field `times`",
 	} {
-		if code, body := post(t, address, "a", sent); code != http.StatusBadRequest || !strings.HasPrefix(body, `{"message":"reading the injection: `) || !strings.HasSuffix(body, `","status":400,"type":"requestNotValid"}`) || !strings.Contains(body, want) {
+		if code, body := post(t, address, "a", sent); code != http.StatusBadRequest || !strings.HasPrefix(body, `{"detail":"reading the injection: `) || !strings.HasSuffix(body, `","status":400,"title":"Request not valid","type":"/errors/requestNotValid"}`) || !strings.Contains(body, want) {
 			t.Errorf("%s gives %d %s\nwant %s", sent, code, body, want)
 		}
 	}

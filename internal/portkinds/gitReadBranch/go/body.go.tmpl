@@ -1,0 +1,20 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+func gitReadBranch(ctx context.Context, directory, program string, request runtypes.GitReadBranch) (string, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
+	if err != nil {
+		return "", err
+	}
+
+	return g.checkedOutBranch(ctx)
+}
+{{ end -}}

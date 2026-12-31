@@ -47,6 +47,52 @@ func (_m *MockCheckedRun) EXPECT() *MockCheckedRun_Expecter {
 	return &MockCheckedRun_Expecter{mock: &_m.Mock}
 }
 
+// Failures provides a mock function for the type MockCheckedRun
+func (_mock *MockCheckedRun) Failures() []string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Failures")
+	}
+
+	var r0 []string
+	if returnFunc, ok := ret.Get(0).(func() []string); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	return r0
+}
+
+// MockCheckedRun_Failures_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Failures'
+type MockCheckedRun_Failures_Call struct {
+	*mock.Call
+}
+
+// Failures is a helper method to define mock.On call
+func (_e *MockCheckedRun_Expecter) Failures() *MockCheckedRun_Failures_Call {
+	return &MockCheckedRun_Failures_Call{Call: _e.mock.On("Failures")}
+}
+
+func (_c *MockCheckedRun_Failures_Call) Run(run func()) *MockCheckedRun_Failures_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockCheckedRun_Failures_Call) Return(strings []string) *MockCheckedRun_Failures_Call {
+	_c.Call.Return(strings)
+	return _c
+}
+
+func (_c *MockCheckedRun_Failures_Call) RunAndReturn(run func() []string) *MockCheckedRun_Failures_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Perform provides a mock function for the type MockCheckedRun
 func (_mock *MockCheckedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 	ret := _mock.Called(ctx)

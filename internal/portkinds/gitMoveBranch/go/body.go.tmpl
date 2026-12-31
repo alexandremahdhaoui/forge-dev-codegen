@@ -5,12 +5,10 @@ package runadapter
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -45,7 +43,7 @@ type trackedVersion struct {
 }
 
 func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBranchChange) error {
-	g, err := newGitThatHolds(p.lock, change.Program, change.Repository)
+	g, err := newGitBelow(p.lock, change.Directory, change.Program, change.Request.Path)
 	if err != nil {
 		return err
 	}
@@ -58,9 +56,25 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 		return err
 	}
 
-	reference, err := g.text(ctx, "symbolic-ref", "--quiet", "HEAD")
+	clone, err := g.text(ctx, "rev-parse", "--absolute-git-dir")
 	if err != nil {
-		return whenTheNameIsUnknown(err, fmt.Errorf("no branch is checked out in %s", texts.Quoted(g.repository)))
+		return err
+	}
+
+	if earlier, isMoved := p.moved[clone]; isMoved {
+		return fmt.Errorf("%s and %s are the same clone, and a run moves a branch only once", texts.Quoted(earlier), texts.Quoted(change.Request.Path))
+	}
+
+	p.moved[clone] = change.Request.Path
+
+	name, err := g.checkedOutBranch(ctx)
+	if err != nil {
+		return err
+	}
+
+	reference, err := g.branch(ctx, name)
+	if err != nil {
+		return err
 	}
 
 	old, err := g.commit(ctx, "HEAD")
@@ -91,8 +105,23 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 		return err
 	}
 
+	if old != wanted {
+		if err := showCommits(ctx, g, p, change.Request.Path, old, from); err != nil {
+			return err
+		}
+
+		into := texts.Quoted(change.Request.Path) + ", branch " + texts.Quoted(name)
+		if err := showMerge(ctx, g, p, into, from, wanted); err != nil {
+			return err
+		}
+	}
+
 	if err := replaceTheFiles(ctx, g, p, from, wanted); err != nil {
 		return err
+	}
+
+	if old == wanted {
+		return nil
 	}
 
 	branch := &gitBranch{Program: g.program, Repository: g.repository, Reference: reference, Message: change.Request.Message}
@@ -103,6 +132,56 @@ func planGitMoveBranch(ctx context.Context, p *plan, change runtypes.GitMoveBran
 	index := &gitIndex{Program: g.program, Repository: g.repository, Reference: reference, OldCommit: old, NewCommit: wanted}
 
 	return replaceTheIndex(ctx, g, p, index, from)
+}
+
+func showCommits(ctx context.Context, g git, p *plan, path, old, from string) error {
+	committed, err := g.differences(ctx, old, from)
+	if err != nil {
+		return err
+	}
+
+	for _, changed := range committed {
+		action := "commit"
+
+		switch {
+		case changed.before == nil:
+			action = "commit new file"
+		case changed.after == nil:
+			action = "commit removed file"
+		}
+
+		p.shown = append(p.shown, runtypes.ShownChange{Action: action, Target: texts.Quoted(path + "/" + changed.name)})
+	}
+
+	if len(committed) == 0 && old != from {
+		p.shown = append(p.shown, runtypes.ShownChange{Action: "commit", Target: texts.Quoted(path) + " without a changed file"})
+	}
+
+	return nil
+}
+
+func showMerge(ctx context.Context, g git, p *plan, into, from, wanted string) error {
+	if from == wanted {
+		return nil
+	}
+
+	commitAndParents, err := g.text(ctx, "rev-list", "--parents", "--max-count=1", wanted)
+	if err != nil {
+		return err
+	}
+
+	count, err := g.countCommits(ctx, wanted, from)
+	if err != nil {
+		return err
+	}
+
+	if words := strings.Split(commitAndParents, " "); len(words) > 2 && words[1] == from {
+		count--
+	}
+
+	p.shown = append(p.shown, runtypes.ShownChange{Action: "merge", Target: numberOfCommits(count) + " into " + into})
+
+	return nil
 }
 
 func replaceTheFiles(ctx context.Context, g git, p *plan, from, to string) error {
@@ -132,12 +211,52 @@ func replaceTheFiles(ctx context.Context, g git, p *plan, from, to string) error
 			return err
 		}
 
+		if changed.before == nil {
+			if err := g.refuseAnIgnoredFile(ctx, target, changed.name); err != nil {
+				return err
+			}
+		}
+
 		if err := p.replace(target, known[i], wanted[i]); err != nil {
-			return err
+			return g.nameTheMarkOfTheUser(ctx, target, changed.name, err)
 		}
 	}
 
 	return nil
+}
+
+func (g git) nameTheMarkOfTheUser(ctx context.Context, target place, name string, refused error) error {
+	if refused.Error() != editedSinceTheRead(target.String()).Error() {
+		return refused
+	}
+
+	shown, err := g.text(ctx, "ls-files", "-v", "-z", "--", name)
+	if err != nil {
+		return err
+	}
+
+	mark := ""
+
+	switch {
+	case strings.HasPrefix(shown, "S"):
+		mark = "skip-worktree"
+	case shown != "" && shown[0] >= 'a' && shown[0] <= 'z':
+		mark = "assume-unchanged"
+	default:
+		return refused
+	}
+
+	return fmt.Errorf("git hides your changes of %s because of the mark %s, and a merged commit changes the file too, "+
+		"save a copy of your file, remove the mark or give the file the content of the last commit, and start the command again", target, mark)
+}
+
+func (g git) refuseAnIgnoredFile(ctx context.Context, target place, name string) error {
+	ignored, err := g.bytes(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", name)
+	if len(ignored) == 0 || err != nil {
+		return err
+	}
+
+	return fmt.Errorf("git ignores %s, and a merged commit brings another file to this place, move your file to another place and start the command again", target)
 }
 
 func (g git) versions(ctx context.Context, files []*fileInGit) ([]*trackedVersion, error) {
@@ -166,7 +285,8 @@ func (g git) versions(ctx context.Context, files []*fileInGit) ([]*trackedVersio
 }
 
 func (p *plan) replace(target place, known, wanted *trackedVersion) error {
-	if err := p.refuseASecondChange(target.String()); err != nil {
+	changed, err := p.fileToChange(requestedChange{place: target, isPartOfRepository: true})
+	if changed == nil || err != nil {
 		return err
 	}
 
@@ -190,7 +310,7 @@ func (p *plan) replace(target place, known, wanted *trackedVersion) error {
 	}
 
 	shown := len(p.shown)
-	p.changeFile(" tracked", target, current, file)
+	p.changeFile(" tracked", *changed, current, file)
 
 	for i := range p.shown[shown:] {
 		p.shown[shown+i].FromHistory = true
@@ -223,19 +343,13 @@ func modeOfNewFiles() uint32 {
 }
 
 func moveTheBranch(ctx context.Context, g git, p *plan, branch *gitBranch, from, old, wanted string) error {
-	isMoved, err := p.changeState(ctx, state{GitBranch: branch}, []byte(old), []byte(wanted))
-	if !isMoved || err != nil {
+	if _, err := p.changeState(ctx, state{GitBranch: branch}, []byte(old), []byte(wanted)); err != nil {
 		return err
 	}
 
-	repository := texts.Quoted(g.repository)
-	p.shown = append(p.shown, runtypes.ShownChange{
-		Action: "move the branch in", Target: repository + ": " + texts.Quoted(branch.Reference) + " to " + wanted,
-	})
-
 	left, err := g.filesLeftByRuns(ctx, from)
 	for _, name := range left {
-		p.shown = append(p.shown, runtypes.ShownChange{Action: "leave", Target: texts.Quoted(name) + " out of the commit in " + repository})
+		p.shown = append(p.shown, runtypes.ShownChange{Action: "leave", Target: texts.Quoted(name) + " out of the commit in " + texts.Quoted(g.repository)})
 	}
 
 	return err
@@ -279,13 +393,10 @@ func replaceTheIndex(ctx context.Context, g git, p *plan, index *gitIndex, from 
 	}
 
 	for i, version := range versions {
-		shown, kind := runtypes.ShownChange{Action: "forget"}, "removal"
 		if version != nil {
-			shown.Before, kind = &runtypes.FileContent{Content: version.content}, "version"
+			target := "the staged version of " + texts.Quoted(lost[i].name) + " in " + texts.Quoted(g.repository)
+			p.shown = append(p.shown, runtypes.ShownChange{Action: "forget", Target: target, Before: &runtypes.FileContent{Content: version.content}})
 		}
-
-		shown.Target = "the staged " + kind + " of " + texts.Quoted(lost[i].name) + " in " + texts.Quoted(g.repository)
-		p.shown = append(p.shown, shown)
 	}
 
 	_, err = p.changeState(ctx, state{GitIndex: index}, []byte(staged), []byte(tree))
@@ -294,25 +405,7 @@ func replaceTheIndex(ctx context.Context, g git, p *plan, index *gitIndex, from 
 }
 
 func (g git) treeOfTheIndex(ctx context.Context) (string, error) {
-	index, err := g.newTemporaryIndex(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	defer index.remove()
-
-	present := filepath.Join(filepath.Dir(index.path), "index")
-
-	content, err := os.ReadFile(present)
-	if err == nil {
-		err = os.WriteFile(index.path, content, privateMode)
-	}
-
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("copying %s: %w", texts.Quoted(present), reasonOf(err))
-	}
-
-	return index.writeTree(ctx)
+	return g.withACopyOfTheIndex(ctx, func(temporaryIndex) error { return nil })
 }
 
 func (b *gitBranch) name() string {
@@ -320,7 +413,7 @@ func (b *gitBranch) name() string {
 }
 
 func (b *gitBranch) read(ctx context.Context, lock *os.File) ([]byte, error) {
-	g, err := newGitThatHolds(lock, b.Program, b.Repository)
+	g, err := newGit(lock, b.Program, b.Repository)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +424,7 @@ func (b *gitBranch) read(ctx context.Context, lock *os.File) ([]byte, error) {
 }
 
 func (b *gitBranch) write(ctx context.Context, lock *os.File, _ string, from, to []byte) error {
-	g, err := newGitThatHolds(lock, b.Program, b.Repository)
+	g, err := newGit(lock, b.Program, b.Repository)
 	if err != nil {
 		return err
 	}
@@ -344,7 +437,7 @@ func (b *gitBranch) write(ctx context.Context, lock *os.File, _ string, from, to
 func (i *gitIndex) name() string { return "the index of " + texts.Quoted(i.Repository) }
 
 func (i *gitIndex) read(ctx context.Context, lock *os.File) ([]byte, error) {
-	g, err := newGitThatHolds(lock, i.Program, i.Repository)
+	g, err := newGit(lock, i.Program, i.Repository)
 	if err != nil {
 		return nil, err
 	}
@@ -364,12 +457,23 @@ func (i *gitIndex) read(ctx context.Context, lock *os.File) ([]byte, error) {
 }
 
 func (i *gitIndex) write(ctx context.Context, lock *os.File, _ string, _, to []byte) error {
-	g, err := newGitThatHolds(lock, i.Program, i.Repository)
+	g, err := newGit(lock, i.Program, i.Repository)
 	if err != nil {
 		return err
 	}
 
-	_, err = g.bytes(ctx, "read-tree", string(to))
+	intended, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=A", "-z")
+	if err != nil {
+		return err
+	}
+
+	for _, name := range wordsBetweenZeros(intended) {
+		if _, err := g.bytes(ctx, "update-index", "--force-remove", "--", name); err != nil {
+			return err
+		}
+	}
+
+	_, err = g.bytes(ctx, "read-tree", "-i", "-m", string(to))
 
 	return err
 }

@@ -96,7 +96,12 @@ func (w *writer) formattersOf(formatting *cellmanifest.Formatting, imports map[s
 		case cellmanifest.FormatTable:
 			columns := []string{}
 			for _, column := range formatting.Columns {
-				columns = append(columns, "formatteradapter.Column{Title: "+configgen.Quote(column.Name)+", Place: []string{"+quotedList(column.Place())+"}}")
+				hidden := ""
+				if column.ShownWith != "" {
+					hidden = ", IsHidden: !config." + goname.Exported(column.ShownWith)
+				}
+
+				columns = append(columns, "formatteradapter.Column{Title: "+configgen.Quote(column.Name)+", Place: []string{"+quotedList(column.Place())+"}"+hidden+"}")
 			}
 
 			given = strings.Join(columns, ", ")

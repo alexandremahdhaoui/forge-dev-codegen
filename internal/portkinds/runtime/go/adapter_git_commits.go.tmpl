@@ -7,9 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,12 +20,10 @@ import (
 
 const executableInGit = "100755"
 
-var nameOfARun = regexp.MustCompile(`(?s)^\..+\.{{ .Tool }}-[0-9]{19}$`)
-
 var numberOfIndexes atomic.Int64
 
 var filesOfOpenCommands = [][2]string{
-	{"rebase-apply/applying", "am"}, {"rebase-apply", "rebase"}, {"rebase-merge", "rebase"},
+	{"rebase-apply/applying", "am"}, {"rebase-apply", "rebase"}, {"rebase-merge", "rebase"}, {"SQUASH_MSG", "merge --squash"},
 }
 
 var commitsOfOpenCommands = [][2]string{
@@ -55,33 +53,8 @@ func regularFile(name, mode, blob string) (*fileInGit, error) {
 	}
 }
 
-func wordsBetweenZeros(text string) []string {
-	return strings.FieldsFunc(text, func(letter rune) bool { return letter == 0 })
-}
-
-func hasTheNameOfARun(path string) bool {
-	for part := range strings.SplitSeq(path, "/") {
-		if nameOfARun.MatchString(part) {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (g git) tree(ctx context.Context, commit string) (string, error) {
 	return g.text(ctx, "rev-parse", "--verify", commit+"^{tree}")
-}
-
-func (g git) holds(ctx context.Context, ancestor, commit string) (bool, error) {
-	_, err := g.bytes(ctx, "merge-base", "--is-ancestor", ancestor, commit)
-
-	var ended endOfProgram
-	if errors.As(err, &ended) && ended.code == 1 {
-		return false, nil
-	}
-
-	return err == nil, err
 }
 
 func (g git) commitTree(ctx context.Context, tree string, parents []string, message string, sign bool) (string, error) {
@@ -175,7 +148,12 @@ func (g git) refuseAnOpenMerge(ctx context.Context) error {
 
 	repository := texts.Quoted(g.repository)
 	if open != "" {
-		return fmt.Errorf("cannot commit in %s during git %s, run git %s --continue or git %s --abort first", repository, open, open, open)
+		next := "Finish git %[1]s, or save your own edits before you cancel git %[1]s, because git can delete them. This command shows the files:\n  git -C %[2]s status"
+		if strings.Contains(open, " ") {
+			next = "Finish git %[1]s with the first command. Or save your own edits, because git can delete them, and cancel git %[1]s with the second command:\n  git -C %[2]s commit\n  git -C %[2]s reset --merge"
+		}
+
+		return fmt.Errorf("git %[1]s is not finished in %[2]s, so the directory can hold files of another commit. "+next, open, repository)
 	}
 
 	unmerged, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=U", "-z")
@@ -188,7 +166,7 @@ func (g git) refuseAnOpenMerge(ctx context.Context) error {
 		names = append(names, texts.Quoted(name))
 	}
 
-	return fmt.Errorf("cannot commit in %s, solve the conflict in %s with git first", repository, strings.Join(names, ", "))
+	return fmt.Errorf("%s has an open conflict in %s, solve the conflict with git first", repository, strings.Join(names, ", "))
 }
 
 func (g git) openCommand(ctx context.Context) (string, error) {
@@ -221,6 +199,10 @@ func (g git) openCommand(ctx context.Context) (string, error) {
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		if _, err := os.Stat(filepath.Join(directory, "MERGE_MSG")); err == nil {
+			return "cherry-pick --no-commit", nil
+		}
+
 		return "", nil
 	case err != nil:
 		return "", fmt.Errorf("reading %s: %w", texts.Quoted(waiting), reasonOf(err))
@@ -252,7 +234,7 @@ func (i temporaryIndex) remove() {
 }
 
 func (i temporaryIndex) run(ctx context.Context, arguments ...string) ([]byte, error) {
-	command := i.git.command(ctx, arguments)
+	command := i.git.command(ctx, append([]string{"-c", "core.splitIndex=false"}, arguments...))
 	command.Env = append(command.Env, "GIT_INDEX_FILE="+i.path)
 
 	return i.git.answer(inItsOwnGroup(command), arguments)
@@ -288,6 +270,51 @@ func (g git) withTemporaryIndex(ctx context.Context, commit string, change func(
 	}
 
 	return index.writeTree(ctx)
+}
+
+func (g git) withACopyOfTheIndex(ctx context.Context, change func(index temporaryIndex) error) (string, error) {
+	index, err := g.newTemporaryIndex(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	defer index.remove()
+
+	present := filepath.Join(filepath.Dir(index.path), "index")
+	if err := copyWithItsTime(present, index.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("copying %s: %w", texts.Quoted(present), reasonOf(err))
+	}
+
+	if err := change(index); err != nil {
+		return "", err
+	}
+
+	return index.writeTree(ctx)
+}
+
+func copyWithItsTime(from, to string) error {
+	present, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = present.Close() }()
+
+	facts, err := present.Stat()
+	if err != nil {
+		return err
+	}
+
+	content, err := io.ReadAll(present)
+	if err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(to, content, facts.Mode().Perm()); err != nil {
+		return err
+	}
+
+	return os.Chtimes(to, facts.ModTime(), facts.ModTime())
 }
 
 func (g git) filesLeftByRuns(ctx context.Context, commit string) ([]string, error) {

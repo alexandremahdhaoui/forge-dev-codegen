@@ -312,6 +312,8 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 
 	root := memoCrate(t)
 	programtest.Change(t, root, "controllers.yaml", "  Write:\n    ports:\n", "  Write:\n    ports:\n      - MemoStore\n")
+	programtest.Change(t, root, "controllers.yaml", `    message: 'no memo has the title "{memoTitle}"'`,
+		"    message: |-\n      no memo has the title \"{memoTitle}\", save it with\n        memo write {memoTitle}")
 
 	const commands = "src/driver/cli/cli.yaml"
 	programtest.Change(t, root, commands, "      enabled: false\n", "      enabled: true\n")
@@ -341,7 +343,8 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 		want  string
 	}{
 		{[]string{"preview", "--text=hello"}, 0, "today.txt"},
-		{[]string{"show", "saved"}, 1, `no memo has the title "saved"`},
+		{[]string{"show", "saved"}, 1, "memo: no memo has the title \"saved\", save it with\n  memo write saved\n"},
+		{[]string{"show", "a\nb\x1b[2J"}, 1, `memo: no memo has the title "a\nb\u{1b}[2J", save it with` + "\n" + `  memo write a\nb\u{1b}[2J` + "\n"},
 		{[]string{"write", "--force", "--text=hello"}, 0, "Done"},
 		{[]string{"show", "saved"}, 0, "hello"},
 	} {
@@ -355,7 +358,7 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 
 	for _, step := range []struct{ setting, tool, input, want string }{
 		{"MEMO_MEMOS_STORAGE=typed-secret", "show", `{"title":"saved"}`, "unknown value of --memos-storage, expected memory, sqlite"},
-		{"MEMO_MEMOS_STORAGE=memory", "show", `{"title":"saved"}`, "memoIsUnknown: "},
+		{"MEMO_MEMOS_STORAGE=memory", "show", `{"title":"a\nb\u001b[2J"}`, `memoIsUnknown: no memo has the title \"a\\nb\\u{1b}[2J\", save it with\n  memo write a\\nb\\u{1b}[2J`},
 		{"MEMO_MEMOS_STORAGE=sqlite", "write", `{"text":"from an agent"}`, "today.txt"},
 		{"MEMO_MEMOS_STORAGE=sqlite", "show", `{"title":"saved"}`, "from an agent"},
 	} {
@@ -668,11 +671,14 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.run(t, "", "show").check(t, 1, "", hidden)
 		m.run(t, "", "show", "--memos-storage=typed-secret").check(t, 1, "", hidden)
-		m.run(t, "", "serve", "--memos-storage=typed-secret").check(t, 1, "", hidden)
+
+		if got := m.run(t, "", "serve", "--memos-storage=typed-secret"); got.code != 1 || got.out != "" || "memo: "+programtest.BodiesOf(t, got.err) != hidden {
+			t.Errorf("the server with an unknown storage gives %+v", got)
+		}
 
 		write(t, m.home, ".config/memo/config.yaml", "memos_storage: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorDefaultOperationTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})
@@ -754,7 +760,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
 		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
 
-		const refused = "keys: --force takes no value, so the word false behind it is unclear, leave --force out to get the question, or put -- before false\n"
+		const refused = "keys: --force takes no value, so the word false behind it is unclear, leave --force out, or put -- before false\n"
 
 		for _, test := range []struct {
 			words     []string
@@ -840,11 +846,11 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("an address that cannot be read is never shown, and the message names its setting and a right address", func(t *testing.T) {
 		m := tool.inNewHome(t)
 
-		const hidden = "memo: binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file: " +
+		const hidden = "binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file: " +
 			"binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: "
 
 		for _, words := range [][]string{{"serve", "--rest-addr=typed-secret"}, {"serve"}} {
-			if got := m.run(t, "", words...); got.code != 1 || !strings.HasPrefix(got.err, hidden) || strings.Contains(got.err, "typed-secret") {
+			if got := m.run(t, "", words...); got.code != 1 || !strings.HasPrefix(programtest.BodiesOf(t, got.err), hidden) || strings.Contains(got.err, "typed-secret") {
 				t.Errorf("the words %q give %+v", words, got)
 			}
 

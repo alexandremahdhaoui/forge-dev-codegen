@@ -44,6 +44,7 @@ pub struct WriteFileChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Announcement(String),
+    FailAfter(String),
     WriteFile(WriteFileChange),
 }
 

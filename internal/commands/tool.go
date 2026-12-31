@@ -18,10 +18,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -111,6 +113,11 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 
 		general = append(general, key.Name)
 
+		if s.Properties[key.Name]["format"] == cellmanifest.FormatFile {
+			unlisted := fmt.Errorf("parameter %q: it is a file, and no command lists it, list it below parameters or arguments of the command that reads the file", key.Name)
+			mistakes = append(mistakes, refusal.At(unlisted, "parameters", key.Name))
+		}
+
 		if !slices.Contains(own, key.Name) || slices.Contains(named, key.Name) {
 			continue
 		}
@@ -141,7 +148,7 @@ func toolOf(s spec, description string, keys []configgen.Key, general []string, 
 
 		entry := cellmanifest.Command{
 			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
-			MCP: c.MCP != nil && c.MCP.Enabled,
+			Force: shown.Force, MCP: c.MCP != nil && c.MCP.Enabled,
 		}
 
 		if c.Preview == "" {
@@ -182,8 +189,24 @@ func (s *spec) checkInput(c Command, keys []configgen.Key, program controllers.S
 
 	for _, key := range keys {
 		if slices.Contains(c.Listed, key.Name) {
-			given = append(given, wire.Parameter{Key: key, Directory: s.Properties[key.Name]["format"] == cellmanifest.FormatDirectory})
+			given = append(given, wire.ParameterOf(key, s.Properties[key.Name]))
 		}
+	}
+
+	files := []string{}
+
+	for _, p := range given {
+		if p.File {
+			files = append(files, p.Name)
+		}
+	}
+
+	if len(files) > 1 {
+		return fmt.Errorf("the parameters %s are files, and a command reads one file, because only one can come from the standard input", strings.Join(files, ", "))
+	}
+
+	if c.Force != "" {
+		given = append(given, wire.Force())
 	}
 
 	_, err := wire.Parameters(program, "crate", c.Method.Input, given)

@@ -18,7 +18,9 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -45,6 +47,28 @@ type Command struct {
 }
 
 func (c Command) IsPreview() bool { return c.Declared.Preview != "" }
+
+func (c Command) ReadsForce() bool { return c.Shown.Force != "" }
+
+func (c Command) HelpOfForce() string {
+	parts := []string{}
+
+	if c.Asks() {
+		parts = append(parts, "Perform the changes without the question")
+	}
+
+	if c.ReadsForce() {
+		parts = append(parts, c.Shown.Force)
+	}
+
+	return withoutControls(strings.Join(parts, ". "))
+}
+
+func (c Command) TakesForce() bool { return c.HelpOfForce() != "" }
+
+func (c Command) ReadsAFile() bool {
+	return slices.ContainsFunc(c.Input, func(p wire.Parameter) bool { return p.File })
+}
 
 func (c Command) Asks() bool { return c.Changes && !c.IsPreview() }
 
@@ -174,6 +198,10 @@ func (p *planner) addLanguageServer(server cellmanifest.Driver) error {
 		return err
 	}
 
+	if err := p.Spec.RefuseAFailureAfterTheAnswer(server.Calls); err != nil {
+		return err
+	}
+
 	needed := map[string]bool{}
 	for _, trait := range traits {
 		needed[trait] = false
@@ -300,6 +328,10 @@ func (p *planner) addSettings() error {
 		return err
 	}
 
+	if err := p.checkDirectoriesOfAdapters(); err != nil {
+		return err
+	}
+
 	readers, used := p.commandsReadingSettings(keys), []string{}
 
 	for _, c := range p.Spec.Controllers {
@@ -341,6 +373,36 @@ func (p *planner) addSettings() error {
 			Commands: readers[name],
 			Property: property,
 		})
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func (p *planner) checkDirectoriesOfAdapters() error {
+	declared := map[string]map[string]any{}
+	maps.Copy(declared, p.Spec.Settings.Properties)
+
+	if p.Merged.Tool != nil {
+		maps.Copy(declared, p.Merged.Tool.Tool.Parameters)
+	}
+
+	maps.DeleteFunc(declared, func(name string, property map[string]any) bool {
+		return name == controllers.StateDir || property["format"] != cellmanifest.FormatDirectory
+	})
+
+	mistakes := []error{}
+
+	for _, port := range p.Spec.ConcretePorts {
+		named := port.Directories()
+
+		for _, adapter := range sortedKeys(named) {
+			if declared[named[adapter]] == nil {
+				mistakes = append(mistakes, refusal.In(refusal.Controllers, fmt.Errorf(
+					"%s port %q: adapter %q: its directory is %q, and no parameter with format: directory has this name, the names are %s",
+					controllers.ConcreteKind, port.Name, adapter, named[adapter], list(sortedKeys(declared)),
+				)))
+			}
+		}
 	}
 
 	return errors.Join(mistakes...)
@@ -443,9 +505,12 @@ func (p *planner) addInput(c *Command) error {
 
 	for _, key := range c.Loader.Config {
 		if slices.Contains(c.Shown.Input, key.Name) {
-			isADirectory := p.Merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
-			c.Input = append(c.Input, wire.Parameter{Key: key, Directory: isADirectory})
+			c.Input = append(c.Input, wire.ParameterOf(key, p.Merged.Tool.Tool.Parameters[key.Name]))
 		}
+	}
+
+	if c.ReadsForce() {
+		c.Input = append(c.Input, wire.Force())
 	}
 
 	_, method, err := p.Spec.Call(c.Shown.Calls)

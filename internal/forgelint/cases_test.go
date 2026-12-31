@@ -42,7 +42,7 @@ const (
 	readsTheDirectory = "      - kind: readFile\n        spec:\n          directory: memoDir\n"
 	writes            = "      - kind: writeFile\n        spec:\n          directory: memoDir\n"
 	writesAtHome      = "      - kind: writeFile\n        spec:\n          directory: homeDir\n"
-	withTheProgram    = "      - kind: gitFetch\n        spec:\n          program: gitPath\n          repository: memoDir\n"
+	withTheProgram    = "      - kind: gitFetch\n        spec:\n          directory: memoDir\n          program: gitPath\n          signersDirectory: memoDir\n"
 
 	settings       = "settings:\n"
 	gitPath        = "  gitPath:\n    type: string\n    format: program\n    default: git\n    description: Path of git\n"
@@ -195,6 +195,22 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{program, typeTitle, typeTitle + "    short: boolean\n"},
 			},
 			commands + ":22:3", "no case proves the parameter short of the command show\n",
+		},
+		"a new parameter that is a file": {
+			[]edit{
+				{commands, parameterTitle, "  source:\n    type: string\n    format: file\n    description: File with the memos\n" + parameterTitle},
+				{commands, argumentTitle, argumentTitle + "    parameters:\n      - source\n"},
+				{program, typeTitle, "  Source:\n    content: bytes\n    path: string\n" + typeTitle + "    source: Source\n"},
+			},
+			commands + ":22:3", "no case proves the parameter source of the command show\n",
+		},
+		"the flag --force of a command that only reads": {
+			[]edit{
+				{commands, parameterTitle, "  force:\n    type: boolean\n    default: false\n    description: Go on without a broken memo\n" + parameterTitle},
+				{commands, argumentTitle, argumentTitle + "    parameters:\n      - force\n"},
+				{program, typeTitle, typeTitle + "    force: boolean\n"},
+			},
+			commands + ":22:3", "no case proves the parameter force of the command show\n",
 		},
 		"a list of objects that only the config file can set": {
 			[]edit{

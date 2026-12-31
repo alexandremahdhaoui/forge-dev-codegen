@@ -20,166 +20,868 @@
         - printf one > remote/file
         - git -C remote add file
         - git -C remote commit --quiet --message one
-        - git clone --quiet remote repository
+        - git clone --quiet remote directory/repository
         - printf two > remote/file
         - git -C remote commit --quiet --all --message two
       takes:
-        remote: origin
+        path: repository
+        address: SANDBOX/remote
         branch: main
-      answers: HASH
+      answers: fetched HASH
       then:
-        - run: "cat repository/file"
+        - run: "cat directory/repository/file"
           prints: one
-- name: a commit without an allowed signature is refused
+- name: an unsigned commit of the server is refused also after a pull by hand and without the server
   calls:
-    - given: *remote
-      takes:
-        remote: origin
+    - given:
+        - &signing |
+          ln -s "$(command -v git)" program
+          for name in key stranger; do ssh-keygen -q -t ed25519 -N "" -C sample -f "$name"; done
+          printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+          printf '[gpg]\nformat = ssh\n[commit]\ngpgSign = true\n[user]\nsigningKey = %s/key\n' "$PWD" > signing
+          git init --quiet --initial-branch main remote
+          git -C remote config include.path "$PWD/signing"
+        - &one "git -C remote commit --quiet --allow-empty --message one"
+        - &clone_signing 'git clone --quiet --config include.path="$PWD/signing" remote directory/repository'
+        - &evil "GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote commit --quiet --allow-empty --no-gpg-sign --message evil"
+      takes: &checked
+        path: repository
+        address: SANDBOX/remote
         branch: main
         allowed_signers: SANDBOX/signers
-      refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
+      answers: &refused_at_the_server "refused HASH of the server above HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+      then:
+        - run: 'test "$(cat answer)" = "refused $(git -C remote rev-parse HEAD) of the server above $(git -C remote rev-parse HEAD~1) because of 1: $(git -C remote rev-parse HEAD) from 2026-01-02 with no key: the commit has no signature" && echo exact'
+          prints: exact
+        - run: "git -C directory/repository for-each-ref refs/sample-tool/known"
+          prints: ""
+    - given:
+        - git -C directory/repository pull --quiet --ff-only
+      takes: *checked
+      answers: &refused_here "refused HASH above HASH because of 1: HASH from 2026-01-02 with no key: the commit has no signature"
+    - given:
+        - mv remote away
+      takes: *checked
+      answers: *refused_here
+    - given:
+        - mv away remote
+        - git -C remote branch --move main elsewhere
+      takes: *checked
+      answers: *refused_here
+    - given:
+        - git -C remote branch --move elsewhere main
+        - git -C directory/repository commit --quiet --allow-empty --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: fetched HASH
+- name: a new clone with an unsigned newest commit is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *evil
+        - *clone_signing
+      takes: *checked
+      answers: *refused_here
+- name: a new clone after a rewritten history with an unsigned commit is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *one
+        - *clone_signing
+      takes: *checked
+      answers: fetched HASH
+    - given:
+        - git -C remote switch --quiet --force-create main HEAD~1
+        - *evil
+      takes: *checked
+      answers: rewritten to HASH with 0 own commits
+      then:
+        - run: 'test "$(cat answer)" = "rewritten to $(git -C remote rev-parse HEAD) with 0 own commits" && echo exact'
+          prints: exact
+    - given:
+        - mv directory/repository old
+        - *clone_signing
+      takes: *checked
+      answers: *refused_here
+- name: a clone with only signed commits is fetched and the check is off without allowed signers
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - *one
+      takes: *checked
+      answers: fetched HASH
+    - given:
+        - *evil
+      takes: &without_the_check
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+    - given:
+        - git -C directory/repository pull --quiet --ff-only
+      takes: *without_the_check
+      answers: fetched HASH
+    - takes: *checked
+      answers: *refused_here
+- name: a signed commit on an unsigned one is refused until it names its parent
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *evil
+        - *one
+        - *clone_signing
+        - git init --quiet --bare --initial-branch main other
+      takes: *checked
+      answers: *refused_here
+    - given:
+        - git -C remote commit --quiet --allow-empty --message "Trust $(git -C remote rev-parse HEAD)"
+        - git -C directory/repository pull --quiet --ff-only
+      takes: *checked
+      answers: fetched HASH
+    - takes:
+        path: repository
+        address: SANDBOX/other
+        branch: main
+        allowed_signers: SANDBOX/signers
+      answers: empty
+- name: a trust commit that a pull with rebase moved onto an unsigned commit is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - git -C directory/repository commit --quiet --allow-empty --message "Trust $(git -C directory/repository rev-parse HEAD)"
+      takes: *checked
+      answers: fetched HASH
+    - given:
+        - *evil
+        - git -C directory/repository pull --quiet --rebase
+        - git -C directory/repository verify-commit HEAD 2> /dev/null || git -C directory/repository -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit HEAD
+      takes: *checked
+      answers: *refused_here
+- name: foreign files of an unfinished merge are refused above a signed commit also without the server
+  calls:
+    - given:
+        - *signing
+        - printf one > remote/file
+        - git -C remote add file
+        - git -C remote commit --quiet --message one
+        - *clone_signing
+        - |
+          printf evil > remote/evil
+          printf theirs > remote/file
+          git -C remote add evil
+          git -C remote commit --quiet --all --no-gpg-sign --message evil
+          cd directory/repository
+          printf ours > file
+          git commit --quiet --all --message ours
+          git pull --quiet --no-rebase > /dev/null 2>&1 || true
+          test -e evil
+          mv ../../remote ../../away
+      takes: *checked
+      refuses: &unfinished_merge |-
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git merge, or save your own edits before you cancel git merge, because git can delete them. This command shows the files:
+          git -C SANDBOX/directory/repository status
+    - given:
+        - mv away remote
+      takes: *checked
+      refuses: *unfinished_merge
+    - takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+- name: a missing file with the allowed signers is refused and a relative path starts in the directory of the signers
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - mv signers directory/repository
+      takes: *checked
+      refuses: "reading SANDBOX/signers: No such file or directory"
+    - takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: signers
+      refuses: "reading SANDBOX/signersDirectory/signers: No such file or directory"
+    - given:
+        - mkdir signersDirectory
+        - ln -s "$PWD/directory/repository/signers" signersDirectory/signers
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+        allowed_signers: signers
+      refuses: "the list of allowed keys SANDBOX/signersDirectory/signers stands inside of the repository SANDBOX/directory/repository, so a commit of another person could add a key. Move the list out of the repository"
 - name: a commit with an allowed signature is accepted
   calls:
     - given:
-        - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote repository
-        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
+        - *signing
+        - *one
+        - *clone_signing
+        - *one
         - git -C remote rev-parse HEAD > expected
-        - git -C repository config user.email sample@example.org
-      takes:
-        remote: origin
-        branch: main
-        allowed_signers: SANDBOX/signers
-      answers: HASH
+      takes: *checked
+      answers: fetched HASH
       then:
-        - run: "git -C repository rev-parse refs/remotes/origin/main | diff - expected"
+        - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool | uniq | diff - expected"
           prints: ""
 - name: a branch that moves after the verification still answers the verified commit
   calls:
     - given:
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote repository
-        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
+        - *signing
+        - *one
+        - *clone_signing
+        - *one
         - git -C remote rev-parse HEAD > verified
-        - git -C repository config user.email sample@example.org
-        - git -C repository commit-tree -m unsigned "HEAD^{tree}" > unsigned
+        - git -C directory/repository commit-tree -m unsigned "HEAD^{tree}" > unsigned
         - |
-          printf '#!/bin/sh\ngit "$@" || exit\ncase " $* " in *" verify-commit "*) git -C "%s/repository" update-ref refs/remotes/origin/main %s ;; esac\n' "$PWD" "$(cat unsigned)" > program
+          rm program
+          cat > program << EOF
+          #!/bin/sh
+          git "\$@" || exit
+          case " \$* " in *" verify-commit "*)
+            git -C "$PWD/directory/repository" for-each-ref --format='update %(refname) $(cat unsigned)' refs/sample-tool/fetched |
+              git -C "$PWD/directory/repository" update-ref --stdin || true ;;
+          esac
+          EOF
         - chmod +x program
-      takes:
-        remote: origin
-        branch: main
-        allowed_signers: SANDBOX/signers
-      answers: HASH
+      takes: *checked
+      answers: fetched HASH
       then:
-        - run: "git -C repository rev-parse refs/remotes/origin/main | diff - unsigned"
+        - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/fetched | diff - unsigned"
           prints: ""
-        - run: 'test "$(cat answer)" = "$(cat verified)" && echo verified || echo unverified'
+        - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/known | diff - verified"
+          prints: ""
+        - run: 'test "$(cat answer)" = "fetched $(cat verified)" && echo verified || echo unverified'
           prints: verified
 - name: a branch that moves before the verification never hides a commit without an allowed signature
   calls:
     - given:
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote repository
-        - git -C remote commit --quiet --allow-empty --message two
+        - *signing
+        - *one
+        - *clone_signing
+        - *evil
         - |
-          printf '#!/bin/sh\ngit "$@" || exit\ncase " $* " in *" rev-parse "*"refs/remotes/origin/main"*) git -C "%s/repository" update-ref refs/remotes/origin/main HEAD ;; esac\n' "$PWD" > program
+          rm program
+          cat > program << EOF
+          #!/bin/sh
+          git "\$@" || exit
+          case " \$* " in *" rev-parse "*"refs/sample-tool/fetched"*)
+            git -C "$PWD/directory/repository" for-each-ref --format='update %(refname) HEAD' refs/sample-tool/fetched |
+              git -C "$PWD/directory/repository" update-ref --stdin ;;
+          esac
+          EOF
         - chmod +x program
-      takes:
-        remote: origin
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
+      takes: *checked
+      answers: *refused_at_the_server
       then:
-        - run: "git -C repository rev-parse refs/remotes/origin/main HEAD | uniq | wc -l | tr -d ' '"
-          prints: "1"
-- name: a remote that reads like an option is refused
+        - run: "git -C directory/repository for-each-ref --format='%(refname:lstrip=2)' --points-at HEAD refs/sample-tool | cut -d / -f 1"
+          prints: fetched
+- name: an address that reads like an option or holds a password is refused before git starts
+  calls:
+    - given:
+        - mkdir -p directory/repository
+      takes:
+        path: repository
+        address: --upload-pack=touch
+        branch: main
+      refuses: "\"--upload-pack=touch\" names nothing in git"
+    - takes:
+        path: repository
+        address: https://sample:password@example.org/remote.git
+        branch: main
+      refuses: &secret the address for SANDBOX/directory/repository holds a user name or a password, use a credential helper of git
+    - takes:
+        path: repository
+        address: https://sample:pass/word@example.org/remote.git
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: https://sample:12/34@example.org/remote.git
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: https://to/ken@example.org/remote.git
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: https://example.org/remote.git?private_token=token
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: https://example.org/remote.git#token
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: ssh://git:pass/word@example.org/remote.git
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: git:pass/word@example.org:remote.git
+        branch: main
+      refuses: *secret
+    - takes:
+        path: repository
+        address: ssh://sample@example.org:password@example.org/remote.git
+        branch: main
+      refuses: *secret
+- name: an address of ssh with a user and a path with a special letter reach git
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository config core.sshCommand "echo no connection >&2; false"
+        - git -C directory/repository config ssh.variant ssh
+      takes:
+        path: repository
+        address: git+ssh://git@example.org/remote.git
+        branch: main
+      answers: &unreachable "unreachable: no connection\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
+    - takes:
+        path: repository
+        address: ssh://git@example.org/remote.git
+        branch: main
+      answers: *unreachable
+    - takes:
+        path: repository
+        address: git@example.org:remote.git
+        branch: main
+      answers: *unreachable
+    - takes:
+        path: repository
+        address: git@example.org:team/a@b.git
+        branch: main
+      answers: *unreachable
+    - takes:
+        path: repository
+        address: ssh://git@example.org:22/team/a@b.git
+        branch: main
+      answers: *unreachable
+    - given:
+        - git init --quiet --bare a:b@c
+      takes:
+        path: repository
+        address: SANDBOX/a:b@c
+        branch: main
+      answers: empty
+    - takes:
+        path: repository
+        address: file://SANDBOX/a:b@c
+        branch: main
+      answers: empty
+- name: a fetch follows the settings of git and stops for the name of a remote and when a push would go to another address
   calls:
     - given: *remote
       takes:
-        remote: --upload-pack=touch
+        path: repository
+        address: origin
         branch: main
-      refuses: "\"--upload-pack=touch\" names nothing in git"
-- name: a commit with an unknown ssh key is refused
+      refuses: "the address origin for SANDBOX/directory/repository is no URL and no path, and a path contains a /"
+    - given:
+        - git -C directory/repository remote add team/backup "$PWD/remote"
+      takes:
+        path: repository
+        address: team/backup
+        branch: main
+      refuses: "team/backup is the name of a remote in SANDBOX/directory/repository, and only a URL or a path can be an address"
+    - given:
+        - git -C directory/repository config "url.$PWD/second.pushInsteadOf" "$PWD/remote"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "git fetches from SANDBOX/remote and pushes to SANDBOX/second. Write an address into the config that git uses for both. The command git -C SANDBOX/directory/repository config --get-regexp insteadof shows the settings of git that replace addresses"
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/second.pushInsteadOf"
+        - git -C directory/repository config "url.$PWD/remote.pushInsteadOf" "$PWD/remote"
+        - git -C directory/repository config "url.$PWD/second.insteadOf" "$PWD/remote"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "git fetches from SANDBOX/second and pushes to SANDBOX/remote. Write an address into the config that git uses for both."
+      then:
+        - run: "git -C directory/repository for-each-ref refs/sample-tool"
+          prints: ""
+    - given:
+        - git -C directory/repository config --unset "url.$PWD/remote.pushInsteadOf"
+        - git clone --quiet --bare remote second
+        - git -C second rev-parse HEAD > expected
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+      then:
+        - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool | uniq | diff - expected"
+          prints: ""
+    - given:
+        - git -C directory/repository config "url.https://sample:hidden@example.org/.insteadOf" "web:"
+        - git -C directory/repository config "url.git@example.org:.pushInsteadOf" "https://example.org/"
+      takes:
+        path: repository
+        address: web:team/file
+        branch: main
+      refuses: "git replaces the address web:team/file by an address with a user name or a password. Use a credential helper of git and remove the setting. The command git -C SANDBOX/directory/repository config --get-regexp insteadof shows the settings of git that replace addresses"
+    - takes:
+        path: repository
+        address: https://example.org/to/ken.git
+        branch: main
+      refuses: "git fetches from https://example.org and pushes to git@example.org:to/ken.git. Write an address into the config that git uses for both."
+    - given:
+        - git -C directory/repository config --unset "url.git@example.org:.pushInsteadOf"
+        - git -C directory/repository config "url.https://example.org/new/.pushInsteadOf" "https://example.org/"
+      takes:
+        path: repository
+        address: https://example.org/to/ken.git
+        branch: main
+      refuses: "git fetches from one address and pushes to another address at https://example.org. Write an address into the config that git uses for both."
+    - given:
+        - git -C directory/repository config "remote.sample-tool:address.url" "$PWD/second"
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "sample-tool needs the name sample-tool:address itself, so rename the remote with this name in SANDBOX/directory/repository"
+- name: a commit that left the remote is rewritten at the first fetch also when git replaces the address
   calls:
-    - given: &keys
+    - given:
         - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - ssh-keygen -q -t ed25519 -N "" -C stranger -f stranger
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
         - git init --quiet --initial-branch main remote
         - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote repository
-        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/stranger" commit --quiet --allow-empty --gpg-sign --message two
+        - git -C remote commit --quiet --allow-empty --message password
+        - git clone --quiet remote directory/repository
+        - git -C remote update-ref refs/heads/main main~1
+        - git -C directory/repository config "url.$PWD/.insteadOf" "web:"
       takes:
-        remote: origin
+        path: repository
+        address: web:remote
         branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
-- name: a signature of another format than ssh is refused by name also when its program accepts the signature
+      answers: rewritten to HASH with 0 own commits
+- name: a failure of the question for the real address names the command of git
   calls:
-    - given: &keyring
+    - given:
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          case " $* " in
+            *" remote --verbose "*) echo broken >&2; exit 1 ;;
+          esac
+          exec git "$@"
+          EOF
+        - chmod +x program
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "running git remote in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 1: broken"
+- name: a remote without the branch is empty and its first commit is fetched later
+  calls:
+    - given:
         - ln -s "$(command -v git)" program
-        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
-        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+        - git init --quiet --bare --initial-branch main remote
+        - git init --quiet --initial-branch main directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message one
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: empty
+    - given:
+        - git -C directory/repository push --quiet ../../remote main
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+- name: a remote that does not answer is unreachable and shows the text of git
+  calls:
+    - given: *remote
+      takes:
+        path: repository
+        address: SANDBOX/nowhere
+        branch: main
+      answers: "unreachable: fatal: 'SANDBOX/nowhere' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
+- name: a fetch that fails on this computer is an error although the remote answers
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository
+        - printf file > directory/repository/.git/refs/sample-tool
+      takes:
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      refuses: "running git fetch in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 1: "
+- name: a history that lost a commit of the own branch is rewritten until the own branch lost the commit too
+  calls:
+    - given: *remote
+      takes: &main
+        path: repository
+        address: SANDBOX/remote
+        branch: main
+      answers: fetched HASH
+    - given:
+        - git -C remote switch --quiet --force-create main HEAD~1
+        - git -C remote commit --quiet --allow-empty --message "another two"
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C remote rev-parse HEAD > lost
+        - git -C directory/repository merge --quiet --ff-only "$(git -C directory/repository for-each-ref --format='%(refname)' refs/sample-tool/known)"
+        - git -C directory/repository commit --quiet --allow-empty --message mine
+        - git -C remote switch --quiet --force-create main HEAD~1
+        - git -C remote commit --quiet --allow-empty --message "last two"
+      takes: *main
+      answers: rewritten to HASH with 1 own commits
+      then:
+        - run: "git -C directory/repository for-each-ref --format='%(objectname)' refs/sample-tool/known | diff - lost"
+          prints: ""
+    - takes: *main
+      answers: rewritten to HASH with 1 own commits
+    - given:
+        - git -C remote branch --move main elsewhere
+      takes: *main
+      answers: rewritten and gone with 1 own commits
+    - given:
+        - git -C remote branch --move elsewhere main
+        - git -C directory/repository switch --quiet --force-create main "$(git -C remote rev-parse HEAD)"
+      takes: *main
+      answers: fetched HASH
+- name: a commit that came with a clone by hand and left the remote is rewritten also after a fetch by hand
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git -C remote commit --quiet --allow-empty --message password
+        - git clone --quiet remote directory/repository
+        - git -C remote switch --quiet --force-create main HEAD~1
+        - git -C remote commit --quiet --allow-empty --message clean
+      takes: *main
+      answers: rewritten to HASH with 0 own commits
+    - given:
+        - git -C directory/repository commit --quiet --allow-empty --message mine
+        - git -C directory/repository fetch --quiet
+      takes: *main
+      answers: rewritten to HASH with 1 own commits
+    - given:
+        - git -C remote branch --move main elsewhere
+      takes: *main
+      answers: rewritten and gone with 1 own commits
+- name: a new history without a common commit is rewritten also after a clone by hand
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message password
+        - git clone --quiet remote directory/repository
+        - git -C remote switch --quiet --orphan clean
+        - git -C remote commit --quiet --allow-empty --message clean
+        - git -C remote branch --quiet --move --force clean main
+      takes: *main
+      answers: rewritten to HASH with 0 own commits
+- name: a commit that came with a pull by hand and left the remote is rewritten
+  calls:
+    - given: *remote
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C remote commit --quiet --allow-empty --message password
+        - git -C directory/repository pull --quiet
+        - git -C remote switch --quiet --force-create main HEAD~1
+        - git -C remote commit --quiet --allow-empty --message clean
+      takes: *main
+      answers: rewritten to HASH with 0 own commits
+    - given:
+        - git -C directory/repository fetch --quiet
+        - git -C directory/repository pack-refs --all
+      takes: *main
+      answers: rewritten to HASH with 0 own commits
+- name: commits that left the remote in two known states never count as own commits
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository
+        - git -C remote commit --quiet --allow-empty --message two
+        - git -C directory/repository pull --quiet
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C remote commit --quiet --allow-empty --message three
+        - git -C directory/repository pull --quiet
+        - git -C directory/repository commit --quiet --allow-empty --message mine
+        - git -C remote switch --quiet --force-create main HEAD~2
+      takes: *main
+      answers: rewritten to HASH with 1 own commits
+- name: a commit that this computer pushed by hand and that left the remote is rewritten
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --bare --initial-branch main remote
+        - git clone --quiet remote directory/repository 2> /dev/null
+        - git -C directory/repository commit --quiet --allow-empty --message one
+        - git -C directory/repository commit --quiet --allow-empty --message password
+        - git -C directory/repository push --quiet
+        - git -C remote update-ref refs/heads/main main~1
+      takes: *main
+      answers: rewritten to HASH with 0 own commits
+- name: own commits that a person pushed to a backup server stay own commits
+  calls:
+    - given: &clone
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote directory/repository
+        - git -C directory/repository commit --quiet --allow-empty --message mine
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git init --quiet --bare --initial-branch main backup
+        - git -C directory/repository remote add backup "$PWD/backup"
+        - git -C directory/repository push --quiet backup main
+      takes: *main
+      answers: fetched HASH
+- name: a move to a new empty server is empty
+  calls:
+    - given: *clone
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git init --quiet --bare --initial-branch main other
+      takes: &other
+        path: repository
+        address: SANDBOX/other
+        branch: main
+      answers: empty
+    - given:
+        - git -C directory/repository remote set-url origin "$PWD/other"
+      takes: *other
+      answers: empty
+- name: a server that was created again at the same address gets a new history without the old state
+  calls:
+    - given: *clone
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C remote branch --move main main/old
+        - git -C directory/repository switch --quiet --orphan clean
+        - git -C directory/repository commit --quiet --allow-empty --message clean
+        - git -C directory/repository branch --quiet --move --force clean main
+      takes: *main
+      answers: empty
+      then:
+        - run: "git -C directory/repository for-each-ref refs/sample-tool/known"
+          prints: ""
+- name: a branch of a remote below the name of the own branch is no state of the own branch
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main/old remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git -C remote commit --quiet --allow-empty --message two
+        - git clone --quiet remote directory/repository
+        - git -C directory/repository branch --quiet --move main/old main
+        - git -C remote switch --quiet --detach HEAD~1
+        - git -C remote branch --quiet --delete --force main/old
+        - git -C remote switch --quiet --create main
+      takes: *main
+      answers: fetched HASH
+- name: a clone from an old laptop with a commit that the server never had is fetched
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote laptop
+        - git -C laptop commit --quiet --allow-empty --message two
+        - git clone --quiet laptop directory/repository
+      takes: *main
+      answers: fetched HASH
+- name: a merged branch of another machine is fetched
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git -C remote switch --quiet --create laptop
+        - git -C remote commit --quiet --allow-empty --message two
+        - git -C remote switch --quiet main
+        - git clone --quiet remote directory/repository
+        - git -C directory/repository merge --quiet --ff-only origin/laptop
+      takes: *main
+      answers: fetched HASH
+- name: own commits without a push stay own commits after git forgot its reflog
+  calls:
+    - given: *clone
+      takes: *main
+      answers: fetched HASH
+    - given:
+        - git -C directory/repository reflog expire --expire=now --all
+        - git -C directory/repository gc --quiet --prune=now
+      takes: *main
+      answers: fetched HASH
+- name: an own commit without an allowed signature is refused before a push can send the commit
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - git -C directory/repository commit --quiet --allow-empty --message two
+        - &own_evil "GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C directory/repository commit --quiet --allow-empty --no-gpg-sign --message three"
+        - *own_evil
+      takes: *checked
+      answers: "refused HASH above HASH because of 2: HASH from 2026-01-02 with no key: the commit has no signature"
+- name: the command that trusts the newest commit keeps an ignored file and an edit and a staged file
+  calls:
+    - given:
+        - *signing
+        - printf one > remote/file
+        - git -C remote add file
+        - *one
+        - *clone_signing
+        - *own_evil
+        - |
+          cd directory/repository
+          printf ignored > .git/info/exclude
+          printf mine > ignored
+          printf edited > file
+          printf staged > staged
+          git add staged
+          git commit --quiet --allow-empty --only -S --message "Trust $(git rev-parse HEAD)"
+      takes: *checked
+      answers: fetched HASH
+      then:
+        - run: "cd directory/repository && cat ignored file staged"
+          prints: mineeditedstaged
+        - run: "git -C directory/repository status --short"
+          prints: " M file\nA  staged"
+- name: an address of the web shows no path in an error because the path can hold a token
+  calls:
+    - given:
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          case " $* " in
+            *" fetch "*|*" ls-remote "*) echo "fatal: repository 'https://example.org/to/ken.git/' not found" >&2; exit 128 ;;
+          esac
+          exec git "$@"
+          EOF
+        - chmod +x program
+      takes:
+        path: repository
+        address: https://example.org/to/ken.git
+        branch: main
+      answers: "unreachable: fatal: repository 'https://example.org/' not found"
+- name: a long address with many special letters is fetched
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main "a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_"
+        - git -C a-b_* commit --quiet --allow-empty --message one
+        - git clone --quiet a-b_* directory/repository
+      takes:
+        path: repository
+        address: SANDBOX/a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_a-b_
+        branch: main
+      answers: fetched HASH
+- name: a signal that ends the second question to the remote answers the failed fetch
+  calls:
+    - given:
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cat > program << 'EOF'
+          #!/bin/sh
+          case " $* " in
+            *" fetch "*) echo broken >&2; exit 1 ;;
+            *" ls-remote "*) kill -TERM $$ ;;
+          esac
+          exec git "$@"
+          EOF
+        - chmod +x program
+      takes: *main
+      refuses: "running git fetch in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 1: broken"
+- name: a commit with an unknown ssh key is refused
+  calls:
+    - given:
+        - *signing
+        - *one
+        - *clone_signing
+        - GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote -c user.signingKey="$PWD/stranger" commit --quiet --allow-empty --message two
+      takes: *checked
+      answers: "refused HASH of the server above HASH because of 1: HASH from 2026-01-02 with KEY: no line of SANDBOX/signers accepts the key on the date of the commit"
+      then:
+        - run: 'grep -c "with $(ssh-keygen -lf stranger.pub | cut -d " " -f 2): " answer'
+          prints: "1"
+- name: a signature of another format than ssh is refused also when its program accepts the signature
+  calls:
+    - given:
+        - *signing
+        - *one
         - |
           for format in 'gpg PGP SIGNATURE' 'gpgsm SIGNED MESSAGE'; do
             printf '#!/bin/sh\ncat > /dev/null\ncase "$*" in\n*--verify*) printf "\\n[GNUPG:] GOODSIG 0 sample\\n[GNUPG:] TRUST_ULTIMATE\\n" ;;\n*) printf "\\n[GNUPG:] SIG_CREATED \\n" >&2; printf -- "-----BEGIN %s-----\\n\\nc2FtcGxl\\n-----END %s-----\\n" ;;\nesac\n' "${format#* }" "${format#* }" > "${format%% *}"
             chmod +x "${format%% *}"
           done
-        - git init --quiet --initial-branch main remote
-        - git -C remote commit --quiet --allow-empty --message one
-        - git clone --quiet remote repository
-        - git -C repository config gpg.program "$PWD/gpg"
-        - git -C repository config gpg.openpgp.program "$PWD/gpg"
-        - git -C repository config gpg.x509.program "$PWD/gpgsm"
-        - git -C remote -c gpg.program="$PWD/gpg" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message two
-        - git -C repository fetch --quiet
-        - git -C repository verify-commit origin/main
-      takes:
-        remote: origin
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: "no allowed key signed the commit HASH of refs/remotes/origin/main: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
+        - *clone_signing
+        - git -C directory/repository config gpg.program "$PWD/gpg"
+        - git -C directory/repository config gpg.openpgp.program "$PWD/gpg"
+        - git -C directory/repository config gpg.x509.program "$PWD/gpgsm"
+        - GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote -c gpg.format=openpgp -c gpg.program="$PWD/gpg" -c user.signingkey=sample commit --quiet --allow-empty --message two
+        - git -C directory/repository fetch --quiet
+        - git -C directory/repository verify-commit origin/main
+      takes: *checked
+      answers: "refused HASH of the server above HASH because of 1: HASH from 2026-01-02 with no key: the signature comes from no SSH key, and only SSH keys count"
     - given:
-        - git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message three
-        - git -C repository fetch --quiet
-        - git -C repository verify-commit origin/main
-      takes:
-        remote: origin
-        branch: main
-        allowed_signers: SANDBOX/signers
-      refuses: the commit carries a SIGNED MESSAGE, and only an SSH SIGNATURE counts
+        - GIT_COMMITTER_DATE=2026-01-02T03:04:05Z git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --message three
+        - git -C directory/repository fetch --quiet
+        - git -C directory/repository verify-commit origin/main
+      takes: *checked
+      answers: "refused HASH of the server above HASH because of 2: HASH from 2026-01-02 with no key: the signature comes from no SSH key, and only SSH keys count"
 - name: a branch that reads like another update is refused
   calls:
     - given: *remote
       takes:
-        remote: origin
+        path: repository
+        address: SANDBOX/remote
         branch: "main:refs/heads/other"
       refuses: "\"main:refs/heads/other\" names no branch"
       then:
-        - run: "git -C repository branch --format='%(refname)'"
+        - run: "git -C directory/repository branch --format='%(refname)'"
           prints: refs/heads/main
 - name: a missing git and a missing repository are named as the cause
   calls:
     - given:
-        - mkdir repository
+        - mkdir -p directory/repository
       takes:
-        remote: origin
+        path: repository
+        address: SANDBOX/remote
         branch: main
-      refuses: "running git check-ref-format in SANDBOX/repository: starting SANDBOX/program: No such file or directory"
+      refuses: "running git check-ref-format in SANDBOX/directory/repository: starting SANDBOX/program: No such file or directory"
     - given:
         - ln -s "$(command -v git)" program
-        - rmdir repository
+        - rmdir directory/repository
       takes:
-        remote: origin
+        path: repository
+        address: SANDBOX/remote
         branch: main
-      refuses: "running git check-ref-format in SANDBOX/repository: SANDBOX/program ended with exit status: 128: fatal: cannot change to 'SANDBOX/repository': No such file or directory"
+      refuses: "running git check-ref-format in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 128: fatal: cannot change to 'SANDBOX/directory/repository': No such file or directory"

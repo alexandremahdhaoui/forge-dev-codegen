@@ -44,8 +44,9 @@ func TestAFunctionKindThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedV
 		{"an argument of an unknown type", "readFile", "kind.yaml", "type: string", "type: text", `argument path: its type is "text", a type is one of boolean`},
 		{"an argument named twice", "readFile", "kind.yaml", "  - name: path\n    type: string\n", "  - name: path\n    type: string\n  - name: path\n    type: string\n", `argument 1: its name is "path", each name is lowercase letters, digits and underscores and occurs once`},
 		{"a key of a server", "readFile", "kind.yaml", "takes:", "fails: true\ntakes:", "it names a function, and fails, methods and adapters belong to a kind of a server"},
+		{"a setting with an underscore", "readFile", "kind.yaml", "  directory:\n", "  home_directory:\n", "a name is camel case such as signersDirectory and no word of Rust, and request is taken"},
 		{"no setting", "readFile", "kind.yaml", "spec:\n  directory:\n    type: directory\n", "", "its spec holds no setting, a function reaches the outside through a directory or a program"},
-		{"an unknown helper", "readFile", "rust/language.yaml", "- run_files", "- files", `names the helper "files", the helpers are run_cron, run_documents, run_files, run_git, run_git_commits, run_names, run_programs`},
+		{"an unknown helper", "readFile", "rust/language.yaml", "- run_files", "- files", `names the helper "files", the helpers are run_cron, run_documents, run_files, run_git, run_git_commits, run_git_signatures, run_listing, run_names, run_programs`},
 		{"an unknown crate", "readFile", "rust/language.yaml", "- rustix\n", "- nix\n", `needs the crate "nix", the known crates are rust-lsp-common, rustix, serde, serde_json, sha2, thiserror`},
 		{"a state of a kind that only reads", "readFile", "rust/language.yaml", "helpers:", "states:\n  - Something\nhelpers:", "names states, only a kind with undo restore has them"},
 		{"a case with an unknown argument", "readFile", "cases.yaml", "path: deep/file", "name: file", "it passes name, the kind takes path"},
@@ -158,8 +159,8 @@ func TestTheShownWordsOfAPortNameTheParametersOfTheTool(t *testing.T) {
 func everyChangeOfOneDirectoryAndOneProgram() []CommandPort {
 	return []CommandPort{
 		{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
-		{Kind: "gitMoveBranch", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
-		{Kind: "gitPush", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitMoveBranch", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitPush", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
 		{Kind: "removeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
 		{Kind: "removeOtherManagedFiles", Settings: map[string]string{"directory": "homeDir"}},
 		{Kind: "runProgram", Settings: map[string]string{"program": "crontabProgram"}},
@@ -188,8 +189,9 @@ func TestEveryKindOfAChangeShowsItsOwnWordsAndNamesItsTarget(t *testing.T) {
 
 			owners[words] = port.Kind
 
-			if !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
-				t.Errorf("the words %q of %s name no target", words, port.Kind)
+			isBeforeATarget := strings.HasSuffix(words, " ")
+			if !isBeforeATarget && !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
+				t.Errorf("the words %q of %s name no target and have no space for one", words, port.Kind)
 			}
 		}
 	}

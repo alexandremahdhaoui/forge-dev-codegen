@@ -16,10 +16,14 @@ use {{ .CratePath }}port::run::{CheckedRun, Run, RunError};
 use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
 {{- if .Impossibles }}
 
+pub struct Checked {
+    pub shown: ShownChange,
+    pub address: String,
+}
+
 pub trait Impossible: Send {
-    fn check(&self, programs: &Programs) -> Result<(), Cause>;
-    fn show(&self) -> ShownChange;
-    fn send(&self, programs: &Programs) -> Result<(), Cause>;
+    fn check(&self, programs: &Programs) -> Result<Option<Checked>, Cause>;
+    fn send(&self, programs: &Programs, checked: &Checked) -> Result<(), Cause>;
 
     fn is_independent(&self) -> bool {
         false
@@ -40,11 +44,12 @@ pub struct RunSystem {
 struct CheckedRunSystem {
     run: RunSystem,
     announcements: Vec<ShownChange>,
+    failures: Vec<String>,
 {{- if .Journal }}
     plan: Plan,
 {{- end }}
 {{- if .Impossibles }}
-    sends: Vec<Box<dyn Impossible>>,
+    sends: Vec<(Checked, Box<dyn Impossible>)>,
 {{- end }}
 }
 
@@ -141,13 +146,30 @@ impl Run for RunSystem {
 {{- if .Journal }}
         let mut plan = Plan::new(&self.state_dir).map_err(refused)?;
 {{- end }}
+{{- if .ReplacesEditedFiles }}
+        for change in &changes {
+            match change {
+                Change::Force(is_forced) => plan.force(*is_forced),
+                Change::LeaveFilesOf { owner, hint } => plan.leave_files_of(owner, hint).map_err(refused)?,
+{{- range .Restores }}{{ if eq . "RemoveOtherManagedFiles" }}
+                Change::RemoveOtherManagedFiles(change) => plan.read_owners(&change.request.owners).map_err(refused)?,
+{{- end }}{{ end }}
+                _ => {}
+            }
+        }
+{{- end }}
 {{- if .Impossibles }}
-        let mut sends: Vec<Box<dyn Impossible>> = Vec::new();
+        let mut sends: Vec<(Checked, Box<dyn Impossible>)> = Vec::new();
 {{- end }}
         let mut announcements = Vec::new();
+        let mut failures = Vec::new();
         for change in changes {
             match change {
                 Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
+                Change::FailAfter(text) => failures.push(text),
+{{- if .ReplacesEditedFiles }}
+                Change::Force(_) | Change::LeaveFilesOf { .. } => {}
+{{- end }}
 {{- range .Keeps }}
                 Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,
 {{- end }}
@@ -156,17 +178,31 @@ impl Run for RunSystem {
 {{- end }}
 {{- range .Impossibles }}
                 Change::{{ . }}(change) => {
-                    change.check(&programs).map_err(refused)?;
-                    sends.push(Box::new(change));
+                    if let Some(checked) = change.check(&programs).map_err(refused)? {
+                        sends.push((checked, Box::new(change)));
+                    }
                 }
 {{- end }}
             }
         }
+{{- if .Journal }}
+        let plan = plan.finish().map_err(refused)?;
+        for directory in plan.replaced_directories() {
+            announcements.push(ShownChange::announcement(format!(
+                "{directory} leads to another directory now, so each installed file below it counts as edited by the user"
+            )));
+        }
+        for (file, reason) in plan.left() {
+            announcements.push(ShownChange::announcement(format!("error: {file} stays as it is, {reason}")));
+            failures.push(format!("{file} was not changed"));
+        }
+{{- end }}
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
             announcements,
+            failures,
 {{- if .Journal }}
-            plan: plan.finish().map_err(refused)?,
+            plan,
 {{- end }}
 {{- if .Impossibles }}
             sends,
@@ -206,9 +242,13 @@ impl CheckedRun for CheckedRunSystem {
         shown.extend_from_slice(self.plan.shown());
 {{- end }}
 {{- if .Impossibles }}
-        shown.extend(self.sends.iter().map(|send| send.show()));
+        shown.extend(self.sends.iter().map(|(checked, _)| checked.shown.clone()));
 {{- end }}
         shown
+    }
+
+    fn failures(&self) -> Vec<String> {
+        self.failures.clone()
     }
 
     fn perform(self: Box<Self>) -> Result<RunReport, RunError> {
@@ -235,19 +275,18 @@ impl CheckedRun for CheckedRunSystem {
 }
 {{- if .Impossibles }}
 
-fn send_all(sends: &[Box<dyn Impossible>], programs: &Programs) -> Result<(), RunError> {
+fn send_all(sends: &[(Checked, Box<dyn Impossible>)], programs: &Programs) -> Result<(), RunError> {
     let mut failed: Vec<(String, Cause)> = Vec::new();
     let mut not_started = String::new();
     let mut is_stopped = false;
-    for send in sends {
-        let shown = send.show();
-        let action = format!("{} {}", shown.action, shown.target);
+    for (checked, send) in sends {
+        let action = format!("{} {}", checked.shown.action, checked.shown.target);
         is_stopped = is_stopped || (!failed.is_empty() && !send.is_independent());
         if is_stopped {
             not_started += &format!("\n  not started: {action}");
             continue;
         }
-        if let Err(source) = send.send(programs) {
+        if let Err(source) = send.send(programs, checked) {
             is_stopped = !send.is_independent();
             failed.push((action, source));
         }

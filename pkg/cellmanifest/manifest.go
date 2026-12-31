@@ -89,6 +89,21 @@ type Adapter struct {
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 	Settings   map[string]string      `json:"-" yaml:"-"`
 	Calls      string                 `json:"-" yaml:"-"`
+	Operations []Operation            `json:"operations,omitempty" yaml:"operations,omitempty"`
+}
+
+type Operation struct {
+	Name          string `json:"name" yaml:"name"`
+	MayBeRepeated bool   `json:"mayBeRepeated,omitempty" yaml:"mayBeRepeated,omitempty"`
+}
+
+func OperationsThatRunOnce(names ...string) []Operation {
+	operations := make([]Operation, 0, len(names))
+	for _, name := range names {
+		operations = append(operations, Operation{Name: name})
+	}
+
+	return operations
 }
 
 type Port struct {
@@ -158,6 +173,7 @@ type ConfigField struct {
 	Default     any    `json:"default,omitempty" yaml:"default,omitempty"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 	Format      string `json:"-" yaml:"-"`
+	Setting     string `json:"-" yaml:"-"`
 }
 
 const (

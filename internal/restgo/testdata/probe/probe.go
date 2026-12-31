@@ -15,6 +15,7 @@ import (
 	"example.org/players/internal/types/notesclienttypes"
 	"example.org/players/internal/types/placesclienttypes"
 	"example.org/players/internal/util/injection"
+	"example.org/players/internal/util/logs"
 )
 
 func note(note notesclienttypes.Note) string {
@@ -217,6 +218,9 @@ func play(ctx context.Context, notes notesclientadapter.NotesClient, places plac
 		}
 
 		print(eventsIn(stream, place), nil)
+	case "log":
+		logs.WriteJSON("probe", "0.1.0")
+		logs.Errorf(ctx, "%s", strings.Repeat(text(0), int(number(text(1)))))
 	default:
 		panic("no operation has the name " + operation)
 	}

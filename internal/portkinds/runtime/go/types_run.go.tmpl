@@ -18,6 +18,13 @@ func (v Variable) Format(state fmt.State, _ rune) {
 	_, _ = fmt.Fprintf(state, "Variable(%s with a hidden value)", v.Name)
 }
 {{ end }}
+{{- if .NamesFiles }}
+type NamedFile struct {
+	Path    string
+	Mode    uint32
+	Content []byte
+}
+{{ end }}
 {{- range .Kinds }}{{ if .Takes }}
 type {{ .Name }} struct {
 {{- range .Takes }}
@@ -40,12 +47,59 @@ type ProgramOutput struct {
 	Stdout   []byte
 	Stderr   []byte
 }
-{{ end }}{{ if eq .Answers "[]NamedFile" }}
-type NamedFile struct {
-	Path    string
-	Mode    uint32
-	Content []byte
+{{ end }}{{ if eq .Answers "*ReadableFiles" }}
+type ReadableFiles struct {
+	Files      []NamedFile
+	Unreadable []UnreadableFile
 }
+
+type UnreadableFile struct {
+	Path   string
+	Reason string
+}
+{{ end }}{{ if eq .Answers "Fetched" }}
+type Fetched interface{ isFetched() }
+
+type FetchedCommit struct{ Commit string }
+
+type FetchedEmpty struct{}
+
+type FetchedNotSigned struct{ Commit UnsignedCommit }
+
+type FetchedRewritten struct {
+	ServerCommit string
+	OwnCommits   int
+}
+
+type FetchedUnreachable struct{ Reason string }
+
+func (FetchedCommit) isFetched() {}
+
+func (FetchedEmpty) isFetched() {}
+
+func (FetchedNotSigned) isFetched() {}
+
+func (FetchedRewritten) isFetched() {}
+
+func (FetchedUnreachable) isFetched() {}
+{{ end }}{{ if eq .Answers "Verified" }}
+type Verified interface{ isVerified() }
+
+type VerifiedNoCommit struct{}
+
+type VerifiedNotSigned struct{ Commit UnsignedCommit }
+
+type VerifiedSigned struct{ Commit, Date, Key string }
+
+type VerifiedSignersInRepository struct{ Repository, Link string }
+
+func (VerifiedNoCommit) isVerified() {}
+
+func (VerifiedNotSigned) isVerified() {}
+
+func (VerifiedSigned) isVerified() {}
+
+func (VerifiedSignersInRepository) isVerified() {}
 {{ end }}{{ if eq .Answers "[]TypedDocument[{schema}]" }}
 type TypedDocument[T any] struct {
 	Path     string
@@ -62,6 +116,18 @@ type {{ .Name }}Change struct {
 
 func ({{ .Name }}Change) isAChange() {}
 {{ end }}{{ end }}
+{{- if .ChecksSignatures }}
+type UnsignedCommit struct {
+	CheckedCommit  string
+	IsCheckedOut   bool
+	TrustedCommits []string
+	Count          int
+	Commit         string
+	Date           string
+	Key            string
+	Reason         string
+}
+{{ end }}
 {{- if .BuildsCommits }}
 type BuiltCommit struct {
 	Commit string
@@ -80,6 +146,18 @@ type Announcement struct{ Text string }
 
 func (Announcement) isAChange() {}
 
+type FailAfter struct{ Text string }
+
+func (FailAfter) isAChange() {}
+{{ if .ReplacesEditedFiles }}
+type Force struct{ IsForced bool }
+
+func (Force) isAChange() {}
+
+type LeaveFilesOf struct{ Owner, Hint string }
+
+func (LeaveFilesOf) isAChange() {}
+{{ end }}
 type ShownChange struct {
 	Action string
 	Target string

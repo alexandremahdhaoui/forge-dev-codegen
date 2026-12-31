@@ -41,6 +41,8 @@ provides:
       type: IdentityWordClient
       module: adapter::identity_client
       implements: IdentityClient
+      operations:
+        - name: VerifyTicket
       config:
         endpoint:
           type: string

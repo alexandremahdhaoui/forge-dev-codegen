@@ -39,8 +39,8 @@ type Statements struct {
 	SelectSQL       string
 	PutSQL          string
 	DeleteSQL       string
-	AuditPutSQL     string
-	AuditDeleteSQL  string
+	PutEventSQL     string
+	DeleteEventSQL  string
 
 	uniques [][]string
 }
@@ -72,26 +72,9 @@ func StatementsOf(spec controllers.Spec, store controllers.Store) Statements {
 
 	s.PutSQL = "INSERT INTO " + s.TableSQL + " (" + s.KeySQL + ", body) VALUES (?1, ?2) ON CONFLICT(" + s.KeySQL + ") DO UPDATE SET body = excluded.body"
 	s.DeleteSQL = "DELETE FROM " + s.TableSQL + " WHERE " + s.KeySQL + " = ?1"
-
-	personal := spec.PathsOfPersonalData(row)
-	audit := "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), " + Literal(s.Snake) + ", ?1, "
-	s.AuditPutSQL = audit + "'put', " + WithoutPaths("?2", personal) + ", " + WithoutPaths("?3", personal) + ")"
-	s.AuditDeleteSQL = audit + "'delete', " + WithoutPaths("?2", personal) + ", NULL)"
+	s.PutEventSQL, s.DeleteEventSQL = EventOfPut(store.Prefix()), EventOfDelete(store.Prefix())
 
 	return s
-}
-
-func WithoutPaths(body string, paths []string) string {
-	if len(paths) == 0 {
-		return body
-	}
-
-	removed := []string{body}
-	for _, path := range paths {
-		removed = append(removed, Literal("$."+path))
-	}
-
-	return "json_remove(" + strings.Join(removed, ", ") + ")"
 }
 
 func holdsDigests(row controllers.Type) string {
@@ -165,7 +148,7 @@ func DatabasesOf(spec controllers.Spec) []Database {
 			schemas = append(schemas, statements.Schema)
 		}
 
-		database.Tables = append(database.Tables, auditTableName)
+		database.Tables = append(database.Tables, outboxTableName)
 		database.Schema = strings.Join(schemas, "\n")
 		databases = append(databases, database)
 	}

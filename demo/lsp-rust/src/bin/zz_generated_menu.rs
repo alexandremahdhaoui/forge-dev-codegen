@@ -40,6 +40,7 @@ static PROGRAM: Program = Program {
     flags: &[
         Flag {
             name: "archive-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -47,6 +48,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "config-file",
+            short: None,
             value: "FILE",
             switch: false,
             secret: false,
@@ -54,6 +56,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "home-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -61,6 +64,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "menu-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -75,7 +79,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
-            asks: false,
+            force: None,
             formats: &["json", "name", "table", "yaml"],
             format: "table",
         },
@@ -86,7 +90,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
-            asks: false,
+            force: None,
             formats: &[],
             format: "",
         },
@@ -97,7 +101,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
-            asks: false,
+            force: None,
             formats: &["json", "yaml"],
             format: "yaml",
         },
@@ -109,13 +113,14 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "handles",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
             help: "Print the type of this file instead of starting the server. Exits with 1 if the server does not support the file [env: MENU_HANDLES]",
         },
             ],
-            asks: false,
+            force: None,
             formats: &[],
             format: "",
         },
@@ -134,7 +139,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
-            asks: false,
+            force: None,
             formats: &[],
             format: "",
         },
@@ -149,7 +154,7 @@ fn main() {
 
     let ended = run(&called.command, &called.arguments, &called.format);
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("menu: {}", error_chain(&*error));
+        eprintln!("{}", menu::types::logs::error_of_the_program("menu", &error_chain(&*error)));
         1
     });
 

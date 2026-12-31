@@ -55,15 +55,47 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 [dev-dependencies]
 mockall = "0.15"
 `
+	goLogs = `package logs
+
+import (
+	"context"
+	"fmt"
+	"os"
+)
+
+func Errorf(_ context.Context, format string, values ...any) {
+	_, _ = fmt.Fprintf(os.Stderr, format+"\n", values...)
+}
+`
 	library = `pub mod types {
+    #[path = "zz_generated_logs.rs"]
+    pub mod logs;
     #[path = "zz_generated_observability.rs"]
     pub mod observability;
+
+    pub mod request_ids {
+        #[derive(Debug)]
+        pub struct RequestIds {
+            pub request_id: String,
+            pub trace_id: String,
+            pub span_id: String,
+            pub operation: std::sync::OnceLock<&'static str>,
+        }
+
+        impl RequestIds {
+            pub fn current() -> Option<std::sync::Arc<Self>> {
+                None
+            }
+        }
+    }
 }
 pub mod port {
     #[path = "zz_generated_observability.rs"]
     pub mod observability;
 }
 pub mod adapter {
+    #[path = "zz_generated_log_lines.rs"]
+    pub mod log_lines;
     #[path = "zz_generated_observability_collector.rs"]
     pub mod observability_collector;
     #[path = "zz_generated_observability_directory.rs"]
@@ -172,6 +204,12 @@ func rustProgram(t *testing.T) string {
 		write(t, root, file, withShortPause(t, file, content, "Duration::from_secs(60)", "Duration::from_secs(1)"))
 	}
 
+	logs, err := observability.RustLogs(header, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, root, "src/types/zz_generated_logs.rs", logs)
 	write(t, root, "Cargo.toml", cargoManifest)
 	write(t, root, "src/lib.rs", library)
 	write(t, root, "src/main.rs", program(t, "rust/main.rs"))
@@ -206,6 +244,8 @@ func goProgram(t *testing.T) string {
 
 		write(t, root, file, withShortPause(t, file, content, "= time.Minute", "= time.Second"))
 	}
+
+	write(t, root, "internal/util/logs/logs.go", goLogs)
 
 	for _, file := range []string{"go.mod", "go.sum", "main.go"} {
 		write(t, root, file, program(t, "go/"+file))

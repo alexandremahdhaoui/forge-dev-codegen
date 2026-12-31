@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 )
 
 func writeSampleCrate(t *testing.T, table Table) (string, int) {
@@ -70,7 +71,13 @@ func writeSampleCrate(t *testing.T, table Table) (string, int) {
 	}
 
 	writeFile(t, filepath.Join(root, "Cargo.toml"), manifest+"\n[dev-dependencies]\nmockall = \"0.15.0\"\n")
-	writeFile(t, filepath.Join(root, "src", "lib.rs"), library)
+	logs, err := observability.RustLogs(sampleHeader, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, filepath.Join(root, "src", "types", "logs.rs"), logs)
+	writeFile(t, filepath.Join(root, "src", "lib.rs"), library+"pub mod types {\n    pub mod logs;\n}\n")
 	writeFile(t, filepath.Join(root, "tests", "cases.rs"), cases)
 
 	return root, count

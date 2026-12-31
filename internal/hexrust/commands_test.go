@@ -15,6 +15,7 @@
 package hexrust_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -147,6 +148,47 @@ func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
 		if body := functionOf(t, files, command); strings.Contains(body, "setting: config.memo_limit") != reads {
 			t.Errorf("the command %s must read the setting: %v\n%s", command, reads, body)
 		}
+	}
+}
+
+func TestAToolWithAKindOfGitIsGeneratedAgainWithItsOwnFilesAndAlsoAfterTheKindIsGone(t *testing.T) {
+	const (
+		addresses = "src/util/zz_generated_addresses.rs"
+		setting   = "  gitPath:\n    type: string\n    format: program\n    default: git\n    description: Path of git\n"
+		port      = "      - kind: gitFetch\n        spec:\n          directory: memoDir\n          program: gitPath\n          signersDirectory: memoDir\n"
+	)
+
+	root := copyOfTheTool(t,
+		[3]string{"controllers.yaml", "types:\n", setting + "types:\n"},
+		[3]string{"controllers.yaml", "          directory: memoDir\n      - MemoStore\n", "          directory: memoDir\n" + port + "      - MemoStore\n"},
+	)
+	generate := func() map[string]string {
+		files, err := programtest.GenerateRoot(t, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for path, content := range files {
+			programtest.Write(t, root, path, content)
+		}
+
+		return files
+	}
+
+	first := generate()
+	if first[addresses] == "" {
+		t.Fatalf("the program misses %s", addresses)
+	}
+
+	if second := generate(); !maps.Equal(first, second) {
+		t.Error("the second generation wrote other files than the first one")
+	}
+
+	programtest.Change(t, root, "controllers.yaml", setting, "")
+	programtest.Change(t, root, "controllers.yaml", port, "")
+
+	if last := generate(); last[addresses] != "" || last["src/util/mod.rs"] != "" {
+		t.Error("the program without a kind of git still holds the layer util")
 	}
 }
 

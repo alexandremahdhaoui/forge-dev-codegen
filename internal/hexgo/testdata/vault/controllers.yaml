@@ -61,6 +61,7 @@ controllers:
             - name: password
               answers: string
           plain:
+            directory: vaultDir
             config:
               password:
                 type: string
@@ -75,4 +76,6 @@ controllers:
         answer: Found
 errors:
   vaultIsClosed:
-    message: "the vault says {texts}"
+    message: |-
+      the vault "{title}" says {texts}, look into it with
+        vault find {title}

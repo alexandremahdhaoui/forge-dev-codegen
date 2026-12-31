@@ -277,7 +277,7 @@ func startWithAddress(t *testing.T, address string, programs ...*program) {
 func compareTokens(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	const accepted, refused, failed = "200 ", "401 ", `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available, try again\"}"`
+	accepted, refused, failed := "200 ", "401 ", serviceUnavailable
 
 	key := must(rsa.GenerateKey(rand.Reader, 2048))
 	other := must(rsa.GenerateKey(rand.Reader, 2048))
@@ -410,7 +410,7 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		rotated.change(http.StatusOK, strings.Replace(listed, `"rs256"`, `"gone"`, 1))
 
 		for _, p := range []*program{&otherGo, &otherRust} {
-			if printed := string(must(os.ReadFile(p.stderr))); !refusedBeforeTheNextLoad.MatchString(printed) {
+			if printed := p.printed(t); !refusedBeforeTheNextLoad.MatchString(printed) {
 				t.Errorf("%s refuses a token of a key that it does not know yet and prints %q", p.language, printed)
 			}
 		}
@@ -543,7 +543,7 @@ func printTheSetting(t *testing.T, programs ...*program) {
 	t.Helper()
 
 	for _, p := range programs {
-		if printed := string(must(os.ReadFile(p.stderr))); !strings.Contains(printed, "googleVerifierJwksUrl") {
+		if printed := p.printed(t); !strings.Contains(printed, "googleVerifierJwksUrl") {
 			t.Errorf("%s does not print the name of the setting: %s", p.language, printed)
 		}
 	}

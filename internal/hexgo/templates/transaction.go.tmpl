@@ -36,7 +36,13 @@ type openPart struct {
 	part     part
 }
 
+type Origin struct {
+	Action string
+	UserID string
+}
+
 type Transaction struct {
+	origin    Origin
 	mutex     sync.Mutex
 	parts     []openPart
 	events    []func() error
@@ -51,8 +57,14 @@ func NewReadOnlyTransaction() *Transaction { return &Transaction{onlyReads: true
 
 func NewPreview() *Transaction { return &Transaction{isPreview: true} }
 
-func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
-	return Run(NewTransaction(), work)
+func (t *Transaction) By(origin Origin) *Transaction {
+	t.origin = origin
+
+	return t
+}
+
+func InTransaction[T any](origin Origin, work func(transaction *Transaction) (T, error)) (T, error) {
+	return Run(NewTransaction().By(origin), work)
 }
 
 func Run[T any](transaction *Transaction, work func(transaction *Transaction) (T, error)) (T, error) {
@@ -131,7 +143,7 @@ func (t *Transaction) commitParts() error {
 
 func within[P part](open *Transaction, database any, begin func(onlyReads bool) (P, error), work func(transaction *Transaction, changes P) error) error {
 	if open == nil {
-		_, err := InTransaction(func(own *Transaction) (struct{}, error) { return struct{}{}, within(own, database, begin, work) })
+		_, err := InTransaction(Origin{}, func(own *Transaction) (struct{}, error) { return struct{}{}, within(own, database, begin, work) })
 
 		return err
 	}

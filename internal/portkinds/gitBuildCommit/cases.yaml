@@ -14,43 +14,58 @@
 
 - name: a commit holds the working files and the branch and the index stay
   calls:
-    - given: &repository
+    - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf one > repository/file
-        - printf old > repository/removed
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - printf two > repository/file
-        - rm repository/removed
-        - printf run > repository/script
-        - chmod 0755 repository/script
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+        - printf old > directory/repository/removed
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - printf two > directory/repository/file
+        - rm directory/repository/removed
+        - printf run > directory/repository/script
+        - chmod 0755 directory/repository/script
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: two
         sign: false
       answers: "HASH\nfile: two\nscript with mode 0755: run\n"
       then:
-        - run: "git -C repository log --format=%s"
+        - run: "git -C directory/repository log --format=%s"
           prints: one
-        - run: "git -C repository status --short"
+        - run: "git -C directory/repository status --short"
           prints: " M file\n D removed\n?? script"
-        - run: "ls repository/.git | grep index"
+        - run: "ls directory/repository/.git | grep index"
           prints: index
+- name: a repository without a commit is refused and the user reads the next step
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+      takes:
+        path: repository
+        parent: HEAD
+        content: the working directory
+        message: one
+        sign: false
+      refuses: the repository SANDBOX/directory/repository has no commit yet, create the first commit
 - name: the content of an old commit comes back for the named paths
   calls:
     - given: &two
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf one > repository/file
-        - printf one > repository/other
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - printf two > repository/file
-        - printf two > repository/other
-        - git -C repository commit --quiet --all --message two
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+        - printf one > directory/repository/other
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - printf two > directory/repository/file
+        - printf two > directory/repository/other
+        - git -C directory/repository commit --quiet --all --message two
       takes:
+        path: repository
         parent: HEAD
         content:
           commit: HEAD~1
@@ -63,6 +78,7 @@
   calls:
     - given: *two
       takes:
+        path: repository
         parent: HEAD
         content:
           commit: HEAD~1
@@ -72,6 +88,7 @@
         sign: false
       refuses: missing exists neither now nor in "HEAD~1"
     - takes:
+        path: repository
         parent: HEAD
         content:
           commit: nowhere
@@ -79,8 +96,9 @@
             - file
         message: back
         sign: false
-      refuses: nowhere names no commit in SANDBOX/repository
+      refuses: nowhere names no commit in SANDBOX/directory/repository
     - takes:
+        path: repository
         parent: HEAD~1
         content:
           commit: main
@@ -89,10 +107,42 @@
         message: back
         sign: false
       refuses: main was never part of
+- name: a repository outside of the directory is refused and a link inside of the directory is followed
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main elsewhere
+        - printf one > elsewhere/file
+        - git -C elsewhere add .
+        - git -C elsewhere commit --quiet --message one
+        - mkdir directory
+        - ln -s ../elsewhere directory/linked
+      takes:
+        path: ../elsewhere
+        parent: HEAD
+        content: the working directory
+        message: nothing
+        sign: false
+      refuses: "\"../elsewhere\" does not name a file below SANDBOX/directory"
+    - takes:
+        path: ""
+        parent: HEAD
+        content: the working directory
+        message: nothing
+        sign: false
+      refuses: "\"\" does not name a file below SANDBOX/directory"
+    - takes:
+        path: linked
+        parent: HEAD
+        content: the working directory
+        message: nothing
+        sign: false
+      answers: "HASH\nfile: one\n"
 - name: working files without a change answer the parent
   calls:
     - given: *two
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: nothing
@@ -102,14 +152,16 @@
   calls:
     - given: *two
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: nothing
         sign: false
       answers: "HASH\nfile: two\nother: two\n"
     - given:
-        - "ln -s file repository/link"
+        - "ln -s file directory/repository/link"
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: link
@@ -119,18 +171,20 @@
   calls:
     - given: *two
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: nothing
         sign: false
       answers: "HASH\nfile: two\nother: two\n"
     - given:
-        - mkdir -p repository/deep/.copy.sample-tool-1798069249955111042
-        - printf kept > repository/.file.sample-tool-1798069249955111041
-        - printf kept > repository/deep/.copy.sample-tool-1798069249955111042/inside
-        - printf mine > repository/.file.sample-tool-notes
-        - printf mine > repository/file.sample-tool-1
+        - mkdir -p directory/repository/deep/.copy.sample-tool-1798069249955111042
+        - printf kept > directory/repository/.file.sample-tool-1798069249955111041
+        - printf kept > directory/repository/deep/.copy.sample-tool-1798069249955111042/inside
+        - printf mine > directory/repository/.file.sample-tool-notes
+        - printf mine > directory/repository/file.sample-tool-1
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: mine
@@ -140,17 +194,18 @@
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf one > repository/.notes.sample-tool-2026
-        - printf one > repository/.file.sample-tool-1798069249955111041
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - printf two > repository/.file.sample-tool-1798069249955111041
-        - printf new > repository/.new.sample-tool-2026
-        - printf new > repository/..sample-tool-1798069249955111041
-        - printf new > repository/.long.sample-tool-17980692499551110411
-        - printf kept > repository/.left.sample-tool-1798069249955111041
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/.notes.sample-tool-2026
+        - printf one > directory/repository/.file.sample-tool-1798069249955111041
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - printf two > directory/repository/.file.sample-tool-1798069249955111041
+        - printf new > directory/repository/.new.sample-tool-2026
+        - printf new > directory/repository/..sample-tool-1798069249955111041
+        - printf new > directory/repository/.long.sample-tool-17980692499551110411
+        - printf kept > directory/repository/.left.sample-tool-1798069249955111041
       takes:
+        path: repository
         parent: HEAD
         content: the working directory
         message: two
@@ -160,122 +215,179 @@
   calls:
     - given: &conflict
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf 'one\n' > repository/file
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - git -C repository branch theirs
-        - printf 'ours\n' > repository/file
-        - git -C repository commit --quiet --all --message ours
-        - git -C repository switch --quiet theirs
-        - printf 'theirs\n' > repository/file
-        - git -C repository commit --quiet --all --message theirs
-        - git -C repository switch --quiet main
-        - git -C repository merge theirs > /dev/null || true
-        - git -C repository add file
-        - "grep --quiet '<<<<<<<' repository/file"
+        - git init --quiet --initial-branch main directory/repository
+        - printf 'one\n' > directory/repository/file
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - git -C directory/repository branch theirs
+        - printf 'ours\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message ours
+        - git -C directory/repository switch --quiet theirs
+        - printf 'theirs\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message theirs
+        - git -C directory/repository switch --quiet main
+        - git -C directory/repository merge theirs > /dev/null || true
+        - git -C directory/repository add file
+        - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: &commit
+        path: repository
         parent: HEAD
         content: the working directory
         message: marks
         sign: false
-      refuses: cannot commit in SANDBOX/repository during git merge, run git merge --continue or git merge --abort first
+      refuses: |-
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git merge, or save your own edits before you cancel git merge, because git can delete them. This command shows the files:
+          git -C SANDBOX/directory/repository status
     - given:
-        - git -C repository merge --abort
-        - git -C repository rebase theirs > /dev/null 2>&1 || true
-        - git -C repository add file
-        - "grep --quiet '<<<<<<<' repository/file"
+        - git -C directory/repository merge --abort
+        - git -C directory/repository rebase theirs > /dev/null 2>&1 || true
+        - git -C directory/repository add file
+        - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/repository during git rebase, run git rebase --continue or git rebase --abort first
+      refuses: git rebase is not finished in SANDBOX/directory/repository, so
     - given:
-        - git -C repository rebase --abort
-        - git -C repository cherry-pick theirs > /dev/null 2>&1 || true
-        - git -C repository add file
-        - "grep --quiet '<<<<<<<' repository/file"
+        - git -C directory/repository rebase --abort
+        - git -C directory/repository cherry-pick theirs > /dev/null 2>&1 || true
+        - git -C directory/repository add file
+        - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/repository during git cherry-pick, run git cherry-pick --continue or git cherry-pick --abort first
+      refuses: git cherry-pick is not finished in SANDBOX/directory/repository, so
     - given:
-        - git -C repository cherry-pick --abort
-        - printf 'later\n' > repository/file
-        - git -C repository commit --quiet --all --message later
-        - git -C repository revert HEAD~1 > /dev/null 2>&1 || true
-        - git -C repository add file
-        - "grep --quiet '<<<<<<<' repository/file"
+        - git -C directory/repository cherry-pick --abort
+        - printf 'later\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message later
+        - git -C directory/repository revert HEAD~1 > /dev/null 2>&1 || true
+        - git -C directory/repository add file
+        - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: cannot commit in SANDBOX/repository during git revert, run git revert --continue or git revert --abort first
+      refuses: git revert is not finished in SANDBOX/directory/repository, so
 - name: a cherry pick with a second commit and a patch of git am are refused after the first commit
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf 'one\n' > repository/file
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - git -C repository branch theirs
-        - printf 'ours\n' > repository/file
-        - git -C repository commit --quiet --all --message ours
-        - git -C repository switch --quiet theirs
-        - printf 'theirs\n' > repository/file
-        - git -C repository commit --quiet --all --message theirs
-        - printf 'last\n' > repository/file
-        - git -C repository commit --quiet --all --message last
-        - git -C repository switch --quiet main
-        - git -C repository cherry-pick theirs~1 theirs > /dev/null 2>&1 || true
-        - printf 'solved\n' > repository/file
-        - git -C repository commit --quiet --all --message solved
+        - git init --quiet --initial-branch main directory/repository
+        - printf 'one\n' > directory/repository/file
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - git -C directory/repository branch theirs
+        - printf 'ours\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message ours
+        - git -C directory/repository switch --quiet theirs
+        - printf 'theirs\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message theirs
+        - printf 'last\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message last
+        - git -C directory/repository switch --quiet main
+        - git -C directory/repository cherry-pick theirs~1 theirs > /dev/null 2>&1 || true
+        - printf 'solved\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message solved
       takes: *commit
-      refuses: cannot commit in SANDBOX/repository during git cherry-pick, run git cherry-pick --continue or git cherry-pick --abort first
+      refuses: git cherry-pick is not finished in SANDBOX/directory/repository, so
     - given:
-        - git -C repository cherry-pick --quit
-        - git -C repository format-patch --quiet --stdout theirs~1..theirs > patch
-        - git -C repository am --quiet ../patch > /dev/null 2>&1 || true
+        - git -C directory/repository cherry-pick --quit
+        - git -C directory/repository format-patch --quiet --stdout theirs~1..theirs > patch
+        - git -C directory/repository am --quiet ../../patch > /dev/null 2>&1 || true
       takes: *commit
-      refuses: cannot commit in SANDBOX/repository during git am, run git am --continue or git am --abort first
+      refuses: git am is not finished in SANDBOX/directory/repository, so
 - name: a refused commit and a built commit never write the index of the user
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf one > repository/file
-        - printf same > repository/same
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - printf two > repository/file
-        - git -C repository add file
-        - touch --date 2001-01-01 repository/same
-        - sha256sum repository/.git/index > before
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+        - printf same > directory/repository/same
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - printf two > directory/repository/file
+        - git -C directory/repository add file
+        - touch --date 2001-01-01 directory/repository/same
+        - sha256sum directory/repository/.git/index > before
       takes: *commit
       answers: "HASH\nfile: two\nsame: same\n"
       then:
         - run: "sha256sum --check before"
-          prints: "repository/.git/index: OK"
+          prints: "directory/repository/.git/index: OK"
+- name: a commit holds exactly what git would commit from the index of the user after an add of all files
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf 'local\nforced\nremains\n' > .git/info/exclude
+          for name in assumed back local remains skipped staged; do printf old > "$name"; done
+          git add --force .
+          git commit --quiet --message one
+          git rm --quiet --cached back local
+          printf edited > remains
+          printf staged > staged
+          printf new > gone
+          printf forced > forced
+          git add --force staged gone forced
+          printf edited > staged
+          rm gone
+          printf intent > intent
+          git add --intent-to-add intent
+          git update-index --assume-unchanged assumed
+          git update-index --skip-worktree skipped
+          printf edited > assumed
+          printf edited > skipped
+          cp --preserve .git/index ../../index
+          GIT_INDEX_FILE=../../index git add --all
+          GIT_INDEX_FILE=../../index git write-tree > ../../tree
+        - sha256sum directory/repository/.git/index > before
+      takes: *commit
+      answers: "HASH\nassumed: old\nback: old\nforced: forced\nintent: intent\nremains: edited\nskipped: old\nstaged: edited\n"
+      then:
+        - run: "git -C directory/repository ls-tree -r --name-only \"$(cat tree)\""
+          prints: "assumed\nback\nforced\nintent\nremains\nskipped\nstaged"
+        - run: "sha256sum --check before"
+          prints: "directory/repository/.git/index: OK"
+- name: a commit from an index in two parts leaves no part behind
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          git config core.splitIndex true
+          printf one > file
+          git add .
+          git commit --quiet --message one
+          printf two > file
+          ls .git > ../../before
+      takes: *commit
+      answers: "HASH\nfile: two\n"
+      then:
+        - run: "ls directory/repository/.git | diff before - && grep --count sharedindex before"
+          prints: "1"
 - name: a file with the marks of a conflict is refused also when git has no open merge
   calls:
     - given: *conflict
       takes: *commit
-      refuses: during git merge
+      refuses: git merge is not finished in SANDBOX/directory/repository, so
     - given:
-        - git -C repository merge --abort
-        - printf 'edited\n' > repository/file
-        - git -C repository stash --quiet
-        - printf 'later\n' > repository/file
-        - git -C repository commit --quiet --all --message later
-        - git -C repository stash pop > /dev/null 2>&1 || true
-        - "grep --quiet '<<<<<<<' repository/file"
+        - git -C directory/repository merge --abort
+        - printf 'edited\n' > directory/repository/file
+        - git -C directory/repository stash --quiet
+        - printf 'later\n' > directory/repository/file
+        - git -C directory/repository commit --quiet --all --message later
+        - git -C directory/repository stash pop > /dev/null 2>&1 || true
+        - "grep --quiet '<<<<<<<' directory/repository/file"
       takes: *commit
-      refuses: "cannot commit in SANDBOX/repository, solve the conflict in file with git first"
+      refuses: "SANDBOX/directory/repository has an open conflict in file, solve the conflict with git first"
     - given:
-        - git -C repository add file
+        - git -C directory/repository add file
       takes: *commit
-      refuses: "cannot commit file in SANDBOX/repository, the file still has the marks <<<<<<<, ======= and >>>>>>> of a conflict"
+      refuses: "cannot commit file in SANDBOX/directory/repository, the file still has the marks <<<<<<<, ======= and >>>>>>> of a conflict"
 - name: a file that only looks like a conflict and an old file with marks are committed
   calls:
     - given:
         - ln -s "$(command -v git)" program
-        - git init --quiet --initial-branch main repository
-        - printf '<<<<<<< a\n=======\n>>>>>>> b\n' > repository/old
-        - git -C repository add .
-        - git -C repository commit --quiet --message one
-        - printf 'Title\n=======\n  <<<<<<< a\n>>>>>>> b\n' > repository/new
+        - git init --quiet --initial-branch main directory/repository
+        - printf '<<<<<<< a\n=======\n>>>>>>> b\n' > directory/repository/old
+        - git -C directory/repository add .
+        - git -C directory/repository commit --quiet --message one
+        - printf 'Title\n=======\n  <<<<<<< a\n>>>>>>> b\n' > directory/repository/new
       takes: *commit
       answers: "HASH\nnew: Title\n=======\n  <<<<<<< a\n>>>>>>> b\n\nold: <<<<<<< a\n=======\n>>>>>>> b\n\n"

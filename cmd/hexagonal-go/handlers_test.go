@@ -30,7 +30,8 @@ ports:
     adapters:
       other_desk_system:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 `
 
 func inputOfTheDemo(t *testing.T) GenerateInput {

@@ -1,6 +1,10 @@
 {{ .Header }}
 
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::fs::File;
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use {{ .CratePath }}adapter::run_names::{has_the_name_of_a_run, quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
+use {{ .CratePath }}util::addresses::{has_a_user_or_a_password, without_a_secret_path};
 
 const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
     "GIT_COMMON_DIR",
@@ -20,10 +25,15 @@ const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
 
 static NUMBER_OF_INDEXES: AtomicUsize = AtomicUsize::new(0);
 
-const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
+const LETTERS_OF_A_DIRECTORY: usize = 80;
+const TOOL: &str = "{{ .Tool }}";
+const REMOTE_OF_THE_ADDRESS: &str = "{{ .Tool }}:address";
+
+const FILES_OF_OPEN_COMMANDS: [(&str, &str); 4] = [
     ("rebase-apply/applying", "am"),
     ("rebase-apply", "rebase"),
     ("rebase-merge", "rebase"),
+    ("SQUASH_MSG", "merge --squash"),
 ];
 
 const COMMITS_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
@@ -38,6 +48,29 @@ pub struct Difference {
     pub after: Option<(String, String)>,
 }
 
+pub struct RealAddress {
+    pub address: String,
+    pub shown: String,
+    pub remotes: Vec<String>,
+}
+
+impl RealAddress {
+    pub fn refuse_another_address_than(&self, listed: &str) -> Result<(), Cause> {
+        if self.address == listed {
+            return Ok(());
+        }
+        let shown = without_a_secret_path(listed);
+        let addresses = if self.shown == shown {
+            format!("another address at {}", quoted(shown))
+        } else {
+            format!("{} and no longer to {}", quoted(&self.shown), quoted(shown))
+        };
+        Err(Cause::new(format!(
+            "nothing was sent, because this run installed new settings of git, and git now pushes to {addresses}"
+        )))
+    }
+}
+
 pub struct Git<'a> {
     programs: &'a Programs,
     program: &'a Path,
@@ -45,7 +78,8 @@ pub struct Git<'a> {
 }
 
 pub fn clean_command(programs: &Programs, program: &Path, arguments: &[&str]) -> Result<Command, Cause> {
-    let mut command = programs.command(program, &["-c", "core.fsync=all"])?;
+    let settings = ["-c", "core.fsync=all", "-c", "push.pushOption=", "--no-replace-objects"];
+    let mut command = programs.command(program, &settings)?;
     command.args(arguments);
     for variable in VARIABLES_OF_ANOTHER_REPOSITORY {
         command.env_remove(variable);
@@ -53,11 +87,70 @@ pub fn clean_command(programs: &Programs, program: &Path, arguments: &[&str]) ->
     Ok(command)
 }
 
+fn lines_of(answer: &[u8]) -> impl Iterator<Item = &[u8]> {
+    answer.split(|byte| *byte == 0).filter(|line| !line.is_empty())
+}
+
 pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
     if name.is_empty() || name.starts_with('-') {
         return Err(Cause::new(format!("{name:?} names nothing in git")));
     }
     Ok(())
+}
+
+pub fn refuse_a_bad_address(address: &str, repository: &Path) -> Result<(), Cause> {
+    refuse_an_option(address)?;
+    if !address.contains(['/', ':']) {
+        return Err(Cause::new(format!(
+            "the address {} for {} is no URL and no path, and a path contains a /",
+            quoted(address),
+            quoted_path(repository)
+        )));
+    }
+    if has_a_user_or_a_password(address) {
+        return Err(Cause::new(format!(
+            "the address for {} holds a user name or a password, use a credential helper of git",
+            quoted_path(repository)
+        )));
+    }
+    Ok(())
+}
+
+pub fn finish_with_a_remote(command: Command, hidden: &[(&str, &str)]) -> Result<Output, Cause> {
+    let mut output = run_programs::finish(command)?;
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    let text = hidden.iter().fold(text, |text, (address, shown)| text.replace(address, shown));
+    output.stderr = text.into_bytes();
+    Ok(output)
+}
+
+pub fn number_of_commits(count: usize) -> String {
+    match count {
+        1 => "1 commit".to_string(),
+        count => format!("{count} commits"),
+    }
+}
+
+pub fn fetched_reference(address: &str, branch: &str) -> String {
+    reference_of_a_remote("fetched", address, branch)
+}
+
+fn known_reference(address: &str, branch: &str) -> String {
+    reference_of_a_remote("known", address, branch)
+}
+
+fn reference_of_a_remote(state: &str, address: &str, branch: &str) -> String {
+    let in_a_reference = |text: &str| -> String {
+        let letters: Vec<String> = text
+            .bytes()
+            .map(|byte| match byte.is_ascii_alphanumeric() {
+                true => char::from(byte).to_string(),
+                false => format!("_{byte:02X}"),
+            })
+            .collect();
+        letters.chunks(LETTERS_OF_A_DIRECTORY).map(<[String]>::concat).collect::<Vec<_>>().join("_/")
+    };
+    format!("refs/{{ .Tool }}/{state}/{}/{}", in_a_reference(address), in_a_reference(branch))
 }
 
 impl<'a> Git<'a> {
@@ -94,29 +187,100 @@ impl<'a> Git<'a> {
         match (output.status.code(), unknown_name) {
             (Some(0), _) => Ok(output.stdout),
             (Some(1 | 2), Some(refusal)) => Err(Cause::new(refusal)),
-            _ => Err(self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), &output))),
+            _ => Err(self.refusal(arguments, &output)),
         }
     }
 
-    pub fn in_the_terminal(&self, arguments: &[&str]) -> Result<(), Cause> {
-        run_programs::answer(self.command(arguments)?)
-            .map(|_| ())
-            .map_err(|source| self.failed(arguments, source))
+    pub fn with_the_remote(&self, address: &str, remote: &RealAddress, arguments: &[&str]) -> Result<Output, Cause> {
+        let hidden = [
+            (remote.address.as_str(), remote.shown.as_str()),
+            (address, without_a_secret_path(address)),
+        ];
+        finish_with_a_remote(self.command(arguments)?, &hidden).map_err(|source| self.failed(arguments, source))
+    }
+
+    pub fn real_address(&self, address: &str) -> Result<RealAddress, Cause> {
+        let repository = quoted_path(self.repository);
+        let names = self.bytes(&["remote"])?;
+        for name in String::from_utf8_lossy(&names).lines() {
+            if name == address {
+                let address = quoted(address);
+                return Err(Cause::new(format!(
+                    "{address} is the name of a remote in {repository}, and only a URL or a path can be an address"
+                )));
+            }
+            if name == REMOTE_OF_THE_ADDRESS {
+                return Err(Cause::new(format!(
+                    "{TOOL} needs the name {name} itself, so rename the remote with this name in {repository}"
+                )));
+            }
+        }
+        let setting = format!("remote.{REMOTE_OF_THE_ADDRESS}.url={address}");
+        let answer = self.bytes(&["-c", &setting, "remote", "--verbose"])?;
+        let answer = String::from_utf8_lossy(&answer);
+        let addresses_for = |use_of_git: &str| -> Vec<(&str, &str)> {
+            let remotes = answer.lines().filter_map(|line| line.split_once('\t'));
+            let used = remotes.filter_map(|(name, line)| Some((name, line.rsplit_once(use_of_git)?.0)));
+            used.collect()
+        };
+        let short = quoted(without_a_secret_path(address));
+        let (fetches, pushes) = (addresses_for(" (fetch)"), addresses_for(" (push)"));
+        let only = |addresses: &[(&str, &str)]| {
+            let mut found = addresses.iter().filter(|(name, _)| *name == REMOTE_OF_THE_ADDRESS);
+            found.next().map(|(_, found)| found.to_string()).filter(|_| found.next().is_none())
+        };
+        let (Some(fetched), Some(pushed)) = (only(&fetches), only(&pushes)) else {
+            return Err(Cause::new(format!("git does not name one address for {short}")));
+        };
+        let (fetched, pushed) = (fetched.as_str(), pushed.as_str());
+        let show_the_settings = format!(
+            "The command git -C {repository} config --get-regexp insteadof shows the settings of git that replace addresses"
+        );
+        if has_a_user_or_a_password(fetched) || has_a_user_or_a_password(pushed) {
+            return Err(Cause::new(format!(
+                "git replaces the address {short} by an address with a user name or a password. Use a credential helper of git and remove the setting. {show_the_settings}"
+            )));
+        }
+        let shown = without_a_secret_path(fetched).to_string();
+        if fetched == pushed {
+            let of_the_user = fetches.iter().filter(|(name, _)| *name != REMOTE_OF_THE_ADDRESS);
+            let same = of_the_user.filter(|(_, address)| *address == fetched);
+            return Ok(RealAddress {
+                address: fetched.to_string(),
+                shown,
+                remotes: same.map(|(name, _)| name.to_string()).collect(),
+            });
+        }
+        let shown_push = without_a_secret_path(pushed);
+        let difference = if shown == shown_push {
+            format!("git fetches from one address and pushes to another address at {}", quoted(&shown))
+        } else {
+            format!("git fetches from {} and pushes to {}", quoted(&shown), quoted(shown_push))
+        };
+        Err(Cause::new(format!(
+            "{difference}. Write an address into the config that git uses for both. {show_the_settings}"
+        )))
+    }
+
+    pub fn refusal(&self, arguments: &[&str], output: &Output) -> Cause {
+        self.failed(arguments, run_programs::refusal(&self.program.display().to_string(), output))
     }
 
     pub fn failed(&self, arguments: &[&str], source: Cause) -> Cause {
-        source.during(format!(
-            "running git {} in {}",
-            arguments.first().copied().unwrap_or_default(),
-            quoted_path(self.repository)
-        ))
+        let mut words = arguments.chunks(2).filter_map(<[&str]>::first);
+        let command = words.find(|word| **word != "-c").copied().unwrap_or_default();
+        source.during(format!("running git {command} in {}", quoted_path(self.repository)))
     }
 
     pub fn commit(&self, name: &str) -> Result<String, Cause> {
         refuse_an_option(name)?;
         let commit = format!("{name}^{{ "{{commit}}" }}");
         let arguments = ["rev-parse", "--verify", "--quiet", &commit];
-        let refusal = format!("{} names no commit in {}", quoted(name), quoted_path(self.repository));
+        let repository = quoted_path(self.repository);
+        let refusal = match name {
+            "HEAD" => format!("the repository {repository} has no commit yet, create the first commit"),
+            _ => format!("{} names no commit in {repository}", quoted(name)),
+        };
         self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal))?)
     }
 
@@ -126,10 +290,61 @@ impl<'a> Git<'a> {
         Ok(reference)
     }
 
-    pub fn refuse_an_unknown_remote(&self, name: &str) -> Result<(), Cause> {
-        refuse_an_option(name)?;
-        let refusal = format!("{} names no remote of {}", quoted(name), quoted_path(self.repository));
-        self.bytes_or_refusal(&["remote", "get-url", name], Some(refusal)).map(|_| ())
+    pub fn checked_out_branch(&self) -> Result<String, Cause> {
+        let refusal = format!("no branch is checked out in {}", quoted_path(self.repository));
+        let arguments = ["symbolic-ref", "--quiet", "HEAD"];
+        let reference = self.read(&arguments, self.bytes_or_refusal(&arguments, Some(refusal.clone()))?)?;
+        let branch = reference.strip_prefix("refs/heads/").ok_or_else(|| Cause::new(refusal))?;
+        Ok(branch.to_string())
+    }
+
+    pub fn known_commit(&self, address: &str, branch: &str) -> Result<Option<String>, Cause> {
+        self.commit_at(&known_reference(address, branch))
+    }
+
+    pub fn commit_at(&self, reference: &str) -> Result<Option<String>, Cause> {
+        self.text_if_there(&["rev-parse", "--verify", "--quiet", reference])
+    }
+
+    pub fn text_if_there(&self, arguments: &[&str]) -> Result<Option<String>, Cause> {
+        let output = self.finish(arguments)?;
+        match output.status.code() {
+            Some(0) => self.read(arguments, output.stdout).map(Some),
+            Some(1) => Ok(None),
+            _ => Err(self.refusal(arguments, &output)),
+        }
+    }
+
+    pub fn shown_repository(&self) -> String {
+        quoted_path(self.repository)
+    }
+
+    pub fn path_in_the_repository(&self, path: &str) -> PathBuf {
+        self.repository.join(path)
+    }
+
+    pub fn commits_of_the_remotes(&self, remotes: &[String], branch: &str) -> Result<Vec<String>, Cause> {
+        let mut commits = Vec::new();
+        for name in remotes {
+            commits.extend(self.commit_at(&format!("refs/remotes/{name}/{branch}"))?);
+        }
+        Ok(commits)
+    }
+
+    pub fn commits_without(&self, commit: &str, other: Option<&str>) -> Result<Vec<String>, Cause> {
+        let mut arguments = vec!["rev-list", "--ignore-missing", commit];
+        if let Some(other) = other {
+            arguments.extend(["--not", other]);
+        }
+        Ok(self.text(&arguments)?.lines().map(String::from).collect())
+    }
+
+    pub fn remember(&self, commit: &str, address: &str, branch: &str) -> Result<(), Cause> {
+        self.bytes(&["update-ref", &known_reference(address, branch), commit]).map(|_| ())
+    }
+
+    pub fn forget(&self, address: &str, branch: &str) -> Result<(), Cause> {
+        self.bytes(&["update-ref", "-d", &known_reference(address, branch)]).map(|_| ())
     }
 
     pub fn refuse_a_commit_that_git_refuses(&self, commit: &str) -> Result<(), Cause> {
@@ -151,8 +366,27 @@ impl<'a> Git<'a> {
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
-            _ => Err(self.failed(&arguments, run_programs::refusal("git", &output))),
+            _ => Err(self.refusal(&arguments, &output)),
         }
+    }
+
+    pub fn shared_commits(&self, one: &str, two: &str) -> Result<Vec<String>, Cause> {
+        let arguments = ["merge-base", "--all", one, two];
+        let output = self.finish(&arguments)?;
+        match output.status.code() {
+            Some(0) => Ok(self.read(&arguments, output.stdout)?.lines().map(String::from).collect()),
+            Some(1) => Ok(Vec::new()),
+            _ => Err(self.refusal(&arguments, &output)),
+        }
+    }
+
+    pub fn count_commits(&self, commit: &str, known: Option<&str>) -> Result<usize, Cause> {
+        let mut arguments = vec!["rev-list", "--count", commit];
+        if let Some(known) = known {
+            arguments.extend(["--not", known]);
+        }
+        let count = self.text(&arguments)?;
+        count.parse().map_err(|error| self.failed(&arguments, Cause::of("reading the answer", error)))
     }
 
     pub fn commit_tree(&self, tree: &str, parents: &[&str], message: &str, sign: bool) -> Result<String, Cause> {
@@ -200,8 +434,13 @@ impl<'a> Git<'a> {
     pub fn refuse_an_open_merge(&self) -> Result<(), Cause> {
         let repository = quoted_path(self.repository);
         if let Some(command) = self.open_command()? {
+            let next = if command.contains(' ') {
+                format!("Finish git {command} with the first command. Or save your own edits, because git can delete them, and cancel git {command} with the second command:\n  git -C {repository} commit\n  git -C {repository} reset --merge")
+            } else {
+                format!("Finish git {command}, or save your own edits before you cancel git {command}, because git can delete them. This command shows the files:\n  git -C {repository} status")
+            };
             return Err(Cause::new(format!(
-                "cannot commit in {repository} during git {command}, run git {command} --continue or git {command} --abort first"
+                "git {command} is not finished in {repository}, so the directory can hold files of another commit. {next}"
             )));
         }
         let unmerged = self.text(&["diff-files", "--name-only", "--diff-filter=U", "-z"])?;
@@ -210,7 +449,7 @@ impl<'a> Git<'a> {
             return Ok(());
         }
         Err(Cause::new(format!(
-            "cannot commit in {repository}, solve the conflict in {} with git first",
+            "{repository} has an open conflict in {}, solve the conflict with git first",
             names.join(", ")
         )))
     }
@@ -229,14 +468,15 @@ impl<'a> Git<'a> {
         }
         let waiting = directory.join("sequencer/todo");
         if !waiting.exists() {
-            return Ok(None);
+            let has_a_message = directory.join("MERGE_MSG").exists();
+            return Ok(has_a_message.then_some("cherry-pick --no-commit"));
         }
         let commits = std::fs::read_to_string(&waiting)
             .map_err(|error| Cause::of(format!("reading {}", quoted_path(&waiting)), error))?;
         Ok(Some(if commits.starts_with("revert") { "revert" } else { "cherry-pick" }))
     }
 
-    fn directory_of_git(&self) -> Result<PathBuf, Cause> {
+    pub fn directory_of_git(&self) -> Result<PathBuf, Cause> {
         self.text(&["rev-parse", "--absolute-git-dir"]).map(PathBuf::from)
     }
 
@@ -289,17 +529,70 @@ impl<'a> Git<'a> {
     }
 
     pub fn tree_of_the_index(&self) -> Result<String, Cause> {
+        self.with_a_copy_of_the_index(|_| Ok(()))
+    }
+
+    pub fn with_a_copy_of_the_index(
+        &self,
+        change: impl FnOnce(&dyn Fn(&[&str]) -> Result<Vec<u8>, Cause>) -> Result<(), Cause>,
+    ) -> Result<String, Cause> {
         let directory = self.directory_of_git()?;
         let (present, copy) = (directory.join("index"), TemporaryIndex::in_directory(&directory));
         if present.exists() {
-            std::fs::copy(&present, &copy.path)
+            copy_with_its_time(&present, &copy.path)
                 .map_err(|error| Cause::of(format!("copying {}", quoted_path(&present)), error))?;
         }
-        self.read(&["write-tree"], self.bytes_with_index(&copy, &["write-tree"])?)
+        let run = |arguments: &[&str]| self.bytes_with_index(&copy, arguments);
+        change(&run)?;
+        self.read(&["write-tree"], run(&["write-tree"])?)
+    }
+
+    pub fn has_the_ignored_file(&self, name: &str) -> Result<bool, Cause> {
+        let ignored = self.bytes(&["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", name])?;
+        Ok(!ignored.is_empty())
+    }
+
+    pub fn files_outside_of_a_commit(&self) -> Result<Vec<String>, Cause> {
+        let ignored = self.bytes(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])?;
+        let others = self.bytes(&["ls-files", "-z", "--others", "--exclude-standard"])?;
+        let staged = self.bytes(&["ls-files", "-z", "--stage"])?;
+        let left = lines_of(&others).filter(|line| line.ends_with(b"/") || has_the_name_of_a_run(&String::from_utf8_lossy(line)));
+        let submodules = lines_of(&staged)
+            .filter(|line| line.starts_with(b"160000 "))
+            .filter_map(|line| line.splitn(2, |byte| *byte == b'\t').nth(1));
+        let names: Result<BTreeSet<String>, Cause> = lines_of(&ignored)
+            .chain(left)
+            .chain(submodules)
+            .map(|name| self.name_outside_of_a_commit(name))
+            .collect();
+        Ok(names?.into_iter().collect())
+    }
+
+    fn name_outside_of_a_commit(&self, name: &[u8]) -> Result<String, Cause> {
+        let text = std::str::from_utf8(name).map_err(|_| {
+            let (name, repository) = (OsStr::from_bytes(name), quoted_path(self.repository));
+            Cause::new(format!("git leaves {name:?} in {repository} out of a commit, and its name is not written in UTF-8"))
+        })?;
+        Ok(text.trim_end_matches('/').to_string())
+    }
+
+    pub fn mark_of_the_user(&self, name: &str) -> Result<Option<&'static str>, Cause> {
+        let shown = self.text(&["ls-files", "-v", "-z", "--", name])?;
+        Ok(match shown.chars().next() {
+            Some('S') => Some("skip-worktree"),
+            Some(letter) if letter.is_ascii_lowercase() => Some("assume-unchanged"),
+            _ => None,
+        })
+    }
+
+    pub fn files_with_the_intent_to_add(&self) -> Result<Vec<String>, Cause> {
+        let names = self.text(&["diff-files", "--name-only", "--diff-filter=A", "-z"])?;
+        Ok(names.split('\0').filter(|name| !name.is_empty()).map(String::from).collect())
     }
 
     fn bytes_with_index(&self, index: &TemporaryIndex, arguments: &[&str]) -> Result<Vec<u8>, Cause> {
-        let mut command = run_programs::in_its_own_group(self.command(arguments)?);
+        let in_one_file = [&["-c", "core.splitIndex=false"], arguments].concat();
+        let mut command = run_programs::in_its_own_group(self.command(&in_one_file)?);
         command.env("GIT_INDEX_FILE", &index.path);
         run_programs::answer(command).map_err(|source| self.failed(arguments, source))
     }
@@ -339,6 +632,14 @@ impl Drop for TemporaryIndex {
     fn drop(&mut self) {
         self.remove();
     }
+}
+
+fn copy_with_its_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut from = File::open(from)?;
+    let time = from.metadata()?.modified()?;
+    let mut to = File::create(to)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_modified(time)
 }
 
 fn next_content(rest: &mut &[u8]) -> Option<Vec<u8>> {

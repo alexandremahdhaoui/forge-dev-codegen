@@ -40,6 +40,7 @@ pub struct RunSystem {
 struct CheckedRunSystem {
     run: RunSystem,
     announcements: Vec<ShownChange>,
+    failures: Vec<String>,
     plan: Plan,
 }
 
@@ -129,16 +130,29 @@ impl Run for RunSystem {
         let programs = self.programs().map_err(refused)?;
         let mut plan = Plan::new(&self.state_dir).map_err(refused)?;
         let mut announcements = Vec::new();
+        let mut failures = Vec::new();
         for change in changes {
             match change {
                 Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
+                Change::FailAfter(text) => failures.push(text),
                 Change::WriteFile(change) => change.plan(&programs, &mut plan).map_err(refused)?,
             }
+        }
+        let plan = plan.finish().map_err(refused)?;
+        for directory in plan.replaced_directories() {
+            announcements.push(ShownChange::announcement(format!(
+                "{directory} leads to another directory now, so each installed file below it counts as edited by the user"
+            )));
+        }
+        for (file, reason) in plan.left() {
+            announcements.push(ShownChange::announcement(format!("error: {file} stays as it is, {reason}")));
+            failures.push(format!("{file} was not changed"));
         }
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
             announcements,
-            plan: plan.finish().map_err(refused)?,
+            failures,
+            plan,
         }))
     }
 
@@ -168,6 +182,10 @@ impl CheckedRun for CheckedRunSystem {
         let mut shown = self.announcements.clone();
         shown.extend_from_slice(self.plan.shown());
         shown
+    }
+
+    fn failures(&self) -> Vec<String> {
+        self.failures.clone()
     }
 
     fn perform(self: Box<Self>) -> Result<RunReport, RunError> {

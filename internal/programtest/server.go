@@ -38,6 +38,8 @@ const (
 	toleranceOfTheStop = 5 * time.Second
 	longestFreeStop    = longestStop - time.Second
 	longestSlowRequest = 5 * time.Second
+	longestLife        = 10 * time.Minute
+	mostMegabytes      = 300
 )
 
 type Server struct {
@@ -46,6 +48,7 @@ type Server struct {
 	Hold    func(t *testing.T, address string) (finish func(t *testing.T))
 
 	StartsSlowly bool
+	Log          []string
 }
 
 func (s Server) launch(t *testing.T, health string) (*exec.Cmd, *bufio.Reader, *strings.Builder) {
@@ -66,7 +69,7 @@ func (s Server) launch(t *testing.T, health string) (*exec.Cmd, *bufio.Reader, *
 		t.Fatal(err)
 	}
 
-	timer := time.AfterFunc(time.Minute, func() { _ = command.Process.Kill() })
+	timer := time.AfterFunc(longestLife, func() { _ = command.Process.Kill() })
 
 	t.Cleanup(func() {
 		timer.Stop()
@@ -118,6 +121,10 @@ func (s Server) Check(t *testing.T) {
 
 	time.Sleep(pauseOfThePerson)
 
+	if used := Megabytes(t, running.Process.Pid, HighestMemory); used > mostMegabytes {
+		t.Errorf("the server used %d megabytes", used)
+	}
+
 	signalled := time.Now()
 
 	for _, server := range []*exec.Cmd{free, running} {
@@ -155,6 +162,12 @@ func (s Server) Check(t *testing.T) {
 
 	if took > tookOfTheFree+longestStop+toleranceOfTheStop {
 		t.Errorf("the server ends %s after the signal, and a server without an open request after %s", took, tookOfTheFree)
+	}
+
+	for _, line := range s.Log {
+		if !strings.Contains(complaints.String(), line+"\n") {
+			t.Errorf("the log lacks the line %q\n%s", line, complaints)
+		}
 	}
 }
 

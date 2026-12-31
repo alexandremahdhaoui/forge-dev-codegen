@@ -34,6 +34,8 @@ import (
 	"example.org/desk/internal/driver/clidriver"
 	"example.org/desk/internal/types/desktypes"
 	"example.org/desk/internal/types/runtypes"
+	"example.org/desk/internal/util/logs"
+	"example.org/desk/internal/util/texts"
 )
 
 var program = clidriver.Program{
@@ -52,7 +54,7 @@ var program = clidriver.Program{
 		{
 			Name:  "ask",
 			About: "Ask the tool show of an engine for a note",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -63,20 +65,20 @@ var program = clidriver.Program{
 		{
 			Name:  "borrow",
 			About: "Print each line of a note that another desk keeps",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
 			Flags: []clidriver.Flag{
 				{Name: "other-desk", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which OtherDesk adapter to build, one of other_desk_system [env: DESK_OTHER_DESK] [default: other_desk_system]"},
+				{Name: "other-desk-system-default-operation-time-limit", Value: "DURATION", IsSwitch: false, IsSecret: false, Help: "Longest time of one call of a tool of OtherDesk [env: DESK_OTHER_DESK_SYSTEM_DEFAULT_OPERATION_TIME_LIMIT] [default: 10s]"},
 				{Name: "other-desk-system-desk", Value: "PROGRAM", IsSwitch: false, IsSecret: false, Help: "Program of the other desk [env: DESK_OTHER_DESK_SYSTEM_DESK] [default: desk]"},
-				{Name: "other-desk-system-time-limit", Value: "DURATION", IsSwitch: false, IsSecret: false, Help: "Longest time of one call of a tool of OtherDesk [env: DESK_OTHER_DESK_SYSTEM_TIME_LIMIT] [default: 10s]"},
 			},
 		},
 		{
 			Name:  "lines",
 			About: "Print each line of a note",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -88,7 +90,7 @@ var program = clidriver.Program{
 		{
 			Name:  "open",
 			About: "Open a note in the editor",
-			Asks:  true,
+			Force: "Perform the changes without the question",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -100,7 +102,7 @@ var program = clidriver.Program{
 		{
 			Name:  "preview",
 			About: "Print the changes of write and change nothing",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -119,7 +121,7 @@ var program = clidriver.Program{
 		{
 			Name:  "show",
 			About: "Print the facts of a note",
-			Asks:  false,
+			Force: "",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -131,7 +133,7 @@ var program = clidriver.Program{
 		{
 			Name:  "write",
 			About: "Write a note",
-			Asks:  true,
+			Force: "Perform the changes without the question",
 			Arguments: []clidriver.Argument{
 				{Key: "title", Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
 			},
@@ -151,6 +153,8 @@ var program = clidriver.Program{
 }
 
 func main() {
+	defer logs.EndAfterACrash()
+
 	called, code, isCommand := clidriver.Read(program, os.Args[1:])
 	if !isCommand {
 		os.Exit(code)
@@ -163,7 +167,7 @@ func main() {
 	stop()
 
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "desk: %v\n", err)
+		logs.ErrorOfTheProgram("desk", err)
 		code = 1
 	}
 
@@ -196,6 +200,8 @@ func run(ctx context.Context, called clidriver.Invocation) (int, error) {
 func tools(general []string) []clidriver.Tool {
 	return []clidriver.Tool{
 		clidriver.ToolOfLines(func(ctx context.Context, arguments []string) (any, error) {
+			defer logs.EndAfterACrash()
+
 			driver, input, err := buildLines(ctx, append(general[:len(general):len(general)], arguments...))
 			if err != nil {
 				return nil, err
@@ -204,6 +210,8 @@ func tools(general []string) []clidriver.Tool {
 			return driver.Answer(ctx, input)
 		}),
 		clidriver.ToolOfOpen(func(ctx context.Context, arguments []string) (any, error) {
+			defer logs.EndAfterACrash()
+
 			driver, input, err := buildOpen(ctx, append(general[:len(general):len(general)], arguments...))
 			if err != nil {
 				return nil, err
@@ -212,6 +220,8 @@ func tools(general []string) []clidriver.Tool {
 			return driver.Answer(ctx, input)
 		}),
 		clidriver.ToolOfPreview(func(ctx context.Context, arguments []string) (any, error) {
+			defer logs.EndAfterACrash()
+
 			driver, input, err := buildPreview(ctx, append(general[:len(general):len(general)], arguments...))
 			if err != nil {
 				return nil, err
@@ -220,6 +230,8 @@ func tools(general []string) []clidriver.Tool {
 			return driver.AnswerPreview(ctx, input)
 		}),
 		clidriver.ToolOfShow(func(ctx context.Context, arguments []string) (any, error) {
+			defer logs.EndAfterACrash()
+
 			driver, input, err := buildShow(ctx, append(general[:len(general):len(general)], arguments...))
 			if err != nil {
 				return nil, err
@@ -228,6 +240,8 @@ func tools(general []string) []clidriver.Tool {
 			return driver.Answer(ctx, input)
 		}),
 		clidriver.ToolOfWrite(func(ctx context.Context, arguments []string) (any, error) {
+			defer logs.EndAfterACrash()
+
 			driver, input, err := buildWrite(ctx, append(general[:len(general):len(general)], arguments...))
 			if err != nil {
 				return nil, err
@@ -295,11 +309,11 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 
 	switch config.OtherDesk {
 	case "other_desk_system":
-		if config.OtherDeskSystemTimeLimit <= 0 {
-			return nil, input, screen.Explain(fmt.Errorf("reading the parameter other_desk_system_time_limit: the time is not above 0"))
+		if config.OtherDeskSystemDefaultOperationTimeLimit <= 0 {
+			return nil, input, screen.Explain(fmt.Errorf("reading the parameter other_desk_system_default_operation_time_limit: the time is not above 0"))
 		}
 
-		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk, TimeLimit: config.OtherDeskSystemTimeLimit})
+		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk, TimeLimit: config.OtherDeskSystemDefaultOperationTimeLimit})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building OtherDesk: unknown adapter, expected other_desk_system. The value is not shown because it may contain a secret"))
 	}
@@ -433,6 +447,8 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	logs.HideSecrets(texts.NewSecrets(config.Pin))
+
 	screen := clidriver.NewScreen(true, config.Pin)
 	paths := &pathReader{}
 
@@ -528,6 +544,8 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 	if err != nil {
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
+
+	logs.HideSecrets(texts.NewSecrets(config.Pin))
 
 	screen := clidriver.NewScreen(true, config.Pin)
 	paths := &pathReader{}

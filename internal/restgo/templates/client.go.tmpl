@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/logs" .Module) }}
 	{{ quote (printf "%s/internal/util/requestids" .Module) }}
 )
 {{ $port := .Port }}
@@ -108,6 +108,12 @@ var (
 	errTooSlow = errors.New("no answer came within the timeLimit")
 
 	pausesOfARead = {{ .Pauses }}
+
+	standardErrors = map[int]string{
+{{- range standardErrors }}
+		{{ .HTTPStatus }}: {{ quote .Name }},
+{{- end }}
+	}
 )
 
 type stoppedRedirect struct {
@@ -252,9 +258,7 @@ func (a call) address() (string, error) {
 	for _, segment := range a.segments {
 		text, _ := shownValue(segment.value)
 		if text == "." || text == ".." {
-			wrong := invalidValue{place: segment.name, cause: errors.New(`the value "` + text + `" is not allowed in a path`)}
-
-			return "", refused(a.operation, {{ quote requestNotValid }}, wrong.Error())
+			return "", refused(a.operation, {{ quote requestNotValid }}, "The value "+segment.name+` must not be "`+text+`" in a path.`)
 		}
 
 		address = strings.ReplaceAll(address, "{"+segment.name+"}", encoded(text))
@@ -357,7 +361,7 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 
 		switch {
 		case !isInTime || context.Cause(ctx) == errTooSlow:
-			return c.tooSlow(asked.operation, waited)
+			return c.tooSlow(ctx, asked.operation, waited)
 		case failed == nil:
 			return nil
 		case !failed.mayPass || try == len(asked.pauses) || ctx.Err() != nil:
@@ -373,13 +377,13 @@ func (c *rest) open(ctx context.Context, end context.CancelCauseFunc, asked call
 
 func (c *rest) endedInTheQueue(ctx context.Context, operation string) error {
 	if context.Cause(ctx) == errTooSlow {
-		return c.tooSlow(operation, c.config.TimeLimit)
+		return c.tooSlow(ctx, operation, c.config.TimeLimit)
 	}
 
 	return brokenTransport(operation, ctx.Err())
 }
 
-func (c *rest) tooSlow(operation string, waited time.Duration) error {
+func (c *rest) tooSlow(ctx context.Context, operation string, waited time.Duration) error {
 	limit := c.config.TimeLimit.String()
 	if c.config.TimeLimit >= time.Second {
 		limit = strconv.FormatFloat(c.config.TimeLimit.Seconds(), 'f', -1, 64) + "s"
@@ -392,7 +396,7 @@ func (c *rest) tooSlow(operation string, waited time.Duration) error {
 		line += fmt.Sprintf(". The call waited %d.%ds of this time for a free place, because maxConcurrentCalls is %d", tenths/10, tenths%10, *c.config.MaxConcurrentCalls)
 	}
 
-	_, _ = fmt.Fprintln(os.Stderr, line)
+	logs.Warnf(ctx, "%s", line)
 
 	return failed(operation, message, nil)
 }
@@ -448,19 +452,43 @@ func refusalOf(operation string, response *http.Response) *{{ $port }}Error {
 		return failed(operation, status+": the text is not valid UTF-8", nil)
 	}
 
+	contentType, _, _ := strings.Cut(response.Header.Get("Content-Type"), ";")
 	value, _ := valueOf(raw)
-	fields, _ := value.(map[string]any)
-	errorType, hasType := fields["type"].(string)
-	message, hasMessage := fields["message"].(string)
+	fields, hasFields := value.(map[string]any)
 
-	switch {
-	case !hasType || !hasMessage:
+	if !hasFields ||!strings.EqualFold(strings.TrimSpace(contentType), {{ quote contentTypeOfAnError }}) {
 		return failed(operation, status+": "+string(raw), nil)
-	case errorType == {{ quote internalError }}:
-		return failed(operation, message, nil)
-	default:
-		return refused(operation, errorType, message)
 	}
+
+	declared, _ := fields["type"].(string)
+	errorType := strings.TrimPrefix(declared, {{ quote placeOfOwnTypes }})
+
+	if declared == "" || declared == {{ quote noOwnType }} {
+		errorType = standardErrors[response.StatusCode]
+	}
+
+	message := messageOf(fields, status)
+	if errorType == "" || errorType == {{ quote internalServerError }} {
+		return failed(operation, message, nil)
+	}
+
+	return refused(operation, errorType, message)
+}
+
+func messageOf(fields map[string]any, status string) string {
+	title, _ := fields["title"].(string)
+	detail, _ := fields["detail"].(string)
+	sentences := []string{cmp.Or(detail, title, status)}
+
+	listed, _ := fields["errors"].([]any)
+	for _, found := range listed {
+		wrong, _ := found.(map[string]any)
+		if sentence, _ := wrong["detail"].(string); sentence != "" {
+			sentences = append(sentences, sentence)
+		}
+	}
+
+	return strings.Join(sentences, " ")
 }
 
 func (c *rest) send(ctx context.Context, asked call) error {
@@ -474,7 +502,7 @@ func (c *rest) send(ctx context.Context, asked call) error {
 	})
 }
 
-func answerOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) (T, error)) (T, error) {
+func answerOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) T) (T, error) {
 	ctx, end := context.WithCancelCause(ctx)
 	defer end(nil)
 
@@ -498,18 +526,10 @@ func answerOf[T any](ctx context.Context, c *rest, asked call, body string, read
 	return answer, err
 }
 
-func valueIn[T any](raw []byte, body string, read func(any) (T, error)) (T, error) {
-	var none T
+func valueIn[T any](raw []byte, body string, read func(any) T) (T, error) {
+	found := &mistakes{}
+	value := checkBody(raw, body, found)
 
-	value, isJSON := valueOf(raw)
-	if !isJSON {
-		return none, errors.New("the text is no JSON")
-	}
-
-	if place, fault := (shape{kind: isObject, body: body}).wrong(value, ""); fault != "" {
-		return none, &invalidValue{place: place, cause: errors.New(fault)}
-	}
-
-	return read(value)
+	return read(value), found.asError()
 }
 {{ template "bodies" . }}

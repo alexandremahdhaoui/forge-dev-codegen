@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -30,6 +31,10 @@ const (
 	changesPlace = "internal/controller/changescontroller"
 	runPlace     = "internal/adapter/runadapter"
 	runTypes     = "internal/types/runtypes"
+
+	failureTypes    = "failuretypes"
+	placeOfFailures = "internal/types/" + failureTypes
+	typeOfFailures  = failureTypes + ".Failures"
 )
 
 type controllerView struct {
@@ -58,11 +63,13 @@ type portView struct {
 
 type methodView struct {
 	Name    string
+	Action  string
 	Subject string
 	Input   string
 	Changes string
 	Answer  string
 
+	Failures   string
 	IsReadOnly bool
 }
 
@@ -77,9 +84,9 @@ func (m methodView) Transaction() string {
 	case m.IsReadOnly:
 		return "Run(storeadapter.NewReadOnlyTransaction(), "
 	case m.Changes != "":
-		return "Run(c.begin(), "
+		return "Run(c.begin().By(" + m.Origin() + "), "
 	default:
-		return "InTransaction("
+		return "InTransaction(" + m.Origin() + ", "
 	}
 }
 
@@ -97,10 +104,19 @@ func (m methodView) SignatureWithPorts() string {
 	return m.signature("ctx context.Context", "ports Ports")
 }
 
+func (m methodView) Origin() string {
+	origin := "storeadapter.Origin{Action: " + configgen.Quote(m.Action)
+	if m.Subject != "" {
+		origin += ", UserID: subject.Id"
+	}
+
+	return origin + "}"
+}
+
 func (m methodView) Passes() string {
 	passed := ""
 
-	for _, argument := range []struct{ name, kind string }{{"subject", m.Subject}, {"input", m.Input}, {"changes", m.Changes}} {
+	for _, argument := range []struct{ name, kind string }{{"subject", m.Subject}, {"input", m.Input}, {"changes", m.Changes}, {"failures", m.Failures}} {
 		if argument.kind != "" {
 			passed += ", " + argument.name
 		}
@@ -120,6 +136,10 @@ func (m methodView) signature(arguments ...string) string {
 
 	if m.Changes != "" {
 		arguments = append(arguments, "changes *"+m.Changes)
+	}
+
+	if m.Failures != "" {
+		arguments = append(arguments, "failures *"+m.Failures)
 	}
 
 	answer := "error"
@@ -165,6 +185,10 @@ func (w *writer) addControllers() error {
 		}
 	}
 
+	if err := w.addFailures(); err != nil {
+		return err
+	}
+
 	if !w.spec.Changes() {
 		return nil
 	}
@@ -172,6 +196,17 @@ func (w *writer) addControllers() error {
 	return w.render(path.Join(changesPlace, filePrefix+"changes.go"), "changes.go.tmpl", map[string]string{
 		"Header": header, "Run": w.packageOf(runPlace), "RunTypes": w.packageOf(runTypes),
 	})
+}
+
+func (w *writer) addFailures() error {
+	switch {
+	case !w.spec.FailsAfter():
+		return nil
+	case w.typesPackage() == failureTypes:
+		return fmt.Errorf("the generator writes the package %s for the key failAfter, and the program %s needs a package with the same name for its types, choose another name for the program", failureTypes, w.binary)
+	default:
+		return w.render(path.Join(placeOfFailures, filePrefix+"failures.go"), "failures.go.tmpl", map[string]string{"Header": header})
+	}
 }
 
 func (w *writer) viewOfController(c controllers.Controller) (controllerView, error) {
@@ -204,7 +239,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	}
 
 	for _, m := range c.Methods {
-		method := methodView{Name: goname.Exported(m.Name), IsReadOnly: w.tool.OnlyReads(c.Name, m.Name)}
+		method := methodView{Name: goname.Exported(m.Name), Action: c.Name + "." + m.Name, IsReadOnly: w.tool.OnlyReads(c.Name, m.Name)}
 
 		if m.Subject {
 			method.Subject = w.typesPackage() + "." + controllers.SubjectType
@@ -231,6 +266,10 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 			}
 		}
 
+		if m.FailsAfter {
+			method.Failures = typeOfFailures
+		}
+
 		text += method.Signature() + "\n"
 		view.Methods = append(view.Methods, method)
 	}
@@ -253,6 +292,10 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 
 	if view.Changes {
 		view.Imports = append(view.Imports, w.packageOf(runTypes))
+	}
+
+	if strings.Contains(text, typeOfFailures) {
+		view.Imports = append(view.Imports, w.packageOf(placeOfFailures))
 	}
 
 	return view, nil

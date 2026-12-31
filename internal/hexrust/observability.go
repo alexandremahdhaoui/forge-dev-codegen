@@ -24,6 +24,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -34,6 +35,15 @@ var cratesOfObservability = []string{
 
 func (w *writer) traces() bool {
 	return slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Drivers)), func(d cellmanifest.DriverEntry) bool { return d.Driver.Traces() })
+}
+
+func (w *writer) addLogs() error {
+	content, err := observability.RustLogs(header, w.hasRequestIDs())
+	if err != nil {
+		return err
+	}
+
+	return w.add(rustlayers.Types, wire.ModuleOfLogs, content)
 }
 
 func (w *writer) addObservability() error {

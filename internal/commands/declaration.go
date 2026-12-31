@@ -20,11 +20,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -33,6 +35,8 @@ const (
 	cellConfigFile    = "forge-dev.yaml"
 	cellKind          = "cli"
 	fileOfTheCommands = "cli.yaml"
+
+	shortFlagOfTheFormat = "o"
 )
 
 type declaration struct {
@@ -57,7 +61,7 @@ func declarationOf(doc []byte, tool, description string, program controllers.Spe
 	}
 
 	general, err := s.addGeneral(d.keys, d.own)
-	mistakes := []error{wrong, err}
+	mistakes := []error{wrong, err, s.checkShortFlags(general, d.own)}
 
 	for _, c := range s.Commands {
 		if c.Preview == "" && !c.isWrong {
@@ -111,8 +115,8 @@ func (d Declaration) ExitCodeWhenPrinted(command string) int {
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !d.Accepts(command, k.Name) })
 
-	if command.Changes {
-		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
+	if command.Changes || command.Force != "" {
+		keys = append(keys, wire.Force().Key)
 	}
 
 	if command.Formatting != nil {
@@ -120,6 +124,37 @@ func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 	}
 
 	return append(keys, d.AddedByTheWiring(command)...)
+}
+
+func (d Declaration) WithTheLongName(words []string, keys []configgen.Key) []string {
+	if len(words[0]) < len("-f") {
+		return words
+	}
+
+	letter, value := words[0][1:2], words[0][2:]
+	at := slices.IndexFunc(keys, func(k configgen.Key) bool { return d.shortFlagOf(k.Name) == letter })
+
+	switch {
+	case words[0][0] != '-' || at == -1:
+		return words
+	case value == "":
+		return append([]string{"--" + keys[at].Flag}, words[1:]...)
+	case keys[at].Type == configgen.TypeBool && value[0] != '=':
+		return append([]string{"--" + keys[at].Flag, "-" + value}, words[1:]...)
+	default:
+		return append([]string{"--" + keys[at].Flag + "=" + strings.TrimPrefix(value, "=")}, words[1:]...)
+	}
+}
+
+func (d Declaration) shortFlagOf(parameter string) string {
+	property, declared := d.Tool.Parameters[parameter]
+	if !declared && parameter == cellmanifest.OutputFlag {
+		return shortFlagOfTheFormat
+	}
+
+	letter, _ := property[cellmanifest.ShortFlag].(string)
+
+	return letter
 }
 
 func (d Declaration) ControllerOf(command cellmanifest.Command) controllers.Controller {

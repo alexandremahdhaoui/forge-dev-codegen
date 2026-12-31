@@ -45,10 +45,6 @@ type view struct {
 	WritesValues bool
 }
 
-func (v view) ReadsFields() bool {
-	return slices.ContainsFunc(v.Operations, func(op operationView) bool { return len(op.Reads) > 0 })
-}
-
 func (v view) UsesTypes() bool {
 	return slices.ContainsFunc(v.Operations, func(op operationView) bool { return op.Input != "" || op.HasAnswer })
 }
@@ -119,6 +115,7 @@ type writer struct {
 	types      string
 	messages   map[string]wire.Message
 	fields     map[string][]restapi.Field
+	checked    map[string][]restapi.Field
 	converter  *wire.Converter
 	operations []operationView
 	bodies     map[string]bodyView
@@ -130,10 +127,10 @@ type writer struct {
 }
 
 func newWriter(spec *restapi.Spec, program controllers.Spec, types string) *writer {
-	messages := spec.Messages()
+	messages, fields := spec.Messages(), spec.FieldsByType()
 
 	return &writer{
-		spec: spec, program: program, types: types, messages: messages, fields: spec.FieldsByType(), converter: wire.For(program, messages),
+		spec: spec, program: program, types: types, messages: messages, fields: fields, checked: fields, converter: wire.For(program, messages),
 		bodies: map[string]bodyView{}, readers: map[string]readerView{}, writers: map[string]writerView{},
 	}
 }
@@ -174,8 +171,8 @@ func valuesOf[T any](byName map[string]T) []T {
 	return values
 }
 
-func (w *writer) addOperations(bound map[string]wire.BoundCall) error {
-	for _, op := range w.spec.Operations {
+func (w *writer) addOperations(operations []restapi.Operation, bound map[string]wire.BoundCall) error {
+	for _, op := range operations {
 		call := bound[op.ID]
 
 		view, err := w.operation(op, call)
@@ -296,12 +293,7 @@ func (w *writer) readerOfAType(message, name string) string {
 	declared, _ := w.program.Type(name)
 
 	if declared.IsEnum() {
-		values := []string{}
-		for _, value := range declared.Values {
-			values = append(values, w.types+"."+name+goname.Exported(value))
-		}
-
-		return "oneOf(" + strings.Join(values, ", ") + ")"
+		return "valueOfAnEnum[" + w.types + "." + name + "]"
 	}
 
 	function := "read" + goname.Exported(message) + "As" + name
@@ -424,7 +416,7 @@ func (w *writer) needBody(name string) {
 	body := bodyView{Name: name}
 	w.bodies[name] = body
 
-	for _, f := range w.fields[name] {
+	for _, f := range w.checked[name] {
 		held := f.Type
 		held.Nullable = held.Nullable || f.Optional
 		body.Properties = append(body.Properties, propertyView{Name: f.Name, IsRequired: !f.Optional, Shape: shapeOf(held)})

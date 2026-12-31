@@ -264,10 +264,11 @@ fn every_push_gets_its_try_and_a_program_stops_the_run() {
     assert!(branch("first").status.success() && branch("second").status.success(), "{}", text(&output));
     let text_of_the_run = text(&output);
     let first = "the files are written and 2 changes failed, start the command again:";
-    let failed = |branch: &str| format!("\n  push from {}: HEAD to {branch} on origin: ", machines.repository.display());
+    let remote = machines.sandbox.git(&machines.repository, &["config", "--get", "remote.origin.url"]);
+    let failed = |branch: &str| format!("\n  push 1 commit of repository, branch {branch} to {remote}: running git push in ");
     assert!(text_of_the_run.contains(first), "{text_of_the_run}");
     assert!(text_of_the_run.contains(&failed("main")) && text_of_the_run.contains(&failed("taken")), "{text_of_the_run}");
-    assert_eq!(text_of_the_run.matches("(fetch first)").count(), 2, "{text_of_the_run}");
+    assert_eq!(text_of_the_run.matches("(stale info)").count(), 2, "{text_of_the_run}");
 
     let marker = machines.sandbox.root.join("started");
     let start = format!("run\ttouch {}\tvalue", marker.display());
@@ -279,7 +280,7 @@ fn every_push_gets_its_try_and_a_program_stops_the_run() {
     assert!(text_of_the_run.contains(&failed("main")), "{text_of_the_run}");
     let skipped = format!("\n  not started: start sh -c \"touch {}\", with the variables SECRET", marker.display());
     assert!(text_of_the_run.contains(&skipped), "{text_of_the_run}");
-    assert!(text_of_the_run.contains("\n  not started: push from ") && text_of_the_run.contains("HEAD to fourth on origin"), "{text_of_the_run}");
+    assert!(text_of_the_run.contains("\n  not started: push 1 commit of repository, branch fourth"), "{text_of_the_run}");
     assert!(branch("third").status.success(), "{}", text(&output));
     assert!(!marker.exists() && !branch("fourth").status.success(), "{}", text(&output));
 
@@ -474,16 +475,16 @@ fn a_file_that_became_a_directory_on_the_other_machine_arrives_after_the_user_mo
 }
 
 #[test]
-fn a_repository_that_is_not_absolute_is_refused_by_name() {
+fn a_directory_of_repositories_that_is_not_absolute_is_refused_by_name() {
     let machines = Machines::new();
     let before = machines.local();
     let mut command = machines.sync();
-    command.current_dir(&machines.sandbox.root).env("SAMPLE_REPOSITORY", "repository");
+    command.current_dir(&machines.sandbox.root).env("SAMPLE_DATA", "data");
     let output = finish(command);
     assert_eq!(code(&output), REFUSED, "{}", text(&output));
-    assert!(text(&output).contains("repository is not an absolute path"), "{}", text(&output));
+    assert!(text(&output).contains("data is not an absolute path"), "{}", text(&output));
     assert_eq!(machines.local(), before);
-    println!("REPORT relative repository refused: 1");
+    println!("REPORT relative directory refused: 1");
     machines.sandbox.delete();
 }
 

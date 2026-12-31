@@ -74,8 +74,10 @@ impl {{ .Command.Name }}Reads for {{ .Command.Name }}ReadsSystem {
 {{- range $i, $read := .Command.Reads }}
 {{- if $i }}
 {{ end }}
-    fn {{ .Function }}(&self{{ if .Takes }}, request: {{ .Kind }}{{ end }}) -> Result<{{ .Answers }}, Cause> {
-{{- if .Takes }}
+    fn {{ .Function }}(&self{{ if .Argument }}, {{ .Argument }}{{ end }}) -> Result<{{ .Answers }}, Cause> {
+{{- if .OfFiles }}
+        {{ .Module }}::read_files({{ quote .Schema }}, files)
+{{- else if .Takes }}
         read_or_reuse(self.{{ .Function }}.as_ref(), request, |request| {
             {{ .Module }}::read({{ range .Settings }}&self.settings.{{ .Parameter }}, {{ end }}{{ if .Schema }}{{ quote .Schema }}, {{ end }}request)
         })

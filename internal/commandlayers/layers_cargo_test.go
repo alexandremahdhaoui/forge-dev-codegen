@@ -64,9 +64,13 @@ var directCallOfKind = map[string]directCall{
 	"gitFetch":                {"std::process::Command::new", `std::process::Command::new("git").arg("fetch").status()`},
 	"gitMoveBranch":           {"std::process::Command::new", `std::process::Command::new("git").arg("update-ref").status()`},
 	"gitPush":                 {"std::process::Command::new", `std::process::Command::new("git").arg("push").status()`},
+	"gitReadBranch":           {"std::process::Command::new", `std::process::Command::new("git").arg("symbolic-ref").status()`},
+	"gitReadSkippedFiles":     {"std::process::Command::new", `std::process::Command::new("git").arg("ls-files").status()`},
+	"gitVerifyCommit":         {"std::process::Command::new", `std::process::Command::new("git").arg("verify-commit").status()`},
 	"readCronTable":           {"std::process::Command::new", `std::process::Command::new("crontab").arg("-l").output()`},
 	"readFile":                {"std::fs::read", `std::fs::read("planted")`},
 	"readFiles":               {"std::fs::read", `std::fs::read("planted")`},
+	"readReadableFiles":       {"std::fs::read", `std::fs::read("planted")`},
 	"readProgramOutput":       {"std::process::Command::new", `std::process::Command::new("sh").output()`},
 	"readTypedDocuments":      {"std::fs::read_to_string", `std::fs::read_to_string("planted")`},
 	"removeManagedFile":       {"std::fs::remove_file", `std::fs::remove_file("planted")`},
@@ -151,7 +155,7 @@ func writeLayeredCrate(t *testing.T, controller, driver string) string {
 		mounts[file.Layer] += "pub mod " + module + ";\npub use " + module + " as " + file.Alias + ";\n"
 	}
 
-	layers := []string{rustlayers.Adapter, rustlayers.Controller, rustlayers.Driver, rustlayers.Port, rustlayers.Types}
+	layers := []string{rustlayers.Adapter, rustlayers.Controller, rustlayers.Driver, rustlayers.Port, rustlayers.Types, rustlayers.Util}
 	for _, layer := range layers {
 		sampletool.WriteFile(t, filepath.Join(root, "src", layer, "mod.rs"), layerModule(t, layer, mounts[layer]))
 	}

@@ -472,12 +472,12 @@ impl {{ $s.Struct }} {
     }
 {{- end }}
 
-{{ if $s.HasSecret }}    fn put_row(connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
-        Self::write_row(connection, &v.{{ $s.KeyIdent }}, |_| Ok(digested(v)))
+{{ if $s.HasSecret }}    fn put_row(transaction: &Transaction, connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
+        Self::write_row(transaction, connection, &v.{{ $s.KeyIdent }}, |_| Ok(digested(v)))
     }
 
-    fn update_row(connection: &mut rusqlite::Connection, v: &{{ $s.Row }}) -> Result<(), {{ $s.Name }}SqliteError> {
-        Self::write_row(connection, &v.{{ $s.KeyIdent }}, |before| {
+    fn update_row(transaction: &Transaction, connection: &mut rusqlite::Connection, v: &{{ $s.Row }}) -> Result<(), {{ $s.Name }}SqliteError> {
+        Self::write_row(transaction, connection, &v.{{ $s.KeyIdent }}, |before| {
             let before = before.ok_or_else(|| {{ $s.Name }}SqliteError::Missing {
                 key: v.{{ $s.KeyIdent }}.clone(),
             })?;
@@ -491,12 +491,13 @@ impl {{ $s.Struct }} {
     }
 
     fn write_row(
+        transaction: &Transaction,
         connection: &mut rusqlite::Connection,
         id: &str,
         row: impl FnOnce(Option<&str>) -> Result<{{ $s.Held }}, {{ $s.Name }}SqliteError>,
     ) -> Result<(), {{ $s.Name }}SqliteError> {
         let id = id.to_string();
-{{- else }}    fn put_row(connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
+{{- else }}    fn put_row(transaction: &Transaction, connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
 {{- template "sqlite_stamp" $s }}
         let id = v.{{ $s.KeyIdent }}.clone();
 {{- end }}
@@ -527,15 +528,15 @@ impl {{ $s.Struct }} {
         .map_err(sql)?;
 {{- end }}
         tx.execute(
-            "{{ $s.AuditPutSQL }}",
-            (&id, &before, &after),
+            "{{ $s.PutEventSQL }}",
+            (&id, transaction.action(), transaction.user_id(), &before, &after),
         )
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
         Ok(())
     }
 
-    fn delete_row(connection: &mut rusqlite::Connection, id: &str) -> Result<(), {{ $s.Name }}SqliteError> {
+    fn delete_row(transaction: &Transaction, connection: &mut rusqlite::Connection, id: &str) -> Result<(), {{ $s.Name }}SqliteError> {
         let sql = |source| {{ $s.Name }}SqliteError::Sql {
             id: id.to_string(),
             source,
@@ -551,8 +552,8 @@ impl {{ $s.Struct }} {
         tx.execute("DELETE FROM {{ $s.TableSQL }} WHERE {{ $s.KeySQL }} = ?1", [id])
             .map_err(sql)?;
         tx.execute(
-            "{{ $s.AuditDeleteSQL }}",
-            (id, &before),
+            "{{ $s.DeleteEventSQL }}",
+            (id, transaction.action(), transaction.user_id(), &before),
         )
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
@@ -594,15 +595,15 @@ impl Transactional<dyn {{ $s.Port }}> for {{ $s.Struct }} {
 
 impl {{ $s.Port }} for {{ $s.Struct }} {
     fn put(&self, v: {{ $s.Held }}) -> Result<(), {{ $s.Port }}Error> {
-        self.run(|{{ template "transaction" $s }}, connection| {
-            Self::put_row(connection, &v)?;
+        self.run(|transaction, connection| {
+            Self::put_row(transaction, connection, &v)?;
 {{- template "publish" $s }}
     }
 {{- if $s.HasSecret }}
 
     fn update(&self, v: {{ $s.Row }}) -> Result<(), {{ $s.Port }}Error> {
-        self.run(|{{ template "transaction" $s }}, connection| {
-            Self::update_row(connection, &v)?;
+        self.run(|transaction, connection| {
+            Self::update_row(transaction, connection, &v)?;
 {{- template "publish" $s }}
     }
 {{- end }}
@@ -616,7 +617,7 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
     }
 
     fn delete(&self, {{ $s.KeyIdent }}: &str) -> Result<(), {{ $s.Port }}Error> {
-        self.run(|_, connection| Self::delete_row(connection, {{ $s.KeyIdent }}))
+        self.run(|transaction, connection| Self::delete_row(transaction, connection, {{ $s.KeyIdent }}))
             .map_err(|source| {
                 source.into_port_error(|source| {{ $s.Port }}Error::Delete {
                     id: {{ $s.KeyIdent }}.to_string(),

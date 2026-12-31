@@ -20,17 +20,17 @@ func repositoryWithAChange(t *testing.T) (sandbox, runtypes.SampleSettings) {
 	s.run("git -C repository commit --quiet --message one")
 	s.run("printf two > repository/file")
 
-	return s, runtypes.SampleSettings{Program: "git", Repository: s.path("repository")}
+	return s, runtypes.SampleSettings{Directory: s.root, Program: "git"}
 }
 
 func TestCommitsThatAreBuiltAtTheSameTimeNeverMeetInOneIndex(t *testing.T) {
 	s, settings := repositoryWithAChange(t)
-	request := runtypes.GitBuildCommit{Parent: "HEAD", Content: runtypes.CommitContent{WorkingDirectory: true}, Message: "two"}
+	request := runtypes.GitBuildCommit{Path: "repository", Parent: "HEAD", Content: runtypes.CommitContent{WorkingDirectory: true}, Message: "two"}
 
 	var calls sync.WaitGroup
 	for range 16 {
 		calls.Go(func() {
-			built, err := runadapter.NewSampleReads(settings).GitBuildCommitInRepository(context.Background(), request)
+			built, err := runadapter.NewSampleReads(settings).GitBuildCommitInDirectory(context.Background(), request)
 			if err != nil || string(built.Files["file"].Content) != "two" {
 				t.Errorf("a commit is %+v with the error %v", built, err)
 			}
@@ -47,8 +47,8 @@ func TestACanceledCommitLeavesNoIndex(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	request := runtypes.GitBuildCommit{Parent: "HEAD", Content: runtypes.CommitContent{WorkingDirectory: true}, Message: "two"}
-	if built, err := runadapter.NewSampleReads(settings).GitBuildCommitInRepository(canceled, request); err == nil {
+	request := runtypes.GitBuildCommit{Path: "repository", Parent: "HEAD", Content: runtypes.CommitContent{WorkingDirectory: true}, Message: "two"}
+	if built, err := runadapter.NewSampleReads(settings).GitBuildCommitInDirectory(canceled, request); err == nil {
 		t.Errorf("a canceled commit is %+v", built)
 	}
 
@@ -59,9 +59,9 @@ func TestTheContentOfACommitIsTheWorkingDirectoryOrAnOldCommitAndNeverBothOrNone
 	_, settings := repositoryWithAChange(t)
 
 	for _, content := range []runtypes.CommitContent{{}, {WorkingDirectory: true, OldCommit: &runtypes.OldCommit{Commit: "HEAD"}}} {
-		request := runtypes.GitBuildCommit{Parent: "HEAD", Content: content, Message: "two"}
+		request := runtypes.GitBuildCommit{Path: "repository", Parent: "HEAD", Content: content, Message: "two"}
 
-		_, err := runadapter.NewSampleReads(settings).GitBuildCommitInRepository(context.Background(), request)
+		_, err := runadapter.NewSampleReads(settings).GitBuildCommitInDirectory(context.Background(), request)
 		if err == nil || !strings.Contains(err.Error(), "the content of a commit is the working directory or an old commit") {
 			t.Errorf("the content %+v gives %v", content, err)
 		}

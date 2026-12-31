@@ -1,5 +1,6 @@
 use std::fmt::Write;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use stores::adapter::chat_line_sqlite::{ChatLineSqliteStore, ChatLineSqliteStoreConfig};
 use stores::adapter::pass_change_memory_feed::{PassChangeMemoryFeed, PassChangeMemoryFeedConfig};
@@ -191,4 +192,45 @@ fn both_languages_use_one_file() {
         Err(_) => write_rows(&stores),
         Ok(answers) => std::fs::write(answers, go_on(&stores)).unwrap(),
     }
+}
+
+fn wait_for_every_writer(file: &str, own: &str, writers: &str) {
+    let ready = |writer: &str| format!("{file}.{writer}");
+    std::fs::write(ready(own), "").unwrap();
+
+    let start = Instant::now();
+    while !writers.split(',').all(|writer| std::path::Path::new(&ready(writer)).exists()) {
+        assert!(start.elapsed() < Duration::from_secs(120), "the writers {writers} never started together");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_writer_among_other_writers_loses_no_write() {
+    let file = std::env::var("EXCHANGED_FILE").unwrap();
+    let own = std::env::var("WRITER").unwrap();
+    let profiles = open(&file).profiles;
+
+    wait_for_every_writer(&file, &own, &std::env::var("WRITERS").unwrap());
+
+    let mut longest = Duration::ZERO;
+    let mut lost = Vec::new();
+
+    for number in 0..500 {
+        let row = Profile {
+            account_id: format!("{own}-{number}"),
+            alias: own.clone(),
+            tag: number.to_string(),
+        };
+        let start = Instant::now();
+
+        if let Err(error) = profiles.put(row) {
+            lost.push(refusal(error));
+        }
+
+        longest = longest.max(start.elapsed());
+    }
+
+    println!("the longest write of {own} took {} ms", longest.as_millis());
+    assert!(lost.is_empty(), "{own} lost {} of 500 writes, the first one with {}", lost.len(), lost[0]);
 }

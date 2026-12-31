@@ -36,6 +36,7 @@ type Command struct {
 	Parameters  []string `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 	Arguments   []string `json:"arguments,omitempty" yaml:"arguments,omitempty"`
 	Input       []string `json:"input,omitempty" yaml:"input,omitempty"`
+	Force       string   `json:"force,omitempty" yaml:"force,omitempty"`
 	Calls       string   `json:"calls,omitempty" yaml:"calls,omitempty"`
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
@@ -63,12 +64,15 @@ func (f Formatting) ColumnOfTheName() Column {
 type Column struct {
 	Name  string `json:"name" yaml:"name"`
 	Value string `json:"value" yaml:"value"`
+
+	ShownWith string `json:"shownWith,omitempty" yaml:"shownWith,omitempty"`
 }
 
 func (c Column) Place() []string { return strings.Split(c.Value, ".") }
 
 const (
 	OutputFlag = "output"
+	ShortFlag  = "shortFlag"
 
 	FormatJSON  = "json"
 	FormatName  = "name"
@@ -89,6 +93,7 @@ const (
 	FormatConfigFile = "config-file"
 	FormatDirectory  = "directory"
 	FormatDuration   = "duration"
+	FormatFile       = "file"
 	FormatProgram    = "program"
 )
 
@@ -108,12 +113,14 @@ func IsListOfObjects(property map[string]any) bool {
 
 func ConfigProperty(property map[string]any) map[string]any {
 	out := maps.Clone(property)
+	delete(out, ShortFlag)
 
-	if IsPath(property) {
+	isAPath := IsPath(property) || property["format"] == FormatFile
+	if isAPath {
 		delete(out, "format")
 	}
 
-	if IsPath(property) || property["format"] == FormatConfigFile {
+	if isAPath || property["format"] == FormatConfigFile {
 		out["minLength"] = 1
 	}
 
@@ -127,6 +134,20 @@ func (t Tool) Command(name string) (Command, bool) {
 	}
 
 	return t.Commands[at], true
+}
+
+func (t Tool) ReadsAFile() bool {
+	for _, property := range t.Parameters {
+		if property["format"] == FormatFile {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (t Tool) AnAgentForces() bool {
+	return slices.ContainsFunc(t.Commands, func(c Command) bool { return c.MCP && c.Force != "" })
 }
 
 func (t Tool) Formats() []string {

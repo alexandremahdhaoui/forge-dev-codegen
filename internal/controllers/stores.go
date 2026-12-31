@@ -91,7 +91,7 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 		return Store{}, fmt.Errorf("the name of a store ends with %s, such as Chat%s", StoreSuffix, StoreSuffix)
 	}
 
-	if table := rustname.Snake(strings.TrimSuffix(name, StoreSuffix)); table == "audit" || strings.HasPrefix(table, "sqlite_") {
+	if table := rustname.Snake(strings.TrimSuffix(name, StoreSuffix)); table == "outbox" || strings.HasPrefix(table, "sqlite_") {
 		return Store{}, fmt.Errorf("table name %q is reserved, rename the store", table)
 	}
 
@@ -148,7 +148,7 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 	}
 
 	if key, _ := row.Field(store.Key); key.PersonalData {
-		return Store{}, refusal.At(fmt.Errorf("its key %q is personal data, and an audit event holds the key as plain text, use a UUID as the key", store.Key), "key")
+		return Store{}, refusal.At(fmt.Errorf("its key %q is personal data, and each event in the table outbox holds the key as plain text, use a UUID as the key", store.Key), "key")
 	}
 
 	return store, s.checkSecretsOf(store, row)

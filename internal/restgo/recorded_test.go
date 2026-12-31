@@ -212,7 +212,7 @@ func (p *program) ended(t *testing.T) string {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
 	}
 
-	return string(must(os.ReadFile(p.stderr)))
+	return p.printed(t)
 }
 
 func checkTheSentData(t *testing.T, inGo, inRust *program) {
@@ -335,7 +335,7 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 func (p *program) startWithCollector(t *testing.T, url, timeLimit string) {
 	t.Helper()
 
-	p.start(t, "--observability=observability_collector", "--observability-collector-url="+url, "--observability-collector-time-limit="+timeLimit)
+	p.start(t, "--observability=observability_collector", "--observability-collector-url="+url, "--observability-collector-default-operation-time-limit="+timeLimit)
 }
 
 func (p *program) answersWithoutItsCollector(t *testing.T) {

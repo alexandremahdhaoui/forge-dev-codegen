@@ -200,8 +200,10 @@ components:
         badges:
           type: object
           additionalProperties:
-            type: string
-            format: date
+            type: array
+            items:
+              type: string
+              format: date
         position:
           $ref: "#/components/schemas/Position"
     Position:

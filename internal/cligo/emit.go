@@ -75,6 +75,8 @@ type view struct {
 
 	ReadsTypes bool
 	Imports    []string
+
+	AnAgentForces bool
 }
 
 type toolView struct {
@@ -100,6 +102,7 @@ type commandView struct {
 	Conversion string
 	Data       string
 	SelectedBy *selection
+	FailsAfter bool
 }
 
 type selection struct {
@@ -211,7 +214,7 @@ func rootOf(srcDir string) (string, error) {
 }
 
 func viewOf(declared []commands.Command, tool cellmanifest.Tool, program controllers.Spec, module string) (view, error) {
-	v := view{Header: header, Module: module, Types: goname.Word(tool.Name) + "types", Changes: program.Changes()}
+	v := view{Header: header, Module: module, Types: goname.Word(tool.Name) + "types", Changes: program.Changes(), AnAgentForces: tool.AnAgentForces()}
 	answers := answerWriter{program: program, types: v.Types, names: map[string]bool{}}
 	data := dataWriter{program: program, types: v.Types}
 	imports := map[string]bool{}
@@ -227,9 +230,13 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 
 		command := commandView{
 			Name: c.Name, Pascal: goname.Exported(c.Name), Package: goname.Word(c.Controller.Name) + "controller",
-			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: c.IsTool(),
+			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: c.IsTool(), FailsAfter: c.Method.FailsAfter,
 		}
 		imports[module+"/internal/controller/"+command.Package] = true
+
+		if command.FailsAfter {
+			imports[module+"/internal/types/failuretypes"] = true
+		}
 
 		if c.Method.Input != "" {
 			command.Input = v.Types + "." + c.Method.Input

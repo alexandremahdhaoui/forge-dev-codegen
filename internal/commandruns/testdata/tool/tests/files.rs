@@ -464,7 +464,7 @@ fn two_entries_that_name_one_place_are_refused_also_when_the_first_one_changes_n
         (same, "remove\t.bashrc", "/home/.bashrc"),
         ("write\t0644\t.vimrc\tsame vimrc", "write\t0644\t.vimrc\tother vimrc", "/home/.vimrc"),
         ("remove\t.config/none", "managed\t0444\t.config/none\tnew", "/home/.config/none"),
-        ("clone\tremote\t.config", "managed\t0444\t.config\tnew", "/home/.config"),
+        ("clone\t/remote\t.config", "managed\t0444\t.config\tnew", "/home/.config"),
         ("cron\told cron line", "cron\tother cron line", "the cron table"),
     ];
     for (first, second, name) in pairs {

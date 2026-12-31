@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	{{ quote .JSONValues }}
+	{{ quote .Logs }}
 	{{ quote .Texts }}
 )
 
@@ -66,7 +67,7 @@ func callTool(ctx context.Context, program, tool string, input map[string]any, t
 
 	var ended *{{ .Port }}Error
 	if errors.As(err, &ended) && ended.Failure == {{ .Port }}TooSlow {
-		_, _ = fmt.Fprintln(os.Stderr, ended.Error())
+		logs.Warnf(ctx, "%s", ended.Error())
 	}
 
 	return answer, err

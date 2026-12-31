@@ -1,0 +1,143 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: the skipped files are those that git leaves out of a commit
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf '*.key\n/build/\n*.log\n!kept.log\n' > .gitignore
+          mkdir -p build/deep 'a b'
+          printf one > file
+          printf one > new.key
+          printf one > added.key
+          printf one > 'a b/-ä.key'
+          printf one > build/deep/file
+          printf one > some.log
+          printf one > kept.log
+          git add --force added.key
+          find .git -type f -exec sha256sum {} + | sort > ../../before
+      takes:
+        path: repository
+      answers: "a b/-ä.key\nbuild/deep/file\nnew.key\nsome.log"
+      then:
+        - run: "cd directory/repository && find .git -type f -exec sha256sum {} + | sort | diff ../../before - && echo same"
+          prints: "same"
+        - run: "cd directory/repository && git add --all && git ls-files"
+          prints: ".gitignore\nadded.key\nfile\nkept.log"
+- name: an ignored file with a name outside of utf 8 is refused by name
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf 'cache/\n' > .gitignore
+          mkdir cache
+          printf one > cache/good
+          printf one > "$(printf 'cache/caf\351')"
+      takes:
+        path: repository
+      refuses: "git leaves \"cache/caf\\xE9\" in SANDBOX/directory/repository out of a commit, and its name is not written in UTF-8"
+- name: a repository without a skipped file answers an empty list
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf one > directory/repository/file
+      takes:
+        path: repository
+      answers: ""
+- name: a repository inside of an ignored directory is one entry
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - printf 'cache/\n' > directory/repository/.gitignore
+        - git init --quiet --initial-branch main directory/repository/cache/other
+        - printf one > directory/repository/cache/other/file
+        - git -C directory/repository/cache/other add file
+        - git -C directory/repository/cache/other commit --quiet --message one
+      takes:
+        path: repository
+      answers: cache/other
+- name: a repository inside of the repository a worktree and a submodule are one entry each
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main source
+        - printf one > source/file
+        - git -C source add file
+        - git -C source commit --quiet --message one
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf one > file
+          git clone --quiet ../../source 'files/dots/.d'
+          git init --quiet --initial-branch main without-a-commit
+          printf one > without-a-commit/file
+          git init --quiet --initial-branch main empty
+          git -C ../../source worktree add --quiet -b other "$PWD/worktree"
+          git -c protocol.file.allow=always submodule --quiet add ../../source submodule
+          printf one > submodule/other
+      takes:
+        path: repository
+      answers: "empty\nfiles/dots/.d\nsubmodule\nwithout-a-commit\nworktree"
+      then:
+        - run: "cd directory/repository && ! git add --all --ignore-errors 2> /dev/null && git ls-files --stage | grep -v ^160000 | cut -f 2"
+          prints: ".gitmodules\nfile"
+- name: a file of a repository inside of the repository is no entry when git tracks another file beside it
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory/repository
+        - |
+          cd directory/repository
+          printf '*.key\n' > .gitignore
+          mkdir -p files/dots/.d
+          printf one > files/dots/.d/q
+          git add .
+          git init --quiet --initial-branch main files/dots/.d
+          printf one > files/dots/.d/new
+          printf one > files/dots/.d/new.key
+      takes:
+        path: repository
+      answers: "files/dots/.d/new.key"
+      then:
+        - run: "cd directory/repository && git add --all && git ls-files"
+          prints: ".gitignore\nfiles/dots/.d/new\nfiles/dots/.d/q"
+- name: a directory that is no git repository answers nothing
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main directory
+        - printf '*\n' > directory/.gitignore
+        - mkdir directory/set
+        - printf one > directory/set/file
+      takes:
+        path: set
+      answers: nothing
+    - takes:
+        path: missing
+      answers: nothing
+- name: a broken repository is refused with the reason of git
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - mkdir -p directory/repository/.git
+      takes:
+        path: repository
+      refuses: "running git ls-files in SANDBOX/directory/repository: SANDBOX/program ended with exit status: 128: fatal: not a git repository"

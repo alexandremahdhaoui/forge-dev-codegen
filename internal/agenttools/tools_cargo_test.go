@@ -83,6 +83,11 @@ const (
     print: "{text}"
 `
 
+	listOfTheWriteInGo      = "	changes.WriteFileInNoteDir("
+	failureOfTheWriteInGo   = "	if input.Importance == 13 {\n		changes.FailAfter(\"the other desk does not answer\\nthe pin is \" + input.Pin)\n	}\n\n"
+	listOfTheWriteInRust    = "        changes.write_file_in_note_dir("
+	failureOfTheWriteInRust = "        if input.importance == 13 {\n            changes.fail_after(format!(\"the other desk does not answer\\nthe pin is {}\", input.pin));\n        }\n\n"
+
 	aboutTheAgent = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
 	greeting      = `{"jsonrpc":"2.0","id":"greeting","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
 )
@@ -113,6 +118,8 @@ func buildDesks(t *testing.T, change func(inGo, inRust string)) []program {
 		programtest.Change(t, inRust, "src/driver/cli/cli.yaml", removed, "")
 	}
 
+	goprogramtest.Change(t, inGo, "internal/controller/notecontroller/note.go", listOfTheWriteInGo, failureOfTheWriteInGo+listOfTheWriteInGo)
+	programtest.Change(t, inRust, "src/controller/note_controller.rs", listOfTheWriteInRust, failureOfTheWriteInRust+listOfTheWriteInRust)
 	change(inGo, inRust)
 	goprogramtest.Build(t, inGo)
 	goprogramtest.Go(t, inGo, "build", "-o", filepath.Join(built, "go", "desk"), "./cmd/desk")
@@ -238,7 +245,9 @@ func TestAnAgentUsesAProgramInRustLikeAProgramInGo(t *testing.T) {
 
 	desks := buildDesks(t, func(string, string) {})
 
-	t.Run("the list of the tools", func(t *testing.T) { compareTheListOfTheTools(t, desks) })
+	t.Run("the list of the tools", func(t *testing.T) {
+		compareTheListOfTheTools(t, desks, []string{"lines", "preview", "show"}, []string{"open", "write"})
+	})
 	t.Run("the answers of the tools", func(t *testing.T) { compareTheAnswersOfTheTools(t, desks) })
 	t.Run("a question with a mistake", func(t *testing.T) { checkTheQuestionsWithAMistake(t, desks) })
 	t.Run("a question that is not valid UTF-8", func(t *testing.T) { checkAQuestionThatIsNotValidUTF8(t, desks) })
@@ -260,10 +269,11 @@ func TestAToolInRustAsksAnotherServerAndAnswersEachShapeOfAValue(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/books/lost" {
+			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusNotFound)
 		}
 
-		_, _ = io.WriteString(w, `{"type":"bookIsUnknown","message":"no book is lost","price":1.5}`)
+		_, _ = io.WriteString(w, `{"type":"/errors/bookIsUnknown","detail":"no book is lost","price":1.5}`)
 	}))
 	defer server.Close()
 
@@ -311,13 +321,22 @@ func TestAToolInRustAsksAnotherServerAndAnswersEachShapeOfAValue(t *testing.T) {
 	}
 }
 
-func compareTheListOfTheTools(t *testing.T, desks []program) {
+func compareTheListOfTheTools(t *testing.T, desks []program, readers, changers []string) {
 	t.Helper()
 
 	const (
 		reads   = `{"destructiveHint":false,"idempotentHint":true,"openWorldHint":true,"readOnlyHint":true}`
 		changes = `{"destructiveHint":true,"idempotentHint":false,"openWorldHint":true,"readOnlyHint":false}`
 	)
+
+	want := map[string]string{}
+	for _, tool := range readers {
+		want[tool] = reads
+	}
+
+	for _, tool := range changers {
+		want[tool] = changes
+	}
 
 	lists := map[string]string{}
 
@@ -338,7 +357,7 @@ func compareTheListOfTheTools(t *testing.T, desks []program) {
 			hints[tool.Name] = string(text)
 		}
 
-		if want := map[string]string{"lines": reads, "open": changes, "preview": reads, "show": reads, "write": changes}; !maps.Equal(hints, want) {
+		if !maps.Equal(hints, want) {
 			t.Errorf("the agent reads %v from the %s program\nwant %v", hints, p.language, want)
 		}
 
@@ -367,7 +386,10 @@ func compareTheAnswersOfTheTools(t *testing.T, desks []program) {
 			"start the command again: false ended with exit status: 1\nThe command stopped during these changes:\nstart false -n notes/a.txt, with the variables DESK_NOTE"
 	)
 
+	const failure = "the other desk does not answer\nthe pin is hidden\n"
+
 	hello := map[string]any{"title": "a", "text": "hello"}
+	failsAfter := map[string]any{"title": "a", "text": "hello", "importance": 13}
 	withPin, withAWrongEditor := []string{"DESK_PIN=" + secretPin, "DESK_CLOCK=clock_fixed"}, []string{"DESK_EDITOR_PROGRAM=false"}
 	homes, sessions := map[string]string{}, map[string]*mcp.ClientSession{}
 
@@ -400,6 +422,10 @@ func compareTheAnswersOfTheTools(t *testing.T, desks []program) {
 		{nil, "lines", map[string]any{"title": "a"}, `{"items":[{"line":1,"text":"written: ` + fixedTime + `"}`, false, true},
 		{withPin, "write", map[string]any{"title": "a", "text": "other", "labels": map[string]any{"z": "1", "b": "2"}, "tags": []any{"x", "y"}, "importance": 7}, `3 lines are not shown because they may contain a secret`, false, true},
 		{nil, "show", map[string]any{"title": "a"}, `"tags":["x","y"]`, false, true},
+		{withPin, "preview", failsAfter, failure + "The command would make these changes:\nchange HOME/notes/a.txt\n", true, true},
+		{withPin, "write", failsAfter, failure + "The command made these changes:\nchange HOME/notes/a.txt\n", true, true},
+		{withPin, "write", failsAfter, strings.TrimSuffix(failure, "\n"), true, true},
+		{nil, "show", map[string]any{"title": "a"}, `"importance":13`, false, true},
 	} {
 		told, readsWithoutTheSecret := map[string]string{}, call.environment == nil && !call.isError
 

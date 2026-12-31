@@ -16,11 +16,13 @@ package wire
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -28,7 +30,20 @@ type Parameter struct {
 	configgen.Key
 
 	Directory bool
+	File      bool
 }
+
+func ParameterOf(key configgen.Key, property map[string]any) Parameter {
+	format := property["format"]
+
+	return Parameter{Key: key, Directory: format == cellmanifest.FormatDirectory, File: format == cellmanifest.FormatFile}
+}
+
+func Force() Parameter {
+	return Parameter{Key: configgen.Key{Name: controllers.Force, Flag: controllers.Force, Type: configgen.TypeBool}}
+}
+
+func (p Parameter) IsForce() bool { return p.Name == controllers.Force }
 
 func Parameters(program controllers.Spec, crate, input string, given []Parameter) ([]Assignment, error) {
 	if input == "" {
@@ -111,6 +126,10 @@ func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f 
 		return p.choice(crate, value, named)
 	}
 
+	if p.File {
+		return p.file(crate, value, place, f.Shape, named)
+	}
+
 	if named.IsEnum() {
 		return "", fmt.Errorf("the parameter %s takes any text, and %s is one of %s, give the parameter an enum", p.Name, place, strings.Join(named.Values, ", "))
 	}
@@ -124,6 +143,8 @@ func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f 
 	}
 
 	switch {
+	case p.IsForce():
+		return controllers.Force, nil
 	case p.Directory:
 		return "directory_text(" + configgen.Quote(p.Name) + ", &" + value + ")?", nil
 	case p.Type == configgen.TypeInt || p.Type == configgen.TypeDuration || p.Type == configgen.TypeBool:
@@ -131,6 +152,21 @@ func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f 
 	default:
 		return value + ".clone()", nil
 	}
+}
+
+func (p Parameter) file(crate, value, place string, shape controllers.Shape, t controllers.Type) (string, error) {
+	fields := map[string]string{}
+	for _, f := range t.Fields {
+		fields[f.Name] = f.Shape.String()
+	}
+
+	if shape.Kind != controllers.Named || len(t.Choices) > 0 || !maps.Equal(fields, map[string]string{"content": "bytes", "path": "string"}) {
+		return "", fmt.Errorf("the parameter %s is a file, and %s is %s, declare a type in %s with only the fields content: bytes and path: string", p.Name, place, shape, controllers.File)
+	}
+
+	name := crate + "::types::" + t.Snake + "::" + t.Name
+
+	return crate + "::adapter::file_of_the_user::read(&" + value + ", refusal).map(|(path, content)| " + name + " { path, content })?", nil
 }
 
 func (p Parameter) records(program controllers.Spec, crate, value, place string, shape controllers.Shape) (string, error) {

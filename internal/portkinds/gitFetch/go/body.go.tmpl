@@ -11,99 +11,195 @@ import (
 	"strings"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
-const allowedFormat = "SSH SIGNATURE"
+const noSuchBranch = 2
 
-var refuseOtherFormats = []string{"-c", "gpg.program=false", "-c", "gpg.openpgp.program=false", "-c", "gpg.x509.program=false"}
-
-func gitFetch(ctx context.Context, program, repository string, request runtypes.GitFetch) (string, error) {
-	g, err := newGit(program, repository)
-	if err != nil {
-		return "", err
-	}
-
-	if err := refuseAnOption(request.Remote); err != nil {
-		return "", err
-	}
-
-	branch, err := g.branch(ctx, request.Branch)
-	if err != nil {
-		return "", err
-	}
-
-	fetched := "refs/remotes/" + request.Remote + "/" + request.Branch
-	if err := g.inTheTerminal(ctx, "fetch", "--quiet", request.Remote, "+"+branch+":"+fetched); err != nil {
-		return "", err
-	}
-
-	newest, err := g.commit(ctx, fetched)
-	if err != nil {
-		return "", err
-	}
-
-	if request.AllowedSigners != nil {
-		if err := refuseACommitWithoutAKnownSignature(ctx, g, newest, fetched, *request.AllowedSigners); err != nil {
-			return "", err
-		}
-	}
-
-	return newest, nil
-}
-
-func refuseACommitWithoutAKnownSignature(ctx context.Context, g git, newest, fetched, signers string) error {
-	commits, err := g.text(ctx, "rev-list", newest, "--not", "HEAD")
-	if err != nil {
-		return err
-	}
-
-	verify := append(slices.Clone(refuseOtherFormats), "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit")
-
-	for commit := range strings.FieldsSeq(commits) {
-		_, failed := g.bytes(ctx, append(slices.Clone(verify), commit)...)
-		if failed == nil {
-			continue
-		}
-
-		reason, err := anotherFormat(ctx, g, commit)
-		if err != nil {
-			return err
-		}
-
-		if reason == nil {
-			reason = failed
-		}
-
-		return fmt.Errorf("no allowed key signed the commit %s of %s: %w", commit, fetched, reason)
-	}
-
-	return nil
-}
-
-func anotherFormat(ctx context.Context, g git, commit string) (reason, err error) {
-	content, err := g.bytes(ctx, "cat-file", "commit", commit)
+func gitFetch(ctx context.Context, directory, program, signersDirectory string, request runtypes.GitFetch) (runtypes.Fetched, error) {
+	g, err := newGitBelow(nil, directory, program, request.Path)
 	if err != nil {
 		return nil, err
 	}
 
-	for line := range strings.Lines(string(content)) {
-		line = strings.TrimRight(line, "\r\n")
-		if line == "" {
-			break
+	if err := refuseABadAddress(request.Address, g.repository); err != nil {
+		return nil, err
+	}
+
+	reference, err := g.branch(ctx, request.Branch)
+	if err != nil {
+		return nil, err
+	}
+
+	remote, err := g.realAddress(ctx, request.Address)
+	if err != nil {
+		return nil, err
+	}
+
+	signers := ""
+
+	if request.AllowedSigners != nil {
+		if signers, err = signersOutsideOfARepository(directory, signersDirectory, g.repository, *request.AllowedSigners); err != nil {
+			return nil, err
 		}
 
-		if !strings.HasPrefix(line, "gpgsig") {
-			continue
+		if err := g.refuseAnOpenMerge(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	fetched, err := fetchFrom(ctx, g, request.Address, remote, reference, fetchedReference(remote.address, request.Branch))
+	if err != nil {
+		return nil, err
+	}
+
+	newest, isThere := fetched.(runtypes.FetchedCommit)
+
+	if _, isUnreachable := fetched.(runtypes.FetchedUnreachable); !isUnreachable {
+		own, err := g.commitsWithout(ctx, "HEAD", newest.Commit)
+		if err != nil {
+			return nil, err
 		}
 
-		parts := strings.Split(line, "-----BEGIN ")
-		if format := strings.TrimRight(parts[len(parts)-1], "-"); format != allowedFormat {
-			return fmt.Errorf("the commit carries a %s, and only an %s counts", format, allowedFormat), nil
+		kept, err := withoutTheLostCommits(ctx, g, request, remote, own, newest.Commit)
+		if err != nil {
+			return nil, err
 		}
 
+		if len(kept) < len(own) {
+			return runtypes.FetchedRewritten{ServerCommit: newest.Commit, OwnCommits: len(kept)}, nil
+		}
+	}
+
+	if request.AllowedSigners != nil {
+		unsigned, err := unsignedSide(ctx, g, newest.Commit, signers)
+		if err != nil {
+			return nil, err
+		}
+
+		if unsigned != nil {
+			return runtypes.FetchedNotSigned{Commit: *unsigned}, nil
+		}
+	}
+
+	switch _, isEmpty := fetched.(runtypes.FetchedEmpty); {
+	case isEmpty:
+		err = g.forget(ctx, remote.address, request.Branch)
+	case isThere:
+		err = g.remember(ctx, newest.Commit, remote.address, request.Branch)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return fetched, nil
+}
+
+func signersOutsideOfARepository(directory, signersDirectory, repository, name string) (string, error) {
+	signers, err := pathOfTheSigners(signersDirectory, name)
+	if err != nil {
+		return "", err
+	}
+
+	place, err := repositoryOfTheSigners(directory, repository, signers)
+	if err != nil {
+		return "", err
+	}
+
+	if place != nil {
+		return "", fmt.Errorf("the list of allowed keys %s stands inside of the repository %s, so a commit of another person could add a key. Move the list out of the repository",
+			texts.Quoted(signers), texts.Quoted(place.repository))
+	}
+
+	return signers, nil
+}
+
+func unsignedSide(ctx context.Context, g git, newest, signers string) (*runtypes.UnsignedCommit, error) {
+	checkedOut, err := g.commitAt(ctx, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+
+	if checkedOut != "" {
+		unsigned, err := g.unsignedCommit(ctx, checkedOut, true, signers)
+		if err != nil || unsigned != nil || newest == "" {
+			return unsigned, err
+		}
+
+		if isContained, err := g.holds(ctx, newest, checkedOut); err != nil || isContained {
+			return nil, err
+		}
+	}
+
+	if newest == "" {
 		return nil, nil
 	}
 
-	return errors.New("the commit carries no signature"), nil
+	return g.unsignedCommit(ctx, newest, false, signers)
+}
+
+func fetchFrom(ctx context.Context, g git, address string, remote realAddress, reference, reached string) (runtypes.Fetched, error) {
+	failed := g.withTheRemote(ctx, address, remote, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", address, "+"+reference+":"+reached)
+	if failed == nil {
+		commit, err := g.commit(ctx, reached)
+
+		return runtypes.FetchedCommit{Commit: commit}, err
+	}
+
+	listed := g.withTheRemote(ctx, address, remote, "ls-remote", "--exit-code", "--heads", address, reference)
+
+	var ended endOfProgram
+
+	switch {
+	case listed == nil:
+		return nil, failed
+	case !errors.As(listed, &ended):
+		return nil, listed
+	case ended.code < 0:
+		return nil, failed
+	case ended.code == noSuchBranch:
+		return runtypes.FetchedEmpty{}, nil
+	default:
+		return runtypes.FetchedUnreachable{Reason: strings.TrimSpace(strings.ToValidUTF8(ended.stderr, "\uFFFD"))}, nil
+	}
+}
+
+func withoutTheLostCommits(ctx context.Context, g git, request runtypes.GitFetch, remote realAddress, own []string, newest string) ([]string, error) {
+	known, err := g.knownCommit(ctx, remote.address, request.Branch)
+	if err != nil {
+		return nil, err
+	}
+
+	states := []string{known}
+
+	if newest != "" {
+		ofTheRemotes, err := g.commitsOfTheRemotes(ctx, remote.remotes, request.Branch)
+		if err != nil {
+			return nil, err
+		}
+
+		states = append(states, ofTheRemotes...)
+	}
+
+	kept, firstLoss := slices.Clone(own), ""
+
+	for _, state := range states {
+		lost, err := g.commitsWithout(ctx, state, newest)
+		if err != nil {
+			return nil, err
+		}
+
+		kept = slices.DeleteFunc(kept, func(commit string) bool { return slices.Contains(lost, commit) })
+		if len(kept) < len(own) && firstLoss == "" {
+			firstLoss = state
+		}
+	}
+
+	if firstLoss == "" {
+		return own, nil
+	}
+
+	return kept, g.remember(ctx, firstLoss, remote.address, request.Branch)
 }
 {{ end -}}

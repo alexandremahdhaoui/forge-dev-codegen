@@ -124,7 +124,7 @@ func (w *writer) addToolPorts(program string) error {
 		}
 
 		w.adapt(cellmanifest.Adapter{
-			Name: name, Type: port.Struct, Module: rustlayers.Adapter + "::" + name, Implements: port.Trait, Config: config,
+			Name: name, Type: port.Struct, Module: rustlayers.Adapter + "::" + name, Implements: port.Trait, Config: config, Operations: declared.Operations(),
 		})
 	}
 
