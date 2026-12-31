@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,6 +40,16 @@ const crashAfterTheRelease = `    if let Some(directory) = name.strip_prefix("cr
     }
 
 `
+
+const (
+	closes = "    fn close(&self) -> Result<(), ObservabilityError> {\n"
+
+	refusesToClose = `        Err(ObservabilityError::Call {
+            function: "close",
+            source: format!("the collector refused {}", std::env::var("VAULT_VAULT_REMOTE_TOKEN").unwrap_or_default()).into(),
+        })
+`
+)
 
 func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 	t.Parallel()
@@ -77,6 +88,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 		const crash = `    if name == "crash" {`
 
 		programtest.Change(t, root, "src/adapter/vault_remote/read.rs", crash, crashAfterTheRelease+crash)
+		programtest.Change(t, root, "src/adapter/zz_generated_observability_directory.rs", closes+"        Ok(())\n", closes+refusesToClose)
 
 		if out, err := cargo(t, root, "build"); err != nil {
 			t.Fatalf("cargo build: %v\n%s", err, out)
@@ -182,7 +194,9 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 				t.Errorf("the server answers %s and %v, want %s", body, err, want)
 			}
 
-			said, err := bufio.NewReader(log).ReadString('\n')
+			lines := bufio.NewReader(log)
+
+			said, err := lines.ReadString('\n')
 			if want := `for the token hidden, which ends with hidden and reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(programtest.BodiesOf(t, said), want) || strings.Contains(said, "s3cret") {
 				t.Errorf("the log of the server holds %q and %v, want the end %q", said, err, want)
 			}
@@ -191,6 +205,15 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 				if got := programtest.Health(health, path); got != programtest.HealthyAnswer {
 					t.Errorf("after the adapter failed %s answers %q, want %q", path, got, programtest.HealthyAnswer)
 				}
+			}
+
+			if err := server.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+
+			last, err := io.ReadAll(lines)
+			if want := "sending the last metrics and traces: writing the observability data: the collector refused hidden\n"; err != nil || !strings.Contains(programtest.BodiesOf(t, string(last)), want) || strings.Contains(string(last), "s3cret") {
+				t.Errorf("the log of the stop holds %q and %v, want %q", last, err, want)
 			}
 		})
 	}

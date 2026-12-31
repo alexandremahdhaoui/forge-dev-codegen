@@ -373,12 +373,15 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- end }}
 {{- if and .IsServe $plan.Traces }}
     {{ $plan.Crate }}::types::logs::write_as(json_line);
-    log_panics({{ if $plan.HidesSecrets }}{{ $plan.Crate }}::controller::HiddenSecrets::default(){{ end }});
+    log_panics();
 {{ end }}
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
-    log_panics(secrets.clone());
+    {{ $plan.Crate }}::types::logs::hide_secrets(secrets.texts());
+{{- if not (and .IsServe $plan.Traces) }}
+    log_panics();
+{{- end }}
 {{- end }}
 {{ if .IsServe }}
 {{- template "health" $plan }}
