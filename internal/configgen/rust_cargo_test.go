@@ -721,7 +721,7 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 			name:   "a required key with no value is refused",
 			args:   []string{"--config-file="},
 			env:    []string{"DEMO_OUTPUT=JSON"},
-			stderr: "resolving token when output is json: set it with --token, DEMO_TOKEN or the config file",
+			stderr: "missing token when output is json: set it with --token, DEMO_TOKEN or the config file",
 		},
 		{
 			name:   "an unknown flag is refused",
@@ -767,8 +767,8 @@ zones:`+mapOfTexts+`
 	others := otherLoaders(t, spec, plainMains)
 
 	for _, run := range []demoRun{
-		{name: "a missing required list", args: []string{"--sizes=a=b"}, stderr: "resolving names: set it with --names or DEMO_NAMES"},
-		{name: "a missing required map", args: []string{"--names=a"}, stderr: "resolving sizes: set it with --sizes or DEMO_SIZES"},
+		{name: "a missing required list", args: []string{"--sizes=a=b"}, stderr: "missing names: set it with --names or DEMO_NAMES"},
+		{name: "a missing required map", args: []string{"--names=a"}, stderr: "missing sizes: set it with --sizes or DEMO_SIZES"},
 		{
 			name:   "waiting keys that nobody needs",
 			args:   []string{"--names=a", "--sizes=a=b"},
@@ -777,12 +777,12 @@ zones:`+mapOfTexts+`
 		{
 			name:   "a missing waiting list that the choice needs",
 			args:   []string{"--names=a", "--sizes=a=b", "--store=DISK"},
-			stderr: "resolving places when store is disk: set it with --places or DEMO_PLACES",
+			stderr: "missing places when store is disk: set it with --places or DEMO_PLACES",
 		},
 		{
 			name:   "a missing waiting map that the choice needs",
 			args:   []string{"--names=a", "--sizes=a=b", "--store=cloud"},
-			stderr: "resolving zones when store is cloud: set it with --zones or DEMO_ZONES",
+			stderr: "missing zones when store is cloud: set it with --zones or DEMO_ZONES",
 		},
 		{
 			name:   "waiting keys that the choice needs",
@@ -828,7 +828,7 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 		},
 		{name: "an unquoted number", file: "repositories:\n  - namespace: 5\n    address: b\n", stderr: inFile + `line 2 column 16: expected a string but found 5, add quotes: "5"`},
 		{name: "an empty list", file: "repositories: []\n", stdout: []string{`"repositories":[]`}},
-		{name: "a file without the required list", file: "# empty\n", stderr: "resolving repositories: set it with the config file"},
+		{name: "a file without the required list", file: "# empty\n", stderr: "missing repositories: set it with the config file"},
 		{name: "an unknown key", file: "repositories:\n" + complete + "    adress: c\n", stderr: inFile + "line 4 column 5: unknown field `adress`", library: "column 5: "},
 		{
 			name:   "an optional key in one of two entries",
@@ -917,7 +917,7 @@ waiting:
 	others := otherLoaders(t, specOf(spec)+required, plainMains)
 
 	for _, run := range []demoRun{
-		{name: "a missing secret", stderr: "resolving always: set it with --always or DEMO_ALWAYS"},
+		{name: "a missing secret", stderr: "missing always: set it with --always or DEMO_ALWAYS"},
 		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "reading always from DEMO_ALWAYS: the value is empty", ownWords: true},
 		{name: "an empty flag", args: []string{"--always="}, stderr: "reading always from --always: the value is empty", ownWords: true},
 		{name: "an empty text that is no secret", args: []string{"--always=12345678", "--note="}, stdout: []string{`"note":""`}},
@@ -930,7 +930,7 @@ waiting:
 		{
 			name:   "a missing waiting secret that the choice needs",
 			args:   []string{"--always=12345678", "--store=vault"},
-			stderr: "resolving waiting when store is vault: set it with --waiting or DEMO_WAITING",
+			stderr: "missing waiting when store is vault: set it with --waiting or DEMO_WAITING",
 		},
 		{
 			name:   "an empty waiting secret that the choice needs",

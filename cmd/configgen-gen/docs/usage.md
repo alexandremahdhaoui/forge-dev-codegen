@@ -79,7 +79,7 @@ variables in one message. Each mistake has its own line:
 
 ```
 reading timeout from --timeout: parsing duration "5"
-resolving token: set it with --token, DEMO_TOKEN or the config file
+missing token: set it with --token, DEMO_TOKEN or the config file
 ```
 
 Three mistakes stop the loader before it reads the other values:

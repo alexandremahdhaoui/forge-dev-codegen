@@ -623,11 +623,11 @@ class {{pascal .Name}}Config:
 {{end}}
 {{- define "missing"}}
 {{- if .Required}}
-                raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}})
+                raise MissingRequiredError({{quote (printf "missing %s: set it with %s" .Name (sources .))}})
 {{- else}}
 {{- if .RequiredWhen}}
                 if {{holds .}}:
-                    raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}})
+                    raise MissingRequiredError({{quote (printf "missing %s: set it with %s" .Waits (sources .))}})
 {{- end}}
 {{- if .Needs}}
                 if None in ({{range .Needs}}values[{{quote .}}], {{end}}):

@@ -386,11 +386,11 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
 {{- end}}
     if (raw === undefined) {
 {{- if .Required}}
-      throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Name (sources .))}});
+      throw new MissingRequiredError({{quote (printf "missing %s: set it with %s" .Name (sources .))}});
 {{- else}}
 {{- if .RequiredWhen}}
       if ({{holds .}}) {
-        throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
+        throw new MissingRequiredError({{quote (printf "missing %s: set it with %s" .Waits (sources .))}});
       }
 {{- end}}
 {{- if .Needs}}

@@ -278,7 +278,7 @@ pub enum ConfigError {
 impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text = match self {
-            ConfigError::MissingRequired(k) => format!("resolving {k}"),
+            ConfigError::MissingRequired(k) => format!("missing {k}"),
 {{- if .Secrets}}
             ConfigError::UnknownFlag(flags) => {
                 format!("unknown flag, expected {flags}. The flag is not shown because it may contain a secret")

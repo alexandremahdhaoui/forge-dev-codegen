@@ -376,7 +376,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
     {{ $plan.Crate }}::types::logs::write_as(json_line);
     log_panics();
 {{ end }}
-    {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
+    {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments)?;
 {{- if .Secrets }}
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
     {{ $plan.Crate }}::types::logs::hide_secrets(secrets.texts());

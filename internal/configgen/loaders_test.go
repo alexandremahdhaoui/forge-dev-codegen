@@ -237,11 +237,11 @@ func TestEveryLoaderNamesEveryMistakeOfTheSettingsInOneMessage(t *testing.T) {
 	t.Parallel()
 
 	const (
-		apiKey  = "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"
-		names   = "resolving names: set it with --names, DEMO_NAMES or the config file"
-		path    = "resolving path when store is disk: set it with --path, DEMO_PATH or the config file"
-		places  = "resolving places when store is disk: set it with --places, DEMO_PLACES or the config file"
-		homeDir = "resolving homeDir: set it with --home-dir or DEMO_HOME"
+		apiKey  = "missing apiKey: set it with --api-key, DEMO_API_KEY or the config file"
+		names   = "missing names: set it with --names, DEMO_NAMES or the config file"
+		path    = "missing path when store is disk: set it with --path, DEMO_PATH or the config file"
+		places  = "missing places when store is disk: set it with --places, DEMO_PLACES or the config file"
+		homeDir = "missing homeDir: set it with --home-dir or DEMO_HOME"
 		output  = "reading output from --output: parsing output hidden: the values are yaml, json"
 		withKey = "--api-key=12345678"
 	)
@@ -367,7 +367,7 @@ func TestEveryLoaderNamesAShortSecretFromADefaultBesideEveryOtherMistake(t *test
 
 	const (
 		short   = "the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word"
-		missing = "resolving other: set it with --other or DEMO_OTHER"
+		missing = "missing other: set it with --other or DEMO_OTHER"
 	)
 
 	spec := specOf(`

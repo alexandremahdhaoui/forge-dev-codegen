@@ -40,7 +40,7 @@ func TestAnAgentUsesTheStoresOfADomainWithTheSettingsOfTheProgram(t *testing.T) 
 	inAFile := "STORES_HOTEL_STORAGE_SQLITE_PATH=" + home + "/hotel.db"
 
 	for _, call := range []struct{ setting, stay, want string }{
-		{"", "1", "resolving hotel_storage_sqlite_path when hotel_storage is sqlite: set it with"},
+		{"", "1", "missing hotel_storage_sqlite_path when hotel_storage is sqlite: set it with"},
 		{"STORES_HOTEL_STORAGE=typed-secret", "1", "unknown value of --hotel-storage, expected memory, sqlite"},
 		{inAFile, "1", `"room":"101"`},
 		{inAFile, "2", "roomIsTaken: "},

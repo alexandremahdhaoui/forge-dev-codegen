@@ -576,10 +576,10 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 {{- end}}
 {{- define "missing"}}
 {{- if .Required}}
-			return fmt.Errorf("resolving {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
+			return fmt.Errorf("missing {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
 {{- else if .RequiredWhen}}
 			if {{holds .}} {
-				return fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
+				return fmt.Errorf("missing %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
 			}
 {{end}}
 {{- if not .Required}}
@@ -588,7 +588,7 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 {{- $key := .}}
 {{- range .Lacks}}
 			if c.{{field .}} == "" {
-				return fmt.Errorf("resolving {{$key.Name}}: its default needs {{.Name}}, set {{$key.Name}} with {{sources $key}}, or set {{.Name}} with {{sources .}}: %w", ErrMissingRequired)
+				return fmt.Errorf("missing {{$key.Name}}: its default needs {{.Name}}, set {{$key.Name}} with {{sources $key}}, or set {{.Name}} with {{sources .}}: %w", ErrMissingRequired)
 			}
 {{end}}
 {{- end}}

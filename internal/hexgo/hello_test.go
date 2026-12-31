@@ -280,7 +280,7 @@ func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 		code           int
 	}{
 		"greet Ada":            {stdout: "hello Ada, this is " + host + "\n"},
-		"greet":                {stderr: "hello: loading the configuration: resolving name: set it with the argument name, HELLO_NAME or the config file: required config key has no value\n", code: 1},
+		"greet":                {stderr: "hello: missing name: set it with the argument name, HELLO_NAME or the config file: required config key has no value\n", code: 1},
 		"greet Ada Bob":        {stderr: `hello: unknown argument "Bob", see --help` + "\n", code: 2},
 		"greet Ada --name=Bob": {stderr: `hello: unknown argument "--name=Bob", see --help` + "\n", code: 2},
 		"wave":                 {stderr: `hello: unknown command "wave", see --help` + "\n", code: 2},
@@ -308,7 +308,7 @@ func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 		isError bool
 	}{
 		"a guest":            {input: map[string]any{"name": "Ada"}, want: `{"host":"` + host + `","name":"Ada"}`},
-		"no guest":           {input: map[string]any{}, want: "resolving name: set it with", isError: true},
+		"no guest":           {input: map[string]any{}, want: "missing name: set it with", isError: true},
 		"an unknown key":     {input: map[string]any{"nam": "Ada"}, want: `unknown parameter "nam", the parameters are [name]`, isError: true},
 		"a value of no text": {input: map[string]any{"name": 3}, want: "the parameter name takes a value of the type string", isError: true},
 	} {

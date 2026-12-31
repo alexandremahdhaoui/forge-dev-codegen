@@ -369,7 +369,7 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	nameless := exec.Command(binary, "--identity-client-endpoint=here")
 	nameless.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
 
-	const missing = "social: loading the configuration: resolving friends_storage_sqlite_path when friends_storage is sqlite: set it with --friends-storage-sqlite-path, SOCIAL_FRIENDS_STORAGE_SQLITE_PATH or the config file\n"
+	const missing = "social: missing friends_storage_sqlite_path when friends_storage is sqlite: set it with --friends-storage-sqlite-path, SOCIAL_FRIENDS_STORAGE_SQLITE_PATH or the config file\n"
 	if out, err := nameless.CombinedOutput(); err == nil || string(out) != missing {
 		t.Errorf("a program without the path of its file ends with %v and prints %q, want %q", err, out, missing)
 	}

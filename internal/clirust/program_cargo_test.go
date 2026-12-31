@@ -607,25 +607,25 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "write", "typed-secret\xff").check(t, 2, "", "memo: the argument 2 is not valid UTF-8\n")
 
 		m.env = []string{"MEMO_API_TOKEN=typed-secret\xff"}
-		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading apiToken from MEMO_API_TOKEN: the value is not valid UTF-8\n")
+		m.run(t, "", first...).check(t, 1, "", "memo: reading apiToken from MEMO_API_TOKEN: the value is not valid UTF-8\n")
 	})
 
 	t.Run("an empty directory and an empty secret are refused by name", func(t *testing.T) {
 		const (
-			memoDir  = "resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME\n"
-			stateDir = "resolving stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME\n"
-			text     = "resolving text: set it with --text, MEMO_TEXT or the config file\n"
+			memoDir  = "missing memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME\n"
+			stateDir = "missing stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME\n"
+			text     = "missing text: set it with --text, MEMO_TEXT or the config file\n"
 		)
 
 		m := tool.inNewHome(t)
 		m.run(t, "", "write", "--text=a", "--api-token=").check(t, 1, "",
-			"memo: loading the configuration: reading apiToken from --api-token: the value is empty\n")
+			"memo: reading apiToken from --api-token: the value is empty\n")
 
 		m.env = []string{"HOME="}
-		m.run(t, "", "show").check(t, 1, "", "memo: loading the configuration: "+memoDir+stateDir)
-		m.run(t, "", "show", "--state-dir=state").check(t, 1, "", "memo: loading the configuration: "+memoDir)
-		m.run(t, "", "write", "--text=a", "--memo-dir=near").check(t, 1, "", "memo: loading the configuration: "+stateDir)
-		m.run(t, "", "write").check(t, 1, "", "memo: loading the configuration: "+memoDir+stateDir+text)
+		m.run(t, "", "show").check(t, 1, "", "memo: "+memoDir+stateDir)
+		m.run(t, "", "show", "--state-dir=state").check(t, 1, "", "memo: "+memoDir)
+		m.run(t, "", "write", "--text=a", "--memo-dir=near").check(t, 1, "", "memo: "+stateDir)
+		m.run(t, "", "write").check(t, 1, "", "memo: "+memoDir+stateDir+text)
 		m.run(t, "", "write", "--force", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
 			"create the directory HOME/near\ncreate HOME/near/today.txt\n  + a\n  + tags: \n  + token: hidden\ncreate HOME/near/list.txt\n  + today\nDone\n", "")
 	})
@@ -633,10 +633,10 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("a wrong or missing value names its parameter, its flag and its variable", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.env = []string{"MEMO_MOOD="}
-		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading mood from MEMO_MOOD: parsing mood hidden: the values are calm, loud\n")
+		m.run(t, "", first...).check(t, 1, "", "memo: reading mood from MEMO_MOOD: parsing mood hidden: the values are calm, loud\n")
 		m.env = nil
 		m.run(t, "", "write").check(t, 1, "",
-			"memo: loading the configuration: resolving text: set it with --text, MEMO_TEXT or the config file\n")
+			"memo: missing text: set it with --text, MEMO_TEXT or the config file\n")
 	})
 
 	t.Run("only the flag --force skips the question", func(t *testing.T) {
@@ -693,7 +693,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		}
 
 		m.run(t, "", "preview", "--text=a", "--memo-dir=").check(t, 1, "",
-			"memo: loading the configuration: reading memoDir from --memo-dir: the value is empty\n")
+			"memo: reading memoDir from --memo-dir: the value is empty\n")
 	})
 
 	t.Run("no wrong word prints the secret", func(t *testing.T) {
@@ -980,12 +980,12 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 			out, errs string
 		}{
 			{[]string{"invite", "12345678"}, 0, "hidden seats for world and []\n", ""},
-			{[]string{"invite", "12345678", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
-			{[]string{"invite", "12345678", "ada", ""}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "12345678", "ada", "bob", "", "c d"}, 1, "", "greeter: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "12345678", "ada", ""}, 1, "", "greeter: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
 			{[]string{"invite", "12345678", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
 			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
-			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
-			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
+			{[]string{"invite"}, 1, "", "greeter: missing pin: set it with the argument pin, GREETER_PIN or the config file\n"},
+			{[]string{"invite", "seven"}, 1, "", "greeter: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
 			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: unknown argument, see --help. The argument is not shown because it may contain a secret\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)

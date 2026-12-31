@@ -140,7 +140,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 
 	{{ if .ReadsConfig }}config{{ else }}_{{ end }}, err := {{ .Loader }}(arguments)
 	if err != nil {
-		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+		return nil, input, err
 	}
 
 {{ if .Secrets }}	logs.HideSecrets(texts.NewSecrets({{ range $i, $secret := .Secrets }}{{ if $i }}, {{ end }}{{ $secret }}{{ end }}))

@@ -120,7 +120,7 @@ func TestEveryLoaderNamesTheKeyAndTheSourceOfAnEmptyOrMissingText(t *testing.T) 
 	key := "--api-key=12345678"
 
 	for _, run := range []demoRun{
-		{name: "a missing key", stderr: "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"},
+		{name: "a missing key", stderr: "missing apiKey: set it with --api-key, DEMO_API_KEY or the config file"},
 		{name: "an empty flag", args: []string{"--api-key="}, stderr: "reading apiKey from --api-key: the value is empty", ownWords: true},
 		{name: "an empty variable", env: []string{"DEMO_API_KEY="}, stderr: "reading apiKey from DEMO_API_KEY: the value is empty", ownWords: true},
 		{name: "an empty entry", file: "apiKey: \"\"\n", stderr: `reading config file {homeDir}/config.yaml: entry "apiKey": the value is empty`},

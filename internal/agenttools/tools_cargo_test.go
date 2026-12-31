@@ -405,7 +405,7 @@ func compareTheAnswersOfTheTools(t *testing.T, desks []program) {
 		isError     bool
 		written     bool
 	}{
-		{nil, "write", hello, "loading the configuration: resolving pin: set it with", true, false},
+		{nil, "write", hello, "missing pin: set it with", true, false},
 		{nil, "write", map[string]any{"title": "a", "text": "hello", "pin": secretPin}, `unknown parameter "pin", the parameters are`, true, false},
 		{withPin, "write", map[string]any{"title": "a"}, `noteIsEmpty: Nothing changed: the note "a" has no text`, true, false},
 		{withPin, "write", map[string]any{"title": 3}, "the parameter title takes a value of the type string", true, false},

@@ -173,7 +173,7 @@ func checkCommands(t *testing.T, bin, wrongNumber, missingFile string) {
 	t.Helper()
 
 	for _, run := range []secretRun{
-		{name: "a command needs its own required key", args: []string{"write"}, want: "resolving greeting: set it with the argument greeting, DEMO_GREETING or the config file"},
+		{name: "a command needs its own required key", args: []string{"write"}, want: "missing greeting: set it with the argument greeting, DEMO_GREETING or the config file"},
 		{name: "a command works without the required key of another command", args: []string{"read-all"}, want: `"mode":"fast","type":"plain"}plain`},
 		{name: "a flag of another command is refused", args: []string{"read-all", "--greeting=a"}, want: `checking flag "greeting"`},
 		{name: "the file can hold a key of another command", args: []string{"read-all"}, file: "greeting: a\nmode: slow\n", want: `"mode":"slow"`},
@@ -189,10 +189,10 @@ func checkCommands(t *testing.T, bin, wrongNumber, missingFile string) {
 	for words, want := range map[string]string{
 		"read-all":                                   `{"mode":"fast","type":"plain"}plain`,
 		"write --greeting=a --memo-dir=b":            `"memoDir":"b"`,
-		"write --greeting=a":                         "resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, DEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or DEMO_HOME",
+		"write --greeting=a":                         "missing memoDir: its default needs homeDir, set memoDir with --memo-dir, DEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or DEMO_HOME",
 		"write --greeting=a --home-dir=a":            `"memoDir":"a/memos"`,
-		"write --greeting=a --home-dir= --mode=slow": "resolving memoDir: its default needs homeDir",
-		"write":                         "resolving greeting: set it with the argument greeting, DEMO_GREETING or the config file\nresolving memoDir: its default needs homeDir",
+		"write --greeting=a --home-dir= --mode=slow": "missing memoDir: its default needs homeDir",
+		"write":                         "missing greeting: set it with the argument greeting, DEMO_GREETING or the config file\nmissing memoDir: its default needs homeDir",
 		"read-all --mode=x --retries=b": "reading mode from --mode: parsing mode \"x\": the values are fast, slow\n" + wrongNumber,
 	} {
 		t.Run("the words "+words+" without a home directory", func(t *testing.T) {

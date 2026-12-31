@@ -135,7 +135,7 @@ show_names_the_setting_when_the_path_of_the_database_is_missing:
     - friday
   expect:
     exit: 1
-    stderr: "memo: loading the configuration: resolving memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file\n"
+    stderr: "memo: missing memos_storage_sqlite_path when memos_storage is sqlite: set it with --memos-storage-sqlite-path, MEMO_MEMOS_STORAGE_SQLITE_PATH or the config file\n"
 show_refuses_an_unknown_title:
   files:
     homeDir/.config/memo/config.yaml: "memosStorage: memory\n"

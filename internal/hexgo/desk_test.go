@@ -54,7 +54,7 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 
 	for _, s := range []step{
 		{words: "write a --pin=" + secretPin, stderr: "desk: Nothing changed: the note \"a\" has no text in 100% of its lines\n", code: 1},
-		{words: "write a --pin=short", stderr: "desk: loading the configuration: resolving pin: the secret is shorter than", code: 1},
+		{words: "write a --pin=short", stderr: "desk: resolving pin: the secret is shorter than", code: 1},
 		{words: "show a", stderr: "desk: no note has the title \"a\"\n", code: 1},
 		{words: "preview" + strings.TrimPrefix(write, "write"), stdout: created},
 		{words: write, input: "n\n", stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Canceled, none of these changes were made\n", code: 1},
