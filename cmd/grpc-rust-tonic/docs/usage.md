@@ -144,7 +144,11 @@ from the end of the headers of a call until its message has arrived. The server 
 a slower call with the code `DeadlineExceeded` and the text `Request Timeout`, and it
 logs one line with the rpc and the limit. An operator changes the limit with
 `--grpc-request-time-limit`. The limit ends no method, because the method starts after
-its message has arrived. The server does not close a connection without a call.
+its message has arrived.
+
+A new connection has the same time for the first 24 bytes of HTTP/2. Each client sends these
+bytes at once. The server ends a connection without them and logs one line. After these bytes
+a client can keep its connection open without a call.
 
 When accepting a connection fails, for example because the program has too many open
 files, the server pauses for 1 second and logs one line for each pause. The server of
@@ -238,6 +242,7 @@ runtime.
 |---|---|
 | `mod.rs` | the driver or the client |
 | `zz_generated_wire.rs` | the conversions between the proto messages and the types |
+| `zz_generated_connection.rs` | the connection of a client, only for a driver |
 | `zz_generated_<service>.proto` | a copy of the proto document |
 | `zz_generated_build.rs` | the function `build_<cell>` that compiles the proto document |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |

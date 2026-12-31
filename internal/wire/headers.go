@@ -189,7 +189,7 @@ impl AsyncRead for TimedStream {
         ready!(client.poll_end(context));
 
         if std::mem::take(&mut client.has_started) {
-            let line = logs::warn(format_args!("ending a connection: the headers of a request did not arrive within {:?}", client.limit));
+            let line = logs::warn(format_args!("ending a connection: {AWAITED} did not arrive within {:?}", client.limit));
 
             eprintln!("{line}");
         }

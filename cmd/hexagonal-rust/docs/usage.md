@@ -1488,6 +1488,8 @@ which requests count.
 `requestTimeLimit` below `limits` is required for the same drivers. It is the longest
 time until a request has arrived completely, for example `30s`. A REST server answers a
 slower request with 408, and a gRPC server answers with the code `DeadlineExceeded`.
+Both servers also end a new connection when its client does not begin to speak HTTP within
+this time.
 
 A driver for UDP and a driver of your own have neither of the two keys, so they have no
 `limits`. The generator refuses `limits` without a value.

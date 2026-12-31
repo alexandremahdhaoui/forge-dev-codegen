@@ -35,6 +35,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use super::RunningRequest;
 use crate::types::logs;
 
+const AWAITED: &str = "the headers of a request";
+
 const MOST_UNREAD_BYTES: usize = 262_144;
 
 const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);

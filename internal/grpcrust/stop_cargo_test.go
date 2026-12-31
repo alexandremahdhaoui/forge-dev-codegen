@@ -97,6 +97,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 	t.Run("the log line of a call names the call", func(t *testing.T) { checkTheLogLineOfALongMessage(t, start(t, target)) })
 	t.Run("a call that the stop cuts off gives its line", func(t *testing.T) { checkACallThatTheStopCutsOff(t, start(t, target)) })
 	t.Run("a message that arrives too slowly ends its call", func(t *testing.T) { checkTheTimeLimitOfAMessage(t, target) })
+	t.Run("a connection that never speaks HTTP/2 ends", func(t *testing.T) { checkTheConnectionsWithoutHTTP2(t, target) })
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
