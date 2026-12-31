@@ -11,6 +11,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"time"
 
 	"{{ .Module }}/internal/types/observabilitytypes"
@@ -24,6 +26,8 @@ type portOfDirectory struct {
 	version string
 	metrics lines
 	traces  lines
+
+	oneWriter sync.Mutex
 }
 
 type lines struct{ file *os.File }
@@ -126,16 +130,19 @@ func (port *portOfDirectory) Trace(_ context.Context, span observabilitytypes.Sp
 func (port *portOfDirectory) SendEvents(_ context.Context, events []observabilitytypes.Event) error {
 	var text bytes.Buffer
 
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+
 	for _, event := range events {
-		line, err := json.Marshal(eventLine{
+		if err := encoder.Encode(eventLine{
 			ID: event.ID, Position: event.Position, Service: port.service, Version: port.version, Kind: kindOfTheEvents, Event: json.RawMessage(event.Text),
-		})
-		if err != nil {
+		}); err != nil {
 			return &UnsentEvents{IsRefused: true, Cause: fmt.Errorf("encoding the event %q: %w", event.ID, err)}
 		}
-
-		text.Write(append(line, '\n'))
 	}
+
+	port.oneWriter.Lock()
+	defer port.oneWriter.Unlock()
 
 	if err := keepOnTheDisk(filepath.Join(port.path, "events.jsonl"), text.Bytes()); err != nil {
 		return &UnsentEvents{Cause: err}
@@ -152,16 +159,24 @@ func keepOnTheDisk(path string, text []byte) error {
 		return fmt.Errorf("opening %q: %w", path, err)
 	}
 
-	err = addWholeLines(file, text)
-	if err == nil {
-		err = file.Sync()
-	}
-
-	if err = errors.Join(err, file.Close()); err != nil {
+	if err := errors.Join(addWholeLines(file, text), file.Close()); err != nil {
 		return fmt.Errorf("adding events to %q: %w", path, err)
 	}
 
 	return nil
+}
+
+func keepTheNameOnTheDisk(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(directory.Sync(), directory.Close())
 }
 
 func addWholeLines(file *os.File, text []byte) error {
@@ -170,7 +185,8 @@ func addWholeLines(file *os.File, text []byte) error {
 		return err
 	}
 
-	if end := held.Size(); end > 0 {
+	end := held.Size()
+	if end > 0 {
 		last := []byte{0}
 		if _, err := file.ReadAt(last, end-1); err != nil {
 			return err
@@ -181,9 +197,15 @@ func addWholeLines(file *os.File, text []byte) error {
 		}
 	}
 
-	_, err = file.Write(text)
+	if _, err := file.Write(text); err != nil {
+		return err
+	}
 
-	return err
+	if err := file.Sync(); err != nil || end > 0 {
+		return err
+	}
+
+	return keepTheNameOnTheDisk(file.Name())
 }
 
 func openLines(directory, name string) (lines, error) {

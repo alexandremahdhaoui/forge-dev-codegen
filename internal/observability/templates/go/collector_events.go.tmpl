@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"slices"
 	"strconv"
@@ -19,9 +20,12 @@ import (
 
 const (
 	kindOfTheEvents  = "audit"
+	formOfTheEvents  = "application/json"
 	severityOfAnInfo = 9
 	longestAnswer    = 1 << 20
 )
+
+var errAnotherServer = errors.New("the answer is not the answer of a collector")
 
 var statusesOfARefusal = []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity}
 
@@ -36,7 +40,7 @@ type eventsToCollector struct {
 type object map[string]any
 
 type answerToEvents struct {
-	PartialSuccess struct {
+	PartialSuccess *struct {
 		RejectedLogRecords json.Number `json:"rejectedLogRecords"`
 		ErrorMessage       string      `json:"errorMessage"`
 	} `json:"partialSuccess"`
@@ -57,7 +61,7 @@ func (e *eventsToCollector) send(ctx context.Context, events []observabilitytype
 		return &UnsentEvents{Cause: err}
 	}
 
-	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Content-Type", formOfTheEvents)
 
 	answer, err := e.client.Do(request)
 	if err != nil {
@@ -66,12 +70,16 @@ func (e *eventsToCollector) send(ctx context.Context, events []observabilitytype
 
 	defer func() { _ = answer.Body.Close() }()
 
-	if answer.StatusCode < http.StatusOK || answer.StatusCode >= http.StatusMultipleChoices {
+	if answer.StatusCode != http.StatusOK {
 		return &UnsentEvents{
 			IsRefused:  slices.Contains(statusesOfARefusal, answer.StatusCode),
 			RetryAfter: secondsOf(answer.Header.Get("Retry-After")),
 			Cause:      fmt.Errorf("the collector answered with the status %d", answer.StatusCode),
 		}
+	}
+
+	if form, _, _ := mime.ParseMediaType(answer.Header.Get("Content-Type")); form != formOfTheEvents {
+		return &UnsentEvents{Cause: errAnotherServer}
 	}
 
 	said, err := io.ReadAll(io.LimitReader(answer.Body, longestAnswer))
@@ -115,16 +123,16 @@ func attributeOf(key, kind, value string) object {
 }
 
 func faultIn(said []byte) error {
-	if len(said) == 0 {
-		return nil
-	}
-
-	var answer answerToEvents
-	if err := json.Unmarshal(said, &answer); err != nil {
-		return &UnsentEvents{Cause: errors.New("the answer is not the answer of a collector")}
+	var answer *answerToEvents
+	if err := json.Unmarshal(said, &answer); err != nil || answer == nil {
+		return &UnsentEvents{Cause: errAnotherServer}
 	}
 
 	part := answer.PartialSuccess
+	if part == nil {
+		return nil
+	}
+
 	if rejected, _ := part.RejectedLogRecords.Int64(); rejected == 0 {
 		return nil
 	}

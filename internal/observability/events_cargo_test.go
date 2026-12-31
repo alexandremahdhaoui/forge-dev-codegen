@@ -64,6 +64,11 @@ func eachEventBecomesOneLine(t *testing.T, binary string) {
 		t.Errorf("%s holds\n%v\nand not\n%v", fileOfEvents, got, want)
 	}
 
+	const start = `{"id":"id-1","position":1204,"service":"memo","version":"1.4.0","kind":"audit","event":` + firstEvent + "}\n"
+	if content, err := os.ReadFile(filepath.Join(directory, fileOfEvents)); err != nil || !strings.HasPrefix(string(content), start) {
+		t.Errorf("%s starts with another line than %s, and the error is %v\n%s", fileOfEvents, start, err, content)
+	}
+
 	if held, err := os.Stat(filepath.Join(directory, fileOfEvents)); err != nil || held.Mode().Perm() != 0o600 {
 		t.Errorf("%s has the mode %v and the error %v", fileOfEvents, held.Mode(), err)
 	}
@@ -146,7 +151,7 @@ func theEventsReachTheCollector(t *testing.T, binary string) {
 	}}}
 
 	for name, answer := range map[string]string{
-		"an empty answer": "", "an empty object": "{}", "an empty part": `{"partialSuccess":{}}`, "a warning": `{"partialSuccess":{"errorMessage":"use a newer version"}}`,
+		"no number": `{"partialSuccess":{"rejectedLogRecords":null}}`, "no part": `{"partialSuccess":null}`, "an empty object": "{}", "an empty part": `{"partialSuccess":{}}`, "a warning": `{"partialSuccess":{"errorMessage":"use a newer version"}}`,
 		"no refused event as a number": `{"partialSuccess":{"rejectedLogRecords":0}}`, "no refused event as a text": `{"partialSuccess":{"rejectedLogRecords":"0"}}`,
 	} {
 		url, received := newCollectorOfEvents(t, func(writer http.ResponseWriter) { _, _ = io.WriteString(writer, answer) })
@@ -175,7 +180,7 @@ func onlyACollectorThatDislikesTheEventsRefusesThem(t *testing.T, binary string)
 	for code, want := range map[int]string{
 		http.StatusBadRequest: refused, http.StatusRequestEntityTooLarge: refused, http.StatusUnprocessableEntity: refused,
 
-		http.StatusFound: tryAgain, http.StatusUnauthorized: tryAgain, http.StatusForbidden: tryAgain, http.StatusNotFound: tryAgain,
+		http.StatusAccepted: tryAgain, http.StatusNoContent: tryAgain, http.StatusFound: tryAgain, http.StatusUnauthorized: tryAgain, http.StatusForbidden: tryAgain, http.StatusNotFound: tryAgain,
 		http.StatusTooManyRequests: tryAgain, http.StatusInternalServerError: tryAgain, http.StatusServiceUnavailable: tryAgain,
 	} {
 		url, received := newCollectorOfEvents(t, func(writer http.ResponseWriter) { writer.WriteHeader(code) })
@@ -208,9 +213,27 @@ func aCollectorSaysWhenTheNextTryMakesSense(t *testing.T, binary string) {
 }
 
 func anAnswerOfAnotherServerConfirmsNothing(t *testing.T, binary string) {
-	for _, answer := range []string{"<html>Welcome</html>", "[]", `"yes"`, `{"partialSuccess":{"rejectedLogRecords":"many"}}`} {
+	const another = tryAgain + "sending the events: the answer is not the answer of a collector"
+
+	for _, answer := range []string{"", "null", "<html>Welcome</html>", "[]", `"yes"`, `{"partialSuccess":{"rejectedLogRecords":"many"}}`} {
 		url, _ := newCollectorOfEvents(t, func(writer http.ResponseWriter) { _, _ = io.WriteString(writer, answer) })
-		failsAt(t, binary, "events", url, longLimit, tryAgain+"sending the events: the answer is not the answer of a collector")
+		failsAt(t, binary, "events", url, longLimit, another)
+	}
+
+	for _, form := range []string{"", "text/html", "application/x-protobuf"} {
+		url, _ := newCollectorOfEvents(t, func(writer http.ResponseWriter) {
+			writer.Header().Set("Content-Type", form)
+			_, _ = io.WriteString(writer, "{}")
+		})
+		failsAt(t, binary, "events", url, longLimit, another)
+	}
+
+	url, _ := newCollectorOfEvents(t, func(writer http.ResponseWriter) {
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = io.WriteString(writer, "{}")
+	})
+	if out := printed(t, binary, "events", url, longLimit); out != "" {
+		t.Errorf("an answer with a charset printed\n%s", out)
 	}
 }
 
