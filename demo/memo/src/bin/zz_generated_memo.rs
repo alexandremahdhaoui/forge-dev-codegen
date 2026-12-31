@@ -348,6 +348,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "rest-request-time-limit",
+            short: None,
             value: "DURATION",
             switch: false,
             secret: false,
