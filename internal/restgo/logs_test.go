@@ -317,3 +317,53 @@ func TestAnOwnLineHidesASecretAndCutsALongText(t *testing.T) {
 	}
 }
 `
+
+const crashTest = `package restdriver
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestACodeThatEndsAnAnswerOnPurposeDoesNotCrash(t *testing.T) {
+	before := os.Stderr
+	defer func() { os.Stderr = before }()
+
+	for cause, want := range map[error]int{http.ErrAbortHandler: 0, errors.New("no memory"): 1} {
+		file, err := os.Create(filepath.Join(t.TempDir(), "log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		os.Stderr = file
+
+		func() {
+			defer func() {
+				if ended := recover(); ended != http.ErrAbortHandler {
+					t.Errorf("the library gets %v after %v, want %v", ended, cause, http.ErrAbortHandler)
+				}
+			}()
+
+			answer := &recordedAnswer{ctx: t.Context()}
+			defer answer.logACrash()
+
+			panic(cause)
+		}()
+
+		_ = file.Close()
+
+		written, err := os.ReadFile(file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := strings.Count(string(written), "the code of the server crashed"); got != want {
+			t.Errorf("%v gives %d lines about a crash, want %d\n%s", cause, got, want, written)
+		}
+	}
+}
+`

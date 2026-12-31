@@ -383,7 +383,10 @@ func (a *recordedAnswer) logACrash() {
 		return
 	}
 
-	logs.Errorf(a.ctx, "ending the request: the code of the server crashed: %v\n%s", crash, debug.Stack())
+	if crash != http.ErrAbortHandler {
+		logs.Errorf(a.ctx, "ending the request: the code of the server crashed: %v\n%s", crash, debug.Stack())
+	}
+
 	panic(http.ErrAbortHandler)
 }
 
