@@ -331,7 +331,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"--identity-client-default-operation-time-limit=0s", "reading the parameter identity_client_default_operation_time_limit: the time is not above 0"},
 		{"--identity-client-default-operation-time-limit=-5s", "reading the parameter identity_client_default_operation_time_limit: the time is not above 0"},
 		{"--friends-storage=postgres", "social: unknown value of --friends-storage, expected memory, sqlite. The value is not shown because it may contain a secret"},
-		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
+		{"--ticket-verifier=ticket_verifier_secret", "missing ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},
 		{"--clock=typed\xff", "social: the argument 2 is not valid UTF-8\n"},
 		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver, which reads --lines-addr, SOCIAL_LINES_ADDR or the config file: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
@@ -369,7 +369,7 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	nameless := exec.Command(binary, "--identity-client-endpoint=here")
 	nameless.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
 
-	const missing = "social: missing friends_storage_sqlite_path when friends_storage is sqlite: set it with --friends-storage-sqlite-path, SOCIAL_FRIENDS_STORAGE_SQLITE_PATH or the config file\n"
+	const missing = "social: loading the configuration: missing friends_storage_sqlite_path when friends_storage is sqlite: set it with --friends-storage-sqlite-path, SOCIAL_FRIENDS_STORAGE_SQLITE_PATH or the config file\n"
 	if out, err := nameless.CombinedOutput(); err == nil || string(out) != missing {
 		t.Errorf("a program without the path of its file ends with %v and prints %q, want %q", err, out, missing)
 	}
