@@ -95,6 +95,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 		}
 	})
 	t.Run("the log line of a call names the call", func(t *testing.T) { checkTheLogLineOfALongMessage(t, start(t, target)) })
+	t.Run("a call that the stop cuts off gives its line", func(t *testing.T) { checkACallThatTheStopCutsOff(t, start(t, target)) })
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -115,12 +116,10 @@ func checkPauses(t *testing.T, s *server) {
 	}
 }
 
-func checkTheLogLineOfALongMessage(t *testing.T, s *server) {
+func callList(t *testing.T, s *server, body io.Reader) (*http.Response, error) {
 	t.Helper()
 
-	const startOfAMessageWithFiveMillionBytes = "\x00\x00\x4c\x4b\x40"
-
-	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", strings.NewReader(startOfAMessageWithFiveMillionBytes))
+	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +131,51 @@ func checkTheLogLineOfALongMessage(t *testing.T, s *server) {
 	protocols := new(http.Protocols)
 	protocols.SetUnencryptedHTTP2(true)
 
-	answer, err := (&http.Transport{Protocols: protocols}).RoundTrip(request)
+	return (&http.Transport{Protocols: protocols}).RoundTrip(request)
+}
+
+func checkACallThatTheStopCutsOff(t *testing.T, s *server) {
+	t.Helper()
+
+	const longestStop = 5 * time.Second
+
+	body, message := io.Pipe()
+	defer func() { _ = message.Close() }()
+
+	go func() {
+		_, _ = message.Write([]byte{0})
+
+		time.Sleep(time.Second)
+
+		_ = s.command.Process.Signal(syscall.SIGTERM)
+	}()
+
+	if answer, err := callList(t, s, body); err == nil {
+		t.Errorf("a call without its whole message gets the answer %s", answer.Status)
+		_ = answer.Body.Close()
+	}
+
+	if err := s.command.Wait(); err != nil {
+		t.Error(err)
+	}
+
+	if got := programtest.BodiesOf(t, s.stderr.String()); got != "ending List: it still runs 5s after the stop signal\n" {
+		t.Errorf("the server prints %q", got)
+	}
+
+	ends := programtest.LinesAboutTheUse(t, s.stderr.String())
+	if len(ends) != 1 || ends[0].Body != "request ended" || ends[0].DurationMs == nil || *ends[0].DurationMs < float64(longestStop.Milliseconds()) ||
+		ends[0].TraceID != traceOfTheCall || ends[0].Text("operation") != "List" || ends[0].Text("error.type") != "_OTHER" || ends[0].Attributes["rpc.status_code"] != nil {
+		t.Errorf("the call gives not exactly one line about its end\n%s", s.stderr.String())
+	}
+}
+
+func checkTheLogLineOfALongMessage(t *testing.T, s *server) {
+	t.Helper()
+
+	const startOfAMessageWithFiveMillionBytes = "\x00\x00\x4c\x4b\x40"
+
+	answer, err := callList(t, s, strings.NewReader(startOfAMessageWithFiveMillionBytes))
 	if err != nil {
 		t.Fatal(err)
 	}
