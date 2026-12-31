@@ -110,6 +110,8 @@ from handlers import new_rest_handlers
 
 _LONGEST_BODY = 16_384 - 1_024
 _LONGEST_WAIT_FOR_A_REQUEST = 30
+_LONGEST_WAIT_FOR_A_READER = 30
+_PAUSE_BETWEEN_LOOKS_AT_A_READER = 1
 _METHODS = {"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}
 _TRACE_PARENT = re.compile("00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 _TITLES = {
@@ -326,13 +328,32 @@ def _add_routes(app: FastAPI, handlers) -> None:
 {{- end }}
 
 
+def _bytes_that_the_client_has_not_taken(transport) -> int:
+    waiting = transport.get_write_buffer_size()
+
+    try:
+        import fcntl
+        import termios
+
+        connection = transport.get_extra_info("socket").fileno()
+        queued = fcntl.ioctl(connection, termios.TIOCOUTQ, bytes(4))
+    except (ImportError, OSError):
+        return waiting
+
+    return waiting + int.from_bytes(queued, sys.byteorder)
+
+
 def _with_a_limit(protocol):
     class Limited(protocol):
         _arrived = None
         _timer = None
+        _left = None
+        _read_at = 0.0
+        _next_look = None
 
         def connection_made(self, transport) -> None:
             super().connection_made(transport)
+            transport.set_write_buffer_limits(high=0)
             self._start_the_timer()
 
         def data_received(self, data: bytes) -> None:
@@ -349,9 +370,41 @@ def _with_a_limit(protocol):
             self._arrived = self.cycle
             self._stop_the_timer()
 
+        def pause_writing(self) -> None:
+            super().pause_writing()
+            self._left = None
+            self._look_at_the_reader()
+
+        def resume_writing(self) -> None:
+            self._stop_looking()
+            super().resume_writing()
+
         def connection_lost(self, exc) -> None:
             self._stop_the_timer()
+            self._stop_looking()
             super().connection_lost(exc)
+
+        def _look_at_the_reader(self) -> None:
+            left = _bytes_that_the_client_has_not_taken(self.transport)
+            now = self.loop.time()
+
+            if left != self._left:
+                self._left = left
+                self._read_at = now
+
+            if now - self._read_at < _LONGEST_WAIT_FOR_A_READER:
+                pause = _PAUSE_BETWEEN_LOOKS_AT_A_READER
+                self._next_look = self.loop.call_later(pause, self._look_at_the_reader)
+                return
+
+            wait = f"{_LONGEST_WAIT_FOR_A_READER}s"
+            _log("WARN", f"ending a connection: the client did not read its answer within {wait}")
+            self.transport.abort()
+
+        def _stop_looking(self) -> None:
+            if self._next_look is not None:
+                self._next_look.cancel()
+                self._next_look = None
 
         def _start_the_timer(self) -> None:
             if self._timer is None:

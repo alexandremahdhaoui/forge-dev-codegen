@@ -44,6 +44,16 @@ answers at once, drops the rest of the text and closes the connection only when 
 arrived. A client that is still sending its text therefore gets its answer. The limit of 30
 seconds counts for the rest of the text too.
 
+The server ends a connection when the client reads nothing of its answer for 60 seconds. The
+client then has only a part of the answer, and the log holds the line
+`ending a connection: the client did not read its answer within 60s`. Node looks at a waiting
+answer only every 60 seconds, so a client that never reads can stay up to 120 seconds.
+
+This time is longer than the 30 seconds for a request, because Linux takes a large answer from
+Node only in large parts. With 30 seconds a client that reads 32768 bytes each second would
+lose a large answer. With 60 seconds such a client gets its complete answer, and a client that
+reads less than 24576 bytes each second can still lose it.
+
 A handler answers an error with a status from 400 to 599. The server writes every
 error answer in the form of RFC 9457, the standard for errors of web servers, and
 puts the text of the handler into `detail`:

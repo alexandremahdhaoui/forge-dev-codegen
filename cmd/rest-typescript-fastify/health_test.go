@@ -170,6 +170,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
 			finishTheRefusedText := checkTheEndOfARefusedTextWithoutAnEnd(t, address)
+			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 120*time.Second)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			checkThatTheServerReadsTheTextAfterItsAnswer(t, address)
@@ -181,11 +182,13 @@ func serverOfWords(t *testing.T) programtest.Server {
 			finishTheRefusedText()
 			finishTheRequestsWithoutAnEnd()
 			finishTheHealthyClients()
+			finishTheReaders()
 
 			return holdHalfARequestForever(t, address)
 		},
 		Log: []string{
 			"ending a connection: a request did not arrive within 30s",
+			"ending a connection: the client did not read its answer within 60s",
 			"refusing a request: the text is longer than the limit of 2097152 bytes",
 		},
 

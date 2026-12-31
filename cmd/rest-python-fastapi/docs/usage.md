@@ -41,6 +41,16 @@ connection and prints one line. The same happens to a new connection on which a 
 nothing for 30 seconds. No handler gets the text of a request, so the server can
 answer before the text has arrived.
 
+The server ends a connection when the client reads nothing of its answer for 30 seconds. The
+client then has only a part of the answer, and the log holds the line
+`ending a connection: the client did not read its answer within 30s`. A client that reads
+slowly keeps its answer, because the 30 seconds start again after each part that the client
+takes. A client that reads less than 8192 bytes each second can still lose its answer, because
+its system reports free room to the server only after a larger part is read. Windows does not
+tell the server how many bytes a client has not read yet. On Windows the 30 seconds start
+again only when the server can hand the next part to the system, so a slow client can lose its
+answer there even when it reads more than 8192 bytes each second.
+
 A handler answers an error with a status from 400 to 599. The server writes every
 error answer in the form of RFC 9457, the standard for errors of web servers, and
 puts the text of the handler into `detail`:
