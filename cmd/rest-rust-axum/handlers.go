@@ -88,11 +88,20 @@ var axumTmpl = template.Must(template.New("axum").Funcs(restapi.WordsOfErrors(ni
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::error::Error;
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::time::Duration;
 
+use axum::body::{Body, HttpBody};
 use axum::extract::rejection::PathRejection;
-use axum::extract::Path;
+use axum::extract::{Path, Request};
 use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+
+const LONGEST_TEXT: u64 = 2_097_152;
+const LONGEST_WAIT_FOR_A_TEXT: Duration = Duration::from_secs(30);
 
 type Handler = fn(&HashMap<String, String>) -> (u16, String);
 
@@ -176,6 +185,43 @@ mod logs {
     }
 }
 
+fn first_cause(failure: &dyn Error) -> &dyn Error {
+    failure.source().map_or(failure, first_cause)
+}
+
+async fn drop_the_text(mut text: Body) -> Result<(), (StatusCode, String)> {
+    let too_long = || Err((StatusCode::PAYLOAD_TOO_LARGE, format!("the text is longer than the limit of {LONGEST_TEXT} bytes")));
+    let mut length = 0;
+
+    if text.size_hint().lower() > LONGEST_TEXT {
+        return too_long();
+    }
+
+    while let Some(part) = poll_fn(|context| Pin::new(&mut text).poll_frame(context)).await {
+        let part = part.map_err(|failure| (StatusCode::BAD_REQUEST, format!("reading the text: {}", first_cause(&failure))))?;
+        length += part.data_ref().map_or(0, |bytes| bytes.len() as u64);
+
+        if length > LONGEST_TEXT {
+            return too_long();
+        }
+    }
+
+    Ok(())
+}
+
+async fn read_the_text_first(request: Request, next: Next) -> Response {
+    let (head, text) = request.into_parts();
+    let too_slow = (StatusCode::REQUEST_TIMEOUT, format!("the text did not arrive within {LONGEST_WAIT_FOR_A_TEXT:?}"));
+
+    match tokio::time::timeout(LONGEST_WAIT_FOR_A_TEXT, drop_the_text(text)).await.unwrap_or(Err(too_slow)) {
+        Ok(()) => next.run(Request::from_parts(head, Body::empty())).await,
+        Err((status, reason)) => {
+            eprintln!("refusing a request: {reason}");
+            error(status, title_of(status).unwrap_or_default(), "")
+        }
+    }
+}
+
 mod health {
 use super::logs;
 
@@ -196,7 +242,8 @@ pub async fn serve(handlers: RESTHandlers) {
             axum::routing::{{ .MethodLower }}(move |params| async move { answer("{{ .CamelName }}", handler, params) })
         }){{ end }}
         .fallback(|| async { error(StatusCode::NOT_FOUND, "Not Found", "") })
-        .method_not_allowed_fallback(|| async { error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", "") });
+        .method_not_allowed_fallback(|| async { error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", "") })
+        .layer(axum::middleware::from_fn(read_the_text_first));
 
     let addr = std::env::var("{{ .EnvPrefix }}_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)

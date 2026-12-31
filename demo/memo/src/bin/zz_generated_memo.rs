@@ -467,6 +467,7 @@ async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut mem
 fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
+    log_panics(secrets.clone());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -562,6 +563,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
 fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
+    log_panics(secrets.clone());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,

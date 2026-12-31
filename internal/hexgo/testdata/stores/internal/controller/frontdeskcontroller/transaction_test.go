@@ -273,25 +273,21 @@ func TestAListenerThatNeverReadsStopsNoWriteAndNoOtherListener(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
 		_ = must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
-		written := make(chan error, 1)
+		written := make(chan error, 500)
 
 		go func() {
 			for count := range 500 {
-				if err := hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(count), Room: "101"}); err != nil {
-					written <- err
-
-					return
-				}
+				written <- hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(count), Room: "101"})
 			}
-
-			written <- nil
 		}()
 
-		select {
-		case err := <-written:
-			done(t, err)
-		case <-time.After(time.Minute):
-			t.Fatal("the writes wait for the listener that never reads")
+		for count := range 500 {
+			select {
+			case err := <-written:
+				done(t, err)
+			case <-time.After(time.Minute):
+				t.Fatalf("the write %d waits for the listener that never reads", count)
+			}
 		}
 
 		for count := range 500 {

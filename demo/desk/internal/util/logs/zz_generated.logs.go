@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -32,6 +33,7 @@ const (
 	timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
 	longestLine          = 16_384
 	longestBody          = longestLine - 1_024
+	exitCodeOfACrash     = 2
 )
 
 var (
@@ -71,10 +73,20 @@ func ErrorOfTheProgram(name string, err error) {
 	write(context.Background(), slog.LevelError, body)
 }
 
+func EndAfterACrash() {
+	crash := recover()
+	if crash == nil {
+		return
+	}
+
+	Errorf(context.Background(), "panic: %v\n\n%s", crash, debug.Stack())
+	os.Exit(exitCodeOfACrash)
+}
+
 func write(ctx context.Context, severity slog.Level, body string) {
 	logger := asJSON.Load()
 	if logger == nil {
-		_, _ = fmt.Fprintln(os.Stderr, body)
+		_, _ = fmt.Fprintln(os.Stderr, withoutSecrets(body))
 
 		return
 	}
@@ -121,11 +133,15 @@ func shown(value slog.Value) slog.Value {
 		return value
 	}
 
+	return slog.StringValue(shortened(withoutSecrets(text)))
+}
+
+func withoutSecrets(text string) string {
 	if hidden := secrets.Load(); hidden != nil {
-		text = hidden.Hide(text)
+		return hidden.Hide(text)
 	}
 
-	return slog.StringValue(shortened(text))
+	return text
 }
 
 func shortened(body string) string {
