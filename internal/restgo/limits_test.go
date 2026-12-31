@@ -164,7 +164,7 @@ func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
 
 	drops := map[*program]string{
 		inGo: `\A` + refused + `\n(ending a health check: it took longer than 1s\n){2}\z`,
-		inRust: `\A"` + refused + `"\nending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
+		inRust: `\A` + refused + `\nending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
 			`ending a health check: it took longer than 1s\n` +
 			`ending a health check: its request is longer than 8192 bytes\n\z`,
 	}
