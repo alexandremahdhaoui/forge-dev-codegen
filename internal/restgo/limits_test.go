@@ -736,7 +736,7 @@ func compareTheTextsAfterAnAnswer(t *testing.T, inGo, inRust *program) {
 
 	tooLong := texts["a text with the status 413"]
 
-	for _, p := range []*program{inGo} {
+	for _, p := range []*program{inGo, inRust} {
 		t.Run(p.language, func(t *testing.T) {
 			p.start(t)
 

@@ -316,28 +316,25 @@ const LONGEST_TEXT: usize = 2_097_152;
 
 impl Mistakes {
     fn body(&mut self, operation: &str, text: RequestText, shape: &Shape) -> Result<serde_json::Value, Rejection> {
-        let body = match text {
-            RequestText::Arrived(body) => body,
+        let must = match text {
+            RequestText::Arrived(Ok(Json(value))) => {
+                shape.check(&value, &PlaceOfAValue::Body, self);
+
+                return Ok(value);
+            }
+            RequestText::Arrived(Err(JsonRejection::MissingJsonContentType(_))) => return Err(standard_error({{ standard "unsupportedMediaType" }})),
+            RequestText::TooLong => {
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes")));
+
+                return Err(standard_error({{ standard "contentTooLarge" }}));
+            }
             RequestText::TooSlow(limit) => {
                 eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
 
                 return Err(standard_error({{ standard "requestTimeout" }}));
             }
-        };
-        let must = match body {
-            Ok(Json(value)) => {
-                shape.check(&value, &PlaceOfAValue::Body, self);
-
-                return Ok(value);
-            }
-            Err(JsonRejection::MissingJsonContentType(_)) => return Err(standard_error({{ standard "unsupportedMediaType" }})),
-            Err(other) if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes")));
-
-                return Err(standard_error({{ standard "contentTooLarge" }}));
-            }
-            Err(JsonRejection::JsonSyntaxError(_)) => "{{ mustBeJSON }}",
-            Err(_) => "{{ mustBeReadable }}",
+            RequestText::Arrived(Err(JsonRejection::JsonSyntaxError(_))) => "{{ mustBeJSON }}",
+            RequestText::Arrived(Err(_)) | RequestText::Broken => "{{ mustBeReadable }}",
         };
 
         self.add(&PlaceOfAValue::Body, must);
