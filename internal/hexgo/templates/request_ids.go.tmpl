@@ -22,6 +22,7 @@ type IDs struct {
 	SpanID       string
 	ParentSpanID string
 	TraceFlags   string
+	Operation    string
 }
 
 type key struct{}
@@ -48,6 +49,13 @@ func (ids IDs) TraceParent() string {
 
 func With(ctx context.Context, ids IDs) context.Context {
 	return context.WithValue(ctx, key{}, ids)
+}
+
+func WithOperation(ctx context.Context, operation string) context.Context {
+	ids, _ := Of(ctx)
+	ids.Operation = operation
+
+	return With(ctx, ids)
 }
 
 func Of(ctx context.Context) (IDs, bool) {

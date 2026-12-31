@@ -136,7 +136,9 @@ func buildGo(t *testing.T) *program {
 	}
 
 	programtest.Write(t, root, "internal/util/requestids/request_ids_test.go", requestIDsTest)
-	goprogramtest.Go(t, root, "test", "./internal/util/requestids")
+	programtest.Write(t, root, "internal/util/logs/own_lines_test.go", ownLinesTest)
+	programtest.Write(t, root, "internal/util/logs/hidden_secrets_test.go", hiddenSecretsTest)
+	goprogramtest.Go(t, root, "test", "./internal/util/requestids", "./internal/util/logs")
 
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
@@ -203,7 +205,7 @@ func send(t *testing.T, address, raw string) string {
 
 	shown := fmt.Sprintf("%d %q", response.StatusCode, body)
 
-	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control", "Traceparent"} {
+	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control", "Retry-After", "Traceparent", "Www-Authenticate"} {
 		shown += fmt.Sprintf(" %s=%q", name, response.Header.Get(name))
 	}
 
@@ -370,10 +372,13 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("a collector that never answers", func(t *testing.T) { checkAServerWithASilentCollector(t, inGo, inRust) })
 	t.Run("the files of a server without an address", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
 	t.Run("the form of every error", func(t *testing.T) { checkTheFormOfEveryError(t, inGo, inRust) })
+	t.Run("the cost of a wrong request", func(t *testing.T) { compareTheCostOfAWrongRequest(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("open requests", func(t *testing.T) { compareTheLimit(t, inGo, inRust) })
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
 	t.Run("answers to texts that nobody reads", func(t *testing.T) { compareTheAnswersToUnreadTexts(t, inGo, inRust) })
+	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
+	t.Run("the log line of a crash", func(t *testing.T) { checkTheLogLineOfACrash(t, inGo, inRust) })
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the log of missing headers", func(t *testing.T) { checkTheLineOfMissingHeaders(t, inGo) })
 	t.Run("the log of drops", func(t *testing.T) { checkTheLinesOfDrops(t, inGo, inRust) })
@@ -390,7 +395,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 	t.Run("concurrent calls of a client", func(t *testing.T) { bothLanguagesLimitTheConcurrentCalls(t, inGo, inRust) })
 	t.Run("a wrong limit of concurrent calls", func(t *testing.T) { aWrongLimitOfConcurrentCallsIsFound(t, inGo, inRust) })
-
+	t.Run("the longest log line", func(t *testing.T) { compareTheLongestLine(t, inGo, inRust) })
 	t.Run("outbox", func(t *testing.T) {
 		printer := printerOfTheOutbox(t)
 
@@ -398,4 +403,11 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 			theUserOfTheTicketReachesTheOutbox(t, p, printer)
 		}
 	})
+	t.Run("the severity of each event", checkThatEachEventWasSeen)
+}
+
+func (p *program) printed(t *testing.T) string {
+	t.Helper()
+
+	return p.bodiesOf(t, string(must(os.ReadFile(p.stderr))))
 }

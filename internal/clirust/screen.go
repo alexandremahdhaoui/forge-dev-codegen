@@ -312,7 +312,7 @@ fn declared_type(error: &(dyn std::error::Error + 'static)) -> Option<&'static s
     std::iter::successors(Some(error), |error| error.source())
         .find_map(|error| error.downcast_ref::<crate::controller::ControllerError>())
         .map(crate::controller::ControllerError::error_type)
-        .filter(|error_type| ![{{ quote internalError }}, {{ quote unavailable }}].contains(error_type))
+        .filter(|error_type| ![{{ quote internalServerError }}, {{ quote serviceUnavailable }}].contains(error_type))
 }
 {{- end }}
 {{- if .Changes }}

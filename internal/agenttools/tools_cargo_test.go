@@ -245,7 +245,9 @@ func TestAnAgentUsesAProgramInRustLikeAProgramInGo(t *testing.T) {
 
 	desks := buildDesks(t, func(string, string) {})
 
-	t.Run("the list of the tools", func(t *testing.T) { compareTheListOfTheTools(t, desks) })
+	t.Run("the list of the tools", func(t *testing.T) {
+		compareTheListOfTheTools(t, desks, []string{"lines", "preview", "show"}, []string{"open", "write"})
+	})
 	t.Run("the answers of the tools", func(t *testing.T) { compareTheAnswersOfTheTools(t, desks) })
 	t.Run("a question with a mistake", func(t *testing.T) { checkTheQuestionsWithAMistake(t, desks) })
 	t.Run("a question that is not valid UTF-8", func(t *testing.T) { checkAQuestionThatIsNotValidUTF8(t, desks) })
@@ -267,10 +269,11 @@ func TestAToolInRustAsksAnotherServerAndAnswersEachShapeOfAValue(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/books/lost" {
+			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusNotFound)
 		}
 
-		_, _ = io.WriteString(w, `{"type":"bookIsUnknown","message":"no book is lost","price":1.5}`)
+		_, _ = io.WriteString(w, `{"type":"/errors/bookIsUnknown","detail":"no book is lost","price":1.5}`)
 	}))
 	defer server.Close()
 
@@ -318,13 +321,22 @@ func TestAToolInRustAsksAnotherServerAndAnswersEachShapeOfAValue(t *testing.T) {
 	}
 }
 
-func compareTheListOfTheTools(t *testing.T, desks []program) {
+func compareTheListOfTheTools(t *testing.T, desks []program, readers, changers []string) {
 	t.Helper()
 
 	const (
 		reads   = `{"destructiveHint":false,"idempotentHint":true,"openWorldHint":true,"readOnlyHint":true}`
 		changes = `{"destructiveHint":true,"idempotentHint":false,"openWorldHint":true,"readOnlyHint":false}`
 	)
+
+	want := map[string]string{}
+	for _, tool := range readers {
+		want[tool] = reads
+	}
+
+	for _, tool := range changers {
+		want[tool] = changes
+	}
 
 	lists := map[string]string{}
 
@@ -345,7 +357,7 @@ func compareTheListOfTheTools(t *testing.T, desks []program) {
 			hints[tool.Name] = string(text)
 		}
 
-		if want := map[string]string{"lines": reads, "open": changes, "preview": reads, "show": reads, "write": changes}; !maps.Equal(hints, want) {
+		if !maps.Equal(hints, want) {
 			t.Errorf("the agent reads %v from the %s program\nwant %v", hints, p.language, want)
 		}
 

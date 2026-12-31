@@ -5,12 +5,11 @@ package {{ .Package }}
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"runtime/debug"
 	"sync"
 
 	{{ quote .Types }}
+	{{ quote .Logs }}
 )
 
 var (
@@ -53,7 +52,7 @@ func (port *portOf{{ .Adapter }}) CallInParallel(ctx context.Context, inputs []{
 func (port *portOf{{ .Adapter }}) resultOf(ctx context.Context, input {{ .Input }}) (result {{ .Port }}Result) {
 	defer func() {
 		if crash := recover(); crash != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "%v: %v\n%s", errCrashed, crash, debug.Stack())
+			logs.Errorf(ctx, "%v: %v\n%s", errCrashed, crash, debug.Stack())
 			result = {{ .Port }}Result{Err: errCrashed}
 		}
 	}()

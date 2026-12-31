@@ -49,6 +49,7 @@ static PROGRAM: Program = Program {
     flags: &[
         Flag {
             name: "config-file",
+            short: None,
             value: "FILE",
             switch: false,
             secret: false,
@@ -56,6 +57,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "home-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -63,6 +65,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memo-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -70,6 +73,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "state-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -85,6 +89,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "api-token",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: true,
@@ -92,6 +97,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "mood",
+            short: None,
             value: "calm|loud",
             switch: false,
             secret: false,
@@ -99,6 +105,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "tags",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -106,6 +113,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "text",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -113,6 +121,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "title",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -137,6 +146,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "inject-errors",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -144,6 +154,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -151,6 +162,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-memory-capacity",
+            short: None,
             value: "INTEGER",
             switch: false,
             secret: false,
@@ -158,6 +170,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-create-missing-tables",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -165,6 +178,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-path",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -181,6 +195,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "api-token",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: true,
@@ -188,6 +203,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "mood",
+            short: None,
             value: "calm|loud",
             switch: false,
             secret: false,
@@ -195,6 +211,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "tags",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -202,6 +219,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "text",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -209,6 +227,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "title",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -225,6 +244,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "driver-rest",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -232,6 +252,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "health-addr",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -239,6 +260,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "inject-errors",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -246,6 +268,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -253,6 +276,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-memory-capacity",
+            short: None,
             value: "INTEGER",
             switch: false,
             secret: false,
@@ -260,6 +284,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-create-missing-tables",
+            short: None,
             value: "true|false",
             switch: true,
             secret: false,
@@ -267,6 +292,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "memos-storage-sqlite-path",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -274,20 +300,23 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "observability",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
             help: "Which Observability adapter to build, one of observability_collector, observability_directory [env: MEMO_OBSERVABILITY] [default: observability_directory]",
         },
         Flag {
-            name: "observability-collector-time-limit",
+            name: "observability-collector-default-operation-time-limit",
+            short: None,
             value: "DURATION",
             switch: false,
             secret: false,
-            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT] [default: 5s]",
+            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_DEFAULT_OPERATION_TIME_LIMIT] [default: 5s]",
         },
         Flag {
             name: "observability-collector-url",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -295,6 +324,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "observability-directory-path",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -302,6 +332,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "rest-addr",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
@@ -309,6 +340,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "rest-open-requests",
+            short: None,
             value: "INTEGER",
             switch: false,
             secret: false,
@@ -344,7 +376,7 @@ async fn run_program() {
     let mut secrets = memo::controller::HiddenSecrets::default();
     let ended = run(&called.command, &called.arguments, called.force, &mut secrets).await;
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("memo: {}", secrets.in_error(&*error));
+        eprintln!("{}", memo::types::logs::error_of_the_program("memo", &secrets.in_error(&*error)));
         1
     });
 
@@ -413,7 +445,7 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
 
 fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
     for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
-        eprintln!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal");
+        eprintln!("{}", memo::types::logs::error(format_args!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal")));
     }
 }
 
@@ -429,8 +461,25 @@ fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>)
     let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
 
     if let Err(error) = ended {
-        eprintln!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"));
+        eprintln!("{}", memo::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
+}
+
+fn json_line(line: &memo::types::logs::Line) -> String {
+    memo::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
+}
+
+fn log_panics(secrets: memo::controller::HiddenSecrets) {
+    std::panic::set_hook(Box::new(move |panic| {
+        let trace = std::backtrace::Backtrace::capture();
+        let trace = match trace.status() {
+            std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
+            _ => String::new(),
+        };
+        let text = secrets.in_text(&format!("{panic}{trace}"));
+
+        eprintln!("{}", memo::types::logs::error(format_args!("{text}")));
+    }));
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -450,6 +499,7 @@ async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut mem
 fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
+    log_panics(secrets.clone());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -479,7 +529,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoShowConfig::load(arguments).context("loading the configuration")?;
 
     let injection = config.inject_errors.then(|| {
-        eprintln!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true");
+        eprintln!("{}", memo::types::logs::warn(format_args!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true")));
 
         Arc::new(memo::adapter::injection::Injection::default())
     });
@@ -545,6 +595,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
 fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
     *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
+    log_panics(secrets.clone());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -571,13 +622,16 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
 }
 
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
+    memo::types::logs::write_as(json_line);
+    log_panics(memo::controller::HiddenSecrets::default());
+
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
     let health = memo::driver::health::HealthDriver::start(&config.health_addr)
         .context("starting the health checks, which read --health-addr, MEMO_HEALTH_ADDR or the config file")?;
 
     let injection = config.inject_errors.then(|| {
-        eprintln!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true");
+        eprintln!("{}", memo::types::logs::warn(format_args!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true")));
 
         Arc::new(memo::adapter::injection::Injection::default())
     });
@@ -615,7 +669,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let observability: Arc<dyn Observability + Send + Sync> = match config.observability.as_str() {
         "observability_collector" => Arc::new(
             ObservabilityCollector::new(ObservabilityCollectorConfig {
-                time_limit: u64::try_from(config.observability_collector_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_time_limit: the time is not above 0")?,
+                time_limit: u64::try_from(config.observability_collector_default_operation_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_default_operation_time_limit: the time is not above 0")?,
                 url: config.observability_collector_url.clone(),
                 service: env!("CARGO_BIN_NAME").to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),

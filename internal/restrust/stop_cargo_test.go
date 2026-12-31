@@ -418,7 +418,7 @@ func checkManyOpenRequests(t *testing.T, target string) {
 	}))
 	t.Cleanup(behind.Close)
 
-	r := start(t, target, "--places-client-base-url="+behind.URL, "--places-client-time-limit=1m", fmt.Sprintf("--players-open-requests=%d", aboveTheThreadsOfTokio))
+	r := start(t, target, "--places-client-base-url="+behind.URL, "--places-client-default-operation-time-limit=1m", fmt.Sprintf("--players-open-requests=%d", aboveTheThreadsOfTokio))
 
 	ask := func() int {
 		answer, err := http.Get(r.urls[0] + "/places/a")
@@ -470,7 +470,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Change(t, root, "src/controller/note_controller.rs",
 		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {",
-		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {\n        std::thread::sleep(std::time::Duration::from_secs(if input.id == \"short\" { 3 } else { 100 }));\n")
+		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {\n        assert_ne!(input.id, \"crash\", \"the controller crashes\");\n        std::thread::sleep(std::time::Duration::from_secs(if input.id == \"short\" { 3 } else { 100 }));\n")
 	programtest.Build(t, root)
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
@@ -558,7 +558,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		const longerThanEachHiddenLimit = 10 * time.Minute
 
 		silent := programtest.SilentServer(t)
-		r := start(t, target, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+		r := start(t, target, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-default-operation-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
 
 		client, err := net.Dial("tcp", strings.TrimPrefix(r.urls[0], "http://"))
 		if err != nil {
@@ -595,6 +595,26 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 				known[id] = true
 			}
+		}
+	})
+
+	t.Run("the crash of a controller gives one log line with the ids of its request", func(t *testing.T) {
+		r := start(t, target)
+
+		for _, url := range r.urls {
+			if answer, err := http.Get(url + "/notes/crash"); err == nil {
+				_ = answer.Body.Close()
+			}
+		}
+
+		if code, _ := r.stop(t); code != 0 {
+			t.Errorf("the program ends with %d", code)
+		}
+
+		lines := programtest.LogLines(t, r.stderr.String())
+		if len(lines) != 1 || lines[0].SeverityText != "ERROR" || !strings.Contains(lines[0].Body, "the controller crashes") ||
+			len(lines[0].TraceID) != 32 || len(lines[0].Attributes["request.id"]) != 16 || lines[0].Attributes["operation"] == "" {
+			t.Errorf("the crash prints\n%s", r.stderr.String())
 		}
 	})
 
@@ -694,8 +714,8 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		r := launch(t, target, taken.Addr().String())
 		_ = r.command.Wait()
 
-		want := "players: starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: Address already in use"
-		if got := r.stderr.String(); r.command.ProcessState.ExitCode() != 1 || !strings.HasPrefix(got, want) {
+		want := "starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: Address already in use"
+		if got := programtest.BodiesOf(t, r.stderr.String()); r.command.ProcessState.ExitCode() != 1 || !strings.HasPrefix(got, want) {
 			t.Errorf("the program ends with %s and prints %q, want %q", r.command.ProcessState, got, want)
 		}
 	})
@@ -704,7 +724,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		r := start(t, target)
 
 		code, _ := r.stop(t)
-		if code != 1 || !strings.Contains(r.stderr.String(), "the listener broke") {
+		if code != 1 || !strings.Contains(programtest.BodiesOf(t, r.stderr.String()), "the listener broke") {
 			t.Errorf("the program ends with %d and prints %q", code, r.stderr.String())
 		}
 	})

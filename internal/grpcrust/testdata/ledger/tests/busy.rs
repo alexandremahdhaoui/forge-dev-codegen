@@ -151,7 +151,7 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<(usize, usize)> {
                     match client.measure(message()) {
                         Ok(_) => told.send(true).unwrap_or_default(),
                         Err(LedgerClientError::Refused { error_type, message, .. })
-                            if error_type == "unavailable" && message == "too many open requests, try again" =>
+                            if error_type == "serviceUnavailable" && message == "Service Unavailable" =>
                         {
                             told.send(false).unwrap_or_default();
                         }

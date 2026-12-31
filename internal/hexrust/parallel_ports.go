@@ -188,7 +188,7 @@ impl {{ .Trait }} for {{ .Struct }} {
                 });
 
                 if let Err(error) = started {
-                    eprintln!("starting a thread for {{ .Calls }}: {error}");
+                    eprintln!("{}", crate::types::logs::error(format_args!("starting a thread for {{ .Calls }}: {error}")));
                 }
             }
         });

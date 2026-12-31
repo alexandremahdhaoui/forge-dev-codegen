@@ -45,6 +45,7 @@ fn a_push_sends_only_its_branch_with_every_setting_of_the_user() {
         let mut changes = SampleChanges::new(&SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         });
         changes.git_push_in_directory(GitPush {
             path: "repository".to_string(),
@@ -81,6 +82,7 @@ fn a_run_that_installs_another_address_in_the_settings_of_git_sends_nothing_and_
         let settings = SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         };
         let fetch = || {
             let request = GitFetch {
@@ -135,6 +137,61 @@ fn a_run_that_installs_another_address_in_the_settings_of_git_sends_nothing_and_
 }
 
 #[test]
+fn two_pushes_of_one_run_keep_their_own_addresses_and_only_the_push_with_a_new_address_sends_nothing() {
+    use sample_crate::everything::adapter::run_system::RunSystem;
+    use sample_crate::everything::adapter::sample_reads_system::SampleReadsSystem;
+    use sample_crate::everything::port::run::Run;
+    use sample_crate::everything::port::sample_reads::SampleReads;
+    use sample_crate::everything::types::run::{GitFetch, GitPush, WriteManagedFile};
+    use sample_crate::everything::types::sample_ports::{SampleChanges, SampleSettings};
+    for addresses in [["SANDBOX/remote", "SANDBOX/second"], ["SANDBOX/second", "SANDBOX/remote"]] {
+        let sandbox = sandbox::Sandbox::new();
+        sandbox.run(A_REPOSITORY_THAT_READS_THE_INSTALLED_SETTINGS);
+        sandbox.run("git init --quiet --bare --initial-branch main third");
+        let settings = SampleSettings {
+            directory: sandbox.path(""),
+            program: "git".into(),
+            signers_directory: sandbox.path(""),
+        };
+        let request = GitFetch {
+            path: "repository".to_string(),
+            address: sandbox.text("SANDBOX/remote"),
+            branch: "main".to_string(),
+            allowed_signers: None,
+        };
+        let fetched = SampleReadsSystem::new(settings.clone()).git_fetch_in_directory(request);
+        fetched.unwrap_or_else(|error| panic!("{}", sandbox.chain(&error)));
+        sandbox.run("git -C repository commit --quiet --allow-empty --message two");
+
+        let mut changes = SampleChanges::new(&settings);
+        changes.write_managed_file_in_directory(WriteManagedFile {
+            path: ".gitconfig".to_string(),
+            mode: 0o644,
+            content: sandbox.text("[url \"SANDBOX/third\"]\n\tinsteadOf = SANDBOX/second\n").into_bytes(),
+            owner: "setup".to_string(),
+        });
+        for address in addresses {
+            changes.git_push_in_directory(GitPush {
+                path: "repository".to_string(),
+                commit: sandbox.run("git -C repository rev-parse HEAD"),
+                address: sandbox.text(address),
+                branch: "main".to_string(),
+            });
+        }
+        let checked = RunSystem::new(sandbox.path("state")).check(changes.into_list());
+        let checked = checked.unwrap_or_else(|error| panic!("{}", sandbox.chain(&error)));
+        let refusal = sandbox.chain(&checked.perform().expect_err(addresses[0]));
+
+        assert!(
+            refusal.ends_with("git now pushes to SANDBOX/third and no longer to SANDBOX/second"),
+            "{refusal}"
+        );
+        assert_eq!(sandbox.run("git -C remote log --format=%s main"), "two\none", "{addresses:?}");
+        assert_eq!(sandbox.run("git -C second for-each-ref; git -C third for-each-ref"), "", "{addresses:?}");
+    }
+}
+
+#[test]
 fn a_signal_without_a_name_is_shown_with_its_number_only() {
     use read_program_output::port::sample_reads::SampleReads;
     let sandbox = sandbox::Sandbox::new();
@@ -180,6 +237,7 @@ fn every_file_of_a_repository_is_either_in_the_commit_or_in_the_list_of_the_file
         sample_crate::everything::types::sample_ports::SampleSettings {
             directory: sandbox.path(""),
             program: "git".into(),
+            signers_directory: sandbox.path(""),
         },
     );
     let left = reads

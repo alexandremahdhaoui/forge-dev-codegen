@@ -113,12 +113,11 @@ type FunctionCase struct {
 type FunctionCall struct {
 	Given   []string               `json:"given"`
 	Takes   map[string]interface{} `json:"takes"`
+	Force   *bool                  `json:"force"`
 	Answers *string                `json:"answers"`
 	Shows   []string               `json:"shows"`
 	Refuses string                 `json:"refuses"`
 	Then    []Check                `json:"then"`
-
-	OverwriteEditedFiles *bool `json:"overwriteEditedFiles"`
 }
 
 type Check struct {
@@ -126,13 +125,16 @@ type Check struct {
 	Prints *string `json:"prints"`
 }
 
-var toolName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var (
+	toolName    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	settingName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+)
 
 func undoValues() []string { return []string{UndoKeep, UndoRestore, UndoImpossible} }
 
 func runtimeHelpers(language string) []string {
 	if language == Go {
-		return []string{"cron", "documents", "endings", "files", "git", "git_commits", "programs", "reasons"}
+		return []string{"cron", "documents", "endings", "files", "git", "git_commits", "git_signatures", "listing", "programs", "reasons"}
 	}
 
 	files, _ := fs.Glob(runtimeFiles, path.Join("runtime", language, "adapter_run_*"))
@@ -149,6 +151,8 @@ func runtimeHelpers(language string) []string {
 }
 
 func (k Kind) IsFunction() bool { return k.Function != "" }
+
+func (k Kind) checksSignatures() bool { return k.Answers == "fetched" || k.Answers == "verified" }
 
 func (k Kind) ReplacesEditedFiles() bool {
 	return slices.ContainsFunc(k.Shows, func(words string) bool { return strings.Contains(words, " edited ") })
@@ -279,8 +283,8 @@ func checkFunctionSetting(name string, setting Setting) error {
 		return fmt.Errorf("oneProperty and everyProperty belong to a kind of a server")
 	}
 
-	if !rustname.IsModuleName(name) || name == "request" {
-		return fmt.Errorf("a name is lowercase letters, digits and underscores, and request is taken")
+	if !settingName.MatchString(name) || !rustname.IsModuleName(rustname.Snake(name)) || name == "request" {
+		return fmt.Errorf("a name is camel case such as signersDirectory and no word of Rust, and request is taken")
 	}
 
 	if types := append(cellmanifest.PathFormats(), settingOfASchema); !slices.Contains(types, setting.Type) {

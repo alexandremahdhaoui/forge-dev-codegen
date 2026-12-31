@@ -47,6 +47,7 @@ files:
   - src/types/zz_generated_key.rs
   - src/types/zz_generated_key_press.rs
   - src/types/zz_generated_line.rs
+  - src/types/zz_generated_logs.rs
   - src/types/zz_generated_run.rs
   - src/types/zz_generated_step.rs
   - src/types/zz_generated_tick.rs

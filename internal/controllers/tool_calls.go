@@ -45,6 +45,15 @@ type ToolPort struct {
 	Config  map[string]cellmanifest.ConfigField
 }
 
+func (p ToolPort) Operations() []cellmanifest.Operation {
+	names := make([]string, 0, len(p.Tools))
+	for _, tool := range p.Tools {
+		names = append(names, tool.Name)
+	}
+
+	return cellmanifest.OperationsThatRunOnce(names...)
+}
+
 type declaredProgram struct {
 	Program string                     `json:"program"`
 	Config  map[string]json.RawMessage `json:"config"`

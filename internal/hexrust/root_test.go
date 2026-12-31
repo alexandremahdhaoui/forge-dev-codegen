@@ -236,7 +236,7 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 
 		"clock": {Default: "clock_system", Env: "SOCIAL_CLOCK", Flag: "clock"},
 
-		"identity_client_time_limit": {Default: "5s", Env: "SOCIAL_IDENTITY_CLIENT_TIME_LIMIT", Flag: "identity-client-time-limit"},
+		"identity_client_default_operation_time_limit": {Default: "5s", Env: "SOCIAL_IDENTITY_CLIENT_DEFAULT_OPERATION_TIME_LIMIT", Flag: "identity-client-default-operation-time-limit"},
 
 		"driver_lines": {Default: true, Env: "SOCIAL_DRIVER_LINES", Flag: "driver-lines"},
 		"lines_addr":   {Default: "127.0.0.1:0", Env: "SOCIAL_LINES_ADDR", Flag: "lines-addr"},

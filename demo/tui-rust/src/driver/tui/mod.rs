@@ -298,7 +298,7 @@ impl Drop for TuiDriver {
         }
 
         if let Err(error) = leave_the_terminal() {
-            eprintln!("leaving the terminal of a dropped driver: {error}");
+            eprintln!("{}", crate::types::logs::error(format_args!("leaving the terminal of a dropped driver: {error}")));
         }
     }
 }

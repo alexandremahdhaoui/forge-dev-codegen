@@ -32,6 +32,7 @@ type toolPort struct {
 	Client   string
 	Version  string
 	Texts    string
+	Logs     string
 	Program  string
 	Failures []string
 	Calls    []toolCall
@@ -73,7 +74,7 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 		concreteView: concreteView{
 			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()), Adapter: viewOfAdapter(adapter),
 		},
-		Client: w.binary, Version: version, Texts: w.packageOf("internal/util/texts"), Program: goname.Exported(declared.Program),
+		Client: w.binary, Version: version, Texts: w.packageOf("internal/util/texts"), Logs: w.packageOf(logsPlace), Program: goname.Exported(declared.Program),
 		Failures:  []string{"NotStarted", "NoTool", "Refused", "TooSlow", "Ended", "WrongAnswer"},
 		jsonTypes: w.newJSONTypes(), JSONValues: w.packageOf(jsonValuesPlace),
 	}
@@ -111,7 +112,7 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
-	w.provideAdapter(declared.Name, adapter, port.concreteView)
+	w.provideAdapter(declared.Name, adapter, port.concreteView, declared.Operations()...)
 
 	return nil
 }

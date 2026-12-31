@@ -73,7 +73,7 @@ impl HiddenSecrets {
         self.in_text(&parts.join(": "))
     }
 
-    pub(super) fn in_text(&self, text: &str) -> String {
+    pub fn in_text(&self, text: &str) -> String {
         self.0
             .iter()
             .fold(text.to_string(), |text, secret| text.replace(secret.as_str(), "hidden"))

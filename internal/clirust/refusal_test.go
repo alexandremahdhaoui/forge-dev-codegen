@@ -174,7 +174,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	const (
 		documentKeys  = "the keys are commands, parameters"
 		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
-		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-env, x-secret"
+		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, shortFlag, type, x-env, x-secret"
 		list          = "type: array\n    items:\n      type: string"
 		argumentName  = "    arguments:\n      - name\n"
 		namesTwoWords = argumentName + "      - homeDir\n"
@@ -212,7 +212,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a parameter with the name of a setting":    {"  name:\n", "  dataDir:\n    type: string\n    description: a\n  name:\n", `parameter "dataDir": controllers.yaml declares a setting with the same name, rename one of them`},
 		"the path of the config file":               {"  name:\n", "  configFile:\n    default: /a\n  name:\n", `parameter "configFile": the line belongs below settings in controllers.yaml, because every command and every server reads the file`},
 		"a home directory from another variable":    {"    x-env: HOME\n", "", `parameter "homeDir": it needs x-env: HOME, the usual path of the config file starts with the home directory`},
-		"a config file of the commands":             {"  name:\n", "  file:\n    type: string\n    format: config-file\n    default: /a\n    description: a\n  name:\n", `parameter "file": format "config-file" generates nothing, the formats are directory, duration, program`},
+		"a config file of the commands":             {"  name:\n", "  file:\n    type: string\n    format: config-file\n    default: /a\n    description: a\n  name:\n", `parameter "file": format "config-file" generates nothing, the formats are directory, duration, file, program`},
 		"an exit code that says nothing":            {greets, strings.Replace(greets, "greet", "list", 1) + "    exitCodeWhenPrinted: 0\n", `command "greet": exitCodeWhenPrinted is 0, the codes are 1 to 125, because 0 means the same as no key and a shell uses the others itself`},
 		"a preview that also lists parameters":      {greets, "    preview: write\n", `command "greet": it carries preview, so everything else than the description and mcp comes from the command "write"`},
 		"a preview that also calls a method":        {lists, "    preview: write\n", `command "greet": it carries preview, so everything else than the description and mcp comes from the command "write"`},
@@ -251,7 +251,11 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a secret that is no secret":                {"default: world", "default: world\n    x-secret: false", `parameter "name": key "x-secret" is false, a missing key means the same, so remove it`},
 		"a description of only spaces":              {"description: Name to greet", `description: "  "`, `parameter "name": key "description" has no value`},
 		"a boolean as a description":                {"description: Print a greeting", "description: true", `command "greet": key "description" holds a boolean, it takes a text, so put it in quotes`},
-		"a format of another generator":             {"default: world", "default: world\n    format: date", `parameter "name": format "date" generates nothing, the formats are directory, duration, program`},
+		"a format of another generator":             {"default: world", "default: world\n    format: date", `parameter "name": format "date" generates nothing, the formats are directory, duration, file, program`},
+		"a file that is no text":                    {"type: string\n    default: world", "type: integer\n    format: file", `parameter "name": format file needs type: string and no enum`},
+		"a file for a field with another type":      {"default: world", "format: file", `command "greet": the parameter name is a file, and Guest.name is string, declare a type in controllers.yaml with only the fields content: bytes and path: string`},
+		"two files of one command":                  {readOnlyTool, readOnlyWith("default: world", "format: file", "format: directory", "format: file"), `command "greet": the parameters homeDir, name are files, and a command reads one file, because only one can come from the standard input`},
+		"a file that no command lists":              {"  name:\n", "  other:\n    type: string\n    format: file\n    description: a\n  name:\n", `parameter "other": it is a file, and no command lists it, list it below parameters or arguments of the command that reads the file`},
 		"an enum value that Rust cannot name":       {"default: world", "default: a\n    enum:\n      - a\n      - 1st", `key "name": enum value "1st" gives no Rust variant name`},
 		"a parameter that Rust cannot name":         {"  name:\n", "  self:\n    type: string\n    description: a\n  name:\n", `key "self": the name gives no field of a Rust struct`},
 		"a secret that may be too short":            {"default: world", "minLength: 7\n    x-secret: true", `parameter "name": minLength 7 is too short, a config secret has at least 8 characters`},
@@ -272,6 +276,14 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a list before another argument":            {readOnlyTool, readOnlyWith("type: string\n    default: world", list, lists, namesTwoWords), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
 		"a map before another argument":             {readOnlyTool, readOnlyWith("type: string\n    default: world", "type: object\n    additionalProperties:\n      type: string", lists, namesTwoWords), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
 		"an optional argument before a required":    {lists, namesTwoWords, `command "greet": the argument "name" has a default and "homeDir" has none, so put "homeDir" first`},
+		"a short flag of two letters":               {"default: world", "default: world\n    shortFlag: na", `parameter "name": shortFlag is "na", a short flag is one letter, such as shortFlag: f`},
+		"a short flag without a letter":             {"default: world", "default: world\n    shortFlag: \"1\"", `parameter "name": shortFlag is "1", a short flag is one letter, such as shortFlag: f`},
+		"an empty short flag":                       {"default: world", "default: world\n    shortFlag: \"\"", `parameter "name": `},
+		"the short flag of the help":                {"default: world", "default: world\n    shortFlag: h", `parameter "name": shortFlag is "h", and the generator uses -h for --help, choose another letter`},
+		"the short flag of the format":              {"default: world", "default: world\n    shortFlag: o", `parameter "name": shortFlag is "o", and the generator uses -o for --output, choose another letter`},
+		"the short flag of the version":             {"default: world", "default: world\n    shortFlag: V", `parameter "name": shortFlag is "V", and the generator uses -V for --version, choose another letter`},
+		"one short flag for two parameters":         {readOnlyTool, readOnlyWith("default: world", "default: world\n    shortFlag: n", "x-env: HOME\n", "x-env: HOME\n    shortFlag: n\n"), `command "greet": the parameters "homeDir" and "name" have the same short flag -n, give one of them another letter`},
+		"a short flag of an argument":               {readOnlyTool, readOnlyWith("default: world", "default: world\n    shortFlag: n", lists, listsHome+argumentName), `parameter "name": it carries shortFlag, and no command takes the parameter as a flag`},
 		"an empty default of a directory":           {"x-env: HOME\n", "x-env: HOME\n    default: \"\"\n", `parameter "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {

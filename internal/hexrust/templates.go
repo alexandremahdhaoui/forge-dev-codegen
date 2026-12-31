@@ -110,12 +110,16 @@ use {{ . }};
 fn main() {
     if let Err(error) = run() {
 {{- end }}
-        eprintln!("{{ .Binary }}: {}", {{ if .Secrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error));
+        eprintln!("{}", {{ .Crate }}::types::logs::error_of_the_program("{{ .Binary }}", &{{ if .Secrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error)));
         std::process::exit(1);
     }
 }
-{{ if not .Secrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ if not .Secrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ template "log_panics" . }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{ if .Drivers }}async {{ end }}fn run({{ if .Secrets }}secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<()> {
+{{- if .Traces }}
+    {{ .Crate }}::types::logs::write_as(json_line);
+    log_panics({{ if .HidesSecrets }}secrets.clone(){{ end }});
+{{ end }}
     let mut args = Vec::new();
 
     for (at, word) in std::env::args_os().enumerate().skip(1) {
@@ -128,6 +132,7 @@ fn main() {
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
 {{- if .Secrets }}
     *secrets = {{ .Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
+    log_panics(secrets.clone());
 {{- end }}
 {{ template "health" . }}{{ template "ports" . }}{{ template "controllers" . }}
 {{- if .Drivers }}{{ template "serve" . }}{{ end }}
@@ -173,7 +178,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 {{- if .AnswersRequests }}
 fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
     for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
-        eprintln!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal");
+        eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal")));
     }
 }
 {{ end }}
@@ -190,8 +195,29 @@ fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>)
     let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
 
     if let Err(error) = ended {
-        eprintln!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"));
+        eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
+}
+
+fn json_line(line: &{{ .Crate }}::types::logs::Line) -> String {
+    {{ .Crate }}::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
+}
+{{ end }}
+{{- end -}}
+
+{{- define "log_panics" }}
+{{- if or .Traces .HidesSecrets }}
+fn log_panics({{ if .HidesSecrets }}secrets: {{ .Crate }}::controller::HiddenSecrets{{ end }}) {
+    std::panic::set_hook(Box::new({{ if .HidesSecrets }}move {{ end }}|panic| {
+        let trace = std::backtrace::Backtrace::capture();
+        let trace = match trace.status() {
+            std::backtrace::BacktraceStatus::Captured => format!("\n{trace}"),
+            _ => String::new(),
+        };
+        let text = {{ if .HidesSecrets }}secrets.in_text(&format!("{panic}{trace}")){{ else }}format!("{panic}{trace}"){{ end }};
+
+        eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{text}")));
+    }));
 }
 {{ end }}
 {{- end -}}
@@ -216,7 +242,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
 {{- define "ports" }}{{ if .Injects }}
     let injection = config.inject_errors.then(|| {
-        eprintln!("{{ .Binary }}: a test can make the ports of this program fail, because {{ .InjectVariable }} is true");
+        eprintln!("{}", {{ .Crate }}::types::logs::warn(format_args!("{{ .Binary }}: a test can make the ports of this program fail, because {{ .InjectVariable }} is true")));
 
         Arc::new({{ .Crate }}::adapter::injection::Injection::default())
     });

@@ -21,10 +21,6 @@ func planRemoveOtherManagedFiles(_ context.Context, p *plan, change runtypes.Rem
 		kept = append(kept, target)
 	}
 
-	if err := p.leaveUnchanged(change.Request.UnchangedOwners, change.Request.UnchangedOwnersHint); err != nil {
-		return err
-	}
-
 	return p.removeOtherManaged(change.Directory, kept, change.Request.Owners)
 }
 {{ end -}}

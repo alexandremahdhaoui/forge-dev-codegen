@@ -155,7 +155,7 @@ func TestAToolWithAKindOfGitIsGeneratedAgainWithItsOwnFilesAndAlsoAfterTheKindIs
 	const (
 		addresses = "src/util/zz_generated_addresses.rs"
 		setting   = "  gitPath:\n    type: string\n    format: program\n    default: git\n    description: Path of git\n"
-		port      = "      - kind: gitFetch\n        spec:\n          directory: memoDir\n          program: gitPath\n"
+		port      = "      - kind: gitFetch\n        spec:\n          directory: memoDir\n          program: gitPath\n          signersDirectory: memoDir\n"
 	)
 
 	root := copyOfTheTool(t,

@@ -9,7 +9,7 @@ use {{ .CratePath }}types::run::RemoveManagedFileChange;
 
 impl Restore for RemoveManagedFileChange {
     fn plan(&self, _programs: &Programs, plan: &mut Plan) -> Result<(), Cause> {
-        plan.remove_managed(Place::new(&self.directory, &self.request.path)?)
+        plan.remove_managed(Place::new(&self.directory, &self.request.path)?, &self.request.owner)
     }
 }
 {{ end -}}

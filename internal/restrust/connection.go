@@ -175,10 +175,12 @@ impl AsyncWrite for Client {
         ready!(end.as_mut().poll(context));
 
         if client.discarded > 0 {
-            eprintln!(
+            let line = crate::types::logs::warn(format_args!(
                 "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
                 client.discarded
-            );
+            ));
+
+            eprintln!("{line}");
         }
 
         Poll::Ready(Ok(()))

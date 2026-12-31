@@ -163,7 +163,7 @@ impl SqliteDatabases {
 
         if !contents.is_new {
             for table in contents.missing_tables {
-                eprintln!("created the table {table:?} in the sqlite file {path:?}, because the file existed without this table");
+                eprintln!("{}", crate::types::logs::info(format_args!("created the table {table:?} in the sqlite file {path:?}, because the file existed without this table")));
             }
         }
 
@@ -249,8 +249,8 @@ fn overwriting_connection(path: &str) -> rusqlite::Result<Connection> {
 
     if journal_mode("PRAGMA journal_mode")? == "wal" {
         match journal_mode("PRAGMA journal_mode = DELETE") {
-            Ok(_) => eprintln!("switched the sqlite file {path:?} from the journal mode WAL to DELETE, because WAL keeps deleted text in the file {:?}", format!("{path}-wal")),
-            Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => eprintln!("the sqlite file {path:?} stays in the journal mode WAL, because another program has it open. Deleted text can stay in the file {:?}", format!("{path}-wal")),
+            Ok(_) => eprintln!("{}", crate::types::logs::info(format_args!("switched the sqlite file {path:?} from the journal mode WAL to DELETE, because WAL keeps deleted text in the file {:?}", format!("{path}-wal")))),
+            Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => eprintln!("{}", crate::types::logs::warn(format_args!("the sqlite file {path:?} stays in the journal mode WAL, because another program has it open. Deleted text can stay in the file {:?}", format!("{path}-wal")))),
             Err(error) => return Err(error),
         }
     }

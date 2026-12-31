@@ -29,6 +29,7 @@ parameters:
   text:
     type: string
     default: a
+    shortFlag: t
     description: Text
 commands:
   edit:
@@ -204,6 +205,9 @@ func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 		help  bool
 	}{
 		"a value after the flag":             {"--text, b", map[string][]string{"text": {"b"}}, false},
+		"a value after the short flag":       {"-t, b", map[string][]string{"text": {"b"}}, false},
+		"a value in the short flag":          {"-tb", map[string][]string{"text": {"b"}}, false},
+		"a value behind an equals sign":      {"-t=b, --force", map[string][]string{"text": {"b"}, "force": {"true"}}, false},
 		"a value that looks like a flag":     {"--text, --editor=vim", map[string][]string{"text": {"--editor=vim"}}, false},
 		"a value that looks like help":       {"--text, --help", map[string][]string{"text": {"--help"}}, false},
 		"a flag that appears twice":          {"--text=a, --text, b", map[string][]string{"text": {"a", "b"}}, false},
@@ -257,6 +261,7 @@ func TestTheFlagOfTheWholeToolStandsBeforeOrAfterTheCommand(t *testing.T) {
 func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 	const parameterText, argumentText = "    parameters:\n      - text\n", "    arguments:\n      - text\n"
 
+	commands := strings.Replace(commands, "    shortFlag: t\n", "", 1)
 	doc := strings.Replace(commands, parameterText, argumentText+"      - tags\n", 1)
 	doc = strings.Replace(doc, "commands:\n", "  tags:\n    type: array\n    items:\n      type: string\n    default: []\n    description: Tags\ncommands:\n", 1)
 

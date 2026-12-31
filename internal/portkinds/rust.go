@@ -170,6 +170,15 @@ func (p Port) structOf(adapter portAdapter) string {
 	return p.Name + rustname.Pascal(adapter.kind)
 }
 
+func (p Port) operations() []cellmanifest.Operation {
+	names := make([]string, 0, len(p.methods))
+	for _, method := range p.methods {
+		names = append(names, method.Name)
+	}
+
+	return cellmanifest.OperationsThatRunOnce(names...)
+}
+
 func (p Port) Provides(modulePrefix string) (cellmanifest.Port, []cellmanifest.Adapter) {
 	adapters := make([]cellmanifest.Adapter, 0, len(p.adapters))
 	settings := map[string]string{}
@@ -186,6 +195,7 @@ func (p Port) Provides(modulePrefix string) (cellmanifest.Port, []cellmanifest.A
 			Implements: p.Name,
 			Config:     adapter.config,
 			Settings:   settings,
+			Operations: p.operations(),
 		})
 	}
 

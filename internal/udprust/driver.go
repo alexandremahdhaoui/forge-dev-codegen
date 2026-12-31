@@ -326,8 +326,9 @@ use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}Control
 {{- if .Events }}
 use crate::types::event_stream::Events;
 {{- end }}
+use crate::types::logs;
 use crate::types::observability::{Message, OpenedTrace{{ if .Hello }}, SessionsChanged{{ end }}};
-use ` + wire.PathOfRequestIDs + `::{with_ids, RequestIds};
+use ` + wire.PathOfRequestIDs + `::{keep, with_ids, RequestIds};
 
 mod zz_generated_wire;
 
@@ -412,7 +413,7 @@ impl Told {
         }
 
         if self.causes.insert((peer, cause.clone())) {
-            eprintln!("dropping datagrams from {peer}: {cause}");
+            eprintln!("{}", logs::warn(format_args!("dropping datagrams from {peer}: {cause}")));
         }
     }
 }
@@ -534,7 +535,7 @@ impl Listener {
             };
 
             if let Err(cause) = sent {
-                eprintln!("dropping an event of {rpc} for {address}: {cause}");
+                eprintln!("{}", logs::warn(format_args!("dropping an event of {rpc} for {address}: {cause}")));
             }
 
             tokio::task::yield_now().await;
@@ -668,7 +669,7 @@ impl UdpDriver {
 
     fn end_silent_sessions(&self, max_silent_ticks: u64) {
         for ({{ if not .Goodbye }}_{{ end }}session_id, address) in self.sessions.ended_by_a_tick(max_silent_ticks) {
-            eprintln!("ending the session of {address}: no valid datagram for {} ms", self.config.max_idle_ms);
+            eprintln!("{}", logs::info(format_args!("ending the session of {address}: no valid datagram for {} ms", self.config.max_idle_ms)));
             self.count_sessions(-1);
 {{- if .Goodbye }}
             self.tell_the_end_of(&session_id);
@@ -682,12 +683,22 @@ impl UdpDriver {
         let told = {{ .Call }};
 
         if let Err(error) = &told {
-            eprintln!("running {{ .Name }} after the end of a session: {}", error_chain(error));
+            eprintln!("{}", logs::error(format_args!("running {{ .Name }} after the end of a session: {}", error_chain(error))));
         }
 
         told.is_ok()
     }
 {{- end }}
+
+    fn ids_of(&self, hash: u8) -> Arc<RequestIds> {
+        let ids = RequestIds::after(None, self.random_number);
+
+        if let Some(operation) = operation_of(hash) {
+            ids.belong_to(operation);
+        }
+
+        Arc::new(ids)
+    }
 
     fn record(&self, hash: u8, is_failed: bool, (started_at, started): (SystemTime, Instant), opened: Option<&RequestIds>) {
         let message = Message {
@@ -749,7 +760,7 @@ impl UdpDriver {
                         });
                     }
 
-                    eprintln!("receiving no datagram for {PAUSE_AFTER_A_FAILURE:?}: {source}");
+                    eprintln!("{}", logs::error(format_args!("receiving no datagram for {PAUSE_AFTER_A_FAILURE:?}: {source}")));
                     tokio::time::sleep(PAUSE_AFTER_A_FAILURE).await;
 
                     continue;
@@ -786,8 +797,9 @@ impl UdpDriver {
             if frame.hash == wire::{{ .Hash }} {
                 if self.sessions.close(&frame.session_id) {
                     let start = (self.now)();
-                    let ids = Arc::new(RequestIds::after(None, self.random_number));
-                    let is_told = with_ids(Some(ids), async { self.tell_the_end_of(&frame.session_id) }).await;
+                    let ids = self.ids_of(frame.hash);
+                    let is_told = with_ids(Some(ids.clone()), async { self.tell_the_end_of(&frame.session_id) }).await;
+                    let _kept = keep(Some(ids));
 
                     self.count_sessions(-1);
                     self.record(frame.hash, !is_told, start, None);
@@ -820,13 +832,19 @@ impl UdpDriver {
 {{- end }}
 
             let start = (self.now)();
-            let ids = Arc::new(RequestIds::after(None, self.random_number));
+            let ids = self.ids_of(frame.hash);
             let answered = with_ids(Some(ids.clone()), async { self.answer(&frame) }).await;
 
-            self.record(frame.hash, answered.is_err(), start, {{ if .Hello }}opens.then_some(&*ids){{ else }}None{{ end }});
+            {
+                let _kept = keep(Some(ids.clone()));
+                self.record(frame.hash, answered.is_err(), start, {{ if .Hello }}opens.then_some(&*ids){{ else }}None{{ end }});
+            }
 
             match answered {
-                Err(cause) => told.drop_from(peer, cause),
+                Err(cause) => {
+                    let _kept = keep(Some(ids));
+                    told.drop_from(peer, cause);
+                }
 {{- if .Hello }}
                 Ok(answer) if opens => {
                     if self.sessions.open(frame.session_id, peer) {
@@ -870,7 +888,7 @@ impl UdpDriver {
 {{ range .Events }}
         match {{ .Call }} {
             Ok(events) => self.sessions.stream(&session_id, listener().forward::<_, wire::{{ .Message }}>("{{ .Name }}", wire::{{ .Hash }}, events, |{{ .Event }}| {{ .Convert }})),
-            Err(error) => eprintln!("opening the events of {{ .Name }}: {}", error_chain(&error)),
+            Err(error) => eprintln!("{}", logs::error(format_args!("opening the events of {{ .Name }}: {}", error_chain(&error)))),
         }
 {{- end }}
     }
@@ -902,7 +920,7 @@ fn run_method<T>(method: impl FnOnce() -> T) -> T {
 
 async fn send(socket: &UdpSocket, datagram: &[u8], peer: SocketAddr) {
     if let Err(error) = socket.send_to(datagram, peer).await {
-        eprintln!("sending a datagram to {peer}: {error}");
+        eprintln!("{}", logs::warn(format_args!("sending a datagram to {peer}: {error}")));
     }
 }
 

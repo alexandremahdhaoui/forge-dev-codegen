@@ -26,7 +26,3 @@ takes:
     type: stringList
   - name: owners
     type: stringList
-  - name: unchanged_owners
-    type: stringList
-  - name: unchanged_owners_hint
-    type: string

@@ -21,6 +21,7 @@
 )]
 
 pub mod zz_generated_injection;
+pub mod zz_generated_log_lines;
 pub mod zz_generated_memo_memory;
 pub mod zz_generated_memo_sqlite;
 pub mod zz_generated_memo_store_injected;
@@ -39,6 +40,8 @@ pub mod zz_generated_write_file;
 pub mod zz_generated_write_reads_system;
 
 pub use zz_generated_injection as injection;
+
+pub use zz_generated_log_lines as log_lines;
 
 pub use zz_generated_memo_memory as memo_memory;
 

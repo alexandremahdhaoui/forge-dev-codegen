@@ -278,7 +278,7 @@ func generate(opts Options, wiring program.Wiring) ([]File, error) {
 	for _, step := range []func() error{
 		w.addTypes, w.addTransaction, w.addStores, w.addKindPorts, w.addFunctions, w.addConcreteFunctions,
 		func() error { return w.addToolPorts(wiring.Binary) },
-		w.addRequestIDs, w.addObservability, w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting,
+		w.addRequestIDs, w.addLogs, w.addObservability, w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting, w.addFileOfTheUser,
 		func() error { return w.addLogin(clients) },
 		func() error { return w.addInjection(wiring) },
 		func() error { return w.addParallelPorts(wiring) },
@@ -295,7 +295,7 @@ func generate(opts Options, wiring program.Wiring) ([]File, error) {
 	}
 
 	if p.Listens() {
-		w.addDriver(program.HealthDriver, header+"\n\n"+healthchecks.RustDriver)
+		w.addDriver(program.HealthDriver, header+"\n\nuse crate::types::logs;\n\n"+healthchecks.RustDriver)
 	}
 
 	if err := w.renderControllerError(p.HidesSecrets()); err != nil {
@@ -428,6 +428,15 @@ func (w *writer) addRoot(p plan, cells cells) error {
 	}
 
 	w.files = append(w.files, File{Path: ConfigSpecFile, Content: config}, File{Path: clippylist.File, Content: forbidden})
+
+	policies, err := p.Policies()
+	if err != nil {
+		return err
+	}
+
+	if policies != "" {
+		w.files = append(w.files, File{Path: program.PoliciesFile, Content: policies})
+	}
 
 	if !p.Traces() {
 		return nil

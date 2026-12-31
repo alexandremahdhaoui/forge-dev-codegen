@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
@@ -142,7 +143,8 @@ func (w *writer) addTypes() error {
 	}
 
 	view["Errors"], view["AnswersErrors"] = declared, w.spec.AnswersErrors
-	view["InternalError"], view["Unavailable"] = w.fieldsOf(controllers.InternalError), w.fieldsOf(controllers.Unavailable)
+	view["InternalServerError"], view["ServiceUnavailable"] = w.fieldsOf(controllers.InternalServerError), w.fieldsOf(controllers.ServiceUnavailable)
+	view["TitleOfAnInternalServerError"] = controllers.InternalServerError.Title
 	view["Texts"] = w.packageOf("internal/util/texts")
 
 	return w.render(path.Join(w.typesPlace(), filePrefix+"errors.go"), "errors.go.tmpl", view)
@@ -156,19 +158,34 @@ func refuseAFieldThatHidesFormat(fields []typeField) error {
 	return nil
 }
 
-func (w *writer) fieldsOf(e controllers.ServerError) string {
+func (w *writer) fieldsOf(e controllers.StandardError) string {
 	if !w.spec.AnswersErrors {
-		return fmt.Sprintf("Type: %q", e.Type)
+		return fmt.Sprintf("Type: %q", e.Name)
 	}
 
-	return fmt.Sprintf("Type: %q, HTTPStatus: %d", e.Type, e.HTTPStatus)
+	return fmt.Sprintf("Type: %q, IsStandard: true, HTTPStatus: %d, Title: %q", e.Name, e.HTTPStatus, e.Title)
 }
 
 func (w *writer) viewOfError(declared controllers.DeclaredError) errorView {
-	view := errorView{Function: "New" + goname.Exported(declared.Name), Fields: w.fieldsOf(controllers.ServerError{Type: declared.Name, HTTPStatus: declared.HTTPStatus})}
+	view := errorView{Function: "New" + goname.Exported(declared.Name), Fields: fmt.Sprintf("Type: %q", declared.Name)}
+	values := []string{}
 
 	for _, value := range declared.Values() {
-		view.Arguments = append(view.Arguments, goname.Argument(value))
+		argument := goname.Argument(value)
+		view.Arguments = append(view.Arguments, argument)
+		values = append(values, fmt.Sprintf("%q: fmt.Sprint(%s)", value, argument))
+	}
+
+	if w.spec.AnswersErrors {
+		view.Fields += fmt.Sprintf(", HTTPStatus: %d, Title: %q", declared.HTTPStatus, controllers.TitleOf(declared.Name))
+
+		if declared.RetryAfter > 0 {
+			view.Fields += fmt.Sprintf(", RetryAfter: %d", declared.RetryAfter)
+		}
+
+		if len(values) > 0 {
+			view.Fields += ", Values: map[string]string{" + strings.Join(values, ", ") + "}"
+		}
 	}
 
 	format, shown := declared.GoFormat()

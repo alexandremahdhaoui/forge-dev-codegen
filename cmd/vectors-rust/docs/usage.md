@@ -273,8 +273,8 @@ cases:
 | `controllerReply` | the answer of the mock, with the names of the document. `{}` stands for an answer without a field |
 | `expectedStatus` | the status of HTTP that the driver answers |
 | `expectedBody` | the properties that the body must hold, other properties are allowed. `<uuid>` accepts each UUID |
-| `expectedError` | the `type` of the error that the client reads. This is a name below `errors` in `controllers.yaml` or an error that the driver gives itself |
-| `expectedErrorSubstring` | a part of the message that the client reads |
+| `expectedError` | the name of the error that the client reads. This is a name below `errors` in `controllers.yaml`, `requestNotValid` or `unauthorized` |
+| `expectedErrorSubstring` | a part of the text that the client reads. The text of a REST answer is `detail` together with the `detail` of each entry in `errors` |
 | `bearer` | the ticket in the header `authorization` |
 | `subject` | the id of the person that the ticket names |
 | `hello` | the fields of the hello that opens a session of UDP before the test |
@@ -322,9 +322,12 @@ vector.
 | Vector | Meaning |
 |---|---|
 | `bearer` and `subject` | the ticket is valid, and the controller receives the subject |
-| `bearer` and `expectedError: loginRefused` | the port refuses the ticket, and the controller never runs |
-| `expectedError: loginMissing` without `bearer` | the request has no ticket |
+| `bearer` and `expectedError: unauthorized` | the port refuses the ticket, and the controller never runs |
+| `expectedError: unauthorized` without `bearer` | the request has no ticket |
 | `bearer`, `subject` and an `expectedError` below `errors` | the ticket is valid, and the controller refuses the person |
+
+`unauthorized` is a standard error without a text of its own, so the generator refuses
+`expectedErrorSubstring` beside it.
 
 ### Streams
 

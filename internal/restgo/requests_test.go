@@ -164,6 +164,15 @@ func requestsForPlayers() []string {
 		add(request("POST", "/slips/open", strings.Replace(slip, `"`+missing+`"`, `"x`+missing+`"`, 1)))
 	}
 
+	for _, letter := range []string{"a", "é", "🎉", " ", "/", "~"} {
+		for _, length := range []int{63, 64, 65, 1_000} {
+			for _, count := range []int{1, 20, 50, 90, 101} {
+				texts := strings.TrimSuffix(strings.Repeat(`"x",`, count), ",")
+				add(request("PUT", player, `{"alias":"Linus","homes":[],"badges":{"`+strings.Repeat(letter, length)+`":[`+texts+`]}}`))
+			}
+		}
+	}
+
 	return requests
 }
 

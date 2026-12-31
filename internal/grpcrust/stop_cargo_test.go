@@ -94,6 +94,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 			t.Error(fault)
 		}
 	})
+	t.Run("the log line of a call names the call", func(t *testing.T) { checkTheLogLineOfALongMessage(t, start(t, target)) })
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -108,9 +109,42 @@ func checkPauses(t *testing.T, s *server) {
 	_ = s.command.Process.Signal(syscall.SIGTERM)
 	_ = s.command.Wait()
 
-	pauses := strings.Count(s.stderr.String(), "accepting no connection for 1s: Too many open files (os error 24)\n")
+	pauses := strings.Count(programtest.BodiesOf(t, s.stderr.String()), "accepting no connection for 1s: Too many open files (os error 24)\n")
 	if wanted := int(programtest.TimeWithoutAFreeFile / time.Second); pauses < wanted-1 || pauses > wanted+1 {
 		t.Errorf("the server logs %d pauses in %s and prints %q", pauses, programtest.TimeWithoutAFreeFile, s.stderr.String())
+	}
+}
+
+func checkTheLogLineOfALongMessage(t *testing.T, s *server) {
+	t.Helper()
+
+	const startOfAMessageWithFiveMillionBytes = "\x00\x00\x4c\x4b\x40"
+
+	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", strings.NewReader(startOfAMessageWithFiveMillionBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request.Header.Set("Content-Type", "application/grpc")
+	request.Header.Set("TE", "trailers")
+	request.Header.Set("Traceparent", "00-"+traceOfTheCall+"-"+parentOfTheCall+"-01")
+
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+
+	answer, err := (&http.Transport{Protocols: protocols}).RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = answer.Body.Close()
+	_ = s.command.Process.Signal(syscall.SIGTERM)
+	_ = s.command.Wait()
+
+	lines := programtest.LogLines(t, s.stderr.String())
+	if len(lines) != 1 || lines[0].Body != "refusing List: the message is longer than the limit of 4194304 bytes" || lines[0].SeverityText != "WARN" ||
+		lines[0].TraceID != traceOfTheCall || lines[0].Attributes["operation"] != "List" || lines[0].Attributes["request.id"] != answer.Header.Get("X-Request-Id") {
+		t.Errorf("the call with the request id %q gives not exactly one line with its ids\n%s", answer.Header.Get("X-Request-Id"), s.stderr.String())
 	}
 }
 

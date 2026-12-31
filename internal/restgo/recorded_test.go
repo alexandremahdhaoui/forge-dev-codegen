@@ -194,7 +194,7 @@ func (p *program) end(t *testing.T) string {
 		t.Errorf("%s ends with %v and %v", p.language, state, err)
 	}
 
-	return string(must(os.ReadFile(p.stderr)))
+	return p.printed(t)
 }
 
 func checkTheSentData(t *testing.T, inGo, inRust *program) {
@@ -260,7 +260,7 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 
 	for _, p := range []*program{inGo, inRust} {
 		silent := "http://" + programtest.SilentServer(t)
-		p.start(t, "--observability=observability_collector", "--observability-collector-url="+silent, "--observability-collector-time-limit="+timeLimit.String())
+		p.start(t, "--observability=observability_collector", "--observability-collector-url="+silent, "--observability-collector-default-operation-time-limit="+timeLimit.String())
 
 		asked := time.Now()
 

@@ -42,6 +42,8 @@ func TestTheDerivedKeySetHoldsEveryObjectAndArrayKeyOfTheSchema(t *testing.T) {
 		"provides.adapters":                        kindList,
 		"provides.adapters[]":                      kindMap,
 		"provides.adapters[].ports":                kindList,
+		"provides.adapters[].operations":           kindList,
+		"provides.adapters[].operations[]":         kindMap,
 		"provides.adapters[].config":               kindMap,
 		"provides.adapters[].config.*":             kindMap,
 		"provides.ports":                           kindList,

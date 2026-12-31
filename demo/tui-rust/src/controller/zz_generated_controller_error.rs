@@ -40,8 +40,8 @@ impl ControllerError {
     pub fn error_type(&self) -> &'static str {
         match self.0 {
             Reason::Refused { error_type, .. } => error_type,
-            Reason::Port(_) => "internalError",
-            Reason::Unavailable { .. } => "unavailable",
+            Reason::Port(_) => "internalServerError",
+            Reason::Unavailable { .. } => "serviceUnavailable",
         }
     }
 

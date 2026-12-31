@@ -16,9 +16,13 @@ import (
 
 var lettersOfAHash = []int{40, 64}
 
-type sendGitPush struct{ runtypes.GitPushChange }
+type sendGitPush struct {
+	runtypes.GitPushChange
 
-func (s sendGitPush) check(ctx context.Context, lock *os.File) (*checkedSend, error) {
+	listedAddress string
+}
+
+func (s *sendGitPush) check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error) {
 	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return nil, err
@@ -55,15 +59,16 @@ func (s sendGitPush) check(ctx context.Context, lock *os.File) (*checkedSend, er
 		return nil, err
 	}
 
+	s.listedAddress = remote.address
 	target := fmt.Sprintf("%s of %s, branch %s to %s",
 		numberOfCommits(count), texts.Quoted(s.Request.Path), texts.Quoted(s.Request.Branch), texts.Quoted(remote.shown))
 
-	return &checkedSend{shown: runtypes.ShownChange{Action: "push", Target: target}, address: remote.address}, nil
+	return &runtypes.ShownChange{Action: "push", Target: target}, nil
 }
 
-func (sendGitPush) isIndependent() bool { return true }
+func (*sendGitPush) isIndependent() bool { return true }
 
-func (s sendGitPush) send(ctx context.Context, lock *os.File, checked checkedSend) error {
+func (s *sendGitPush) send(ctx context.Context, lock *os.File) error {
 	g, err := newGitBelow(lock, s.Directory, s.Program, s.Request.Path)
 	if err != nil {
 		return err
@@ -74,7 +79,7 @@ func (s sendGitPush) send(ctx context.Context, lock *os.File, checked checkedSen
 		return err
 	}
 
-	if err := remote.refuseAnotherAddressThan(checked.address); err != nil {
+	if err := remote.refuseAnotherAddressThan(s.listedAddress); err != nil {
 		return err
 	}
 
@@ -102,7 +107,7 @@ func (s sendGitPush) send(ctx context.Context, lock *os.File, checked checkedSen
 	return g.remember(ctx, s.Request.Commit, remote.address, s.Request.Branch)
 }
 
-func (s sendGitPush) refuseAName() error {
+func (s *sendGitPush) refuseAName() error {
 	isAHash := slices.Contains(lettersOfAHash, len(s.Request.Commit)) && strings.Trim(s.Request.Commit, "0123456789abcdefABCDEF") == ""
 	if isAHash {
 		return nil
@@ -111,7 +116,7 @@ func (s sendGitPush) refuseAName() error {
 	return fmt.Errorf("%s is no complete hash of a commit, and a name can lead to another commit during the run", texts.Quoted(s.Request.Commit))
 }
 
-func (s sendGitPush) knownCommit(ctx context.Context, g git, remote realAddress) (string, error) {
+func (s *sendGitPush) knownCommit(ctx context.Context, g git, remote realAddress) (string, error) {
 	known, err := g.knownCommit(ctx, remote.address, s.Request.Branch)
 	if known == "" || err != nil {
 		return "", err

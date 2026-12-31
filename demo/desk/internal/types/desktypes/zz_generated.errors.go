@@ -40,10 +40,10 @@ func ErrorOf(err error) *Error {
 
 	var outage interface{ Unavailable() string }
 	if errors.As(err, &outage) {
-		return &Error{Type: "unavailable", Message: outage.Unavailable()}
+		return &Error{Type: "serviceUnavailable", Message: outage.Unavailable()}
 	}
 
-	return &Error{Type: "internalError", Message: "internal error"}
+	return &Error{Type: "internalServerError", Message: "Internal Server Error"}
 }
 
 func NewNoteIsEmpty(givenTitle any) error {

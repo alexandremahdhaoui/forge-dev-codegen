@@ -53,7 +53,15 @@ func (a Adapter) KeyOf(field string) string {
 		return rustname.Snake(setting)
 	}
 
+	if a.Config[field].Wiring == cellmanifest.TimeLimitKey {
+		return ConfigKey(a.Prefix, defaultOperationKey, cellmanifest.TimeLimitKey)
+	}
+
 	return ConfigKey(a.Prefix, field)
+}
+
+func (a Adapter) hasAPolicy() bool {
+	return waitsForAnAnswer(a.Adapter) || a.Policy.MaxConcurrentCalls != nil
 }
 
 func (a Adapter) HasAnOptionalLimit() bool { return limitsItsCalls(a.Adapter) && a.Calls == "" }
@@ -217,7 +225,7 @@ func keysOfAnAdapter(adapter Adapter, choice string) []Key {
 
 		switch declared.Wiring {
 		case cellmanifest.TimeLimitKey:
-			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *adapter.Policy.TimeLimit
+			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *adapter.Policy.DefaultOperation.TimeLimit
 		case cellmanifest.MaxConcurrentCallsKey:
 			if adapter.Policy.MaxConcurrentCalls == nil {
 				continue
@@ -351,7 +359,7 @@ func refuseAMisplacedTimeLimit(trait string, adapters map[string]cellmanifest.Ad
 
 	for _, name := range sortedKeys(adapters) {
 		if waitsForAnAnswer(adapters[name]) {
-			places = append(places, dotted(placeOfThePolicy(trait, name)))
+			places = append(places, dotted(placeInThePolicy(trait, name, defaultOperationKey)))
 		}
 	}
 
@@ -366,13 +374,13 @@ func refuseAMisplacedTimeLimit(trait string, adapters map[string]cellmanifest.Ad
 func refuseUselessKeys(trait string, adapter cellmanifest.Adapter, policy AdapterPolicy) error {
 	mistakes := []error{}
 
-	if policy.TimeLimit != nil && !waitsForAnAnswer(adapter) {
-		reason := "waits for no answer, so timeLimit limits nothing, remove timeLimit"
+	if policy.DefaultOperation.TimeLimit != nil && !waitsForAnAnswer(adapter) {
+		reason := "waits for no answer, so timeLimit limits nothing, remove defaultOperation"
 		if adapter.Calls != "" {
-			reason = "calls in parallel, and nothing can stop a call that already runs, so remove timeLimit. The clients of the called method have their own timeLimit"
+			reason = "calls in parallel, and nothing can stop a call that already runs, so remove defaultOperation. The clients of the called method have their own timeLimit"
 		}
 
-		mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q %s", adapter.Name, trait, reason), placeInThePolicy(trait, adapter.Name, cellmanifest.TimeLimitKey)...))
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("adapter %q of port %q %s", adapter.Name, trait, reason), placeOfTheTimeLimit(trait, adapter.Name)...))
 	}
 
 	if policy.MaxConcurrentCalls != nil && !limitsItsCalls(adapter) {
@@ -389,8 +397,8 @@ func refuseMissingKeys(trait string, adapter cellmanifest.Adapter, policy Adapte
 	place := placeOfThePolicy(trait, adapter.Name)
 
 	switch {
-	case waitsForAnAnswer(adapter) && policy.TimeLimit == nil:
-		return refusal.At(fmt.Errorf("adapter %q of port %q waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below %s", adapter.Name, trait, dotted(place)), place...)
+	case waitsForAnAnswer(adapter) && policy.DefaultOperation.TimeLimit == nil:
+		return refusal.At(fmt.Errorf("adapter %q of port %q waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below %s", adapter.Name, trait, dotted(append(place, defaultOperationKey))), place...)
 	case adapter.Calls != "" && policy.MaxConcurrentCalls == nil:
 		return refusal.At(fmt.Errorf("adapter %q of port %q calls in parallel and has no maxConcurrentCalls. Add a line such as maxConcurrentCalls: 50 below %s", adapter.Name, trait, dotted(place)), place...)
 	default:

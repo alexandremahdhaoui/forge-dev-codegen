@@ -32,7 +32,7 @@ type sendRunProgram struct{ runtypes.RunProgramChange }
 
 func (sendRunProgram) isIndependent() bool { return false }
 
-func (s sendRunProgram) check(context.Context, *os.File) (*checkedSend, error) {
+func (s sendRunProgram) check(context.Context, *os.File) (*runtypes.ShownChange, error) {
 	if err := refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment)); err != nil {
 		return nil, err
 	}
@@ -53,10 +53,10 @@ func (s sendRunProgram) check(context.Context, *os.File) (*checkedSend, error) {
 		target += ", with the variables " + strings.Join(names, ", ")
 	}
 
-	return &checkedSend{shown: runtypes.ShownChange{Action: "start", Target: target}}, nil
+	return &runtypes.ShownChange{Action: "start", Target: target}, nil
 }
 
-func (s sendRunProgram) send(ctx context.Context, lock *os.File, _ checkedSend) error {
+func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("starting %s: %w", s.Program, err)

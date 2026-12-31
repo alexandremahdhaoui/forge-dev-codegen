@@ -41,6 +41,7 @@ pub struct Argument {
 
 pub struct Flag {
     pub name: &'static str,
+    pub short: Option<char>,
     pub value: &'static str,
     pub switch: bool,
     pub secret: bool,

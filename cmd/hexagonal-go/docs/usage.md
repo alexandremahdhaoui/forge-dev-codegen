@@ -46,6 +46,7 @@ layout:
 | `internal/controller/changescontroller` | the list of changes | hexagonal-go |
 | `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
 | `internal/util/requestids` | the request id and the trace id of a request to a server | hexagonal-go |
+| `internal/util/logs` | functions that write a log line | hexagonal-go |
 | `internal/adapter/observabilityadapter` | the port `Observability` and its two adapters | hexagonal-go |
 | `internal/controller/observabilitycontroller` | the metrics and the span of each request | hexagonal-go |
 | `internal/driver/clidriver` | the commands | cli-go |
@@ -178,7 +179,8 @@ ports:
     adapters:
       observability_collector:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
 drivers:
   rest:
     enabled: true
@@ -203,6 +205,10 @@ go get go.opentelemetry.io/otel \
   go.opentelemetry.io/otel/sdk/metric \
   go.opentelemetry.io/otel/trace
 ```
+
+The server writes each log line as one JSON object to stderr, with the trace id and the
+request id of the request. A command writes plain text. The guide of hexagonal-rust
+describes the keys under `Log lines`.
 
 | Call | Result |
 |---|---|
@@ -252,8 +258,8 @@ layout:
 ```
 
 A controller lists the port, for example `PlacesClient`, below `ports`. The key
-`ports.PlacesClient.adapters.places_client.adapterPolicy.timeLimit` in `wiring.yaml` is
-required. A method of a command with `readOnly: true` gets only the methods of the client
+`ports.PlacesClient.adapters.places_client.adapterPolicy.defaultOperation.timeLimit` in
+`wiring.yaml` is required. A method of a command with `readOnly: true` gets only the methods of the client
 that send a `GET`. The guide of `rest-go` describes the client.
 
 ## Login
@@ -302,8 +308,8 @@ to `token`, and `reply` maps the field `id` of the `Subject` to a field of the
 answer. A program with both adapters chooses one of them with
 `ports.TicketVerifier.default` in `wiring.yaml`, for example
 `ticket_verifier_client`. The guide of `hexagonal-rust` describes how the errors of
-the other program become `loginRefused`, `unavailable` or `internalError`. The rules
-are the same in Go.
+the other program become `unauthorized`, `serviceUnavailable` or
+`internalServerError`. The rules are the same in Go.
 
 The port kind `verifyToken` checks the token of another service, for example of a
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
@@ -311,8 +317,8 @@ Google account. The guide of `hexagonal-rust` describes the kind and its adapter
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
 set when the check itself failed. When the keys of the login server cannot be
 loaded, a REST server answers 503 with the text `the login server is not available,
-try again`. The adapter `jwks` needs `timeLimit` in its `adapterPolicy` in
-`wiring.yaml`, as in Rust.
+try again`. The adapter `jwks` needs `defaultOperation` with a
+`timeLimit` in its `adapterPolicy` in `wiring.yaml`, as in Rust.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:
@@ -359,13 +365,14 @@ A port kind is an adapter that the generator writes completely.
 | Kind | Setting | Does |
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
-| `readFiles` | `directory` | reads every file below the path with its path, its mode and its content |
+| `readFiles` | `directory` | reads every file below the path with its path, its mode and its content, and refuses when one file is not readable |
+| `readReadableFiles` | `directory` | reads the same files, and answers each file and each directory that is not readable in the list `Unreadable` with its path and the reason |
 | `readTypedDocuments` | `directory`, `schema` | reads every YAML file below the path, checks each file against a schema and returns structs |
 | `editFile` | `directory`, `program` | opens one file in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
 | `writeManagedFile` | `directory` | writes one file, and refuses a file that somebody else wrote or edited |
-| `removeManagedFile` | `directory` | removes one file that the program wrote |
-| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of the owners in the list `UnchangedOwners` |
+| `removeManagedFile` | `directory` | removes one file that the program wrote for the `Owner` in the request |
+| `removeOtherManagedFiles` | `directory` | removes every file that the program wrote below the directory, except the files of the list `Keep` and the files of each owner in a call of `LeaveFilesOf` |
 | `readCronTable` | `program` | returns the cron table of the user, `program` is the command `crontab` |
 | `writeCronTable` | `program` | replaces the cron table of the user together with the files, or changes nothing |
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
@@ -378,7 +385,8 @@ A port kind is an adapter that the generator writes completely.
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
 | `gitMoveBranch` | `directory`, `program` | moves the branch, the index and the working files to a commit, all of them or none |
 | `gitPush` | `directory`, `program` | pushes one commit to a branch at an address, after the files are written |
-| `gitFetch` | `directory`, `program` | fetches one branch from an address, and can refuse a commit without an allowed signature |
+| `gitFetch` | `directory`, `program`, `signersDirectory` | fetches one branch from an address, and can refuse a commit without an allowed signature |
+| `gitVerifyCommit` | `directory`, `program`, `signersDirectory` | checks the signature of the checked out commit without a network |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
 | `readConfig` | `setting` | returns the value of one entry of the block `settings` and never fails |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
@@ -484,31 +492,44 @@ stops when the log of the stopped run is damaged. The error names the log and
 says what to compare before you delete the log.
 
 `readFiles` answers `nil` when the directory is missing, and a list without an
-entry when the directory contains no file.
+entry when the directory contains no file. Use `readFiles` when a missing file has a
+consequence, for example when the command removes the installed file. Use
+`readReadableFiles` when the command can still answer without some of the files, for
+example a search. The path `.` in `Unreadable` is the directory itself.
 
 `editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`, in
 the same way as git. The key `program` is a shell such as `sh`, because these
 variables can contain arguments, for example `code --wait`. The editor needs the
-terminal of the user, so give the command no key `mcp`.
+terminal of the user, so give the command no key `mcp`. The user can also open a managed
+file with `editFile`, and the next run then treats this file as edited by the user.
 
 A managed file is a file that the program wrote with `writeManagedFile`. The file
 `written.json` in the state directory lists each managed file with its checksum and
 its `Owner`. The owner is a name that the controller chooses, for example the
 repository from which the file comes. `removeOtherManagedFiles` gets the known
-owners in `Owners`. The command stops when an installed file has another owner, and
-the error lists the files of this owner.
+owners in `Owners`. The command stops when an installed file has an owner that nobody
+named, and the error lists the files of this owner.
 
-`removeOtherManagedFiles` also takes `UnchangedOwners`, the owners whose files must
-stay as they are. Use this list for a command that works on one repository only. The
-command stops when another change of the same run would change a file of these owners.
-The error ends with the sentence in `UnchangedOwnersHint`, for example
-`Run notes sync without --only to move the file`. The hint is required beside
-`UnchangedOwners`.
+Call `changes.LeaveFilesOf(owner, hint)` for each owner whose files must stay as they
+are, for example in a command that works on one repository only. The command stops when
+another change of the same run would change a file of this owner. The error ends with the
+hint, for example `Run notes sync without --only to move the file`. An empty hint is
+refused. An owner in this call and in `Owners` is refused too.
 
 The command also stops when somebody edited a managed file, and the error names the
-command that moves the file away. Call `changes.OverwriteEditedFiles(input.Force)`
-in a command with the parameter `force`. The user can then overwrite the edited file
-with `--force`, and the list shows `change edited managed FILE` with each changed line.
+command that moves the file away. When the user replaced an installed directory by a
+symlink to another directory, the next command says so once and treats each installed
+file below it as edited. An installed file on a disk that is not mounted counts as a
+missing file, so the program can forget its owner.
+
+Call `changes.Force(input.Force)` in a command with the parameter `force`. `--force`
+then decides two things. The command overwrites an edited file, and the list shows
+`change edited managed FILE` with each changed line. The command leaves a file as it is
+when the file belongs to an owner of `LeaveFilesOf` or to an owner that nobody named. The
+command then performs every other change and ends with the exit code 1. The list shows
+`error: FILE stays as it is, because it belongs to OWNER. HINT`.
+`gitClone` and `gitMoveBranch` stop also with `--force`, because a repository without
+one of its files looks like an edit of the user.
 
 `runProgram` waits for the started program. Ctrl-C reaches both programs, and a
 request to end with SIGTERM goes on to the started program, so an editor has the
@@ -582,19 +603,29 @@ belongs to the program, and a repository with a remote of this name is refused.
 |---|---|
 | `runtypes.FetchedCommit` | the branch exists at the address, and `Commit` is the hash of its newest commit |
 | `runtypes.FetchedEmpty` | the address answers and has no such branch |
-| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `IsGone` is true when the server has no such branch any more. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
+| `runtypes.FetchedNotSigned` | the rule for signatures refuses the checked out commit or the newest commit of the server, and `Commit` describes the refused commit |
+| `runtypes.FetchedRewritten` | the checked out branch holds a commit which this computer once saw on this address, and the branch on the server no longer holds this commit. `ServerCommit` is the newest commit of the server, and is empty when the server has no such branch any more. This type comes before the check of signatures, so install nothing after it. `OwnCommits` counts the commits of the checked out branch that this computer never saw on the server |
 | `runtypes.FetchedUnreachable` | the address does not answer or refuses the login, and `Reason` holds the text of git |
 
 A person who takes the new history of the server ends the answer
 `runtypes.FetchedRewritten`. The README of forge-dev-codegen names the removed
 commits that `gitFetch` does not notice.
 
-With `AllowedSigners`, the path of a file with allowed SSH keys, every new commit of
-the address and every commit that only the checked out branch has needs a signature of
-one of these keys, also when the server is empty. The error names each commit
-without an allowed signature. Pass the returned hash to the next call, because the
-branch can move after the signatures were verified. After Ctrl-C or SIGTERM git gets 10
-seconds to end.
+`AllowedSigners` is the path of a file with the allowed SSH keys, and a relative path starts
+in the directory of the setting `signersDirectory`. With this path,
+`gitFetch` checks the checked out commit and the newest commit of the server, also when the
+server does not answer or is empty. `gitVerifyCommit` checks the checked out commit without a
+network and returns `runtypes.VerifiedNoCommit`, `runtypes.VerifiedNotSigned`,
+`runtypes.VerifiedSigned` with the hash, the date and the key, or
+`runtypes.VerifiedSignersInRepository` when the list of keys stands inside of a repository.
+`gitFetch` returns an error for such a list. Both functions return an error during an
+unfinished merge, rebase, cherry-pick, revert or `git am`, because the working directory can
+then hold files of another commit. Both functions use the same
+rule for trusted commits. The README of forge-dev-codegen explains the rule, the trust commit
+and the cases that the rule does not notice. Call one of the two functions before
+`gitBuildCommit` and `gitBuildMerge` with `Sign: true`, because a new signed commit must
+stand on a trusted one. Pass the returned hash to the next call, because the branch can move
+after the signatures were verified. After Ctrl-C or SIGTERM git gets 10 seconds to end.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
 engine without an answer in this time gets stopped. An engine that ignores the
@@ -777,12 +808,15 @@ ports:
     adapters:
       other_desk_system:
         adapterPolicy:
-          timeLimit: 10s
+          defaultOperation:
+            timeLimit: 10s
 ```
 
-An operator changes the value with `--other-desk-system-time-limit`. When the time is
-over, the adapter ends the program, the call fails with `OtherDeskTooSlow`, and the
-program logs one line with the tool and the limit.
+An operator changes the value with
+`--other-desk-system-default-operation-time-limit`. When the time is over, the adapter ends
+the program, the call fails with `OtherDeskTooSlow`, and the program logs one line with the
+tool and the limit. `zz_generated.adapter_policies.yaml` lists the final numbers of each
+operation, and the guide of `hexagonal-rust` explains the file.
 
 The package `otherdeskadapter` gets the interface `OtherDesk`, the adapter and
 the type `OtherDeskError`. The field `Failure` of the error names the kind of the
@@ -820,7 +854,7 @@ CallInParallel(ctx context.Context, inputs []inntypes.Visit) []GuestsResult
 
 A `GuestsResult` holds the `Answer` and the `Err` of one call. `Err` is the error of
 the method itself, so `TypeOf` gives the declared type. A call that panics gives the
-type `internalError`, and the place of the panic stands on stderr. A program that ends
+type `internalServerError`, and the place of the panic stands on stderr. A program that ends
 through `os.Exit` or `log.Fatal` ends all calls.
 
 ## Stores
@@ -920,8 +954,8 @@ no error, every write is saved, and then the events go out. A method that waits
 for its own event therefore waits forever.
 
 When the database is busy for more than 5 seconds, the method fails and nothing has
-changed. `ErrorOf` in the package of the types returns the type `unavailable` and
-the text `the database is busy, try again` for such an error, and a REST server
+changed. `ErrorOf` in the package of the types returns the type `serviceUnavailable`
+and the text `the database is busy, try again` for such an error, and a REST server
 answers 503. Wrap the error of a store with `%w`, because `ErrorOf` looks for the
 cause.
 

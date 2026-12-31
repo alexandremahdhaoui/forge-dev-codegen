@@ -8,7 +8,7 @@ import (
 	"context"
 	"os"
 
-	"example.org/desk/internal/adapter/runadapter"
+	"example.org/desk/internal/types/runtypes"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -49,23 +49,23 @@ func (_m *mockimpossible) EXPECT() *mockimpossible_Expecter {
 }
 
 // check provides a mock function for the type mockimpossible
-func (_mock *mockimpossible) check(ctx context.Context, lock *os.File) (*runadapter.checkedSend, error) {
+func (_mock *mockimpossible) check(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error) {
 	ret := _mock.Called(ctx, lock)
 
 	if len(ret) == 0 {
 		panic("no return value specified for check")
 	}
 
-	var r0 *runadapter.checkedSend
+	var r0 *runtypes.ShownChange
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) (*runadapter.checkedSend, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) (*runtypes.ShownChange, error)); ok {
 		return returnFunc(ctx, lock)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) *runadapter.checkedSend); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) *runtypes.ShownChange); ok {
 		r0 = returnFunc(ctx, lock)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*runadapter.checkedSend)
+			r0 = ret.Get(0).(*runtypes.ShownChange)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, *os.File) error); ok {
@@ -106,12 +106,12 @@ func (_c *mockimpossible_check_Call) Run(run func(ctx context.Context, lock *os.
 	return _c
 }
 
-func (_c *mockimpossible_check_Call) Return(checkedSendMoqParam *runadapter.checkedSend, err error) *mockimpossible_check_Call {
-	_c.Call.Return(checkedSendMoqParam, err)
+func (_c *mockimpossible_check_Call) Return(shownChange *runtypes.ShownChange, err error) *mockimpossible_check_Call {
+	_c.Call.Return(shownChange, err)
 	return _c
 }
 
-func (_c *mockimpossible_check_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) (*runadapter.checkedSend, error)) *mockimpossible_check_Call {
+func (_c *mockimpossible_check_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) (*runtypes.ShownChange, error)) *mockimpossible_check_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -161,16 +161,16 @@ func (_c *mockimpossible_isIndependent_Call) RunAndReturn(run func() bool) *mock
 }
 
 // send provides a mock function for the type mockimpossible
-func (_mock *mockimpossible) send(ctx context.Context, lock *os.File, checked runadapter.checkedSend) error {
-	ret := _mock.Called(ctx, lock, checked)
+func (_mock *mockimpossible) send(ctx context.Context, lock *os.File) error {
+	ret := _mock.Called(ctx, lock)
 
 	if len(ret) == 0 {
 		panic("no return value specified for send")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File, runadapter.checkedSend) error); ok {
-		r0 = returnFunc(ctx, lock, checked)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *os.File) error); ok {
+		r0 = returnFunc(ctx, lock)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -185,12 +185,11 @@ type mockimpossible_send_Call struct {
 // send is a helper method to define mock.On call
 //   - ctx context.Context
 //   - lock *os.File
-//   - checked runadapter.checkedSend
-func (_e *mockimpossible_Expecter) send(ctx any, lock any, checked any) *mockimpossible_send_Call {
-	return &mockimpossible_send_Call{Call: _e.mock.On("send", ctx, lock, checked)}
+func (_e *mockimpossible_Expecter) send(ctx any, lock any) *mockimpossible_send_Call {
+	return &mockimpossible_send_Call{Call: _e.mock.On("send", ctx, lock)}
 }
 
-func (_c *mockimpossible_send_Call) Run(run func(ctx context.Context, lock *os.File, checked runadapter.checkedSend)) *mockimpossible_send_Call {
+func (_c *mockimpossible_send_Call) Run(run func(ctx context.Context, lock *os.File)) *mockimpossible_send_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -200,14 +199,9 @@ func (_c *mockimpossible_send_Call) Run(run func(ctx context.Context, lock *os.F
 		if args[1] != nil {
 			arg1 = args[1].(*os.File)
 		}
-		var arg2 runadapter.checkedSend
-		if args[2] != nil {
-			arg2 = args[2].(runadapter.checkedSend)
-		}
 		run(
 			arg0,
 			arg1,
-			arg2,
 		)
 	})
 	return _c
@@ -218,7 +212,7 @@ func (_c *mockimpossible_send_Call) Return(err error) *mockimpossible_send_Call 
 	return _c
 }
 
-func (_c *mockimpossible_send_Call) RunAndReturn(run func(ctx context.Context, lock *os.File, checked runadapter.checkedSend) error) *mockimpossible_send_Call {
+func (_c *mockimpossible_send_Call) RunAndReturn(run func(ctx context.Context, lock *os.File) error) *mockimpossible_send_Call {
 	_c.Call.Return(run)
 	return _c
 }

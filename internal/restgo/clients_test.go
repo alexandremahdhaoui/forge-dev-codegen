@@ -21,7 +21,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -110,6 +109,14 @@ func (p *program) ask(t *testing.T, url string, c clientCall) string {
 
 func answer(status, body string) string {
 	return fmt.Sprintf("HTTP/1.1 %s\r\nconnection: close\r\ncontent-length: %d\r\n\r\n%s", status, len(body), body)
+}
+
+func refusal(status string, fields map[string]any) string {
+	return answerOfType("application/problem+json", status, string(must(json.Marshal(fields))))
+}
+
+func answerOfType(contentType, status, body string) string {
+	return strings.Replace(answer(status, body), "\r\n", "\r\ncontent-type: "+contentType+"\r\n", 1)
 }
 
 type fakeServer struct {
@@ -352,8 +359,16 @@ func casesOfFakeServers() map[string]fakeCase {
 		unusual.answers = append(unusual.answers, answer("200 OK", body))
 	}
 
-	for _, body := range []string{`{"type":"runtime"}`, `{"type":1,"message":"m"}`, "\xff\xe4 text", "{\"type\":\"semantic\",\"message\":\"a\xffb\"}", `{"type":"semantic","message":"m\n\"","other":[1]}`} {
-		unusual.answers = append(unusual.answers, answer("404 Not Found", body))
+	for _, body := range []string{
+		"{}", "[]", "null", "", `"text"`, "\xff\xe4 text", `{"type":"/errors/a"}`, `{"type":1,"title":2,"status":"3","detail":[4]}`, `{"type":null,"detail":null}`,
+		"{\"type\":\"/errors/a\",\"detail\":\"a\xffb\"}", `{"type":"/errors/a","title":"t","detail":"m\n\"","other":[1]}`, `{"type":"/errors/a","type":"/errors/b"}`,
+		`{"type":"/errors/"}`, `{"type":""}`, `{"type":"about:blank","title":"t"}`, `{"type":"https://example.org/errors/a","title":"t"}`,
+		`{"type":"/errors/a","detail":"d","errors":[{"detail":"one"},{"detail":2},{},7,null,{"detail":""},{"detail":"two"}]}`,
+		`{"type":"/errors/a","detail":"d ","errors":[{"detail":""}]}`, `{"type":"/errors/a","errors":{"detail":"one"}}`, `{"type":"/errors/a","errors":[{"detail":"one"}]}`, `{"type":"/errors/a","errors":[]} x`,
+	} {
+		for _, contentType := range []string{"application/problem+json", "Application/Problem+JSON; charset=utf-8", "application/problem+jsonx", "application/json", ""} {
+			unusual.answers = append(unusual.answers, answerOfType(contentType, "404 Not Found", body))
+		}
 	}
 
 	unusual.call = find.times(len(unusual.answers))
@@ -362,12 +377,13 @@ func casesOfFakeServers() map[string]fakeCase {
 	refusals := fakeCase{}
 
 	for _, status := range []string{
-		"300 Multiple Choices", "400 Bad Request", "401 Unauthorized", "403 Forbidden", "404 Not Found", "409 Conflict", "413 x", "414 x", "416 x", "422 x", "429 x", "499 x", "500 x", "501 x", "503 x", "599 x",
+		"300 Multiple Choices", "400 Bad Request", "401 Unauthorized", "403 Forbidden", "404 Not Found", "409 Conflict", "413 x", "414 x", "416 x", "418 x", "422 x", "429 x", "499 x", "500 x", "501 x", "503 x", "599 x",
 	} {
-		for _, errorType := range []string{"internalError", "requestNotValid", "loginRefused", "unavailable", "noteIsUnknown", "", `other "ü"`} {
-			body, _ := json.Marshal(map[string]any{"type": errorType, "status": 1, "message": "the message"})
-			refusals.answers = append(refusals.answers, answer(status, string(body)))
+		for _, errorType := range []string{"about:blank", "/errors/requestNotValid", "/errors/noteIsUnknown", "/errors/internalServerError", `other "ü"`} {
+			refusals.answers = append(refusals.answers, refusal(status, map[string]any{"type": errorType, "title": "the title", "status": 1, "detail": "the detail"}))
 		}
+
+		refusals.answers = append(refusals.answers, refusal(status, map[string]any{}))
 	}
 
 	refusals.call = drop.times(len(refusals.answers))
@@ -485,7 +501,7 @@ func onlyTheTimeLimitEndsAConnectionOfAClient(t *testing.T, inGo, inRust *progra
 	silent := programtest.SilentServer(t)
 
 	for _, p := range []*program{inGo, inRust} {
-		p.start(t, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+		p.start(t, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-default-operation-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
 
 		client := dial(t, p.players)
 		if _, err := io.WriteString(client, request("GET", "/places/a", "")); err != nil {
@@ -504,21 +520,23 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
 	refused := func(status, errorType string) string {
-		return answer(status, `{"type":"`+errorType+`","message":"a text of the login server"}`)
+		return refusal(status, map[string]any{"type": errorType, "detail": "a text of the login server"})
 	}
+
+	const blank, unauthorized, internalServerError = "about:blank", "401 ", "500 "
 
 	remove := "DELETE /notes/a HTTP/1.1\r\nhost: a\r\nconnection: close\r\nauthorization: Bearer the/ticket\r\n\r\n"
 
 	for name, test := range map[string]struct{ answer, want string }{
-		"a person":                          {answer("200 OK", `{"name":"linus"}`), "noteIsUnknown"},
-		"an answer of another form":         {answer("200 OK", `{"name":1}`), "internalError"},
-		"a refused ticket":                  {refused("401 Unauthorized", "loginRefused"), "loginRefused"},
-		"a ticket that is not valid":        {refused("400 Bad Request", "requestNotValid"), "loginRefused"},
-		"a refusal of the login server":     {refused("403 Forbidden", "personIsBlocked"), "loginRefused"},
-		"a login server with no place left": {refused("503 Service Unavailable", "unavailable"), "unavailable"},
-		"a login server with another path":  {refused("404 Not Found", "pathNotFound"), "internalError"},
-		"a login server that needs a login": {refused("401 Unauthorized", "loginMissing"), "internalError"},
-		"a login server that never answers": {silence, "internalError"},
+		"a person":                          {answer("200 OK", `{"name":"linus"}`), "404 "},
+		"an answer of another form":         {answer("200 OK", `{"name":1}`), internalServerError},
+		"a refused ticket":                  {refused("401 Unauthorized", blank), unauthorized},
+		"a ticket that is not valid":        {refused("400 Bad Request", "/errors/requestNotValid"), unauthorized},
+		"a refusal of the login server":     {refused("403 Forbidden", "/errors/personIsBlocked"), unauthorized},
+		"a login server with no place left": {refused("503 Service Unavailable", blank), "503 "},
+		"a login server with another path":  {refused("404 Not Found", blank), internalServerError},
+		"a login server that is broken":     {refused("500 Internal Server Error", blank), internalServerError},
+		"a login server that never answers": {silence, internalServerError},
 	} {
 		told, pause, limit := map[*program]string{}, time.Duration(0), longestAnswer
 		if test.answer == silence {
@@ -527,14 +545,18 @@ func compareTheLoginThroughAClient(t *testing.T, inGo, inRust *program) {
 
 		for _, p := range []*program{inGo, inRust} {
 			server := startFake(t, pause, test.answer)
-			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, fmt.Sprintf("--places-client-time-limit=%dms", limit.Milliseconds()))
+			p.start(t, "--ticket-verifier=ticket_verifier_client", "--places-client-base-url="+server.url, fmt.Sprintf("--places-client-default-operation-time-limit=%dms", limit.Milliseconds()))
 			told[p] = send(t, p.notes, remove) + server.requests()
 
-			if !strings.Contains(told[p], `\"type\":\"`+test.want+`\"`) {
-				t.Errorf("%s: the %s program tells %s, want the type %s", name, p.language, told[p], test.want)
+			if !strings.HasPrefix(told[p], test.want) || strings.Contains(told[p], "a text of the login server") {
+				t.Errorf("%s: the %s program tells %s, want the status %s", name, p.language, told[p], test.want)
 			}
 
-			printed := string(must(os.ReadFile(p.stderr)))
+			printed := p.printed(t)
+			if strings.Contains(test.answer, "a text of the login server") && !strings.Contains(printed, "a text of the login server") {
+				t.Errorf("%s: the log of the %s program holds no reason\n%s", name, p.language, printed)
+			}
+
 			if strings.Contains(printed, "the/ticket") {
 				t.Errorf("%s: the %s program prints the ticket\n%s", name, p.language, printed)
 			}
@@ -556,8 +578,8 @@ func compareProgramsWithAClient(t *testing.T, inGo, inRust *program) {
 	for name, answers := range map[string][]string{
 		"a place":          {answer("200 OK", `{"name":"home"}`)},
 		"a wrong place":    {answer("200 OK", `{"name":1}`)},
-		"a refusal":        {answer("404 Not Found", `{"type":"validation","message":"no place"}`)},
-		"a busy server":    {answer("503 Service Unavailable", `{"type":"unavailable","message":"later"}`)},
+		"a refusal":        {refusal("404 Not Found", map[string]any{"type": "/errors/placeIsUnknown", "detail": "no place"})},
+		"a busy server":    {refusal("503 Service Unavailable", map[string]any{"type": "about:blank", "title": "Service Unavailable"})},
 		"no answer at all": {silence},
 	} {
 		told, limit := map[*program]string{}, longestAnswer
@@ -567,7 +589,7 @@ func compareProgramsWithAClient(t *testing.T, inGo, inRust *program) {
 
 		for _, p := range []*program{inGo, inRust} {
 			server := startFake(t, time.Second, answers...)
-			p.start(t, "--places-client-base-url="+server.url+"/", fmt.Sprintf("--places-client-time-limit=%dms", limit.Milliseconds()))
+			p.start(t, "--places-client-base-url="+server.url+"/", fmt.Sprintf("--places-client-default-operation-time-limit=%dms", limit.Milliseconds()))
 			told[p] = send(t, p.players, request("GET", "/places/a%2Fb", "")) + server.requests()
 		}
 

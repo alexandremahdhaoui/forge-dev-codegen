@@ -121,7 +121,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_move_gives_the_session_id_to_the_controller":                                  {"zz_generated_vectors", "sender: frame.session_id.to_vec()", "sender: vec![]"},
 		"a_measure_of_an_unknown_session_is_dropped":                                     {"zz_generated_vectors", "if !opens && !self.sessions.follow", "if false && !self.sessions.follow"},
 		"a_count_reaches_its_session":                                                    {"zz_generated_vectors", "wire::COUNT_HASH, events", "wire::HELLO_HASH, events"},
-		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "Err(cause) => told.drop_from(peer, cause)", "Err(_) => send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await"},
+		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "told.drop_from(peer, cause);", "let _ = cause;\n                    send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await;"},
 		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
 		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", newPeer, newPeer + ".map(std::mem::forget)"},
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},
@@ -322,7 +322,7 @@ func TestOnlyAClientThatWaitsForAnAnswerHasLimits(t *testing.T) {
 		}
 
 		manifest := files["src/adapter/arena_client/zz_generated_cell.yaml"]
-		for _, held := range []string{"wiring: timeLimit", "time_limit:", "wiring: maxConcurrentCalls", "max_concurrent_calls:"} {
+		for _, held := range []string{"wiring: timeLimit", "time_limit:", "wiring: maxConcurrentCalls", "max_concurrent_calls:", "operations:"} {
 			if strings.Contains(manifest, held) != waits {
 				t.Errorf("a client that waits for an answer: %t, and its manifest holds %q: %t\n%s", waits, held, !waits, manifest)
 			}
@@ -335,7 +335,7 @@ func TestTheManifestsNameTheCallsOfTheDriverAndTheRpcsOfTheClient(t *testing.T) 
 
 	for cell, wanted := range map[string][]string{
 		"driver/udp":           {"protocol: UDP", "- Game.count", "- Session.open", "type: UdpDriver", "module: driver::udp", "max_sessions:", "max_idle_ms:\n        default: 60000"},
-		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "name: Move", "type: Place", "module: types::arena_messages", "session_id:", "max_idle_ms:\n        default: 60000"},
+		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "operations:\n    - name: Hello\n    - name: Measure\n    type:", "name: Move", "type: Place", "module: types::arena_messages", "session_id:", "max_idle_ms:\n        default: 60000"},
 	} {
 		files, err := programtest.GenerateCell(t, root, cell)
 		if err != nil {

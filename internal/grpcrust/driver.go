@@ -73,7 +73,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 			mistakes = append(mistakes, wire.InLayout(wrong, "calls", r.Name))
 		}
 
-		view["UsesInvalid"] = view["UsesInvalid"] == true || strings.Contains(strings.Join(handler.Lines, ""), "invalid_value(")
+		view["UsesInvalid"] = view["UsesInvalid"] == true || strings.Contains(strings.Join(handler.Lines, ""), "request_not_valid(")
 		rpcs = append(rpcs, handler)
 	}
 
@@ -138,13 +138,18 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 		handler.Lines = []string{"let message = request.into_inner();"}
 	}
 
-	argument, err := converter.Argument(sources, call, func(place string) string { return fmt.Sprintf("|cause| invalid_value(%q, &cause)", place) })
+	argument, err := converter.Argument(sources, call, atPlace)
 	if err != nil {
 		return rpcView{}, err
 	}
 
 	if argument != "" {
-		handler.Lines = append(handler.Lines, "let input = "+argument+";")
+		lines, err := linesOfAnInput(converter, sources, call)
+		if err != nil {
+			return rpcView{}, err
+		}
+
+		handler.Lines = append(handler.Lines, lines...)
 		argument = "input"
 	}
 
@@ -163,6 +168,46 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 	return handler, err
 }
 
+func atPlace(place string) string {
+	return fmt.Sprintf("|cause| mistakes.push((%q, cause))", place)
+}
+
+func linesOfAnInput(converter *wire.Converter, sources []wire.Source, call wire.BoundCall) ([]string, error) {
+	fields, err := converter.Input(sources, call.Method.Input, call.Request, atPlace)
+	if err != nil {
+		return nil, err
+	}
+
+	checks, names, present := []string{}, []string{}, []string{}
+
+	for i, field := range fields {
+		code, canFail := strings.CutSuffix(field.Code, "?")
+		if !canFail {
+			continue
+		}
+
+		checks = append(checks, "let "+field.Ident+" = "+code+".ok();")
+		names = append(names, field.Ident)
+		present = append(present, "Some("+field.Ident+")")
+		fields[i].Code = field.Ident
+	}
+
+	input := "let input = " + wire.Literal(converter.Path(call.Method.Input), fields) + ";"
+
+	switch len(names) {
+	case 0:
+		return []string{input}, nil
+	case 1:
+		present[0] = "let " + present[0] + " = " + names[0]
+	default:
+		present[0] = "let (" + strings.Join(present, ", ") + ") = (" + strings.Join(names, ", ") + ")"
+	}
+
+	lines := append([]string{"let mut mistakes = Vec::new();"}, checks...)
+
+	return append(lines, present[0]+" else {\n            return Err(request_not_valid(&mistakes));\n        };", input), nil
+}
+
 const driverTemplate = `
 {{- define "driver" -}}
 {{ .Header }}
@@ -171,39 +216,76 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError, ` + observability.Controller + `};
+use crate::types::logs;
 use crate::types::observability::Call;
-use ` + wire.PathOfRequestIDs + `::{with_ids, RequestIds};
+use ` + wire.PathOfRequestIDs + `::{keep, with_ids, RequestIds};
 {{ template "pb" . }}
-fn refusal(code: tonic::Code, error_type: &'static str, message: &str) -> tonic::Status {
+fn metadata_of(error_type: &'static str) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
     metadata.insert(ERROR_TYPE, tonic::metadata::MetadataValue::from_static(error_type));
 
-    tonic::Status::with_metadata(code, message, metadata)
+    metadata
 }
 {{ if .UsesInvalid }}
-fn invalid_value(name: &str, cause: &str) -> tonic::Status {
-    refusal(tonic::Code::InvalidArgument, "{{ .RequestNotValid.Type }}", &format!("validating {name:?}: {cause}"))
+fn request_not_valid(mistakes: &[(&str, String)]) -> tonic::Status {
+    let lines = mistakes.iter().map(|(field, cause)| format!("{field}: {cause}"));
+
+    tonic::Status::with_metadata(
+        tonic::Code::InvalidArgument,
+        lines.collect::<Vec<String>>().join("\n"),
+        metadata_of("{{ .RequestNotValid.Name }}"),
+    )
 }
 {{ end }}
 fn internal_error(cause: &impl std::fmt::Debug) -> tonic::Status {
-    eprintln!("{cause:?}");
+    eprintln!("{}", logs::error(format_args!("{cause:?}")));
 
-    refusal(tonic::Code::Internal, "{{ .InternalError.Type }}", "internal error")
+    tonic::Status::internal("{{ .InternalServerError.Title }}")
 }
 
 fn status_of(error: ControllerError) -> tonic::Status {
-    let code = match error.http_status() {
+    let answer = error.answer();
+    let code = match answer.http_status {
 {{- range .Codes }}
         {{ range $i, $status := .HTTPStatuses }}{{ if $i }} | {{ end }}{{ $status }}{{ end }} => tonic::Code::{{ .Name }},
 {{- end }}
         _ => return internal_error(&error),
     };
 
-    if std::error::Error::source(&error).is_some() {
-        eprintln!("{error:?}");
+    if answer.is_standard {
+        let line_of = if answer.http_status >= 500 { logs::error } else { logs::warn };
+        eprintln!("{}", line_of(format_args!("{error:?}")));
+
+        return tonic::Status::new(code, answer.title);
     }
 
-    refusal(code, error.error_type(), &error.to_string())
+    let mut metadata = metadata_of(error.error_type());
+
+    for (name, value) in answer.values {
+        if let Ok(key) = tonic::metadata::BinaryMetadataKey::from_bytes(key_of(name).as_bytes()) {
+            metadata.insert_bin(key, tonic::metadata::BinaryMetadataValue::from_bytes(value.as_bytes()));
+        }
+    }
+
+    if let Some(seconds) = answer.retry_after {
+        metadata.insert("grpc-retry-pushback-ms", (u64::from(seconds) * 1000).into());
+    }
+
+    tonic::Status::with_metadata(code, error.to_string(), metadata)
+}
+
+fn key_of(value: &str) -> String {
+    let mut key = String::new();
+
+    for letter in value.chars() {
+        if letter.is_ascii_uppercase() {
+            key.push('-');
+        }
+
+        key.push(letter.to_ascii_lowercase());
+    }
+
+    key + "-bin"
 }
 
 pub struct GrpcDriverConfig {
@@ -256,9 +338,9 @@ struct GrpcService {
 impl GrpcService {
     fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, tonic::Status> {
         self.free.try_acquire().map_err(|_| {
-            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+            eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
-            refusal(tonic::Code::Unavailable, "{{ .Unavailable.Type }}", "too many open requests, try again")
+            tonic::Status::unavailable("{{ .ServiceUnavailable.Title }}")
         })
     }
 }
@@ -347,6 +429,7 @@ impl Drop for RecordedCall {
             parent_span_id: self.ids.parent_span_id.clone(),
         };
 
+        let _kept = keep(Some(self.ids.clone()));
         log_a_loss(call.operation.unwrap_or("an unknown rpc"), self.observability_controller.record_call(&call));
     }
 }
@@ -396,6 +479,11 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
         let running = operation.map(|operation| RunningRequest::new(operation, &self.running));
         let mut record = self.record(operation, request.headers());
         let ids = record.ids.clone();
+
+        if let Some(operation) = operation {
+            ids.belong_to(operation);
+        }
+
         let answer = tonic::codegen::Service::call(&mut self.service, request);
 
         Box::pin(with_ids(Some(ids.clone()), async move {
@@ -406,7 +494,7 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
                 .map_or(tonic::Code::Ok, |code| tonic::Code::from_bytes(code.as_bytes()));
 
             if let (Some(running), tonic::Code::OutOfRange) = (&running, status) {
-                eprintln!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation);
+                eprintln!("{}", logs::warn(format_args!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation)));
             }
 
             record.end_with(status);

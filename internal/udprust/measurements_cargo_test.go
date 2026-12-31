@@ -48,6 +48,10 @@ func checkTheMeasurements(t *testing.T, root, binary string) {
 		"ARENA_ENTRY_VERIFIER_SECRET_SECRET=" + secret,
 	}
 
+	var stderr strings.Builder
+
+	server.Stderr = &stderr
+
 	stdout, err := server.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +99,12 @@ func checkTheMeasurements(t *testing.T, root, binary string) {
 
 	if err := server.Wait(); err != nil {
 		t.Error(err)
+	}
+
+	lines := programtest.LogLines(t, stderr.String())
+	if len(lines) != 1 || !strings.HasPrefix(lines[0].Body, "dropping datagrams from 127.0.0.1:") || lines[0].SeverityText != "WARN" ||
+		len(lines[0].TraceID) != 32 || lines[0].Attributes["operation"] != "Hello" || len(lines[0].Attributes["request.id"]) != 16 {
+		t.Errorf("a broken hello gives not exactly one line with its ids\n%s", stderr.String())
 	}
 
 	for _, fault := range weaver.Faults(t, "udp.server.message.duration", "udp.server.sessions") {

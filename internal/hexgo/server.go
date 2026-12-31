@@ -27,7 +27,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-const healthPlace = "internal/driver/healthdriver"
+const (
+	healthPlace     = "internal/driver/healthdriver"
+	logsPlace       = "internal/util/logs"
+	requestIDsPlace = "internal/util/requestids"
+)
 
 type mainServer struct {
 	Name          string
@@ -115,18 +119,30 @@ func (w *writer) addHealthChecks() error {
 		return err
 	}
 
-	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")})
+	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Logs": w.packageOf(logsPlace), "Texts": w.packageOf("internal/util/texts")})
+}
+
+func (w *writer) hasRequestIDs() bool {
+	return w.traces() || slices.ContainsFunc(w.ports, func(p cellmanifest.Port) bool { return len(p.Rpcs) > 0 })
 }
 
 func (w *writer) addRequestIDs() error {
-	hasClient := slices.ContainsFunc(w.ports, func(p cellmanifest.Port) bool { return len(p.Rpcs) > 0 })
-	if !w.traces() && !hasClient {
+	if !w.hasRequestIDs() {
 		return nil
 	}
 
 	names := map[string]string{"Header": header, "TraceHeader": wire.TraceHeader, "RequestIDHeader": wire.RequestIDHeader}
 
-	return w.render(path.Join("internal/util/requestids", filePrefix+"request_ids.go"), "request_ids.go.tmpl", names)
+	return w.render(path.Join(requestIDsPlace, filePrefix+"request_ids.go"), "request_ids.go.tmpl", names)
+}
+
+func (w *writer) addLogs() error {
+	names := map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")}
+	if w.hasRequestIDs() {
+		names["RequestIDs"] = w.packageOf(requestIDsPlace)
+	}
+
+	return w.render(path.Join(logsPlace, filePrefix+"logs.go"), "logs.go.tmpl", names)
 }
 
 func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[string]bool) (*mainServer, error) {
