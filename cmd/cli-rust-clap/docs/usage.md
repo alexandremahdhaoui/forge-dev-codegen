@@ -135,6 +135,38 @@ commands:
 - A program with a language server has the commands `lsp` and `lint`. The generator
   refuses a command of two words that begins with one of them, such as `lint all`.
 
+### Words for another program
+
+A command such as `demo ci apply --config x` hands its words to another program.
+The key `disableFlagParsing` has the name of the same setting in cobra, a library
+for commands in Go:
+
+```yaml
+parameters:
+  words:
+    type: array
+    items:
+      type: string
+    default: []
+    description: Words for the other program
+commands:
+  ci:
+    description: Work with the pipeline
+    disableFlagParsing: true
+    arguments:
+      - words
+    calls: Companion.ci
+```
+
+- Every word behind the command goes into the list without a change, also `--`,
+  `--help` and a flag of the whole program.
+- A flag of the whole program still works in front of the command.
+- `arguments` holds one list of texts, and `parameters` and `formatting` are not
+  possible.
+- The method cannot carry `changes: true`, because the user could not type
+  `--force` behind the command.
+- An empty word and a word that is no valid UTF-8 are refused, as in every list.
+
 ### Calls
 
 `calls` names the controller method that a command runs. Every command without
@@ -222,8 +254,8 @@ A command reads at most one file. A setting in `controllers.yaml` cannot be a fi
 ### Print
 
 `print` gives the line of the terminal. Each `{name}` is a field of the answer.
-A method that answers something needs `print` or `formatting`, and a method
-without an answer refuses both keys. The controller returns the data, so a server can call the same
+A method that answers something needs `print`, `formatting` or `exitCode`, and a
+method without an answer refuses these keys. The controller returns the data, so a server can call the same
 method.
 
 ```yaml
@@ -242,6 +274,29 @@ commands:
   other numbers itself.
 - A line shows texts, numbers, booleans and values of an `enum`. A secret, a
   list, an optional field and a field with a type of its own are refused by name.
+
+### Exit code of the answer
+
+A command such as `demo run` starts another program and ends with the exit code
+of this program. The method answers the code in an integer field, and `exitCode`
+names the field:
+
+```yaml
+commands:
+  run:
+    description: Start a program of the project
+    arguments:
+      - target
+    calls: Target.run
+    exitCode: "{code}"
+```
+
+- `exitCode` can stand alone, beside `print` or beside `formatting`. The command
+  prints its answer first.
+- `exitCode` and `exitCodeWhenPrinted` never stand in one command.
+- A code outside of 0 to 255 is an error, and the command ends with 1.
+- An error of the method still ends with 1 and an error text.
+- An agent reads the code as a field of the answer, and the call is no error.
 
 ### Formatting
 
@@ -634,6 +689,7 @@ only the names of the variables.
 | 1 | the command failed or the user said no |
 | 2 | the command line names something unknown or holds a word that is not valid UTF-8 |
 | `exitCodeWhenPrinted` | the command worked and printed at least one line |
+| the field of `exitCode` | the command worked, and its answer holds this code |
 
 ### Tools for agents
 

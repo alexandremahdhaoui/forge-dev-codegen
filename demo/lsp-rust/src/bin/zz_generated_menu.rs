@@ -79,6 +79,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
+            takes_every_word: false,
             force: None,
             formats: &["json", "name", "table", "yaml"],
             format: "table",
@@ -90,6 +91,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
+            takes_every_word: false,
             force: None,
             formats: &[],
             format: "",
@@ -101,6 +103,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
+            takes_every_word: false,
             force: None,
             formats: &["json", "yaml"],
             format: "yaml",
@@ -120,6 +123,7 @@ static PROGRAM: Program = Program {
             help: "Print the type of this file instead of starting the server. Exits with 1 if the server does not support the file [env: MENU_HANDLES]",
         },
             ],
+            takes_every_word: false,
             force: None,
             formats: &[],
             format: "",
@@ -139,6 +143,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
             ],
+            takes_every_word: false,
             force: None,
             formats: &[],
             format: "",

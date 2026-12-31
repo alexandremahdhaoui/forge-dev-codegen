@@ -157,6 +157,7 @@ func toolOf(s spec, description string, keys []configgen.Key, general []string, 
 			entry.Changes = c.Method.Changes
 			entry.ReadOnly = c.MCP != nil && c.MCP.ReadOnly
 			entry.Formatting = c.Formatting
+			entry.DisableFlagParsing = c.DisableFlagParsing
 		}
 
 		tool.Commands = append(tool.Commands, entry)

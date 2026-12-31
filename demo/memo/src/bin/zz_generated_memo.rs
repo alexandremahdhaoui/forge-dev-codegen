@@ -128,6 +128,7 @@ static PROGRAM: Program = Program {
             help: "Name of the memo [env: MEMO_TITLE] [default: today]",
         },
             ],
+            takes_every_word: false,
             force: None,
         },
         Command {
@@ -185,6 +186,7 @@ static PROGRAM: Program = Program {
             help: "The sqlite file of the domain memos [env: MEMO_MEMOS_STORAGE_SQLITE_PATH] [required when memos_storage is sqlite]",
         },
             ],
+            takes_every_word: false,
             force: None,
         },
         Command {
@@ -234,6 +236,7 @@ static PROGRAM: Program = Program {
             help: "Name of the memo [env: MEMO_TITLE] [default: today]",
         },
             ],
+            takes_every_word: false,
             force: Some("Perform the changes without the question"),
         },
         Command {
@@ -355,6 +358,7 @@ static PROGRAM: Program = Program {
             help: "Longest time until a request to the rest server has arrived completely [env: MEMO_REST_REQUEST_TIME_LIMIT] [default: 30s]",
         },
             ],
+            takes_every_word: false,
             force: None,
         },
     ],
