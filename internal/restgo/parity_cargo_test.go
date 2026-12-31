@@ -341,7 +341,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the log line of a crash", func(t *testing.T) { checkTheLogLineOfACrash(t, inGo, inRust) })
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
-	t.Run("the log of missing headers", func(t *testing.T) { checkTheLineOfMissingHeaders(t, inGo) })
+	t.Run("the time limit of a request", func(t *testing.T) { compareTheTimeLimitOfARequest(t, inGo, inRust) })
 	t.Run("the log of drops", func(t *testing.T) { checkTheLinesOfDrops(t, inGo, inRust) })
 	t.Run("the time limit of a login", func(t *testing.T) { compareTheTimeLimitOfALogin(t, inGo, inRust) })
 	t.Run("tokens", func(t *testing.T) { compareTokens(t, inGo, inRust) })

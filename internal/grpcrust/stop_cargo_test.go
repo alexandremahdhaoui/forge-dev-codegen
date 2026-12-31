@@ -95,6 +95,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 		}
 	})
 	t.Run("the log line of a call names the call", func(t *testing.T) { checkTheLogLineOfALongMessage(t, start(t, target)) })
+	t.Run("a message that arrives too slowly ends its call", func(t *testing.T) { checkTheTimeLimitOfAMessage(t, target) })
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -145,6 +146,92 @@ func checkTheLogLineOfALongMessage(t *testing.T, s *server) {
 	if len(lines) != 1 || lines[0].Body != "refusing List: the message is longer than the limit of 4194304 bytes" || lines[0].SeverityText != "WARN" ||
 		lines[0].TraceID != traceOfTheCall || lines[0].Attributes["operation"] != "List" || lines[0].Attributes["request.id"] != answer.Header.Get("X-Request-Id") {
 		t.Errorf("the call with the request id %q gives not exactly one line with its ids\n%s", answer.Header.Get("X-Request-Id"), s.stderr.String())
+	}
+}
+
+func statusOfACall(t *testing.T, s *server, message io.Reader) string {
+	t.Helper()
+
+	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", message)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request.Header.Set("Content-Type", "application/grpc")
+	request.Header.Set("TE", "trailers")
+
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+
+	answer, err := (&http.Transport{Protocols: protocols}).RoundTrip(request)
+	if err != nil {
+		return err.Error()
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	_, _ = io.Copy(io.Discard, answer.Body)
+
+	return strings.TrimSpace(answer.Header.Get("Grpc-Status") + answer.Trailer.Get("Grpc-Status") + " " + answer.Header.Get("Grpc-Message"))
+}
+
+func checkTheTimeLimitOfAMessage(t *testing.T, target string) {
+	t.Helper()
+
+	const (
+		empty   = "\x00\x00\x00\x00\x00"
+		limit   = 2 * time.Second
+		refused = "refusing List: the message did not arrive within 2s\n"
+		full    = "refusing List: the limit of 1 openRequests is reached\n"
+	)
+
+	s := start(t, target, "LEDGER_GRPC_OPEN_REQUESTS=1", "LEDGER_GRPC_REQUEST_TIME_LIMIT="+limit.String())
+
+	if status := statusOfACall(t, s, strings.NewReader(empty)); status != "0" {
+		t.Errorf("a complete message gets the status %q", status)
+	}
+
+	held, holder := io.Pipe()
+	defer func() { _ = holder.Close() }()
+
+	first, started := make(chan string, 1), time.Now()
+
+	go func() { first <- statusOfACall(t, s, held) }()
+
+	if _, err := io.WriteString(holder, empty[:1]); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(limit / 4)
+
+	if status := statusOfACall(t, s, strings.NewReader(empty)); status != "14 Service%20Unavailable" {
+		t.Errorf("a call beside an unfinished message gets the status %q", status)
+	}
+
+	if status := <-first; status != "4 Request%20Timeout" || time.Since(started) < limit {
+		t.Errorf("a message that never ends gets the status %q after %s", status, time.Since(started))
+	}
+
+	slow, sender := io.Pipe()
+
+	go func() {
+		_, _ = io.WriteString(sender, empty[:1])
+
+		time.Sleep(limit / 2)
+
+		_, _ = io.WriteString(sender, empty[1:])
+		_ = sender.Close()
+	}()
+
+	if status := statusOfACall(t, s, slow); status != "0" {
+		t.Errorf("a slow message that arrives in time gets the status %q", status)
+	}
+
+	_ = s.command.Process.Signal(syscall.SIGTERM)
+	_ = s.command.Wait()
+
+	if printed := programtest.BodiesOf(t, s.stderr.String()); printed != full+refused {
+		t.Errorf("the server prints\n%s\nwant\n%s", printed, full+refused)
 	}
 }
 

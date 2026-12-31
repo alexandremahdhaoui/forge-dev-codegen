@@ -57,7 +57,8 @@ type mainDriver struct {
 	Controllers []string
 	IsWrapped   bool
 
-	OpenRequests *numberLimit
+	OpenRequests     *numberLimit
+	RequestTimeLimit *assignment
 }
 
 type numberLimit struct {
@@ -183,6 +184,11 @@ func (w *writer) serverOf(p program.Plan, tool cellmanifest.Tool, imports map[st
 		if driver.AnswersRequests() {
 			key := program.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
 			s.Drivers[i].OpenRequests = limitNamed(key)
+		}
+
+		if driver.Config[cellmanifest.RequestTimeLimitField].Wiring == cellmanifest.RequestTimeLimitKey {
+			key := program.ConfigKey(driver.Name, cellmanifest.RequestTimeLimitField)
+			s.Drivers[i].RequestTimeLimit = &assignment{Name: key, Value: "config." + goname.Exported(key)}
 		}
 
 		for _, trait := range driver.Controllers {

@@ -103,39 +103,139 @@ func readSlowly(t *testing.T, p *program) func() {
 	return func() { _ = reader.Close() }
 }
 
-func checkTheLineOfMissingHeaders(t *testing.T, inGo *program) {
+func statusesOfASlowClient(t *testing.T, address string, pause time.Duration, sent ...string) (string, time.Duration) {
+	t.Helper()
+
+	client, started := dial(t, address), time.Now()
+	defer func() { _ = client.Close() }()
+
+	go func() {
+		for i, part := range sent {
+			if i > 0 {
+				time.Sleep(pause)
+			}
+
+			_, _ = io.WriteString(client, part)
+		}
+	}()
+
+	answers, err := io.ReadAll(client)
+	if err != nil && !errors.Is(err, syscall.ECONNRESET) {
+		t.Errorf("the server does not end the connection of a slow client: %v", err)
+	}
+
+	statuses := []string{}
+	for _, line := range regexp.MustCompile(`HTTP/1\.1 (\d+)`).FindAllStringSubmatch(string(answers), -1) {
+		statuses = append(statuses, line[1])
+	}
+
+	return strings.Join(statuses, " "), time.Since(started)
+}
+
+func checkSlowClients(t *testing.T, p *program) {
 	t.Helper()
 
 	const (
-		line    = "ending a connection: the headers of a request did not arrive within 30s\n"
+		limit   = 2 * time.Second
 		started = "GET /notes HTTP/1.1\r\nHost: a\r\n"
+		note    = `{"links":{},"text":"slow","tone":"calm"}`
+
+		lineOfHeaders = "ending a connection: the headers of a request did not arrive within 2s\n"
+		lineOfAText   = "refusing writeNote: the text did not arrive within 2s\n"
 	)
 
-	inGo.start(t)
+	open := strings.Replace(request("GET", "/other", ""), "Connection: close\r\n", "", 1)
+	head := strings.TrimSuffix(request("POST", "/notes", note), note)
 
-	silent, first, second := dial(t, inGo.notes), dial(t, inGo.notes), dial(t, inGo.notes)
-	answered := strings.Replace(request("GET", "/other", ""), "Connection: close\r\n", "", 1)
+	p.start(t, "--rest-request-time-limit="+limit.String())
 
-	for client, sent := range map[*net.TCPConn]string{silent: "", first: started, second: answered + started} {
-		defer func() { _ = client.Close() }()
+	events := eventsOf(t, p.notes)
+	defer func() { _ = events.Body.Close() }()
 
-		if err := client.SetDeadline(time.Now().Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
+	defer time.AfterFunc(longestAnswer, func() { _ = events.Body.Close() }).Stop()
 
-		if _, err := io.WriteString(client, sent); err != nil {
-			t.Fatal(err)
-		}
+	var clients sync.WaitGroup
+
+	for name, client := range map[string]struct {
+		pause     time.Duration
+		sent      []string
+		want      string
+		isRefused bool
+	}{
+		"a client that sends nothing":                   {isRefused: true},
+		"a client that stops in the headers":            {sent: []string{started}, isRefused: true},
+		"a client that stops in its second headers":     {pause: limit / 4, sent: []string{open, started}, want: "404", isRefused: true},
+		"a client that sends nothing after an answer":   {sent: []string{open}, want: "404", isRefused: true},
+		"a client that stops before its text":           {sent: []string{head}, want: "408", isRefused: true},
+		"a client that stops in its text":               {sent: []string{head + note[:5]}, want: "408", isRefused: true},
+		"a client that stops in its second text":        {sent: []string{open + head + note[:5]}, want: "404 408", isRefused: true},
+		"a client that sends its text letter by letter": {pause: limit / 8, sent: strings.SplitAfter(head+strings.Repeat(" ", 20)+note, " "), want: "408", isRefused: true},
+		"a client that sends its text in time":          {pause: limit / 4, sent: []string{head, note[:5], note[5:]}, want: "201"},
+		"a client that sends its second text in time":   {pause: limit * 5 / 8, sent: []string{open, head + note[:5], note[5:]}, want: "404 201"},
+	} {
+		clients.Go(func() {
+			statuses, took := statusesOfASlowClient(t, p.notes, client.pause, client.sent...)
+			if statuses != client.want || client.isRefused && took < limit {
+				t.Errorf("%s: %s gets the statuses %q after %s, want %q", p.language, name, statuses, took, client.want)
+			}
+		})
 	}
 
-	for _, client := range []*net.TCPConn{silent, first, second} {
-		if _, err := io.Copy(io.Discard, client); err != nil {
-			t.Errorf("a client without headers gets the error %v", err)
-		}
+	clients.Wait()
+	time.Sleep(limit)
+
+	printed := p.printed(t)
+	if strings.Count(printed, lineOfHeaders) != 3 || strings.Count(printed, lineOfAText) != 4 || strings.Count(printed, "\n") != 7 {
+		t.Errorf("%s prints\n%s\nwant three lines %q and four lines %q", p.language, printed, lineOfHeaders, lineOfAText)
 	}
 
-	if printed := inGo.printed(t); printed != strings.Repeat(line, 3) {
-		t.Errorf("three clients without headers print\n%s\nwant three times\n%s", printed, line)
+	send(t, p.notes, request("POST", "/notes", strings.Replace(note, "slow", "later", 1)))
+
+	for lines := bufio.NewScanner(events.Body); ; {
+		if !lines.Scan() {
+			t.Fatalf("%s ends an event stream that is open longer than the requestTimeLimit: %v", p.language, lines.Err())
+		}
+
+		if strings.Contains(lines.Text(), "later") {
+			return
+		}
+	}
+}
+
+func checkASlowMethod(t *testing.T, p *program) {
+	t.Helper()
+
+	login := startWithABlockedLogin(t, p, "--players-request-time-limit=1s")
+
+	time.Sleep(3 * time.Second)
+	login.release()
+
+	if answer := <-login.answer; answer != serviceUnavailable {
+		t.Errorf("%s answers a method that takes longer than the requestTimeLimit with %s, want %s", p.language, answer, serviceUnavailable)
+	}
+
+	if printed := p.printed(t); strings.Contains(printed, "cancel") || strings.Contains(printed, "did not arrive") {
+		t.Errorf("%s ends a method after the requestTimeLimit\n%s", p.language, printed)
+	}
+}
+
+func compareTheTimeLimitOfARequest(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const zero = "reading the parameter rest_request_time_limit: the time is not above 0\n"
+
+	for _, p := range []*program{inGo, inRust} {
+		t.Run(p.language, func(t *testing.T) {
+			checkSlowClients(t, p)
+			checkASlowMethod(t, p)
+
+			command := p.command(t, "--rest-request-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))
+			command.Env = []string{"HOME=" + t.TempDir()}
+
+			if printed, err := command.CombinedOutput(); err == nil || p.bodiesOf(t, string(printed)) != zero {
+				t.Errorf("a requestTimeLimit of 0 ends with %v and prints %q, want %q", err, printed, zero)
+			}
+		})
 	}
 }
 
@@ -320,17 +420,6 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 	whole := request("POST", "/slips/open", slip)
 	login := startWithABlockedLogin(t, p, "--players-open-requests=1", "--rest-open-requests=1")
 
-	unfinished, err := net.Dial("tcp", p.players)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = unfinished.Close() }()
-
-	if _, err := io.WriteString(unfinished, whole[:len(whole)-1]); err != nil {
-		t.Fatal(err)
-	}
-
 	answers := map[string]string{
 		"a request above the limit":              send(t, p.players, strings.Replace(whole, "Host: a", "Host: a\r\nX-Text: private", 1)),
 		"a request with a wrong text":            send(t, p.players, request("POST", "/slips/open", "{")),
@@ -343,6 +432,22 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 	login.release()
 
 	answers["the open request"] = <-login.answer
+
+	unfinished, err := net.Dial("tcp", p.players)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = unfinished.Close() }()
+
+	if _, err := io.WriteString(unfinished, whole[:len(whole)-1]); err != nil {
+		t.Fatal(err)
+	}
+
+	answers["a request beside an unfinished text"] = ""
+	for end := time.Now().Add(longestAnswer); !strings.HasPrefix(answers["a request beside an unfinished text"], "503 ") && time.Now().Before(end); {
+		answers["a request beside an unfinished text"] = send(t, p.players, whole)
+	}
 
 	if _, err := io.WriteString(unfinished, whole[len(whole)-1:]); err != nil {
 		t.Fatal(err)
@@ -381,6 +486,7 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 		"/healthz while every request is in use": programtest.HealthyAnswer,
 		"/readyz while every request is in use":  programtest.HealthyAnswer,
 		"the open request":                       serviceUnavailable,
+		"a request beside an unfinished text":    serviceUnavailable,
 		"a request whose text ended later":       "200 OK",
 		"a request beside an open stream":        "200 ",
 	} {
@@ -393,8 +499,8 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 
 	for _, p := range []*program{inGo, inRust} {
 		printed := p.printed(t)
-		if strings.Count(printed, line) != 2 || strings.Contains(printed, "private") {
-			t.Errorf("%s prints not exactly two lines %q, or the content of a request\n%s", p.language, line, printed)
+		if strings.Count(printed, line) != 3 || strings.Contains(printed, "private") {
+			t.Errorf("%s prints not exactly three lines %q, or the content of a request\n%s", p.language, line, printed)
 		}
 	}
 

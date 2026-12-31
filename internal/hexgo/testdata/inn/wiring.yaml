@@ -18,6 +18,7 @@ drivers:
     enabled: true
     limits:
       openRequests: 16
+      requestTimeLimit: 30s
 injectErrors:
   default: false
 ports:

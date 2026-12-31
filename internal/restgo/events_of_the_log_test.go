@@ -61,7 +61,8 @@ var eventsOfTheLog = []eventOfTheLog{
 	event("WARN", `^ending a health check: it took longer than `),
 	event("WARN", `^ending a health check: its request is longer than `).in("Rust"),
 	event("WARN", `^ending a connection: the client kept it open `).in("Rust"),
-	event("WARN", `^ending a connection: the headers of a request did not arrive `).in("Go"),
+	event("WARN", `^ending a connection: the headers of a request did not arrive `),
+	event("WARN", `^refusing \w+: the text did not arrive within `),
 	event("WARN", ` a test can make the ports of this program fail, because `),
 }
 

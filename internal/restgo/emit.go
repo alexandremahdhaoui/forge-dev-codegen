@@ -138,8 +138,9 @@ func generate(document []byte, opts Options) ([]File, error) {
 		Name: DriverOf(layout.Cell), Type: "Driver", Module: "driver::" + layout.Cell, Protocol: cellmanifest.ProtocolTCP, Drains: true, Wraps: true, Calls: called,
 		Metrics: observability.MetricsOfHTTP(), Operations: spec.OperationIDs(),
 		Config: map[string]cellmanifest.ConfigField{
-			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
-			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(DriverOf(layout.Cell)),
+			"addr":                             {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+			cellmanifest.OpenRequestsField:     cellmanifest.OpenRequests(DriverOf(layout.Cell)),
+			cellmanifest.RequestTimeLimitField: cellmanifest.RequestTimeLimit(DriverOf(layout.Cell)),
 		},
 	}
 

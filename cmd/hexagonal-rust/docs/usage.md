@@ -1309,10 +1309,12 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
   grpc:
     enabled: false
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
 ```
 
 `binary` is the name of the program, and main is
@@ -1409,9 +1411,14 @@ when a connected server is unreachable for about one minute.
 `openRequests` below `limits` is required for each driver that answers HTTP or gRPC
 requests. It is the largest number of requests that the driver works on at the same
 time, and the driver answers 503 to the others. The guide of rest-rust describes
-which requests count. A driver for UDP and a driver of your own have no
-`openRequests`, so they have no `limits` either. The generator refuses `limits`
-without a value.
+which requests count.
+
+`requestTimeLimit` below `limits` is required for the same drivers. It is the longest
+time until a request has arrived completely, for example `30s`. A REST server answers a
+slower request with 408, and a gRPC server answers with the code `DeadlineExceeded`.
+
+A driver for UDP and a driver of your own have neither of the two keys, so they have no
+`limits`. The generator refuses `limits` without a value.
 
 `envPrefix` is optional and starts the name of each environment variable of the
 program. Without the key, `binary` in capital letters starts each name. Two
@@ -1425,6 +1432,7 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
 ```
 
 | Name | Without `envPrefix` | With `envPrefix: NOTES` |
@@ -1652,14 +1660,14 @@ each error in such a line is cut in the same way, and a secret in them becomes t
 
 ## Fixed numbers
 
-`timeLimit`, `maxConcurrentCalls` and `openRequests` are the numbers that you choose.
+You choose the numbers `timeLimit`, `maxConcurrentCalls`, `openRequests` and
+`requestTimeLimit`.
 The programs also contain numbers that no setting changes. The table names every fixed
 number that a user or an operator can notice, for programs in Go and in Rust. A log
 line goes to stderr.
 
 | Number | Where | Effect | Log line |
 |---|---|---|---|
-| 30 seconds | REST server in Go | the server ends a connection when the headers of a request do not arrive in this time. The server in Rust waits without an end | one line |
 | 1 MB | REST server and health checks in Go | a request with more bytes of headers gets status 431 | only the library knows this, no log line |
 | 100 headers and 417792 bytes | REST server in Rust | a request with more headers gets status 431. A request also gets status 431 when the server has read 417792 bytes and the headers have not ended. One read can add many bytes, so a request with a few more bytes of headers can still pass | only the library knows this, no log line |
 | 65534 bytes | REST server in Rust | a request with a longer address gets status 414 | only the library knows this, no log line |
@@ -1844,7 +1852,8 @@ writes the loader from this file.
 | `<adapter>_max_concurrent_calls` | the limit of calls at the same time, `maxConcurrentCalls` in the `adapterPolicy` gives the default. The key exists only when the wiring has the number |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
-| `<driver>_open_requests` | the limit of a server, `openRequests` in the wiring gives the default |
+| `<driver>_open_requests` | the largest number of open requests of a server, `openRequests` in the wiring gives the default |
+| `<driver>_request_time_limit` | the longest time until a request to a server has arrived, `requestTimeLimit` in the wiring gives the default |
 | `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |
 | `inject_errors` | whether a test can make a port fail, exists only with `injectErrors` in the wiring |
 
@@ -1943,6 +1952,7 @@ drivers:
     enabled: true
     limits:
       openRequests: 256
+      requestTimeLimit: 30s
 ```
 
 | Call | Meaning |

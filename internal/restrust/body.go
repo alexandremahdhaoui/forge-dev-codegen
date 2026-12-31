@@ -315,7 +315,15 @@ impl Shape {
 const LONGEST_TEXT: usize = 2_097_152;
 
 impl Mistakes {
-    fn body(&mut self, operation: &str, body: Result<Json<serde_json::Value>, JsonRejection>, shape: &Shape) -> Result<serde_json::Value, Rejection> {
+    fn body(&mut self, operation: &str, text: RequestText, shape: &Shape) -> Result<serde_json::Value, Rejection> {
+        let body = match text {
+            RequestText::Arrived(body) => body,
+            RequestText::TooSlow(limit) => {
+                eprintln!("{}", crate::types::logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
+
+                return Err(standard_error({{ standard "requestTimeout" }}));
+            }
+        };
         let must = match body {
             Ok(Json(value)) => {
                 shape.check(&value, &PlaceOfAValue::Body, self);

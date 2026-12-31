@@ -70,6 +70,7 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
     let config = HttpDriverConfig {
         addr: "127.0.0.1:0".to_string(),
         open_requests: 256,
+        request_time_limit: Duration::from_secs(30),
     };
     let mut driver = HttpDriver::new(HttpDriverParts {
         config,

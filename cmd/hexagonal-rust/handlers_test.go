@@ -109,7 +109,7 @@ layout:
 `
 		keysOfTheWiring = "the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, " +
 			"an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, " +
-			"an entry of drivers has the keys enabled and limits, and limits has the key openRequests"
+			"an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit"
 	)
 
 	for name, test := range map[string]struct {
@@ -117,11 +117,11 @@ layout:
 		want           []string
 	}{
 		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapter: a\n", cells, []string{
-			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
-			`wiring:6: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
+			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
+			`wiring:6: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
 		}},
 		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
-			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests`,
+			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
 			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
 			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
 			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
@@ -187,9 +187,9 @@ layout:
 			`wiring:8: adapter "identity_client" of port "IdentityClient": timeLimit is "0s", write a time of at least 1ms such as 5s or 500ms`,
 		}},
 		"limits without a limit": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n    limits: {}\n  spare:\n    enabled: true\n    limits:\n  tray:\n    enabled: true\n    limits:\n      openRequests:\n", cells, []string{
-			`wiring:5: driver "lines": limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits`,
-			`wiring:8: driver "spare": limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits`,
-			`wiring:11: driver "tray": limits is empty. Add a line such as openRequests: 256 for a driver that answers HTTP or gRPC requests, or remove limits`,
+			`wiring:5: driver "lines": limits is empty. Write openRequests and requestTimeLimit for a driver that answers HTTP or gRPC requests, or remove limits`,
+			`wiring:8: driver "spare": limits is empty. Write openRequests and requestTimeLimit for a driver that answers HTTP or gRPC requests, or remove limits`,
+			`wiring:11: driver "tray": limits is empty. Write openRequests and requestTimeLimit for a driver that answers HTTP or gRPC requests, or remove limits`,
 		}},
 		"the cells": {"binary: social\n", "layout:\n  cells:\n    - driver/lines\n    - controller/a\n    - driver/lines\n    - driver/web\n", []string{
 			`config:4: mounting cell "controller/a": a cell is a directory of src/driver or src/adapter, such as driver/rest or adapter/identity_client`,

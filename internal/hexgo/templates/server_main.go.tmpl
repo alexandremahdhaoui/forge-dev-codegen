@@ -95,7 +95,12 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 			return fmt.Errorf("reading the parameter {{ .Key }}: the number is not from 1 to {{ .Largest }}")
 		}
 {{ end }}
-		{{ .Var }} := {{ .Package }}.New({{ .Package }}.Config{Addr: config.{{ .Addr }}{{ with .OpenRequests }}, OpenRequests: config.{{ .Field }}{{ end }}, Secrets: secrets}{{ range .Controllers }}, {{ . }}{{ end }})
+{{- with .RequestTimeLimit }}
+		if {{ .Value }} <= 0 {
+			return fmt.Errorf("reading the parameter {{ .Name }}: the time is not above 0")
+		}
+{{ end }}
+		{{ .Var }} := {{ .Package }}.New({{ .Package }}.Config{Addr: config.{{ .Addr }}{{ with .OpenRequests }}, OpenRequests: config.{{ .Field }}{{ end }}{{ with .RequestTimeLimit }}, RequestTimeLimit: {{ .Value }}{{ end }}, Secrets: secrets}{{ range .Controllers }}, {{ . }}{{ end }})
 {{- if .IsWrapped }}
 
 		if injected != nil {

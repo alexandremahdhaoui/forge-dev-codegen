@@ -123,7 +123,7 @@ func TestAProgramWithoutACrateOfItsMainIsRefusedByName(t *testing.T) {
 func TestAToolWithAStoreAndWithoutAServerNeedsTokio(t *testing.T) {
 	root := copyOfTheTool(t)
 	change(t, root, "wiring.yaml", "ports:\n  Observability:\n    default: observability_directory\n    adapters:\n      observability_collector:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n", "")
-	change(t, root, "wiring.yaml", "drivers:\n  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "")
+	change(t, root, "wiring.yaml", "drivers:\n  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n      requestTimeLimit: 30s\n", "")
 	change(t, root, "forge-dev.yaml", "    - driver/rest\n", "")
 	change(t, root, "controllers.yaml", "  Memo:\n    ports:\n      - MemoStore\n    methods:\n      create:\n        input: Memo\n        answer: Memo\n", "")
 

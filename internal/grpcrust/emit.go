@@ -50,14 +50,13 @@ type cell struct {
 }
 
 type rpcView struct {
-	Ident     string
-	Name      string
-	Request   string
-	Response  string
-	Parameter string
-	Lines     []string
-	Answer    string
-	Pauses    string
+	Ident    string
+	Name     string
+	Request  string
+	Response string
+	Lines    []string
+	Answer   string
+	Pauses   string
 }
 
 func Generate(doc []byte, opts Options) ([]File, error) {
@@ -169,7 +168,7 @@ func (c cell) protoView() map[string]any {
 		"Header": header, "Cell": c.name, "Package": c.spec.Package, "Service": rustname.Pascal(c.service.Name),
 		"ServerModule": rustname.Snake(c.service.Name) + "_server", "ClientModule": rustname.Snake(c.service.Name) + "_client",
 		"Codes": controllers.GRPCCodes(), "InternalServerError": controllers.InternalServerError,
-		"RequestNotValid": controllers.RequestNotValid, "ServiceUnavailable": controllers.ServiceUnavailable,
+		"RequestNotValid": controllers.RequestNotValid, "ServiceUnavailable": controllers.ServiceUnavailable, "RequestTimeout": controllers.RequestTimeout,
 	}
 }
 

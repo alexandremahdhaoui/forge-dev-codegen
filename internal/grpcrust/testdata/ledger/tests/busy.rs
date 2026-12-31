@@ -94,6 +94,7 @@ async fn serve_and_list(measures: Arc<dyn MeasureController>, running: Arc<Mutex
     let config = GrpcDriverConfig {
         addr: "127.0.0.1:0".to_string(),
         open_requests: OPEN_REQUESTS,
+        request_time_limit: PAUSE / 2,
     };
     let mut driver = common::driver(config, accounts, measures, Arc::default());
     driver.list_running_in(running);
@@ -181,6 +182,7 @@ async fn four_hundred_connections_wait_for_a_server_that_accepts_none_yet() {
     let config = GrpcDriverConfig {
         addr: "localhost:0".to_string(),
         open_requests: OPEN_REQUESTS,
+        request_time_limit: PAUSE / 2,
     };
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let mut driver = common::driver(config, accounts, Arc::new(Slow::default()), Arc::default());
