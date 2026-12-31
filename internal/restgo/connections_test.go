@@ -58,7 +58,7 @@ func completeAnswersAfterTheEndOfTheRequest(t *testing.T, p *program) string {
 		send(t, p.notes, request("POST", "/notes", `{"links":{},"text":"`+strings.Repeat(letter, 1_000_000)+`","tone":"calm"}`))
 	}
 
-	list, complete := request("GET", "/authors/guest/notes", ""), 0
+	list, complete := request("GET", "/authors/"+guest+"/notes", ""), 0
 
 	for range clients {
 		client := dial(t, p.notes)
@@ -140,9 +140,9 @@ func requestsInOneWriteOfAClientThatLeft(t *testing.T, p *program) string {
 			raw += strings.Replace(request("POST", "/notes", `{"links":{},"text":"`+text+`","tone":"calm"}`), "Connection: close\r\n", "", 1)
 
 			if r == 0 {
-				first = append(first, "/notes/guest-"+text)
+				first = append(first, "/notes/"+guest+"-"+text)
 			} else {
-				later = append(later, "/notes/guest-"+text)
+				later = append(later, "/notes/"+guest+"-"+text)
 			}
 		}
 
@@ -175,7 +175,7 @@ func openStreamsWithoutAThread(t *testing.T, p *program) string {
 
 		defer func() { _ = stream.Close() }()
 
-		if _, err := io.WriteString(stream, request("GET", "/authors/guest/notes/stream", "")); err != nil {
+		if _, err := io.WriteString(stream, request("GET", "/authors/"+guest+"/notes/stream", "")); err != nil {
 			t.Fatal(err)
 		}
 

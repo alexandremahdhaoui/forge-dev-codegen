@@ -28,6 +28,7 @@ const (
 	sentTrace   = "abc00000000000000000000000000001"
 	longestBody = 2 << 20
 
+	guest  = "0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"
 	ticket = "ticket-of-the-guest"
 	login  = "Authorization: Bearer " + ticket
 )
@@ -198,8 +199,8 @@ func requestsForNotes() []string {
 		request("DELETE", "/notes/nobody", ""),
 		request("DELETE", "/notes/%ff", ""),
 		request("PUT", "/notes/nobody", ""),
-		request("GET", "/authors/guest/notes/stream", ""),
-		request("GET", "/authors/guest/notes?limit=x", ""),
+		request("GET", "/authors/"+guest+"/notes/stream", ""),
+		request("GET", "/authors/"+guest+"/notes?limit=x", ""),
 	} {
 		requests = append(requests, withoutALogin(raw), withAnotherLogin(raw))
 	}
@@ -207,7 +208,7 @@ func requestsForNotes() []string {
 	return append(requests, []string{
 		request("POST", "/notes", note(ticket, "")),
 		request("GET", "/notes/"+ticket, ""),
-		request("GET", "/notes/guest-one", ""),
+		request("GET", "/notes/"+guest+"-one", ""),
 		request("POST", "/notes", note("one", "")),
 		request("POST", "/notes", note("one", `,"pages":7`)),
 		request("POST", "/notes", note("two", `,"pages":null`)),
@@ -215,24 +216,24 @@ func requestsForNotes() []string {
 		request("POST", "/notes", note("", "")),
 		request("POST", "/notes", strings.Replace(note("four", ""), "calm", "loud", 1)),
 		request("POST", "/notes", strings.Replace(note("four", ""), `"2"`, "null", 1)),
-		request("GET", "/notes/guest-one", ""),
-		request("HEAD", "/notes/guest-one", ""),
-		request("GET", "/notes/guest-three%2F%C3%A4%3F", ""),
+		request("GET", "/notes/"+guest+"-one", ""),
+		request("HEAD", "/notes/"+guest+"-one", ""),
+		request("GET", "/notes/"+guest+"-three%2F%C3%A4%3F", ""),
 		request("GET", "/notes/%22%0A", ""),
-		request("GET", "/authors/guest/notes", ""),
-		request("GET", "/authors/guest/notes?limit=2", ""),
-		request("GET", "/authors/guest/notes?limit=0", ""),
-		request("GET", "/authors/guest/notes?limit=-1", ""),
-		request("GET", "/authors/guest/notes?limit=x", ""),
-		request("GET", "/authors/guest/notes?after=guest-one&limit=1", ""),
+		request("GET", "/authors/"+guest+"/notes", ""),
+		request("GET", "/authors/"+guest+"/notes?limit=2", ""),
+		request("GET", "/authors/"+guest+"/notes?limit=0", ""),
+		request("GET", "/authors/"+guest+"/notes?limit=-1", ""),
+		request("GET", "/authors/"+guest+"/notes?limit=x", ""),
+		request("GET", "/authors/"+guest+"/notes?after="+guest+"-one&limit=1", ""),
 		request("GET", "/authors/nobody/notes", ""),
 		request("GET", "/authors//notes", ""),
 		request("POST", "/authors//notes", ""),
 		request("GET", "/authors///notes", ""),
 		request("OPTIONS", "*", ""),
-		request("DELETE", "/notes/guest-one", ""),
-		request("DELETE", "/notes/guest-one", ""),
-		request("PUT", "/notes/guest-one", ""),
+		request("DELETE", "/notes/"+guest+"-one", ""),
+		request("DELETE", "/notes/"+guest+"-one", ""),
+		request("PUT", "/notes/"+guest+"-one", ""),
 		request("GET", "/notes", ""),
 		request("POST", "/refusals", ""),
 		request("POST", "/refusals?reason=invalid", ""),
@@ -240,6 +241,6 @@ func requestsForNotes() []string {
 		request("POST", "/refusals?reason=many", ""),
 		request("POST", "/refusals?reason=other", ""),
 		request("POST", "/refusals?reason=x", ""),
-		request("HEAD", "/authors/guest/notes/stream", ""),
+		request("HEAD", "/authors/"+guest+"/notes/stream", ""),
 	}...)
 }

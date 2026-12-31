@@ -54,6 +54,7 @@ type goSchema struct {
 
 	Name       string
 	Properties []goProperty
+	NamesAUser bool
 }
 
 type goProperty struct {
@@ -63,7 +64,7 @@ type goProperty struct {
 }
 
 func goSchemaOf(types string, schema Schema) goSchema {
-	written := goSchema{Name: types + "." + schema.Name}
+	written := goSchema{Name: types + "." + schema.Name, NamesAUser: schema.NamesAUser}
 	for _, property := range schema.Properties {
 		written.Properties = append(written.Properties, goProperty{Name: property.Name, Field: goname.Exported(property.Name), Config: goname.Exported(property.Field)})
 	}

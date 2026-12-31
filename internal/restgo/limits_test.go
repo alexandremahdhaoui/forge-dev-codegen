@@ -91,7 +91,7 @@ func readSlowly(t *testing.T, p *program) func() {
 		t.Fatal(err)
 	}
 
-	if _, err := io.WriteString(reader, request("GET", "/authors/guest/notes", "")); err != nil {
+	if _, err := io.WriteString(reader, request("GET", "/authors/"+guest+"/notes", "")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -335,7 +335,7 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 		"a request above the limit":              send(t, p.players, strings.Replace(whole, "Host: a", "Host: a\r\nX-Text: private", 1)),
 		"a request with a wrong text":            send(t, p.players, request("POST", "/slips/open", "{")),
 		"a path without an operation":            send(t, p.players, request("GET", "/other", "")),
-		"a server with a limit of its own":       send(t, p.notes, request("GET", "/authors/guest/notes", "")),
+		"a server with a limit of its own":       send(t, p.notes, request("GET", "/authors/"+guest+"/notes", "")),
 		"/healthz while every request is in use": programtest.Health(p.health, "/healthz"),
 		"/readyz while every request is in use":  programtest.Health(p.health, "/readyz"),
 	}
@@ -360,7 +360,7 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 	events := eventsOf(t, p.notes)
 	defer func() { _ = events.Body.Close() }()
 
-	answers["a request beside an open stream"] = send(t, p.notes, request("GET", "/authors/guest/notes", ""))
+	answers["a request beside an open stream"] = send(t, p.notes, request("GET", "/authors/"+guest+"/notes", ""))
 
 	return answers
 }

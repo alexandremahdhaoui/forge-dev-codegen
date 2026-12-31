@@ -269,6 +269,8 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		t.Fatalf("cargo build: %v\n%s", err, out)
 	}
 
+	const bob = "0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"
+
 	home := t.TempDir()
 	writeUnder(t, home)("notes/today", "rain\nand wind\n")
 
@@ -287,8 +289,9 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"accept while-the-server-answers-badGateway a", `internalServerError: calling "VerifyTicket on here": refused with badGateway: a text of the identity server`},
 		{"accept while-the-server-answers-unauthorized a", "unauthorized: verifying the ticket: refused: a text of the identity server"},
 		{"accept while-the-server-answers-requestNotValid a", "unauthorized: verifying the ticket: refused: a text of the identity server"},
-		{"accept ticket-of-bob bob", "requestIsYours: a person cannot accept a request of the same person"},
-		{"accept ticket-of-bob a", `chatIsUnknown: no chat has the reference "a"`},
+		{"accept ticket-of-bob a", "internalServerError: the field account_id in the answer of VerifyTicket of IdentityClient holds no UUID, and an event names a user only by UUID"},
+		{"accept ticket-of-" + bob + " " + bob, "requestIsYours: a person cannot accept a request of the same person"},
+		{"accept ticket-of-" + bob + " a", `chatIsUnknown: no chat has the reference "a"`},
 		{"drop", `internalServerError: the pass store holds no row under id "old"`},
 	} {
 		if got := running.ask(t, exchange.asked); got != exchange.answered {
@@ -308,7 +311,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 	}
 
 	guarded := func(secret string, arguments ...string) *exec.Cmd {
-		command := exec.Command(binary, append(arguments, "--identity-client-endpoint=here", "--ticket-verifier=ticket_verifier_secret", "--ticket-verifier-secret-id=bob")...)
+		command := exec.Command(binary, append(arguments, "--identity-client-endpoint=here", "--ticket-verifier=ticket_verifier_secret", "--ticket-verifier-secret-id="+bob)...)
 		command.Env = append(environmentOf(home), "SOCIAL_TICKET_VERIFIER_SECRET_SECRET="+secret)
 
 		return command

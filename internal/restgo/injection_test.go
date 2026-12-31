@@ -33,14 +33,14 @@ const (
 	refusalOfAWish          = `400 "{\"detail\":\"reading the injection: `
 	endOfARefusal           = `\",\"status\":400,\"title\":\"Request not valid\",\"type\":\"/errors/requestNotValid\"}" Content-Type="application/problem+json"`
 	newNote                 = `{"links":{},"text":"wished","tone":"calm"}`
-	wishedNote              = "/notes/guest-wished"
+	wishedNote              = "/notes/" + guest + "-wished"
 )
 
 var (
 	onlyInRust      = regexp.MustCompile(` at line \d+ column \d+|TokenSource\.token, |Content-Length="\d+"`)
 	debugTextOfRust = regexp.MustCompile(`ControllerError\(Port\((".*")\)\)`)
 
-	callWithoutARequest = regexp.MustCompile(`^(NotesClient\..*|PlacesClient\.watchPlaces)$`)
+	callWithoutARequest = regexp.MustCompile(`^(NotesClient\..*|PlacesClient\.(getAccount|watchPlaces))$`)
 )
 
 func wish(id string, rules ...string) string {
@@ -66,9 +66,9 @@ func (p *program) wished(t *testing.T, call, wish string) string {
 	case "NoteStore.delete":
 		return send(t, p.notes, request("DELETE", wishedNote, "", header))
 	case "NoteStore.pageByAuthor":
-		return send(t, p.notes, request("GET", "/authors/guest/notes", "", header))
+		return send(t, p.notes, request("GET", "/authors/"+guest+"/notes", "", header))
 	case "NoteEventSubscribe.subscribe":
-		return send(t, p.notes, request("GET", "/authors/guest/notes/stream", "", header))
+		return send(t, p.notes, request("GET", "/authors/"+guest+"/notes/stream", "", header))
 	case "PlacesClient.getPlace":
 		return send(t, p.players, request("GET", "/places/home", "", header))
 	case "GoogleVerifier.verify":

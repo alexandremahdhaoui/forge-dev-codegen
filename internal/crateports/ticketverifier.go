@@ -35,7 +35,7 @@ func TicketVerifier(language string, adapters []string) (portkinds.Port, error) 
 		return portkinds.Port{}, fmt.Errorf("reading the port kinds: %w", err)
 	}
 
-	subject := portkinds.Schema{Name: SubjectType}
+	subject := portkinds.Schema{Name: SubjectType, NamesAUser: true}
 	for _, field := range SubjectFields() {
 		subject.Properties = append(subject.Properties, portkinds.Property{Name: field.Name, Field: field.Name, Type: "string"})
 	}
@@ -60,7 +60,15 @@ type LoginServerErrors struct {
 	NotAboutTheTicket []string
 }
 
-func TicketVerifierClientShape(call ClientCall, subject []Assign, errors LoginServerErrors) ClientShape {
+func TicketVerifierClientShape(call ClientCall, declared ClientDecl, subject []Assign, errors LoginServerErrors) ClientShape {
+	place := "the field " + declared.Reply[IDOfTheUser] + " in the answer of " + declared.Rpc + " of " + declared.Port
+	checked := fmt.Sprintf(`%s
+                .with_a_uuid(%q)
+                .map_err(|source| %s::Call {
+                    method: "%s".to_string(),
+                    source: Box::new(source),
+                })`, StructLiteral(SubjectType, AssignFields(subject), "            "), place, ticketVerifierError, ticketVerifierMethod)
+
 	return ClientShape{
 		Implements: TicketVerifierPort,
 		Struct:     TicketVerifierPort + "Client",
@@ -73,7 +81,7 @@ func TicketVerifierClientShape(call ClientCall, subject []Assign, errors LoginSe
 		Signature: "fn " + ticketVerifierMethod + "(&self, token: &str) -> Result<" + SubjectType + ", " + ticketVerifierError + "> {",
 		Call:      call,
 		OkBinding: "reply",
-		Success:   "Ok(" + StructLiteral(SubjectType, AssignFields(subject), "            ") + ")",
+		Success:   checked,
 		FailureOf: failureOf(call.Port.Trait+"Error", errors),
 	}
 }

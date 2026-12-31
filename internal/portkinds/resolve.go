@@ -29,6 +29,7 @@ import (
 type Schema struct {
 	Name       string
 	Properties []Property
+	NamesAUser bool
 }
 
 type Property struct {

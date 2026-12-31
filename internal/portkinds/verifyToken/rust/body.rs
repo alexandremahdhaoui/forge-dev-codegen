@@ -4,7 +4,7 @@
 use aws_lc_rs::constant_time::verify_slices_are_equal;
 
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $subject.Snake }}::{{ $subject.Name }};
+use {{ .CratePath }}types::{{ $subject.Snake }}::{{ if $subject.NamesAUser }}{{ "{" }}IdWithoutUuid, {{ $subject.Name }}{{ "}" }}{{ else }}{{ $subject.Name }}{{ end }};
 
 #[derive(Default)]
 pub struct {{ $a.Config }} {
@@ -20,6 +20,16 @@ pub struct {{ $a.Struct }} {
 }
 
 impl {{ $a.Struct }} {
+{{- if $subject.NamesAUser }}
+    pub fn new(config: {{ $a.Config }}) -> Result<Self, IdWithoutUuid> {
+        let subject = {{ $subject.Name }} { {{ $subject.Field }}: config.{{ $subject.Field }} };
+
+        Ok(Self {
+            secret: config.secret,
+            subject: subject.with_a_uuid("the setting {{ camel (printf "%s_secret_%s" $p.Snake $subject.Field) }}")?,
+        })
+    }
+{{- else }}
     pub fn new(config: {{ $a.Config }}) -> Self {
         Self {
             secret: config.secret,
@@ -30,6 +40,7 @@ impl {{ $a.Struct }} {
             },
         }
     }
+{{- end }}
 }
 
 impl {{ $p.Name }} for {{ $a.Struct }} {

@@ -188,7 +188,7 @@ func launch(t *testing.T, target, health string, words ...string) *running {
 		"HOME=" + t.TempDir(),
 		"TOKIO_WORKER_THREADS=" + strconv.Itoa(workerThreads),
 		"GAME_OBSERVABILITY_DIRECTORY_PATH=" + r.observability,
-		"GAME_TICKET_VERIFIER_SECRET_ID=tester",
+		"GAME_TICKET_VERIFIER_SECRET_ID=0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d",
 		"GAME_TICKET_VERIFIER_SECRET_SECRET=only-for-this-test",
 	}
 	r.command.Stderr = &r.stderr

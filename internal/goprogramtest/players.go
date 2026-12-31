@@ -66,11 +66,39 @@ const (
   spec:
     client:
       port: PlacesClient
-      rpc: getPlace
+      rpc: getAccount
       request:
-        name: token
+        ticket: token
       reply:
-        id: name
+        id: account_id
+`
+	pathOfAccounts = `  /accounts/{ticket}:
+    get:
+      operationId: getAccount
+      parameters:
+        - name: ticket
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The account of the ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+`
+	schemaOfAccounts = `components:
+  schemas:
+    Account:
+      type: object
+      required:
+        - accountId
+      properties:
+        accountId:
+          type: string
+          format: uuid
 `
 	verifierWithASecret = `  TicketVerifier:
     default: ticket_verifier_secret
@@ -137,7 +165,7 @@ func DeclarePlayers(t *testing.T, root string) {
 		"controllers.yaml":    declared,
 		"api/players.v1.yaml": exchanged(t, Read(t, playersInRust, "api/players.v1.yaml"), "components:\n  schemas:\n", pathOfTokens+schemasOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
-		"api/places.v1.yaml":  Read(t, playersInRust, "api/places.v1.yaml"),
+		"api/places.v1.yaml":  exchanged(t, Read(t, playersInRust, "api/places.v1.yaml"), "components:\n  schemas:\n", pathOfAccounts+schemaOfAccounts),
 		"wiring.yaml":         exchanged(t, wiring, prefix, prefix+"storage:\n  notes:\n    default: memory\n"),
 	}
 

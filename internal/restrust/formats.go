@@ -19,6 +19,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 )
 
@@ -31,7 +32,7 @@ var checksOfFormats = map[string]checkOfAFormat{
 	"byte":      {name: "is_base64", helpers: []string{isBase64}},
 	"date":      {name: "is_date", helpers: []string{isDate, numberAt}},
 	"date-time": {name: "is_date_time", helpers: []string{isDate, isDateTime, numberAt}},
-	"uuid":      {name: "is_uuid", helpers: []string{isUUID}},
+	"uuid":      {name: "is_uuid", helpers: []string{crateports.IsUUIDInRust}},
 }
 
 func shapeOfInteger(b restapi.Bounds) string {
@@ -130,14 +131,6 @@ const (
         && is_hour_and_minute(start)
         && second < 60
         && (zone == "Z" || zone.strip_prefix(['+', '-']).is_some_and(is_hour_and_minute))
-}`
-
-	isUUID = `fn is_uuid(text: &str) -> bool {
-    text.len() == 36
-        && text.bytes().enumerate().all(|(at, byte)| match at {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
 }`
 
 	numberAt = `fn number_at(text: &str, start: usize, length: usize) -> Option<u32> {
