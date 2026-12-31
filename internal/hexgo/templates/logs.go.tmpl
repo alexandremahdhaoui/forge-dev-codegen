@@ -11,7 +11,9 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync/atomic"
+{{- if .RequestIDs }}
 	"time"
+{{- end }}
 	"unicode/utf8"
 {{ with .RequestIDs }}
 	{{ quote . }}
