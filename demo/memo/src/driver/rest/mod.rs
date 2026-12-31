@@ -98,7 +98,7 @@ fn rejection_of(error: ControllerError) -> Rejection {
     }
 
     if status == StatusCode::UNAUTHORIZED {
-        eprintln!("{}", logs::warn(format_args!("{:?}", error.to_string())));
+        eprintln!("{}", logs::warn(format_args!("{error}")));
     } else {
         let line_of = if status.is_server_error() { logs::error } else { logs::warn };
         eprintln!("{}", line_of(format_args!("{error:?}")));
@@ -146,8 +146,8 @@ impl PlaceOfAValue<'_> {
 }
 
 fn with_name(mut pointer: String, name: &str) -> String {
-    let shown = match name.char_indices().nth(LONGEST_NAME) {
-        Some((end, _)) => [&name[..end], "..."].concat(),
+    let shown = match crate::types::logs::start_of(name, LONGEST_NAME, |_| 1) {
+        Some(start) => [start, "..."].concat(),
         None => name.to_string(),
     };
 
