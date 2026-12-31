@@ -15,12 +15,16 @@
 package main
 
 import (
+	"net/http"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
+
+const longestText = 2_097_152
 
 func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastRequestEnds(t *testing.T) {
 	out, err := generate(GenerateInput{
@@ -43,6 +47,10 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 		Prefix:  "WORDS",
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			programtest.CheckTheErrorsOfTheWords(t, address)
+			programtest.CheckThatNoClientLosesTheAnswerToALongText(t, address)
+
+			tooLong := "POST /words/404 HTTP/1.1\r\nHost: a\r\nContent-Length: 3000000\r\n\r\n" + strings.Repeat("a", longestText+1)
+			programtest.CheckTheRawAnswer(t, address, tooLong, http.StatusRequestEntityTooLarge, "Content Too Large")
 
 			return programtest.SlowRequest("/words", "200 OK: slow")(t, address)
 		},
