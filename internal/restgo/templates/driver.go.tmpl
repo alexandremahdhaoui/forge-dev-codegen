@@ -3,6 +3,7 @@
 package {{ .Package }}
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -33,9 +34,13 @@ import (
 )
 
 const (
-	longestBody    = 2 << 20
-	longestStop    = 5 * time.Second
-	pauseOfAStream = 15 * time.Second
+	longestHeaders       = 64 << 10
+	bytesThatGoAdds      = 4 << 10
+	longestBody          = 2 << 20
+	longestStop          = 5 * time.Second
+	longestEndOfAHandler = 500 * time.Millisecond
+	pauseOfAStream       = 15 * time.Second
+	longestStream        = 100 * 365 * 24 * time.Hour
 
 	jsonContent = "application/json"
 
@@ -61,11 +66,13 @@ type Config struct {
 
 type Driver struct {
 	config     Config
+	stop       context.Context
 	open       chan struct{}
 	operations []operation
 	listener   net.Listener
 	lock       sync.Mutex
 	running    map[string]int
+	handlers   atomic.Int64
 	wrap       func(http.Handler) http.Handler
 
 	observability observabilitycontroller.Controller
@@ -233,11 +240,28 @@ func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
 }
 
 func (d *Driver) Serve(ctx context.Context) error {
-	server := &http.Server{Handler: d, ReadTimeout: d.config.RequestTimeLimit, ConnState: followState, DisableGeneralOptionsHandler: true}
-	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit)
+	server := &http.Server{
+		Handler:                      d,
+		ReadTimeout:                  d.config.RequestTimeLimit,
+		MaxHeaderBytes:               longestHeaders - bytesThatGoAdds,
+		ConnState:                    followState,
+		DisableGeneralOptionsHandler: true,
+	}
+	connections := clients{
+		Listener: d.listener,
+		tooSlow:  fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit),
+		tooLong:  fmt.Sprintf("refusing a request: its headers are longer than the limit of %d bytes", longestHeaders),
+
+		longestWaitForAReader: d.config.RequestTimeLimit,
+	}
+	d.stop = ctx
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
+	go func() {
+		defer logs.EndAfterACrash()
+
+		ended <- server.Serve(connections)
+	}()
 
 	select {
 	case err := <-ended:
@@ -251,9 +275,16 @@ func (d *Driver) Serve(ctx context.Context) error {
 	if err := server.Shutdown(limit); err != nil {
 		d.logRunning(ctx)
 		_ = server.Close()
+		d.waitForTheHandlers()
 	}
 
 	return nil
+}
+
+func (d *Driver) waitForTheHandlers() {
+	for end := time.Now().Add(longestEndOfAHandler); d.handlers.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 }
 
 {{ clients }}
@@ -294,6 +325,9 @@ func (d *Driver) logRunning(ctx context.Context) {
 }
 
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	d.handlers.Add(1)
+	defer d.handlers.Add(-1)
+
 	ids := requestids.After(r.Header.Get(requestids.TraceHeader), rand.Uint64)
 	r = r.WithContext(requestids.With(r.Context(), ids))
 	w.Header().Set(requestids.RequestIDHeader, ids.RequestID)
@@ -468,7 +502,15 @@ func (a *recordedAnswer) dropTheRestOfTheText() {
 
 	defer a.driver.leave()
 
-	if _, err := io.Copy(io.Discard, a.text); errors.Is(err, os.ErrDeadlineExceeded) {
+	defer context.AfterFunc(a.driver.stop, func() { _ = http.NewResponseController(a).SetReadDeadline(time.Now()) })()
+
+	_, err := io.Copy(io.Discard, a.text)
+
+	switch {
+	case !errors.Is(err, os.ErrDeadlineExceeded):
+	case a.driver.stop.Err() != nil:
+		logs.Warnf(a.ctx, "ending %s: the server stops before the rest of the text has arrived", a.operation())
+	default:
 		logs.Warnf(a.ctx, "refusing %s: the text did not arrive within %s", a.operation(), a.driver.config.RequestTimeLimit)
 	}
 }
@@ -752,6 +794,9 @@ func streamOf[T any](events <-chan T, write func(T) any) stream {
 		pause := time.NewTicker(pauseOfAStream)
 
 		defer pause.Stop()
+		defer func() { _ = connection.SetWriteDeadline(time.Time{}) }()
+
+		_ = connection.SetWriteDeadline(time.Now().Add(longestStream))
 
 		for frame := ""; ; {
 			if _, err := io.WriteString(w, frame); err != nil || connection.Flush() != nil || r.Method == http.MethodHead {

@@ -47,6 +47,7 @@ const (
 var bucketsOfSeconds = []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10}
 
 type portOfCollector struct {
+	events    eventsToCollector
 	service   string
 	timeLimit time.Duration
 	program   *resource.Resource
@@ -96,15 +97,17 @@ func NewCollector(ctx context.Context, config CollectorConfig) (Observability, e
 
 	withoutLimitsOfItsOwn := &net.Dialer{KeepAlive: -1}
 
-	client := &http.Client{
-		Transport: onlySuccess{&http.Transport{
+	forEvents := http.Client{
+		Transport: &http.Transport{
 			DialContext:       withoutLimitsOfItsOwn.DialContext,
 			ForceAttemptHTTP2: true,
 			IdleConnTimeout:   longestIdleConnection,
-		}},
+		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout:       config.TimeLimit,
 	}
+	client := new(forEvents)
+	client.Transport = onlySuccess{forEvents.Transport}
 	program := resource.NewSchemaless(attribute.String("service.name", config.Service), attribute.String("service.version", config.Version))
 	metrics := &metricsToCollector{url: base.JoinPath("v1", "metrics").String(), timeLimit: config.TimeLimit, program: program}
 	spans := &spansToCollector{url: base.JoinPath("v1", "traces").String(), timeLimit: config.TimeLimit}
@@ -148,6 +151,9 @@ func NewCollector(ctx context.Context, config CollectorConfig) (Observability, e
 	)
 
 	return &portOfCollector{
+		events: eventsToCollector{
+			client: forEvents, url: base.JoinPath("v1", "logs").String(), timeLimit: config.TimeLimit, service: config.Service, version: config.Version,
+		},
 		service:   config.Service,
 		timeLimit: config.TimeLimit,
 		program:   program,

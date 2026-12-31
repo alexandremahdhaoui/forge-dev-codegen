@@ -142,16 +142,21 @@ impl Accepting {
     }
 }`
 
-	Clients = `type clients struct {
+	Clients = `const pauseBetweenWrites = time.Second
+
+type clients struct {
 	net.Listener
 
-	line string
+	tooSlow string
+	tooLong string
+
+	longestWaitForAReader time.Duration
 }
 
 func (c clients) Accept() (net.Conn, error) {
 	connection, err := c.Listener.Accept()
 	if tcp, isTCP := connection.(*net.TCPConn); isTCP {
-		return &client{TCPConn: tcp, line: c.line}, err
+		return &client{TCPConn: tcp, clients: &c}, err
 	}
 
 	return connection, err
@@ -160,9 +165,16 @@ func (c clients) Accept() (net.Conn, error) {
 type client struct {
 	*net.TCPConn
 
-	line      string
+	clients   *clients
 	isAwaited atomic.Bool
 	isIdle    atomic.Bool
+	hasAnEnd  atomic.Bool
+}
+
+func (c *client) SetWriteDeadline(end time.Time) error {
+	c.hasAnEnd.Store(!end.IsZero())
+
+	return c.TCPConn.SetWriteDeadline(end)
 }
 
 func (c *client) SetReadDeadline(end time.Time) error {
@@ -175,10 +187,44 @@ func (c *client) SetReadDeadline(end time.Time) error {
 func (c *client) Read(into []byte) (int, error) {
 	count, err := c.TCPConn.Read(into)
 	if errors.Is(err, os.ErrDeadlineExceeded) && c.isAwaited.CompareAndSwap(true, false) {
-		logs.Warnf(context.Background(), "%s", c.line)
+		logs.Warnf(context.Background(), "%s", c.clients.tooSlow)
 	}
 
 	return count, err
+}
+
+func (c *client) Write(answer []byte) (int, error) {
+	if bytes.HasPrefix(answer, []byte("HTTP/1.1 431 Request Header Fields Too Large\r\n")) {
+		logs.Warnf(context.Background(), "%s", c.clients.tooLong)
+	}
+
+	limit := c.clients.longestWaitForAReader
+	if limit == 0 || c.hasAnEnd.Load() {
+		return c.TCPConn.Write(answer)
+	}
+
+	for sent, end := 0, time.Now().Add(limit); ; {
+		if err := c.TCPConn.SetWriteDeadline(time.Now().Add(min(limit, pauseBetweenWrites))); err != nil {
+			return sent, err
+		}
+
+		count, err := c.TCPConn.Write(answer[sent:])
+		sent += count
+
+		if count > 0 {
+			end = time.Now().Add(limit)
+		}
+
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			return sent, err
+		}
+
+		if time.Now().After(end) {
+			logs.Warnf(context.Background(), "ending a connection: the client did not read its answer within %s", limit)
+
+			return sent, err
+		}
+	}
 }`
 
 	clientSuffix = "_client"

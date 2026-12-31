@@ -34,11 +34,11 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 	return cellmanifest.Port{Trait: Port, Module: "port::observability"}, []cellmanifest.Adapter{
 		{
 			Name: Collector, Type: "ObservabilityCollector", Module: "adapter::observability_collector",
-			Implements: Port, Fallible: true, Settings: program, Operations: cellmanifest.OperationsThatRunOnce("measure", "trace"),
+			Implements: Port, Fallible: true, Settings: program, Operations: cellmanifest.OperationsThatRunOnce("measure", "sendEvents", "trace"),
 			Config: map[string]cellmanifest.ConfigField{
 				"url": {
 					Type: cellmanifest.FieldTypeString, Required: true,
-					Description: "The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318",
+					Description: "The url of the OpenTelemetry collector that receives metrics, traces and events, such as http://collector:4318",
 				},
 				cellmanifest.TimeLimitField: cellmanifest.TimeLimit(Collector),
 			},
@@ -49,7 +49,7 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 			Config: map[string]cellmanifest.ConfigField{
 				"path": {
 					Type: cellmanifest.FieldTypeString, Format: cellmanifest.FormatDirectory, Default: placeWithoutASetting,
-					Description: "The directory that receives the files metrics.jsonl and traces.jsonl, which grow with each request",
+					Description: "The directory that receives the files metrics.jsonl, traces.jsonl and events.jsonl, which grow with each request",
 				},
 			},
 		},

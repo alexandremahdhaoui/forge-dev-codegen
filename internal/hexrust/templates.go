@@ -106,7 +106,7 @@ use {{ . }};
 {{- if .Secrets }}
     let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
 {{ end }}
-    if let Err(error) = run({{ if .Secrets }}&mut secrets{{ end }}).await {
+    if let Err(error) = end_after_a_crash(run({{ if .Secrets }}&mut secrets{{ end }})).await {
 {{- else }}
 fn main() {
     if let Err(error) = run() {
@@ -189,7 +189,17 @@ fn log_requests(running: &std::sync::Mutex<Vec<(&'static str, LogTheEnd)>>) {
     }
 }
 {{ end }}
-{{- if .Traces }}
+async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T {
+    let mut server = std::pin::pin!(server);
+
+    std::future::poll_fn(|context| {
+        let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.as_mut().poll(context)));
+
+        polled.unwrap_or_else(|_| std::process::exit(1))
+    })
+    .await
+}
+{{ if .Traces }}
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
@@ -198,10 +208,30 @@ fn now() -> (std::time::SystemTime, std::time::Instant) {
     (std::time::SystemTime::now(), std::time::Instant::now())
 }
 
-fn close(observability: &std::sync::Mutex<Arc<dyn Observability + Send + Sync>>) {
-    let ended = observability.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close();
+struct LastData {
+{{- if .SendsEvents }}
+    events: Option<{{ .Crate }}::driver::outbox::OutboxDriver>,
+{{- end }}
+    observability: Arc<dyn Observability + Send + Sync>,
+}
 
-    if let Err(error) = ended {
+fn close(last_data: &std::sync::Mutex<LastData>) {
+    let {{ if .SendsEvents }}mut {{ end }}last_data = last_data.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+{{- if .SendsEvents }}
+
+    if let Some(events) = last_data.events.take() {
+        events.stop(|| close_observability(&*last_data.observability));
+    } else {
+        close_observability(&*last_data.observability);
+    }
+}
+
+fn close_observability(observability: &(dyn Observability + Send + Sync)) {
+    if let Err(error) = observability.close() {
+{{- else }}
+
+    if let Err(error) = last_data.observability.close() {
+{{- end }}
         eprintln!("{}", {{ .Crate }}::types::logs::error(format_args!("{:#}", anyhow::Error::new(error).context("sending the last metrics and traces"))));
     }
 }
@@ -229,7 +259,7 @@ fn log_panics() {
 {{- end -}}
 
 {{- define "health" }}{{ if .Listens }}
-    let health = {{ .Crate }}::driver::health::HealthDriver::start(&config.health_addr)
+    let health = {{ .Crate }}::driver::health::HealthDriver::start(&config.health_addr, || std::process::exit(1))
         .context("starting the health checks, which read {{ .HealthSources }} or the config file")?;
 {{ end }}{{ end -}}
 
@@ -341,15 +371,32 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let unfinished = running.clone();
 {{- end }}
 {{- if .Traces }}
-    let observability = Arc::new(std::sync::Mutex::new(observability));
-    let last_data = observability.clone();
+{{- if .SendsEvents }}
+    let outboxes = {{ .Crate }}::adapter::outbox_sqlite::OutboxInSqlite::all_of(&sqlite_database)?;
+    let senders = outboxes.into_iter().map(|outbox| {
+        let ports = {{ .Crate }}::controller::OutboxControllerPorts {
+            observability: observability.clone(),
+            outbox: Arc::new(outbox),
+        };
+
+        Arc::new({{ .Crate }}::controller::OutboxControllerImpl::new(ports)) as Arc<dyn {{ .Crate }}::controller::OutboxController>
+    });
+    let events = {{ .Crate }}::driver::outbox::OutboxDriver::start(senders.collect(), now, || std::process::exit(1)).context("starting the part that sends the events")?;
+{{- end }}
+    let last_data = Arc::new(std::sync::Mutex::new(LastData {
+{{- if .SendsEvents }}
+        events: Some(events),
+{{- end }}
+        observability,
+    }));
+    let data_after_the_limit = last_data.clone();
 {{- end }}
     let stopped = stop_after_a_signal({{ if or .AnswersRequests .Traces }}move || {
 {{- if .AnswersRequests }}
         log_requests(&unfinished);
 {{- end }}
 {{- if .Traces }}
-        close(&last_data);
+        close(&data_after_the_limit);
 {{- end }}
     }{{ else }}|| {}{{ end }}).context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
@@ -430,7 +477,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         }
     }
 
-    tokio::task::block_in_place(|| close(&observability));
+    tokio::task::block_in_place(|| close(&last_data));
     result?;
 {{- else }}
 

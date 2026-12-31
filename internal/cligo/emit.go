@@ -103,6 +103,7 @@ type commandView struct {
 	Data       string
 	SelectedBy *selection
 	FailsAfter bool
+	ExitCodeOf string
 }
 
 type selection struct {
@@ -255,6 +256,10 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 			command.IsList = c.Method.Answer.Kind == controllers.List
 		}
 
+		if c.ExitCodeOf != nil {
+			command.ExitCodeOf = goname.Exported(c.ExitCodeOf.Name)
+		}
+
 		if c.Formatting != nil {
 			data.add(c.Formatted)
 			command.Data = data.convert("answer", *c.Method.Answer)
@@ -290,7 +295,7 @@ func (v *view) addTool(c commands.Command, declared []commands.Command, tool cel
 		return err
 	}
 
-	v.Tools = append(v.Tools, toolView{Name: c.Name, Description: c.Description, Pascal: goname.Exported(c.Name), Schema: schema, MCP: *c.MCP})
+	v.Tools = append(v.Tools, toolView{Name: cellmanifest.ToolNameOf(c.Name), Description: c.Description, Pascal: goname.Exported(c.Name), Schema: schema, MCP: *c.MCP})
 
 	return nil
 }

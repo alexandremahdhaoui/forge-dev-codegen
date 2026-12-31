@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	CatalogFile = "zz_generated.measurements.yaml"
+	CatalogFile   = "zz_generated.measurements.yaml"
+	WaitingEvents = "outbox.events"
 
 	durationOfHTTPRequests = "http.server.request.duration"
 	activeHTTPRequests     = "http.server.active_requests"
@@ -128,6 +129,10 @@ func groups() []group {
 		{
 			MetricName: openSessions, Instrument: upDownCounter, Unit: "{session}",
 			Brief: "The number of open UDP sessions",
+		},
+		{
+			MetricName: WaitingEvents, Instrument: upDownCounter, Unit: "{event}",
+			Brief: "The number of events in the tables outbox that wait for a confirmation",
 		},
 	}
 }

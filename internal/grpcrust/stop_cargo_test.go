@@ -25,6 +25,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -34,14 +35,47 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/weavertest"
 )
 
-const traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+const (
+	traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+
+	longestWaitForALine = time.Minute
+)
 
 type server struct {
 	command  *exec.Cmd
 	address  string
 	health   string
 	recorded string
-	stderr   strings.Builder
+	stderr   logOfAServer
+}
+
+type logOfAServer struct {
+	mutex   sync.Mutex
+	written strings.Builder
+}
+
+func (l *logOfAServer) Write(part []byte) (int, error) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	return l.written.Write(part)
+}
+
+func (l *logOfAServer) String() string {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	return l.written.String()
+}
+
+func (s *server) await(t *testing.T, text string, count int) {
+	t.Helper()
+
+	for end := time.Now().Add(longestWaitForALine); strings.Count(s.stderr.String(), text) < count; time.Sleep(time.Second / 10) {
+		if time.Now().After(end) {
+			t.Fatalf("the server prints\n%s\nwant %d times %q", s.stderr.String(), count, text)
+		}
+	}
 }
 
 func start(t *testing.T, target string, settings ...string) *server {
@@ -78,7 +112,10 @@ func start(t *testing.T, target string, settings ...string) *server {
 func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Build(t, root)
+	shortenThePings(t, root)
+	programtest.Write(t, root, fileOfTheConnection, programtest.Read(t, root, fileOfTheConnection)+programtest.Read(t, "testdata", "connection_tests.rs"))
 	target := t.TempDir()
+	programtest.MustCargo(t, root, target, "test", "--lib", "zz_generated_connection")
 	programtest.MustCargo(t, root, target, "build")
 
 	t.Run("an open call gets its answer after the signal", func(t *testing.T) {
@@ -97,6 +134,9 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 	t.Run("the log line of a call names the call", func(t *testing.T) { checkTheLogLineOfALongMessage(t, start(t, target)) })
 	t.Run("a call that the stop cuts off gives its line", func(t *testing.T) { checkACallThatTheStopCutsOff(t, start(t, target)) })
 	t.Run("a message that arrives too slowly ends its call", func(t *testing.T) { checkTheTimeLimitOfAMessage(t, target) })
+	t.Run("a connection that never speaks HTTP/2 ends", func(t *testing.T) { checkTheConnectionsWithoutHTTP2(t, target) })
+	t.Run("a connection ends when its client answers no ping", func(t *testing.T) { checkThePings(t, start(t, target)) })
+	t.Run("a connection ends when its client stops to read", func(t *testing.T) { checkTheReadersOfALargeAnswer(t, target) })
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -117,7 +157,20 @@ func checkPauses(t *testing.T, s *server) {
 	}
 }
 
+func transportOfHTTP2() *http.Transport {
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+
+	return &http.Transport{Protocols: protocols}
+}
+
 func callList(t *testing.T, s *server, body io.Reader) (*http.Response, error) {
+	t.Helper()
+
+	return callListOver(t, transportOfHTTP2(), s, body)
+}
+
+func callListOver(t *testing.T, transport *http.Transport, s *server, body io.Reader) (*http.Response, error) {
 	t.Helper()
 
 	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/List", body)
@@ -129,10 +182,7 @@ func callList(t *testing.T, s *server, body io.Reader) (*http.Response, error) {
 	request.Header.Set("TE", "trailers")
 	request.Header.Set("Traceparent", "00-"+traceOfTheCall+"-"+parentOfTheCall+"-01")
 
-	protocols := new(http.Protocols)
-	protocols.SetUnencryptedHTTP2(true)
-
-	return (&http.Transport{Protocols: protocols}).RoundTrip(request)
+	return transport.RoundTrip(request)
 }
 
 func checkACallThatTheStopCutsOff(t *testing.T, s *server) {

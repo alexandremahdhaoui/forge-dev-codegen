@@ -28,6 +28,11 @@ ports:
             retries:
               maxRetries: 0
             timeLimit: 5s
+          sendEvents:
+            mayBeRepeated: false
+            retries:
+              maxRetries: 0
+            timeLimit: 5s
           trace:
             mayBeRepeated: false
             retries:

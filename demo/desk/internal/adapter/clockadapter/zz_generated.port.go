@@ -25,8 +25,10 @@ type Clock interface {
 }
 
 type FixedConfig struct {
-	Time string
+	Time           string
+	ProgramVersion string
 }
 
 type SystemConfig struct {
+	ProgramVersion string
 }

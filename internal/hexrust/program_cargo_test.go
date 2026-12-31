@@ -395,15 +395,15 @@ func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
 	refused := exec.Command(binary, "--identity-client-endpoint=here", inTheOldFile)
 	refused.Env = environmentOf(home)
 
-	refusal := fmt.Sprintf("social: building the chat_sqlite adapter of social: the sqlite file %q is not empty and lacks these tables of the program: \"pass\", \"outbox\". "+
+	refusal := fmt.Sprintf("social: building the chat_sqlite adapter of social: the sqlite file %q is not empty and lacks these tables of the program: \"pass\". "+
 		"Check the path of the file. If the file is the right one, "+
 		"start the program once with --friends-storage-sqlite-create-missing-tables, and the program creates the tables without rows\n", old)
 	if out, err := refused.CombinedOutput(); err == nil || string(out) != refusal {
-		t.Errorf("a file without two tables ends with %v and prints %q, want %q", err, out, refusal)
+		t.Errorf("a file without a table ends with %v and prints %q, want %q", err, out, refusal)
 	}
 
 	created := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
-	expect("a file that may get two tables", fmt.Sprintf(created+created, "pass", "outbox"), inTheOldFile, "--friends-storage-sqlite-create-missing-tables")
+	expect("a file that may get a table", fmt.Sprintf(created, "pass"), inTheOldFile, "--friends-storage-sqlite-create-missing-tables")
 	expect("the same file again", "", inTheOldFile)
 	expect("a domain in memory", "", "--friends-storage=memory", "--friends-storage-sqlite-path=")
 }
@@ -464,6 +464,16 @@ func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a crash of the main part ends the program with 1", func(t *testing.T) {
+		command := exec.Command(builtBinary(root, "social"), "--lines-addr=crash", "--identity-client-endpoint=here")
+		command.Env = environmentOf(t.TempDir())
+
+		out, _ := command.CombinedOutput()
+		if code := command.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "the main part crashes") {
+			t.Errorf("the program ends with %d and prints %q", code, out)
+		}
+	})
 
 	for _, signal := range []os.Signal{syscall.SIGTERM, os.Interrupt} {
 		t.Run("the signal "+signal.String()+" is no failure", func(t *testing.T) {

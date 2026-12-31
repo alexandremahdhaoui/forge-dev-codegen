@@ -34,6 +34,10 @@ layout:
 
 `outputDir` is the directory of main, `cmd/` with the name of the binary.
 
+`forge://go-build` writes the version of the release into the variable `version` of main.
+`--version`, the list of tools for agents and the log lines of a server show this value.
+A program that `go build` builds without this value shows the key `version` above.
+
 | Path | Holds | Written by |
 |---|---|---|
 | `controllers.yaml` | settings, types, ports, controllers and errors | a person |
@@ -57,6 +61,38 @@ layout:
 | `internal/driver/healthdriver` | the health checks of a program with a server | hexagonal-go |
 | `cmd/BINARY/zz_generated.main.go` | main | hexagonal-go |
 | `cmd/BINARY/zz_generated.config.go` | one config loader for each command | configgen-gen |
+
+### A handwritten main
+
+An old program can move to the generated commands one after the other. The key
+`main` in `wiring.yaml` keeps the main of a person during the move:
+
+```yaml
+binary: desk
+main: handwritten
+```
+
+The generator then writes no function `main`. The main of the person stands in
+`cmd/desk/main.go` and hands the words of a command to the generated function
+`runCommands`, which returns the exit code:
+
+```go
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "old" {
+		runTheOldCommand()
+
+		return
+	}
+
+	os.Exit(runCommands(os.Args[1:]))
+}
+```
+
+Your `main.go` must not declare the variable `version`, because the generated file
+already declares it. Your code can read the version of the build from this variable.
+
+Remove the key and `main.go` after the last command has moved. A program without
+commands and a program in Rust cannot use the key.
 
 ## Controller
 
@@ -358,6 +394,10 @@ in your own files.
 The key `directory: dataDir` in the block of an adapter gives the value of the
 parameter `dataDir` to the adapter as `config.Directory`. The adapter gets no flag of
 its own for this path. The guide of `hexagonal-rust` shows every key of the block.
+
+Every adapter gets the version of the program as `config.ProgramVersion`. An adapter
+needs this version for example to start an engine of the same release. The generator
+refuses `programVersion` as a name below `config`.
 
 The generator names every missing file with its signature in one refusal. An
 adapter with `target` compiles for one system. Its files start with the line

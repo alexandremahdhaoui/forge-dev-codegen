@@ -18,13 +18,20 @@ the server cannot drift from the spec; main binds <NAME>_ADDR (default
 pins the behavior, and a conformance stage holds all four cells to one
 answer.
 
+The server opens exactly one address. When `<NAME>_ADDR` holds a name with several
+addresses, the server opens the first IPv4 address, so `localhost:8080` opens
+`127.0.0.1:8080` and not `[::1]:8080`. The server opens an IPv6 address only for a name
+without an IPv4 address. The simple servers in Python and TypeScript choose the same address
+for `localhost`. The log line `listening on 127.0.0.1:8080` names the open address.
+
 The server answers `/healthz` and `/readyz` on `<NAME>_HEALTH_ADDR`, and the
 default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
 `/readyz` gives 200 while the server takes requests, and 500 before the server
 listens and after SIGTERM or Ctrl-C. After the signal the server finishes its
 open requests, and the process ends at most 5 seconds later. The health checks
 open at the start of `serve`, so work that the author does before `serve` runs
-without health checks.
+without health checks. The process prints one log line with the cause and ends with the
+exit code 1 when an address is wrong or taken.
 
 The server writes each log line as one JSON object to stderr. A line `request ended`
 names the operation, the status and the duration of each request, and a health check
@@ -48,10 +55,13 @@ operation. A status below 400 answers the text of the handler as plain text.
 
 Some errors do not have this form. The library hyper answers without a text before the
 generated code runs, and hyper has no setting for these answers. The answer is 400 for
-a request that is not valid HTTP, 414 for an address longer than 65534 bytes and 431
-for more than 100 headers or too many bytes of headers.
+a request that is not valid HTTP and 431 for more than 100 headers.
 
-No handler gets the text of a request. The server still reads the whole text before the
+A request with more than 65536 bytes of headers gets 431 without a text, and the server
+prints one line. The address of the request counts too.
+
+No handler gets the text of a request, so the server accepts a text with any `Content-Type`
+and also a text without this header. The server still reads the whole text before the
 handler runs. The server drops each part of the text at once and keeps only the number of
 bytes. The server refuses these texts and prints one line with the reason:
 

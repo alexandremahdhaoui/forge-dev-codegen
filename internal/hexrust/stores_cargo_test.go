@@ -20,6 +20,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,11 +101,65 @@ func goReadsTheSameNumbers(t *testing.T, root string, numbers []float64) {
 	}
 }
 
-func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
+func copyOfTheStoresWithAServer(t *testing.T) string {
+	t.Helper()
+
+	root := copyOf(t, stores)
+	programtest.CopyOver(t, root, "testdata/stores_server")
+	programtest.Change(t, root, specFile, programtest.ErrorOfTheStores, programtest.ErrorOfTheStores+programtest.StatusOfTheError)
+
+	return root
+}
+
+func TestOnlyADomainThatAServerUsesHasATableForEvents(t *testing.T) {
 	t.Parallel()
 
 	root := copyOf(t, stores)
-	generateInto(t, root, "driver/idle")
+	for file, content := range programtest.Build(t, root) {
+		if strings.Contains(content, "outbox") {
+			t.Errorf("a program without a server writes events in %s", file)
+		}
+	}
+
+	if out, err := cargo(t, root, "clippy", "--", "-D", "warnings"); err != nil {
+		t.Errorf("cargo clippy: %v\n%s", err, out)
+	}
+
+	storesWithEvents := func(root string) []string {
+		names := []string{}
+
+		for file, content := range programtest.Build(t, root) {
+			if strings.HasSuffix(file, ".rs") && strings.Contains(content, "INSERT INTO outbox") {
+				names = append(names, strings.TrimPrefix(file, "src/adapter/zz_generated_"))
+			}
+		}
+
+		return slices.Sorted(slices.Values(names))
+	}
+
+	records := []string{"badge_sqlite.rs", "order_sqlite.rs", "sample_sqlite.rs"}
+	root = copyOfTheStoresWithAServer(t)
+
+	if files := storesWithEvents(root); !slices.Contains(files, records[1]) || !slices.Contains(files, "stay_sqlite.rs") {
+		t.Errorf("a program whose server uses both domains writes events only in %v", files)
+	}
+
+	programtest.RemoveTheBookingFromTheServer(t, root, "src/driver/rest/forge-dev.yaml")
+
+	if files := storesWithEvents(root); !slices.Equal(files, records) {
+		t.Errorf("a server of the domain records writes events in %v, want %v", files, records)
+	}
+
+	if out, err := cargo(t, root, "clippy", "--", "-D", "warnings"); err != nil {
+		t.Errorf("cargo clippy of a server of the domain records: %v\n%s", err, out)
+	}
+}
+
+func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
+	t.Parallel()
+
+	root := copyOfTheStoresWithAServer(t)
+	programtest.Build(t, root)
 	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(5)")
 	numbers := randomNumbers(t, root)
 
@@ -115,7 +170,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 
 	goReadsTheSameNumbers(t, root, numbers)
 
-	for name, count := range map[string]string{"allowed_values": "3", "deleted_text": "3", "every_row": "7", "feed": "2", "keyed": "13", "missing_tables": "9", "numbers": "1", "order": "7", "personal_data": "7", "private": "5", "secret": "10", "transaction": "19", "verifier": "26", "write_lock": "3"} {
+	for name, count := range map[string]string{"allowed_values": "3", "deleted_text": "3", "every_row": "7", "feed": "2", "keyed": "13", "missing_tables": "9", "numbers": "1", "order": "7", "outbox": "12", "power_cut": "1", "personal_data": "7", "private": "5", "secret": "10", "transaction": "19", "verifier": "26", "write_lock": "3"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)

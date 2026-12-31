@@ -1,0 +1,142 @@
+{{ .Header }}
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::controller::OutboxController;
+use crate::types::logs;
+use crate::types::outbox::Line;
+
+const LONGEST_STOP: Duration = Duration::from_secs(5);
+
+type Clock = fn() -> (SystemTime, Instant);
+type EndOfTheProgram = fn() -> !;
+
+pub struct OutboxDriver {
+    senders: Vec<RunningSender>,
+    is_over: Arc<AtomicBool>,
+    now: Clock,
+}
+
+struct RunningSender {
+    controller: Arc<dyn OutboxController>,
+    stop: Sender<()>,
+    ended: Receiver<()>,
+}
+
+impl OutboxDriver {
+    pub fn start(
+        controllers: Vec<Arc<dyn OutboxController>>,
+        now: Clock,
+        after_a_crash: EndOfTheProgram,
+    ) -> std::io::Result<Self> {
+        let is_over = Arc::new(AtomicBool::new(false));
+        let senders = controllers
+            .into_iter()
+            .map(|controller| RunningSender::start(controller, &is_over, now, after_a_crash))
+            .collect::<std::io::Result<_>>()?;
+
+        Ok(Self {
+            senders,
+            is_over,
+            now,
+        })
+    }
+
+    pub fn stop(self, close_observability: impl FnOnce()) {
+        let instant = || (self.now)().1;
+        let end = instant() + LONGEST_STOP;
+        let waiting: Vec<_> = self
+            .senders
+            .into_iter()
+            .map(|sender| {
+                sender.controller.stop_measuring();
+                drop(sender.stop);
+
+                (sender.controller, sender.ended)
+            })
+            .collect();
+
+        close_observability();
+
+        for (controller, ended) in waiting {
+            let rest = end.saturating_duration_since(instant());
+
+            if ended.recv_timeout(rest) == Err(RecvTimeoutError::Timeout) {
+                self.is_over.store(true, Ordering::Release);
+                write(controller.rest());
+            }
+        }
+    }
+}
+
+impl RunningSender {
+    fn start(
+        controller: Arc<dyn OutboxController>,
+        is_over: &Arc<AtomicBool>,
+        now: Clock,
+        after_a_crash: EndOfTheProgram,
+    ) -> std::io::Result<Self> {
+        let (stop, stopped) = channel();
+        let (end, ended) = channel();
+        let (sending, is_over) = (controller.clone(), is_over.clone());
+
+        std::thread::Builder::new().spawn(move || {
+            let sent = catch_unwind(AssertUnwindSafe(|| {
+                send(&*sending, &stopped, &is_over, now)
+            }));
+
+            if sent.is_err() {
+                after_a_crash();
+            }
+
+            let _ = end.send(());
+        })?;
+
+        Ok(Self {
+            controller,
+            stop,
+            ended,
+        })
+    }
+}
+
+fn send(
+    controller: &dyn OutboxController,
+    stopped: &Receiver<()>,
+    is_over: &AtomicBool,
+    now: Clock,
+) {
+    while stopped.recv_timeout(send_once(controller, now)) == Err(RecvTimeoutError::Timeout) {}
+
+    while !is_over.load(Ordering::Acquire) && send_once(controller, now).is_zero() {}
+
+    if !is_over.load(Ordering::Acquire) {
+        write(controller.rest());
+    }
+}
+
+fn send_once(controller: &dyn OutboxController, now: Clock) -> Duration {
+    let round = controller.send(now().0);
+    write(round.lines);
+
+    round.pause
+}
+
+fn write(lines: Vec<Line>) {
+    for line in lines {
+        let text = format_args!("{}", line.text);
+
+        eprintln!(
+            "{}",
+            if line.is_error {
+                logs::error(text)
+            } else {
+                logs::info(text)
+            }
+        );
+    }
+}

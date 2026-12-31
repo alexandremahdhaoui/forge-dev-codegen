@@ -63,8 +63,13 @@ func newCollector(t *testing.T, answer func(call int, writer http.ResponseWriter
 			t.Errorf("reading a call: %v", err)
 		}
 
-		if kind := request.Header.Get("Content-Type"); request.Method != http.MethodPost || kind != "application/x-protobuf" {
-			t.Errorf("the collector received %s with the content type %q", request.Method, kind)
+		form := "application/x-protobuf"
+		if request.URL.Path == pathOfEvents {
+			form = "application/json"
+		}
+
+		if kind := request.Header.Get("Content-Type"); request.Method != http.MethodPost || kind != form {
+			t.Errorf("the collector received %s %s with the content type %q", request.Method, request.URL.Path, kind)
 		}
 
 		for _, name := range []string{"Authorization", "Content-Encoding"} {
@@ -78,7 +83,7 @@ func newCollector(t *testing.T, answer func(call int, writer http.ResponseWriter
 		call := len(c.calls[request.URL.Path])
 		c.lock.Unlock()
 
-		writer.Header().Set("Content-Type", "application/x-protobuf")
+		writer.Header().Set("Content-Type", form)
 
 		started := time.Now()
 		answer(call, writer, request)

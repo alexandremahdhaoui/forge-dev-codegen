@@ -24,11 +24,14 @@ use sample::adapter::observability_directory::{
 use sample::controller::{
     ObservabilityController, ObservabilityControllerImpl, ObservabilityControllerPorts,
 };
-use sample::port::observability::Observability;
+use sample::port::observability::{Observability, ObservabilityError};
 use sample::types::observability::{
-    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Message, OpenedTrace,
-    Request, SessionsChanged, Span,
+    ActiveRequest, AttributeValue, Attributes, Call, Event, Instrument, Measurement, Message,
+    OpenedTrace, Request, SessionsChanged, Span,
 };
+
+const FIRST_EVENT: &str = r#"{"time":"2025-12-25T18:00:00.123Z","object":"Stay","objectId":"a \"b\" <ü>","changedFields":["checkedOutAt","room"]}"#;
+const SECOND_EVENT: &str = r#"{"time":"2025-12-25T18:00:01.000Z","object":"Guest"}"#;
 
 fn at(milliseconds: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(milliseconds)
@@ -212,6 +215,31 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
             started_at: UNIX_EPOCH - Duration::from_secs(1),
             ..request(Some("find"), "GET", Some("/stays/{id}"), Some(200))
         })?,
+        "events" => {
+            let event = |position, milliseconds, text: &str| Event {
+                time: at(milliseconds),
+                id: format!("id-{}", position - 1203),
+                position,
+                text: text.to_string(),
+            };
+            let events = [
+                event(1204, 1_766_685_600_123, FIRST_EVENT),
+                event(1205, 1_766_685_601_000, SECOND_EVENT),
+            ];
+
+            tokio::task::block_in_place(|| port.send_events(&events)).map_err(|error| {
+                let said = match &error {
+                    ObservabilityError::Events {
+                        is_refused: false,
+                        retry_after,
+                        ..
+                    } => format!("try again after {} ms", retry_after.as_millis()),
+                    _ => "refused".to_string(),
+                };
+
+                format!("the port says {said}: {}", chain_of(&error))
+            })?;
+        }
         "flood" => {
             for number in 0..3_000 {
                 let attributes = Attributes::from([("number", AttributeValue::Integer(number))]);
@@ -308,13 +336,14 @@ async fn main() {
     });
 
     if let Err(error) = finished {
-        let mut text = error.to_string();
-        let mut cause = error.source();
-        while let Some(deeper) = cause {
-            text = format!("{text}: {deeper}");
-            cause = deeper.source();
-        }
-        eprintln!("{text}");
+        eprintln!("{}", chain_of(&*error));
         std::process::exit(1);
+    }
+}
+
+fn chain_of(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {}", chain_of(source)),
+        None => error.to_string(),
     }
 }

@@ -10,15 +10,20 @@ import (
 {{- if .ReadsAnyPath }}
 	"path/filepath"
 {{- end }}
+{{- if and .Server .Server.Traces }}
+	"sync"
+{{- end }}
 	"syscall"
 {{ range .Imports }}
 	{{ quote . }}
 {{- end }}
 )
 
+var version = {{ quote .Version }}
+
 var program = clidriver.Program{
 	Name:    {{ quote .Binary }},
-	Version: {{ quote .Version }},
+	Version: version,
 	About:   {{ quote .About }},
 	Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
 	Commands: []clidriver.Command{
@@ -33,6 +38,9 @@ var program = clidriver.Program{
 {{- end }}
 			},
 			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
+{{- if .TakesEveryWord }}
+			TakesEveryWord: true,
+{{- end }}
 {{- with .Formatting }}
 			Formats: []string{ {{- range $i, $format := .Formats }}{{ if $i }}, {{ end }}{{ quote $format }}{{ end }}},
 			Format:  {{ quote .Default }},
@@ -49,12 +57,14 @@ var program = clidriver.Program{
 	},
 }
 
-func main() {
+{{ if not .HasAHandwrittenMain }}func main() { os.Exit(runCommands(os.Args[1:])) }
+
+{{ end }}func runCommands(words []string) int {
 	defer logs.EndAfterACrash()
 
-	called, code, isCommand := clidriver.Read(program, os.Args[1:])
+	called, code, isCommand := clidriver.Read(program, words)
 	if !isCommand {
-		os.Exit(code)
+		return code
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -68,7 +78,7 @@ func main() {
 		code = 1
 	}
 
-	os.Exit(code)
+	return code
 }
 
 func run(ctx context.Context, called clidriver.Invocation) (int, error) {

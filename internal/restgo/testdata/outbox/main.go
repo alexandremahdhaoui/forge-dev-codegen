@@ -22,31 +22,31 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func printEvents(path string) error {
-	database, err := sql.Open("sqlite", path)
+func printRows(path, query string) error {
+	database, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		return fmt.Errorf("opening %q: %w", path, err)
 	}
 
-	rows, err := database.Query("SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY position")
+	rows, err := database.Query(query)
 	if err != nil {
 		return fmt.Errorf("reading the outbox: %w", err)
 	}
 
 	for rows.Next() {
-		var event string
-		if err := rows.Scan(&event); err != nil {
-			return fmt.Errorf("reading an event: %w", err)
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return fmt.Errorf("reading a row: %w", err)
 		}
 
-		fmt.Println(event)
+		fmt.Println(text)
 	}
 
 	return rows.Err()
 }
 
 func main() {
-	if err := printEvents(os.Args[1]); err != nil {
+	if err := printRows(os.Args[1], os.Args[2]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

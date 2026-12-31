@@ -98,7 +98,8 @@ When the login of the client is valid, or when the operation needs no login, the
 the rest of the text after its answer and throws the rest away. A client that is still sending
 then gets its answer. The server closes the connection when the text has arrived or when the
 `requestTimeLimit` is over. In the second case it logs one line. The request counts below
-`openRequests` until then.
+`openRequests` until then. When the server stops, it does not wait for the rest of such a text
+and logs one line for each of them.
 
 In all other cases the server closes the connection 500 milliseconds after its answer:
 
@@ -151,12 +152,20 @@ operator changes the limit with `--rest-request-time-limit`.
   logs one line. The same happens to a new connection on which a client sends nothing.
 - When a client keeps its connection open after an answer and sends no new request, the
   server closes the connection after the same time without a log line.
+- When a client reads nothing of its answer, the server closes the connection after the same
+  time and logs one line. The time starts again after each part that the server can send, so a
+  slow client keeps its answer. A client that reads less than 8192 bytes each second can still
+  lose it.
 
-The limit ends no method and no event stream, because the request has arrived
-completely before the method starts.
+The limit ends no method, because the request has arrived completely before the method
+starts. The limit also ends no event stream, not even when the client reads none of its events.
 
 A request text above 2097152 bytes gets status 413. The server logs one line with
 the operation and this limit.
+
+A request with more than 65536 bytes of headers gets status 431, also when its headers have
+not ended yet. The address of the request counts as a part of the headers. The server logs one
+line with this limit. No setting changes the number.
 
 ## Null and absent
 
@@ -291,12 +300,10 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
 | Request | Go | Rust |
 |---|---|---|
 | The request is not valid HTTP, for example a header without a colon | 400 | 400 |
-| More than 1 MB of headers | 431 | 431 |
+| More than 65536 bytes of headers | 431 | 431 |
 | The header `Transfer-Encoding` has an unknown value | 501 | 400 |
 | The first line has the version `HTTP/3.0` | 505 | 400 |
 | A query contains the sign `"` or a byte that is not valid UTF-8, without a percent sign | the server checks the value as usual | 400 |
 | The header `Host` is missing, invalid or sent twice | 400 | the server answers as usual |
 | More than 100 headers | the server answers as usual | 431 |
-| 600 KB of headers | the server answers as usual | 431 |
-| An address longer than 64 KB | the server answers as usual | 414 |
 | The header `Expect` has an unknown value | 417 | the server answers as usual |

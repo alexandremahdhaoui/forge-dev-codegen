@@ -89,6 +89,12 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	view["Rpcs"], view["Controllers"] = rpcs, declared
 
 	files, err := c.filesOf("driver", view, converter)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	connection, err := render("connection", view)
+	files = append(files, File{Path: connectionFile, Content: connection})
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
@@ -221,6 +227,8 @@ use crate::types::logs;
 use crate::types::observability::Call;
 use ` + wire.PathOfRequestIDs + `::{keep, with_ids, RequestIds};
 {{ template "pb" . }}
+mod zz_generated_connection;
+
 fn metadata_of(error_type: &'static str) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
     metadata.insert(ERROR_TYPE, tonic::metadata::MetadataValue::from_static(error_type));
@@ -634,9 +642,15 @@ impl GrpcDriver {
         let incoming = self.incoming.ok_or(GrpcDriverError::NotBound {
             address: address.clone(),
         })?;
+        let (limit, now) = (self.config.request_time_limit, self.now);
+        let incoming = tonic::codegen::tokio_stream::StreamExt::map(incoming, move |accepted| {
+            accepted.map(|stream| zz_generated_connection::Connection::new(stream, limit, now))
+        });
 
         let server = tonic::transport::Server::builder()
             .max_concurrent_streams(self.config.open_requests.saturating_mul(2))
+            .http2_keepalive_interval(Some(zz_generated_connection::PAUSE_BEFORE_A_PING))
+            .http2_keepalive_timeout(Some(zz_generated_connection::LONGER_THAN_ANY_CONNECTION))
             .add_service(LoggedService {
                 service: pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service).max_decoding_message_size(LONGEST_MESSAGE),
                 places: Places {

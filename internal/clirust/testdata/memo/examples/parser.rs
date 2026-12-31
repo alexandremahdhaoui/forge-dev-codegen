@@ -30,6 +30,7 @@ static PROGRAM: Program = Program {
             },
         ],
         flags: &[],
+        takes_every_word: false,
         force: Some("Perform the changes without the question"),
     }],
 };

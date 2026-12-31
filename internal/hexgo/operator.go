@@ -70,6 +70,10 @@ func refuseWhatNoOperatorReads(spec controllers.Spec, wiring program.Wiring) err
 		return refusal.In(refusal.Controllers, fmt.Errorf("the reconciler %s belongs to a program without Kubernetes, and no generator writes the driver of such a program yet", name), "reconcilers", 0, "name")
 	}
 
+	if wiring.HasAHandwrittenMain() {
+		return errNoCommandForAHandwrittenMain("a reconciler")
+	}
+
 	if len(wiring.Ports)+len(wiring.Drivers) > 0 {
 		return fmt.Errorf("the wiring of a program with reconcilers holds only the keys binary and envPrefix")
 	}

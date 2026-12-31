@@ -30,6 +30,8 @@ type Command struct {
 	Force     string
 	Arguments []Argument
 	Flags     []Flag
+
+	TakesEveryWord bool
 }
 
 type Argument struct {

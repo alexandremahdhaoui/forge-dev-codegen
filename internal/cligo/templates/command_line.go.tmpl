@@ -57,7 +57,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 		word := words[0]
 
 		switch {
-		case r.isHelp(word):
+		case r.isHelp(word) || r.command == nil && len(words) > 1 && r.isHelp(words[1]) && len(r.wordsBehind(word)) > 0:
 			r.printHelp(os.Stdout)
 
 			return Invocation{}, 0, false
@@ -74,11 +74,12 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 			return Invocation{Command: ServeTools, Arguments: r.general}, 0, true
 {{- end }}
 		case r.command == nil && (word == "-" || !strings.HasPrefix(word, "-")):
-			if refusal := r.choose(word); refusal != "" {
+			others, refusal := r.choose(words)
+			if refusal != "" {
 				return r.refuse("%s", refusal)
 			}
 
-			words = words[1:]
+			words = others
 		case word == "--" && r.command == nil:
 			return r.refuse("%s", unknownArgument(word))
 		case word == "--":
@@ -130,19 +131,49 @@ func (r *reader) hidesWrongWords() bool {
 	})
 }
 
-func (r *reader) choose(name string) string {
-	at := slices.IndexFunc(r.program.Commands, func(c Command) bool { return c.Name == name })
+func (r *reader) choose(words []string) (others []string, refusal string) {
+	command, count := r.commandAt(words)
+	behind := r.wordsBehind(words[0])
 
 	switch {
-	case at != -1:
-		r.command = &r.program.Commands[at]
+	case command != nil && command.TakesEveryWord:
+		r.command, r.words = command, words[count:]
 
-		return ""
+		return nil, ""
+	case command != nil:
+		r.command = command
+
+		return words[count:], ""
+	case len(behind) > 0:
+		return nil, words[0] + " needs one of these words behind it: " + strings.Join(behind, ", ")
 	case r.hidesWrongWords():
-		return "unknown command, see --help. The command is not shown because it may contain a secret"
+		return nil, "unknown command, see --help. The command is not shown because it may contain a secret"
 	default:
-		return "unknown command " + quoted(name) + ", see --help"
+		return nil, "unknown command " + quoted(words[0]) + ", see --help"
 	}
+}
+
+func (r *reader) commandAt(words []string) (command *Command, count int) {
+	for count := min(2, len(words)); count > 0; count-- {
+		name := strings.Join(words[:count], " ")
+		if at := slices.IndexFunc(r.program.Commands, func(c Command) bool { return c.Name == name }); at != -1 {
+			return &r.program.Commands[at], count
+		}
+	}
+
+	return nil, 0
+}
+
+func (r *reader) wordsBehind(first string) []string {
+	behind := []string{}
+
+	for _, command := range r.program.Commands {
+		if second, isBehind := strings.CutPrefix(command.Name, first+" "); isBehind {
+			behind = append(behind, second)
+		}
+	}
+
+	return behind
 }
 
 func quoted(text string) string { return `"` + texts.Escape(text) + `"` }
@@ -303,9 +334,9 @@ func (r *reader) explainUnknown(name string, words []string) string {
 }
 
 func (r *reader) commandBehind(words []string) *Command {
-	for _, word := range words {
-		if at := slices.IndexFunc(r.program.Commands, func(c Command) bool { return c.Name == word }); at != -1 {
-			return &r.program.Commands[at]
+	for at := range words {
+		if command, _ := r.commandAt(words[at:]); command != nil {
+			return command
 		}
 	}
 

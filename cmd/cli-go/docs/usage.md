@@ -70,7 +70,8 @@ writes the adapters of the formats, and they need no library.
 A command with `enabled: true` below the key `mcp` is a command and a tool. An
 agent such as Claude Code starts the program with the flag `--mcp` and calls the
 tool through the protocol MCP, the Model Context Protocol. The tool has the
-name, the description and the parameters of the command.
+name, the description and the parameters of the command. The command `test run`
+gives the tool `test-run`.
 
 | Key below `mcp` | Meaning |
 |---|---|

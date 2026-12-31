@@ -93,10 +93,13 @@ impl {{ .Pascal }}Driver {
 {{- if .FailsAfter }}
         let mut failures = crate::types::failures::Failures::default();
 {{ end }}
-        {{ if or .Print .Formats }}let answer = {{ end }}self
+        {{ if or .Print .Formats .ExitCodeOf }}let answer = {{ end }}self
             .controller
             .{{ .Method }}({{ template "arguments" . }})
             .map_err(|error| self.screen.error(None, &error))?;
+{{- if .ExitCodeOf }}
+        let code = answer.{{ .ExitCodeOf.Ident }};
+{{ end }}
 {{ if .Formats }}
 {{- if .SelectedBy }}
         let data = if is_one_item {
@@ -138,7 +141,15 @@ impl {{ .Pascal }}Driver {
             return Err(self.screen.failure(failures.texts()));
         }
 {{ end }}
+{{- if .ExitCodeOf }}
+        u8::try_from(code).map(i32::from).map_err(|_| {
+            let outside = std::io::Error::other(format!("the exit code {code} is not from 0 to 255"));
+
+            self.screen.error(None, &outside)
+        })
+{{- else }}
         Ok({{ if .ExitCode }}if answer.is_empty() { 0 } else { {{ .ExitCode }} }{{ else }}0{{ end }})
+{{- end }}
     }
 {{- $command := . }}
 {{- with .Tool }}

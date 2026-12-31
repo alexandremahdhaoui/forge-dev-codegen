@@ -80,6 +80,15 @@ vectors-rust. The stage `demo-lsp-rust-e2e` runs the language server of the demo
 inside bubblewrap. `demo/menu.nvim` holds the generated plugin of the demo, and
 the stage `demo-menu-nvim` runs the plugin in a real Neovim.
 
+The stage `unit` kills a Go server and a Rust server many times and checks that a
+collector receives every event. The long form of this test also kills the real collector
+`otelcol-contrib`, which runs with the settings of `collector-gen`. Run the long form
+before a release that changes the sender of the events or `collector-gen`:
+
+```sh
+go test ./internal/restgo -run 'TestGoAndRustAnswerEveryRequestInTheSameWay/outbox/many' -v -timeout 60m -events=3000 -collector
+```
+
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer
 (`internal/concerns`), so two cells naming one concern cannot drift.
@@ -91,6 +100,7 @@ in any of the four languages, from one shared renderer
 | resilience-gen | `kind: resilience` | the resilience module |
 | containerfile-gen | `kind: delivery` | one `zz_generated.Containerfile` per layout binary |
 | configgen-gen | the `configGenerator` of any kind | the config loader of one binary, from the Spec schema of its OpenAPI document |
+| collector-gen | `kind: collector` | the settings of the OpenTelemetry collector, which keeps each event in files |
 | testenv-sqlite | testenv subengine | one sqlite file for each named domain of controllers.yaml, seeded from vectors, exports STORAGE_<UPPER>_PATH |
 | e2e-test-runner | test runner | plays the cases of `e2e/cases.yaml` with the finished program of a command line tool, each case in its own bubblewrap sandbox. A case can be a story of calls to a running server |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |

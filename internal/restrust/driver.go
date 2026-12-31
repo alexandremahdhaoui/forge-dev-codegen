@@ -61,6 +61,7 @@ type driverView struct {
 	WireImports []string
 	Auth        bool
 	HasStream   bool
+	AnswersJSON bool
 	UsesPath    bool
 	ChecksPath  bool
 	UsesQuery   bool
@@ -356,6 +357,7 @@ func (v *driverView) answer(op restapi.Operation, call wire.BoundCall, converter
 	}
 
 	if !op.Stream {
+		v.AnswersJSON = true
 		route.Return = "(StatusCode, Json<" + target + ">)"
 		route.Answer = "(" + statusExpr(op.Status) + ", Json(" + code + "))"
 
@@ -419,7 +421,11 @@ use axum::extract::rejection::JsonRejection;
 {{ if .UsesPath -}}
 use axum::extract::rejection::PathRejection;
 {{ end -}}
+{{ if or .Bodies .AnswersJSON -}}
 use axum::extract::{Json, State};
+{{- else -}}
+use axum::extract::State;
+{{- end }}
 {{ if .Auth -}}
 use axum::http::HeaderMap;
 {{ end -}}
@@ -804,7 +810,7 @@ pub struct HttpDriver {
     config: HttpDriverConfig,
     state: HttpState,
     listener: Option<tokio::net::TcpListener>,
-    stop: Option<tokio::sync::watch::Receiver<()>>,
+    stop: StopSignal,
     wrap: Option<fn(Router) -> Router>,
 }
 
@@ -948,16 +954,36 @@ async fn next_part(text: &mut axum::body::Body) -> Option<Result<axum::body::Byt
     Some(part.map(|part| part.into_data().unwrap_or_default()))
 }
 
-async fn drop_the_rest<T>(mut text: axum::body::Body, latest: Instant, limit: std::time::Duration, operation: &str, _held: T) {
+type StopSignal = Option<tokio::sync::watch::Receiver<()>>;
+
+async fn stopped(stop: StopSignal) {
+    match stop {
+        Some(mut stop) => {
+            let _ = stop.changed().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+async fn drop_the_rest<T>(mut text: axum::body::Body, latest: Instant, limit: std::time::Duration, stop: StopSignal, operation: &str, _held: T) {
     let rest = async { while let Some(Ok(_)) = next_part(&mut text).await {} };
 
-    if tokio::time::timeout_at(latest.into(), rest).await.is_err() {
-        eprintln!("{}", logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
+    tokio::select! {
+        biased;
+        () = stopped(stop) => {
+            eprintln!("{}", logs::warn(format_args!("ending {operation}: the server stops before the rest of the text has arrived")));
+        }
+        ended = tokio::time::timeout_at(latest.into(), rest) => {
+            if ended.is_err() {
+                eprintln!("{}", logs::warn(format_args!("refusing {operation}: the text did not arrive within {limit:?}")));
+            }
+        }
     }
 }
 
 async fn with_the_rest_of_the_text(
     state: HttpState,
+    stop: StopSignal,
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -987,7 +1013,7 @@ async fn with_the_rest_of_the_text(
     if let Ok(place) = state.free.clone().try_acquire_owned() {
         tokio::spawn(with_ids(
             RequestIds::current(),
-            drop_the_rest(text, latest, state.request_time_limit, operation, (place, open)),
+            drop_the_rest(text, latest, state.request_time_limit, stop, operation, (place, open)),
         ));
     }
 
@@ -1187,10 +1213,14 @@ impl HttpDriver {
         }
 
         let state = self.state.clone();
-        let of_the_text = self.state.clone();
+        let of_the_text = (self.state.clone(), self.stop.clone());
 
         router = router
-            .layer(axum::middleware::from_fn(move |request, next| with_the_rest_of_the_text(of_the_text.clone(), request, next)))
+            .layer(axum::middleware::from_fn(move |request, next| {
+                let (state, stop) = of_the_text.clone();
+
+                with_the_rest_of_the_text(state, stop, request, next)
+            }))
             .layer(axum::middleware::from_fn(move |request, next| recorded(state.clone(), request, next)));
 
         let listener = self.listener.ok_or(HttpDriverError::NotBound {

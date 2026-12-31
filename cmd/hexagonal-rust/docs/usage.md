@@ -281,8 +281,8 @@ hotel serve --hotel-storage memory
 The storage `sqlite` without a path stops the start with an error that names the
 setting. The storage `memory` loses every row when the program ends.
 
-The program creates the tables, the indexes and the table `outbox` in a new file and in
-a file without any table. The program refuses to start with a file that holds other
+The program creates the tables and the indexes of the domain in a new file and in a file
+without any table. The program refuses to start with a file that holds other
 tables and lacks a table of the domain:
 
 ```text
@@ -322,9 +322,12 @@ no row on its own. A test starts with rows through testenv-sqlite.
 Give each domain its own file. Several domains and several programs can write to the
 same sqlite file, but then the first start of the second one needs the setting.
 
-Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
-table `outbox` in the same transaction. The event says which fields changed and
-never holds a value of a field, except the key of the row:
+A domain has the table `outbox` exactly when a server of the same program uses the
+domain, because only a server sends events. Each `put`, `update` and `delete` of the
+sqlite adapter then adds one event to this table in the same transaction, also when a
+command makes the change. The changes of every other domain give no event. The event
+says which fields changed and never holds a value of a field, except the key of the
+row:
 
 ```json
 {"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}
@@ -339,16 +342,69 @@ belongs to a person, and never a name or an email address. The generator refuses
 key with `personalData: true`. A key without this mark is not checked.
 
 `change` is `created`, `updated` or `deleted`. A write that changes no field adds
-no event. No program sends or deletes the events yet, so the table grows.
+no event.
 
-The table `outbox` has the columns `position`, `id` and `event`. `position` is a number
-that grows with each event of the file, and no number comes a second time after an event
-was deleted. Two events of one method can have the same `time`, so read and send the
-events in the order of `position`, and send the number with each event:
+The table `outbox` has the columns `position`, `id`, `event` and `confirmedAt`.
+`position` is a number that grows with each event of the file, and no number comes a
+second time after an event was deleted. Two events of one method can have the same
+`time`, so `position` gives their order. `confirmedAt` is empty until the server sent
+the event and got a confirmation.
+
+#### How the server sends the events
+
+A program with a server sends each event of its sqlite files through the port
+`Observability`. A person writes no code and no setting for this:
+
+| Adapter of `Observability` | Where the events go | What confirms an event |
+|---|---|---|
+| `observability_directory` | one JSON line for each event in the file `events.jsonl`, next to `metrics.jsonl` | the line is on the disk |
+| `observability_collector` | log records of OpenTelemetry in JSON to the path `/v1/logs` of the collector | the collector answers with the status 200, the content type `application/json` and a JSON object that names no refused event |
+
+One line of `events.jsonl`:
+
+```json
+{"id":"0b9f2d0e-6a55-4c0e-9f59-6f3c1d1f7a10","position":7,"service":"hotel","version":"1.4.0","kind":"audit","event":{"time":"2026-12-31T09:15:02.114Z","object":"Stay","objectId":"0f8fad5b-d9cb-469f-a165-70867728950e","change":"updated","changedFields":["room"],"action":"Stay.move"}}
+```
+
+A log record has the `eventName` `audit`, the JSON text of the event as its `body`, and
+the attributes `log.record.uid` with the id and `position` with the number.
+
+The server looks for new events every 5 seconds and sends at most 512 events in one
+call. The server sends the last events when it stops, and waits at most 5 seconds for
+them.
+
+| What happens | What the server does |
+|---|---|
+| the collector is down, slow or answers with another status | the events wait in the table. The pauses grow from 5 seconds to one minute, and a `Retry-After` of the collector counts up to one hour |
+| the address belongs to another server | the events wait, because the answer is not the one of a collector |
+| the collector refuses the events with the status 400, 413 or 422, or names refused events in its answer | the server sends the events of this call one by one. The refused events stay in the table, and the server sends them again within one hour and after each start |
+| the server or the collector dies | the next start sends every event without a confirmation |
+
+Count each `id` once when you read the events. The same event can stand several times in
+`events.jsonl` and in the files of the collector, because the server sends an event again
+when the answer got lost. The `id` stays the same each time.
+
+The log has one line when the sending fails, one line for each hour of the failure and
+one line when the sending works again. The metric `outbox.events` is the number of
+events that wait in all files of the server. The last value of a server that stops can be
+older than the real number, because the last metrics leave together with the last events.
+
+The server deletes an event 24 hours after its confirmation, and never deletes an event
+without a confirmation. Send all events of the last hours again when the collector lost
+its data within these 24 hours:
 
 ```sh
-sqlite3 hotel.db "SELECT json_set(event, '$.position', position) FROM outbox ORDER BY position"
+sqlite3 hotel.db "UPDATE outbox SET confirmedAt = NULL WHERE confirmedAt > '2026-12-31T06:00:00.000Z'"
 ```
+
+Check once that the events arrive after you change the address of the collector. The
+server cannot recognize a wrong server that answers each call with a JSON object.
+
+With its default settings, the collector can lose events after its confirmation. The
+engine `collector-gen` writes settings that keep every event, and its guide
+`cmd/collector-gen/docs/usage.md` shows an example. The server needs the address of the
+key `addr`, for example `http://127.0.0.1:4318`, and sends its metrics and traces to the
+same address.
 
 A file of an older version has no table `outbox`, so the first start needs the setting
 `create-missing-tables`. The file keeps its table `audit` with the complete old rows.
@@ -380,6 +436,10 @@ a new file, stop the program, and copy the rows of each old file:
 ```sh
 sqlite3 hotel.db "ATTACH 'stay.db' AS old; INSERT INTO main.stay SELECT * FROM old.stay;"
 ```
+
+A power cut costs no change that the server confirmed to a client, as long as the disk
+keeps its promise to store what it confirmed. The adapter sets `PRAGMA synchronous =
+EXTRA` for this, so each commit waits for the disk.
 
 A changed or deleted row gets overwritten with zeros in the file, because the
 adapter sets `PRAGMA secure_delete = ON`. A deletion therefore writes more bytes.
@@ -1488,6 +1548,9 @@ which requests count.
 `requestTimeLimit` below `limits` is required for the same drivers. It is the longest
 time until a request has arrived completely, for example `30s`. A REST server answers a
 slower request with 408, and a gRPC server answers with the code `DeadlineExceeded`.
+Both servers also end a new connection when its client does not begin to speak HTTP within
+this time, and a connection whose client reads nothing of its answer for this time. An event
+stream has no such limit.
 
 A driver for UDP and a driver of your own have neither of the two keys, so they have no
 `limits`. The generator refuses `limits` without a value.
@@ -1541,7 +1604,7 @@ ports:
 
 | Adapter | Writes to | Setting |
 |---|---|---|
-| `observability_directory` | the files `metrics.jsonl` and `traces.jsonl` | `observability_directory_path`, the directory of the files. The default is `observability` |
+| `observability_directory` | the files `metrics.jsonl` and `traces.jsonl`, and `events.jsonl` with the events of the sqlite files | `observability_directory_path`, the directory of the files. The default is `observability` |
 | `observability_collector` | the OpenTelemetry collector over OTLP and HTTP | `observability_collector_url`, such as `http://collector:4318`. The setting is required and has no default |
 
 With `default: observability_directory` a server starts without any setting for
@@ -1579,6 +1642,7 @@ the files of a container are lost with the container. Helm refuses a release wit
 | `rpc.server.call.duration` | histogram in seconds | `operation`, `rpc.system.name`, `rpc.method`, `rpc.status_code`, `error.type` |
 | `udp.server.message.duration` | histogram in seconds | `operation`, `error.type` |
 | `udp.server.sessions` | counter that goes up and down | none |
+| `outbox.events` | counter that goes up and down | none |
 
 `operation` is the `operationId` of the OpenAPI document or the name of the rpc in the
 proto document. A request without an operation has the operation `unknown` and no
@@ -1779,9 +1843,8 @@ line goes to stderr.
 
 | Number | Where | Effect | Log line |
 |---|---|---|---|
-| 1 MB | REST server and health checks in Go | a request with more bytes of headers gets status 431 | only the library knows this, no log line |
-| 100 headers and 417792 bytes | REST server in Rust | a request with more headers gets status 431. A request also gets status 431 when the server has read 417792 bytes and the headers have not ended. One read can add many bytes, so a request with a few more bytes of headers can still pass | only the library knows this, no log line |
-| 65534 bytes | REST server in Rust | a request with a longer address gets status 414 | only the library knows this, no log line |
+| 65536 bytes | REST server | a request with more bytes of headers gets status 431. The address of the request counts too | one line |
+| 100 headers | REST server in Rust | a request with more headers gets status 431 | only the library knows this, no log line |
 | 2097152 bytes | REST server | a request with a longer text gets status 413 | one line |
 | 500 milliseconds and 262144 bytes | REST server | the server answers before it has read the whole text, and it does not read the rest, for example because the client has no valid login. The guides of rest-go and rest-rust list all cases. The server then drops at most this number of bytes and ends the connection after this time | Rust: one line when the client keeps the connection open. Go: only the library knows this, no log line |
 | 1 second | REST server in Rust and gRPC server | the server accepts no connection for this time when accepting fails, for example because the program has too many open files | one line for each pause |
@@ -1793,8 +1856,18 @@ line goes to stderr.
 | 2 times `openRequests` | gRPC server | more calls on one connection wait in the client | only the library knows this, no log line |
 | 16384 bytes | gRPC server | a call with more bytes of headers is refused | only the library knows this, no log line |
 | 16777216 bytes | tools for agents | the program ends with exit code 1 when one line of the agent has more bytes. The line does not reach a tool | the error of the program |
+| 60 seconds | gRPC server | the server sends a ping of HTTP/2 to a client that was silent for this time. The library of each client answers by itself | nothing is dropped, no log line |
+| 20 seconds | gRPC server | the server ends a connection when its client does not answer a ping within this time. After an answer the server waits one more second for each 8192 bytes, at most 1280 seconds more | one line |
 | 20 and 1024 | gRPC server | the server ends a connection when more than 20 canceled calls wait at the same time, or after 1024 calls that break the protocol | only the library knows this, no log line |
+| 512 events | events of the table `outbox` | the server sends at most this number in one call | nothing is dropped, no log line |
+| 5 seconds | events of the table `outbox` | the server looks for new events after this time, and counts the waiting ones for the metric `outbox.events` | nothing is dropped, no log line |
+| 5 seconds to 1 minute | events of the table `outbox` | the pause after a failed call. The pause starts with 5 seconds and doubles each time. A `Retry-After` of the collector makes the pause longer, up to 1 hour | one line at the first failure, one for each hour and one when the sending works again |
+| 1 hour | events of the table `outbox` | the server sends a refused event again within this time | one line for each call with refused events |
+| 24 hours | events of the table `outbox` | the server deletes an event this time after its confirmation | no log line, because the collector has the event |
+| 1024 events | events of the table `outbox` | the server deletes at most this number at once, so that other writers wait only a short time | nothing in the log, because the next look deletes the rest |
+| 5 seconds | end of a program that sends events | the server stops sending after this time, or after the `timeLimit` of the collector when it is longer. The next start sends the events that wait | one line with the number of waiting events |
 | 5 seconds | end of a program with a server | the program ends each request that still runs this time after the signal | one line for each request. When a gRPC client still receives an answer, only the library knows this, no log line |
+| 500 milliseconds | end of a server in Go | the server waits this time after the 5 seconds until your code has ended the requests that still ran. Later metrics of such a request get lost | one line for each lost value |
 | 16384 bytes | log line of a server | a longer `body` is cut. The cut `body` has at most 15360 bytes in JSON, so 1024 bytes stay free for the other keys and the mark | the line itself, because its end names the original length |
 | 5 seconds | sqlite and memory databases | a method fails with the type `serviceUnavailable` when the database is busy for this time | the cause of the error |
 | 1 millisecond | sqlite databases | a program that waits for another program pauses for this time between two attempts | nothing is dropped, no log line |
@@ -1802,7 +1875,7 @@ line goes to stderr.
 | 100 wrong values and 16384 bytes | REST server | the list `errors` in the answer to a wrong request ends before it exceeds one of these numbers | nothing in the log, because `detail` of the answer counts all wrong values |
 | 64 letters | REST server and client | a longer name in the place of a wrong value ends with `...` after this number of letters | nothing in the log, because the mark `...` shows the cut |
 | 1 second | health checks | a check that takes longer gets no answer | one line |
-| 8192 bytes | health checks in Rust | a longer request gets no answer | one line |
+| 8192 bytes | health checks | a longer request gets no answer in Rust and status 431 in Go | one line |
 | 100 milliseconds | health checks in Rust | the program accepts no check for this time when accepting fails | one line for each pause |
 | 508 bytes | UDP server | the server drops a longer datagram | one line for each cause and network address |
 | 256 | UDP server | the server remembers this number of causes that it logged, and then starts again | the same cause can appear again |
@@ -2012,12 +2085,33 @@ Main stops after the signal SIGTERM or after Ctrl-C and returns exit code 0. A
 driver of rest-rust or grpc-rust-tonic first answers its open requests, and a driver
 of tui-rust restores the terminal. Main drops every other driver at its next await.
 A driver written by hand gets the same message with `drains: true` in its cell
-manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
-when a controller still works. Main then logs one line for each HTTP or gRPC request
+manifest and a function `stop_with`. The requests end at most 5 seconds after the signal,
+also when a controller still works. Main then logs one line for each HTTP or gRPC request
 and for each event stream that still runs. An HTTP request runs until its complete
 answer is sent, so a client that reads a large answer slowly also gives a line. The
 line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
+
+The complete stop has up to two parts, in Go and in Rust:
+
+| Part of the stop | Longest time |
+|---|---|
+| the open requests | 5 seconds. A server in Go waits up to 500 milliseconds more until your code has noticed the end of its requests |
+| the last events of the table `outbox`, together with the last metrics and traces | 5 seconds, or the `timeLimit` of the collector when it is longer |
+
+A stop with a `timeLimit` of 5 seconds therefore takes at most 10.5 seconds. A sqlite file
+that another program keeps locked can add up to 10 seconds. Give the process at least
+this time before you kill it. Kubernetes waits 30 seconds by default, and the key is
+`terminationGracePeriodSeconds`.
+
+A crash outside of a request ends the whole server with the exit code 1, in Go and in
+Rust. Such a crash can happen in a driver, in the health checks or in the part that sends
+the events. The log gets the text of the crash first. A crash while the server answers a
+request ends only this request.
+
+A crash in code that you start beside the server follows the rules of the language. A
+crash in a goroutine that your own Go code starts ends the program with the exit code 2. A
+crash in a thread that your own Rust code starts ends only this thread.
 
 Main builds each driver with one struct, also a driver written by hand. For the driver
 `LineDriver` main calls `LineDriver::new(LineDriverParts { .. })`. The struct

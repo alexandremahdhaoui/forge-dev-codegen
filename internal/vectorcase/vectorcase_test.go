@@ -230,6 +230,40 @@ func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 	}
 }
 
+func TestARunNamesACommandWithTwoWords(t *testing.T) {
+	tool := toolOf(t, strings.Replace(commands, "  edit:\n", "  note edit:\n", 1), program)
+
+	got, err := vectorcase.Read([]byte("edit:\n"+runOf("--home-dir=/a, note, edit, --text=b")+refuses), tool)
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	if c := got[0]; c.Command != "note edit" || !reflect.DeepEqual(c.Given["text"], []string{"b"}) {
+		t.Errorf("the case holds the command %q with %v", c.Command, c.Given)
+	}
+
+	_, err = vectorcase.Read([]byte("edit:\n"+runOf("note, dance")+refuses), tool)
+	if err == nil || !strings.Contains(err.Error(), `run starts with "note", the commands are note edit`) {
+		t.Errorf("an unknown second word gives %v", err)
+	}
+}
+
+func TestARunHandsEveryWordOnWhenTheCommandReadsNoFlag(t *testing.T) {
+	const (
+		hands = "parameters:\n  words:\n    type: array\n    items:\n      type: string\n    default: []\n    description: Words\ncommands:\n  ci:\n    description: Hand on\n    disableFlagParsing: true\n    arguments:\n      - words\n    calls: Companion.ci\n"
+		ci    = "types:\n  Words:\n    words:\n      list: string\ncontrollers:\n  Companion:\n    methods:\n      ci:\n        input: Words\n"
+	)
+
+	got, err := vectorcase.Read([]byte("hand_on:\n"+runOf("ci, --help, --, -x")+refuses), toolOf(t, hands, ci))
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	if c := got[0]; c.Help || !reflect.DeepEqual(c.Given, map[string][]string{"words": {"--help", "--", "-x"}}) {
+		t.Errorf("the case holds %v with help %t", c.Given, c.Help)
+	}
+}
+
 func TestTheFlagOfTheWholeToolStandsBeforeOrAfterTheCommand(t *testing.T) {
 	for run, test := range map[string]struct {
 		given map[string][]string

@@ -17,6 +17,7 @@ package testenvsqlite
 import (
 	"fmt"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -60,6 +61,7 @@ func Plan(doc []byte, domains []string, vectors []byte) ([]Database, error) {
 			}
 		}
 
+		database.Script += storeddl.OutboxTable + "\n"
 		databases = append(databases, database)
 	}
 

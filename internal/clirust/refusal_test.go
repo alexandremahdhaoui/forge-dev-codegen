@@ -173,7 +173,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 
 	const (
 		documentKeys  = "the keys are commands, parameters"
-		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
+		commandKeys   = "the keys are arguments, calls, description, disableFlagParsing, exitCode, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
 		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, shortFlag, type, x-env, x-secret"
 		list          = "type: array\n    items:\n      type: string"
 		argumentName  = "    arguments:\n      - name\n"
@@ -240,7 +240,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a force without a flag":                    {readOnlyTool, readOnlyWith("  name:\n", forceWithoutACommand, "    calls:", "    arguments:\n      - force\n    calls:"), `command "greet": the argument "force" is a boolean`},
 		"the command of the servers":                {"  greet:", "  serve:", `command "serve": the name is reserved, hexagonal-rust adds it to every tool with a server`},
 		"a parameter name that is not camel case":   {"  name:\n", "  a-name:\n", `parameter "a-name": the name is not camel case`},
-		"a command name that is not kebab case":     {"  greet:", "  Greet:", `command "Greet": the name is not kebab case`},
+		"a command name that is not kebab case":     {"  greet:", "  Greet:", `command "Greet": the name is not one or two words in kebab case`},
 		"a secret with a default":                   {"default: world", "default: world\n    x-secret: true", `parameter "name": it carries x-secret and a default, git holds no secret`},
 		"a directory that is no text":               {"type: string\n    format: directory", "type: integer\n    format: directory", `parameter "homeDir": format directory needs type: string and no enum`},
 		"an unknown format":                         {"format: directory", "format: folder", `format "folder" generates nothing`},

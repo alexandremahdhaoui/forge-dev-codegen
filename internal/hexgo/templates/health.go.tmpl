@@ -3,6 +3,7 @@
 package healthdriver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,7 +19,11 @@ import (
 	{{ quote .Texts }}
 )
 
-const longestWait = time.Second
+const (
+	longestWait     = time.Second
+	longestRequest  = 8 << 10
+	bytesThatGoAdds = 4 << 10
+)
 
 type Driver struct {
 	served atomic.Pointer[context.Context]
@@ -31,12 +36,20 @@ func Start(ctx context.Context, address string) (*Driver, error) {
 	}
 
 	d := &Driver{}
-	server := &http.Server{Handler: d, ReadTimeout: longestWait, WriteTimeout: longestWait}
+	server := &http.Server{Handler: d, ReadTimeout: longestWait, WriteTimeout: longestWait, MaxHeaderBytes: longestRequest - bytesThatGoAdds}
 	server.SetKeepAlivesEnabled(false)
 
-	line := fmt.Sprintf("ending a health check: it took longer than %s", longestWait)
+	checks := clients{
+		Listener: listener,
+		tooSlow:  fmt.Sprintf("ending a health check: it took longer than %s", longestWait),
+		tooLong:  fmt.Sprintf("ending a health check: its request is longer than %d bytes", longestRequest),
+	}
 
-	go func() { _ = server.Serve(clients{Listener: listener, line: line}) }()
+	go func() {
+		defer logs.EndAfterACrash()
+
+		_ = server.Serve(checks)
+	}()
 
 	return d, nil
 }

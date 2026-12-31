@@ -1,0 +1,8 @@
+name: stores
+kind: hexagonal
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/idle
+    - driver/rest

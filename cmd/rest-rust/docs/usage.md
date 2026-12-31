@@ -275,6 +275,10 @@ A text that is no JSON answers 400 with the place `#`. A request without the con
 type `application/json` answers 415. A body above 2097152 bytes answers 413, and the
 server logs one line with the operation and this limit.
 
+A request with more than 65536 bytes of headers gets status 431, also when its headers have
+not ended yet. The address of the request counts as a part of the headers. The server logs one
+line with this limit. No setting changes the number.
+
 ## Bounds
 
 A string may declare the bounds `enum`, `minLength`, `maxLength` and `pattern`.
@@ -446,12 +450,16 @@ operator changes the limit with `--rest-request-time-limit`.
   logs one line. The same happens to a new connection on which a client sends nothing.
 - When a client keeps its connection open after an answer and sends no new request, the
   server closes the connection after the same time without a log line.
+- When a client reads nothing of its answer, the server closes the connection after the same
+  time and logs one line. The time starts again after each part that the server can send, so a
+  slow client keeps its answer. A client that reads less than 8192 bytes each second can still
+  lose it.
 
 The server logs no line when a client sends the start of a second request together with
 the end of the first one and then stops. The connection still ends in time.
 
-The limit ends no method and no event stream, because the request has arrived
-completely before the method starts.
+The limit ends no method, because the request has arrived completely before the method
+starts. The limit also ends no event stream, not even when the client reads none of its events.
 
 A request that arrived completely runs to its end, also when its client closes the
 connection. The server keeps the connection open until the method has ended. A
@@ -476,7 +484,8 @@ When the login of the client is valid, or when the operation needs no login, the
 the rest of the text after its answer and throws the rest away. A client that is still sending
 then gets its answer. The server closes the connection when the text has arrived or when the
 `requestTimeLimit` is over. In the second case it logs one line. The request counts below
-`openRequests` until then. The same happens to a text for an operation without a request
+`openRequests` until then. When the server stops, it does not wait for the rest of such a text
+and logs one line for each of them. The same happens to a text for an operation without a request
 body, because no method reads the text.
 
 In all other cases the server throws away at most 262144 bytes and closes the connection at

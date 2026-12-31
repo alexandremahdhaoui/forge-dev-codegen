@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use opentelemetry::metrics::{Histogram, Meter, MeterProvider, UpDownCounter};
 use opentelemetry::trace::{SpanContext, SpanKind, Status, TraceState};
@@ -39,15 +39,22 @@ use opentelemetry_sdk::trace::{
 };
 use opentelemetry_sdk::Resource;
 use prost::Message;
+use serde_json::json;
 
 use crate::port::observability::{Observability, ObservabilityError};
-use crate::types::observability::{AttributeValue, Attributes, Instrument, Measurement, Span};
+use crate::types::observability::{
+    AttributeValue, Attributes, Event, Instrument, Measurement, Span, KIND_OF_THE_EVENTS,
+};
 
 const PAUSE_BETWEEN_METRICS: Duration = Duration::from_secs(60);
 const PAUSE_BETWEEN_SPANS: Duration = Duration::from_secs(5);
 const SPANS_OF_ONE_CALL: usize = 512;
 const SPANS_THAT_MAY_WAIT: usize = 2048;
 const LONGEST_STOP_OF_THE_METRICS: Duration = Duration::from_secs(5);
+const FORM_OF_THE_EVENTS: &str = "application/json";
+const ANOTHER_SERVER: &str = "the answer is not the answer of a collector";
+const SEVERITY_OF_AN_INFO: i32 = 9;
+const STATUSES_OF_A_REFUSAL: [u16; 3] = [400, 413, 422];
 const BUCKETS_OF_SECONDS: [f64; 14] = [
     0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
 ];
@@ -85,6 +92,7 @@ pub struct ObservabilityCollector {
     recorders: Mutex<BTreeMap<&'static str, Recorder>>,
     metrics: Arc<MetricsToCollector>,
     spans: Arc<SpansToCollector>,
+    events: EventsToCollector,
     processor: BatchSpanProcessor,
     is_stopped: RwLock<bool>,
     late: AtomicUsize,
@@ -119,6 +127,12 @@ struct SpansToCollector {
     reports: Mutex<()>,
 }
 
+struct EventsToCollector {
+    calls: Calls,
+    service: String,
+    version: String,
+}
+
 struct MetricExporter(Arc<MetricsToCollector>);
 
 #[derive(Debug)]
@@ -140,6 +154,11 @@ impl ObservabilityCollector {
             client: client.clone(),
             url: format!("{}{path}", base.as_str().trim_end_matches('/')),
             time_limit: config.time_limit,
+        };
+        let events = EventsToCollector {
+            calls: calls("/v1/logs"),
+            service: config.service.clone(),
+            version: config.version.clone(),
         };
         let program = Resource::builder_empty()
             .with_attributes([
@@ -185,6 +204,7 @@ impl ObservabilityCollector {
             recorders: Mutex::new(BTreeMap::new()),
             metrics,
             spans,
+            events,
             is_stopped: RwLock::new(false),
             late: AtomicUsize::new(0),
         })
@@ -317,6 +337,10 @@ impl Observability for ObservabilityCollector {
         self.processor.on_end(data);
 
         Ok(())
+    }
+
+    fn send_events(&self, events: &[Event]) -> Result<(), ObservabilityError> {
+        self.events.send(events)
     }
 
     fn close(&self) -> Result<(), ObservabilityError> {
@@ -496,6 +520,145 @@ impl SpansToCollector {
             ));
         }
     }
+}
+
+impl EventsToCollector {
+    fn send(&self, events: &[Event]) -> Result<(), ObservabilityError> {
+        let later = |cause: String| unsent(false, Duration::ZERO, cause);
+        let answer = self
+            .calls
+            .client
+            .post(&self.calls.url)
+            .header("Content-Type", FORM_OF_THE_EVENTS)
+            .body(self.call_with(events).to_string())
+            .send()
+            .map_err(|error| later(self.calls.cause_of(&error)))?;
+        let status = answer.status();
+
+        if status != reqwest::StatusCode::OK {
+            let retry_after = answer
+                .headers()
+                .get("Retry-After")
+                .and_then(|value| value.to_str().ok()?.parse::<u32>().ok())
+                .unwrap_or_default();
+
+            return Err(unsent(
+                STATUSES_OF_A_REFUSAL.contains(&status.as_u16()),
+                Duration::from_secs(retry_after.into()),
+                format!("the collector answered with the status {}", status.as_u16()),
+            ));
+        }
+
+        let form = answer
+            .headers()
+            .get("Content-Type")
+            .and_then(|value| value.to_str().ok()?.split(';').next())
+            .unwrap_or_default();
+
+        if !form.trim().eq_ignore_ascii_case(FORM_OF_THE_EVENTS) {
+            return Err(later(ANOTHER_SERVER.to_string()));
+        }
+
+        let said = answer
+            .bytes()
+            .map_err(|error| later(self.calls.cause_of(&error)))?;
+        let answer: AnswerToEvents =
+            serde_json::from_slice(&said).map_err(|_| later(ANOTHER_SERVER.to_string()))?;
+
+        match answer.partial_success {
+            Some(part) if part.rejected_log_records.0 > 0 => Err(unsent(
+                true,
+                Duration::ZERO,
+                format!(
+                    "OTLP partial success: {} ({} log records rejected)",
+                    part.error_message, part.rejected_log_records.0
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    fn call_with(&self, events: &[Event]) -> serde_json::Value {
+        let records: Vec<_> = events
+            .iter()
+            .map(|event| {
+                json!({
+                    "timeUnixNano": nanoseconds_of(event.time).to_string(),
+                    "eventName": KIND_OF_THE_EVENTS,
+                    "severityNumber": SEVERITY_OF_AN_INFO,
+                    "severityText": "INFO",
+                    "body": { "stringValue": event.text },
+                    "attributes": [
+                        { "key": "log.record.uid", "value": { "stringValue": event.id } },
+                        { "key": "position", "value": { "intValue": event.position.to_string() } },
+                    ],
+                })
+            })
+            .collect();
+
+        json!({
+            "resourceLogs": [{
+                "resource": {
+                    "attributes": [
+                        { "key": "service.name", "value": { "stringValue": self.service } },
+                        { "key": "service.version", "value": { "stringValue": self.version } },
+                    ],
+                },
+                "scopeLogs": [{
+                    "scope": { "name": self.service },
+                    "logRecords": records,
+                }],
+            }],
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnswerToEvents {
+    partial_success: Option<PartOfTheEvents>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
+struct PartOfTheEvents {
+    rejected_log_records: Count,
+    error_message: String,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(try_from = "serde_json::Value")]
+struct Count(i64);
+
+impl TryFrom<serde_json::Value> for Count {
+    type Error = &'static str;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
+        if value.is_null() {
+            return Ok(Self::default());
+        }
+
+        value
+            .as_i64()
+            .or_else(|| value.as_str()?.parse().ok())
+            .map(Self)
+            .ok_or("no number")
+    }
+}
+
+fn unsent(is_refused: bool, retry_after: Duration, cause: String) -> ObservabilityError {
+    ObservabilityError::Events {
+        is_refused,
+        retry_after,
+        source: cause.into(),
+    }
+}
+
+fn nanoseconds_of(time: SystemTime) -> u128 {
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
 }
 
 fn print_error(body: std::fmt::Arguments<'_>) {

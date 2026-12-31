@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, SystemTimeError, UNIX_EPOCH};
 
+pub const KIND_OF_THE_EVENTS: &str = "audit";
+
 pub type Attributes = BTreeMap<&'static str, AttributeValue>;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -38,6 +40,14 @@ pub struct Span {
     pub span_id: String,
     pub parent_span_id: Option<String>,
     pub attributes: Attributes,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub time: SystemTime,
+    pub id: String,
+    pub position: i64,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

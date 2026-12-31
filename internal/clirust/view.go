@@ -42,6 +42,7 @@ type commandView struct {
 	SelectedBy *controllers.Field
 	Tool       *toolView
 	FailsAfter bool
+	ExitCodeOf *controllers.Field
 }
 
 type cellView struct {
@@ -78,6 +79,7 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 			ExitCode:   c.ExitCode,
 			Formats:    c.Formatting != nil,
 			FailsAfter: c.Method.FailsAfter,
+			ExitCodeOf: c.ExitCodeOf,
 		}
 
 		if c.IsTool() {

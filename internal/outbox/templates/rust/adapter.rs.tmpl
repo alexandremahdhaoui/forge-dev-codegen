@@ -1,0 +1,106 @@
+{{ .Header }}
+
+use std::time::{Duration, UNIX_EPOCH};
+
+use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabases};
+use crate::port::outbox::{Outbox, OutboxError};
+use crate::port::transaction::{Cause, Transaction};
+use crate::types::observability::Event;
+use crate::types::outbox::Waiting;
+
+const TABLE: &str = {{ quote .Table }};
+const NEXT: &str = {{ quote .Next }};
+const CONFIRM: &str = {{ quote .Confirm }};
+const DELETE_EXPIRED: &str = {{ quote .DeleteExpired }};
+const WAITING: &str = {{ quote .Waiting }};
+
+pub struct OutboxInSqlite {
+    file: String,
+    database: SqliteDatabase,
+}
+
+impl OutboxInSqlite {
+    pub fn all_of(databases: &SqliteDatabases) -> Result<Vec<Self>, OutboxError> {
+        databases
+            .files()
+            .into_iter()
+            .map(|(file, database)| {
+                let outbox = Self { file, database };
+                let prepared = outbox.database.create(TABLE);
+
+                prepared.map_err(|cause| outbox.failed("preparing", cause))?;
+
+                Ok(outbox)
+            })
+            .collect()
+    }
+
+    fn failed(&self, action: &'static str, source: Cause) -> OutboxError {
+        OutboxError {
+            action,
+            file: self.file.clone(),
+            source,
+        }
+    }
+
+    fn read<T>(
+        &self,
+        work: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, OutboxError> {
+        let transaction = Transaction::read_only();
+        let answer = self
+            .database
+            .run(Some(&transaction), |_, held| Ok::<T, Cause>(work(held)?));
+
+        transaction
+            .end(answer)
+            .map_err(|cause| self.failed("reading", cause))
+    }
+}
+
+impl Outbox for OutboxInSqlite {
+    fn file(&self) -> String {
+        self.file.clone()
+    }
+
+    fn next(&self, after: i64, limit: usize) -> Result<Vec<Event>, OutboxError> {
+        self.read(|held| {
+            held.prepare(NEXT)?
+                .query_map((after, limit as i64), |row| {
+                    Ok(Event {
+                        position: row.get(0)?,
+                        id: row.get(1)?,
+                        text: row.get(2)?,
+                        time: UNIX_EPOCH
+                            + Duration::from_millis(row.get::<_, i64>(3)?.max(0).unsigned_abs()),
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    fn confirm(&self, positions: &[i64]) -> Result<(), OutboxError> {
+        let confirmed = serde_json::Value::from(positions).to_string();
+
+        self.database
+            .run(None, |_, changes| {
+                changes.execute(CONFIRM, [&confirmed])?;
+                changes.execute(DELETE_EXPIRED, [])?;
+
+                Ok::<(), Cause>(())
+            })
+            .map_err(|cause| self.failed("confirming", cause))
+    }
+
+    fn waiting(&self) -> Result<Waiting, OutboxError> {
+        self.read(|held| {
+            held.query_row(WAITING, [], |row| {
+                Ok(Waiting {
+                    count: row.get(0)?,
+                    oldest: row.get(1)?,
+                    has_expired: row.get(2)?,
+                })
+            })
+        })
+    }
+}

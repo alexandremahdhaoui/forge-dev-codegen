@@ -86,8 +86,9 @@ var fastifyTmpl = template.Must(template.New("fastify").Funcs(restapi.WordsOfErr
 // {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 
 import { randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage } from "node:http";
-import { Socket } from "node:net";
+import { lookup } from "node:dns/promises";
+import { createServer, ServerResponse, type IncomingMessage } from "node:http";
+import { Socket, type AddressInfo } from "node:net";
 import { inspect } from "node:util";
 
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
@@ -114,8 +115,6 @@ const titles: Record<number, string> = {
   {{ .HTTPStatus }}: "{{ .Title }}",
 {{- end }}
 };
-
-const methods = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
 
 const statusesOfBrokenHTTP: Record<string, number> = { ERR_HTTP_REQUEST_TIMEOUT: 408, HPE_HEADER_OVERFLOW: 431 };
 
@@ -145,19 +144,28 @@ function logASlowRequest(request: LoggedRequest | undefined): void {
   log("WARN", ` + "`${what} did not arrive within ${longestWaitForARequest / 1000}s`" + `, request);
 }
 
-function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
+function afterTheAnswersToRightRequests(socket: Socket, act: () => void): void {
   const lastRight = openRepliesOf(socket).filter((reply) => reply.request.raw.complete).at(-1);
 
   if (lastRight === undefined) {
-    answerBrokenHTTP(error, socket);
+    act();
 
     return;
   }
 
   lastRight.raw.once("close", () => {
     if (!socket.destroyed) {
-      answerBrokenHTTP(error, socket);
+      act();
     }
+  });
+}
+
+function refuseBrokenHTTP(error: Error & { code: string }, socket: Socket): void {
+  const broken = openRepliesOf(socket).find((reply) => !reply.request.raw.complete);
+
+  Object.assign((broken && requests.get(broken.request)) ?? {}, { isBroken: true });
+  afterTheAnswersToRightRequests(socket, () => {
+    answerBrokenHTTP(error, socket);
   });
 }
 
@@ -167,16 +175,18 @@ function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   const [reply] = openRepliesOf(socket);
   const request = reply && requests.get(reply.request);
   const isAnswered = status === 408 && request === undefined;
-
-  const isRefused = error.code !== "ECONNRESET";
+  const hasEnded = error.code === "HPE_INVALID_EOF_STATE";
+  const isRefused = status === 408 || (error.code.startsWith("HPE_") && !(hasEnded && request === undefined));
 
   if (status === 408) {
     logASlowRequest(request);
   } else if (isRefused) {
-    log("WARN", ` + "`refusing a request: ${error.message}`" + `, request);
+    const reason = hasEnded ? "the client ended the connection before the end of its text" : error.message;
+
+    log("WARN", ` + "`refusing a request: ${reason}`" + `, request);
   }
 
-  if (socket.writable && isRefused && !isAnswered) {
+  if (socket.writable && isRefused && !isAnswered && reply?.raw.headersSent !== true) {
     const lines = [
       ` + "`HTTP/1.1 ${status} ${titles[status]}`" + `,
       "content-type: {{ contentTypeOfAnError }}",
@@ -191,6 +201,41 @@ function answerBrokenHTTP(error: Error & { code: string }, socket: Socket): void
   }
 
   socket.destroy();
+}
+
+function hasHadItsLastAnswer(socket: Socket): boolean {
+  return socket.writableEnded || openRepliesOf(socket).some((reply) => !reply.raw.shouldKeepAlive);
+}
+
+function answerATunnel(request: IncomingMessage, answer: (request: IncomingMessage, reply: ServerResponse) => void): void {
+  const { socket } = request;
+
+  if (request.url?.startsWith("/") !== true) {
+    request.url = "*";
+  }
+
+  socket.on("error", () => {
+    socket.destroy();
+  });
+  socket.on("timeout", () => {
+    socket.destroy();
+  });
+  afterTheAnswersToRightRequests(socket, () => {
+    const reply = new ServerResponse(request);
+
+    reply.shouldKeepAlive = false;
+    reply.once("finish", () => {
+      socket.destroySoon();
+    });
+
+    try {
+      reply.assignSocket(socket);
+      answer(request, reply);
+    } catch (cause) {
+      log("ERROR", inspect(cause));
+      socket.destroy();
+    }
+  });
 }
 
 function closeOnlyAfterTheText(request: IncomingMessage): void {
@@ -209,12 +254,16 @@ function closeOnlyAfterTheText(request: IncomingMessage): void {
   };
 }
 
-function endASilentConnection(socket: Socket): void {
-  if (socket.writableLength > 0) {
-    log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+function logASilentReader(socket: Socket): void {
+  if (openReplies.has(socket)) {
+    return;
   }
 
-  socket.destroy();
+  socket.prependListener("timeout", () => {
+    if (socket.writableLength > 0) {
+      log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+    }
+  });
 }
 
 function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
@@ -275,6 +324,7 @@ const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "P
 type Attributes = Record<string, number | string>;
 
 interface LoggedRequest {
+  isBroken: boolean;
   operation: string;
   refusal: number;
   requestId: string;
@@ -289,6 +339,7 @@ function loggedRequestAfter(traceParent: unknown): LoggedRequest {
   const sent = /^00-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/.exec(String(traceParent));
 
   return {
+    isBroken: false,
     operation: "",
     refusal: 0,
     requestId: randomBytes(8).toString("hex"),
@@ -372,21 +423,24 @@ function attributesOf(method: string, route: string, status: number): Attributes
   return attributes;
 }
 
-function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
+function logTheEnd(request: FastifyRequest, reply: FastifyReply): LoggedRequest {
   const startedAt = performance.now();
   const logged = loggedRequestAfter(request.headers.traceparent);
   const socket = request.raw.socket;
 
+  logASilentReader(socket);
   requests.set(request, logged);
   openReplies.set(socket, [...openRepliesOf(socket), reply]);
   reply.header("x-request-id", logged.requestId);
   reply.raw.once("close", () => {
     openReplies.set(socket, openRepliesOf(socket).filter((open) => open !== reply));
 
-    const status = reply.raw.headersSent ? reply.raw.statusCode : logged.refusal;
+    const status = logged.refusal === 0 && reply.raw.headersSent ? reply.raw.statusCode : logged.refusal;
 
     log("INFO", "request ended", logged, performance.now() - startedAt, attributesOf(request.method, logged.route, status));
   });
+
+  return logged;
 }
 
 async function startHealthChecks(isReady: () => boolean): Promise<void> {
@@ -438,19 +492,41 @@ async function main(): Promise<void> {
   });
   const served = new Map<string, string[]>();
 
-  app.server.on("timeout", endASilentConnection);
+  const answer = (request: IncomingMessage, reply: ServerResponse): boolean => app.server.emit("request", request, reply);
+
+  app.server.on("checkExpectation", answer);
+  app.server.on("connect", (request: IncomingMessage) => {
+    answerATunnel(request, answer);
+  });
+  app.addHttpMethod("CONNECT");
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser("*", { parseAs: "buffer" }, (_request, _text, done) => {
+    done(null);
+  });
   app.addHook("onRequest", (request, reply, done) => {
-    closeOnlyAfterTheText(request.raw);
-    logTheEnd(request, reply);
-
-    if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
-      log("WARN", "refusing a request: the header Host is missing", requests.get(request));
-      void sendError(reply.header("connection", "close"), 400);
-
+    if (hasHadItsLastAnswer(request.raw.socket)) {
       return;
     }
 
-    done();
+    closeOnlyAfterTheText(request.raw);
+    delete request.headers["content-type"];
+
+    const logged = logTheEnd(request, reply);
+
+    queueMicrotask(() => {
+      if (logged.isBroken) {
+        return;
+      }
+
+      if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
+        log("WARN", "refusing a request: the header Host is missing", logged);
+        void sendError(reply.header("connection", "close"), 400);
+
+        return;
+      }
+
+      done();
+    });
   });
   app.setErrorHandler(sendRefusal);
   app.setNotFoundHandler((_, reply) => sendError(reply, 404));
@@ -471,7 +547,7 @@ async function main(): Promise<void> {
       sendError(reply.header("allow", allowed.join(",")), 405);
 
     app.route({
-      method: methods.filter((method) => !allowed.includes(method)),
+      method: knownMethods.filter((method) => !allowed.includes(method)),
       url,
       onRequest: refuse,
       handler: refuse,
@@ -481,10 +557,13 @@ async function main(): Promise<void> {
   const addr = process.env.{{ .EnvPrefix }}_ADDR ?? "127.0.0.1:0";
   const [host, portRaw] = addr.split(":");
 
-  await app.listen({ host: host || "127.0.0.1", port: Number(portRaw ?? "0") });
+  const { address } = await lookup(host || "127.0.0.1", { order: "ipv4first" });
 
-  const bound = app.server.address();
-  const port = typeof bound === "object" && bound !== null ? bound.port : 0;
+  await app.listen({ host: address, port: Number(portRaw ?? "0") });
+
+  const { address: opened, family, port } = app.server.address() as AddressInfo;
+
+  log("INFO", ` + "`listening on ${family === \"IPv6\" ? `[${opened}]` : opened}:${port}`" + `);
   process.stdout.write(` + "`LISTENING ${port}\\n`" + `);
 
   const stop = (): void => {

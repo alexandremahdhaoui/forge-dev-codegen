@@ -140,6 +140,14 @@ func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 			[][3]string{{commands, "  guests:\n", "  lint:\n"}},
 			`wiring driver "lsp": the command lint exists already, rename the command in cli.yaml or keep only one driver with this command`,
 		},
+		"a command that starts with the word lsp": {
+			[][3]string{{commands, "  guests:\n", "  lsp list:\n"}},
+			`wiring driver "lsp": the command lsp list begins with lsp, and the driver adds the command lsp, so list could also be an argument of lsp, rename the command in cli.yaml`,
+		},
+		"a command that starts with the word lint": {
+			[][3]string{{commands, "  guests:\n", "  lint all:\n"}},
+			`wiring driver "lsp": the command lint all begins with lint, and the driver adds the command lint, so all could also be an argument of lint, rename the command in cli.yaml`,
+		},
 	} {
 		if _, err := menuWith(t, test.changes...); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: the error is %v, want %s", name, err, test.want)

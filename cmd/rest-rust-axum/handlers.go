@@ -362,6 +362,11 @@ fn log_a_panic(panic: &std::panic::PanicHookInfo<'_>) {
     eprintln!("{}", logs::error(format_args!("{panic}{trace}")));
 }
 
+fn end_with(cause: std::fmt::Arguments<'_>) -> ! {
+    eprintln!("{}", logs::error(format_args!("{{ .Name }}: {cause}")));
+    std::process::exit(1);
+}
+
 fn first_cause(failure: &dyn Error) -> &dyn Error {
     failure.source().map_or(failure, first_cause)
 }
@@ -430,140 +435,24 @@ mod connection {
 
     use super::logs;
 
+    const AWAITED: &str = "the headers of a request";
+
 {{ .TimedStream }}
 
-    const LONGEST_WAIT_FOR_HEADERS: std::time::Duration = std::time::Duration::from_secs(30);
-    const LONGEST_WAIT_FOR_A_READER: std::time::Duration = std::time::Duration::from_secs(30);
-    const PAUSE_BETWEEN_WRITES: std::time::Duration = std::time::Duration::from_secs(1);
-
-    pub struct Client {
-        stream: TimedStream,
-        sending: Option<OpenRequest>,
-        latest: std::time::Instant,
-        next_write: Pin<Box<tokio::time::Sleep>>,
-    }
-
-    impl Client {
-        fn new(stream: TimedStream) -> Self {
-            Self {
-                stream,
-                sending: None,
-                latest: std::time::Instant::now(),
-                next_write: Box::pin(tokio::time::sleep(PAUSE_BETWEEN_WRITES)),
-            }
-        }
-
-        #[cfg(unix)]
-        fn second_handle(&self) -> io::Result<std::net::TcpStream> {
-            use std::os::fd::AsFd;
-
-            Ok(self.stream.stream.as_fd().try_clone_to_owned()?.into())
-        }
-
-        #[cfg(windows)]
-        fn second_handle(&self) -> io::Result<std::net::TcpStream> {
-            use std::os::windows::io::AsSocket;
-
-            Ok(self.stream.stream.as_socket().try_clone_to_owned()?.into())
-        }
-
-        fn write_before_the_system_reports_room(&self, bytes: &[u8]) -> io::Result<usize> {
-            let Ok(mut handle) = self.second_handle() else {
-                return Err(io::ErrorKind::WouldBlock.into());
-            };
-
-            io::Write::write(&mut handle, bytes)
-        }
-
-        fn write_again_later(&mut self) {
-            self.next_write.as_mut().reset(tokio::time::Instant::now() + PAUSE_BETWEEN_WRITES);
-        }
-
-        fn with_an_end(&mut self, context: &mut Context<'_>, written: Poll<io::Result<usize>>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-            if written.is_ready() {
-                self.sending = None;
-
-                return written;
-            }
-
-            if self.sending.is_none() {
-                self.sending = Some(self.stream.requests.open());
-                self.latest = std::time::Instant::now() + LONGEST_WAIT_FOR_A_READER;
-                self.write_again_later();
-            }
-
-            loop {
-                ready!(std::future::Future::poll(self.next_write.as_mut(), context));
-
-                let written = self.write_before_the_system_reports_room(bytes);
-                if !matches!(&written, Err(failure) if failure.kind() == io::ErrorKind::WouldBlock) {
-                    self.sending = None;
-
-                    return Poll::Ready(written);
-                }
-
-                if std::time::Instant::now() >= self.latest {
-                    break;
-                }
-
-                self.write_again_later();
-            }
-
-            let line = logs::warn(format_args!("ending a connection: the client did not read its answer within {LONGEST_WAIT_FOR_A_READER:?}"));
-
-            eprintln!("{line}");
-
-            Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
-        }
-    }
-
-    impl AsyncRead for Client {
-        fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-            Pin::new(&mut self.get_mut().stream).poll_read(context, buffer)
-        }
-    }
-
-    impl AsyncWrite for Client {
-        fn poll_write(self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-            let client = self.get_mut();
-            let written = Pin::new(&mut client.stream).poll_write(context, bytes);
-
-            client.with_an_end(context, written, bytes)
-        }
-
-        fn poll_write_vectored(self: Pin<&mut Self>, context: &mut Context<'_>, parts: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
-            let client = self.get_mut();
-            let written = Pin::new(&mut client.stream).poll_write_vectored(context, parts);
-            let bytes = parts.iter().find(|part| !part.is_empty()).map_or(&[][..], |part| part);
-
-            client.with_an_end(context, written, bytes)
-        }
-
-        fn is_write_vectored(&self) -> bool {
-            self.stream.is_write_vectored()
-        }
-
-        fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-            Pin::new(&mut self.get_mut().stream).poll_flush(context)
-        }
-
-        fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-            Pin::new(&mut self.get_mut().stream).poll_shutdown(context)
-        }
-    }
+    const LONGEST_WAIT_FOR_A_CLIENT: std::time::Duration = std::time::Duration::from_secs(30);
 
     pub struct Clients(pub tokio::net::TcpListener);
 
     impl Listener for Clients {
-        type Io = Client;
+        type Io = TimedStream;
         type Addr = SocketAddr;
 
-        async fn accept(&mut self) -> (Client, SocketAddr) {
+        async fn accept(&mut self) -> (TimedStream, SocketAddr) {
             let (stream, address) = Listener::accept(&mut self.0).await;
 
             let now = || (std::time::SystemTime::now(), std::time::Instant::now());
 
-            (Client::new(TimedStream::new(stream, LONGEST_WAIT_FOR_HEADERS, now)), address)
+            (TimedStream::new(stream, LONGEST_WAIT_FOR_A_CLIENT, now), address)
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -573,7 +462,7 @@ mod connection {
 
     impl Connected<IncomingStream<'_, Clients>> for Requests {
         fn connect_info(stream: IncomingStream<'_, Clients>) -> Self {
-            stream.io().stream.requests()
+            stream.io().requests()
         }
     }
 }
@@ -592,8 +481,8 @@ pub async fn serve(handlers: RESTHandlers) {
     std::panic::set_hook(Box::new(log_a_panic));
 
     let health_addr = std::env::var("{{ .EnvPrefix }}_HEALTH_ADDR").unwrap_or_else(|_| "{{ .HealthAddress }}".to_string());
-    let health = health::HealthDriver::start(&health_addr)
-        .unwrap_or_else(|e| panic!("{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {e}"));
+    let health = health::HealthDriver::start(&health_addr, || std::process::exit(1))
+        .unwrap_or_else(|e| end_with(format_args!("starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {e}")));
 
     let router = axum::Router::new(){{ range .Operations }}
         .route("{{ .Path }}", {
@@ -606,17 +495,23 @@ pub async fn serve(handlers: RESTHandlers) {
         .layer(axum::middleware::from_fn(log_the_request));
 
     let addr = std::env::var("{{ .EnvPrefix }}_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_string());
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let first = tokio::net::lookup_host(&addr)
         .await
-        .unwrap_or_else(|e| panic!("{{ .Name }}: binding {addr}: {e}"));
-    let port = listener
+        .unwrap_or_else(|e| end_with(format_args!("binding {addr}: {e}")))
+        .min_by_key(std::net::SocketAddr::is_ipv6)
+        .unwrap_or_else(|| end_with(format_args!("binding {addr}: the name has no IP address")));
+    let listener = tokio::net::TcpListener::bind(first)
+        .await
+        .unwrap_or_else(|e| end_with(format_args!("binding {addr}: {e}")));
+    let opened = listener
         .local_addr()
-        .expect("{{ .Name }}: reading the bound port")
-        .port();
+        .unwrap_or_else(|e| end_with(format_args!("reading the bound address: {e}")));
 
-    println!("LISTENING {port}");
+    eprintln!("{}", logs::info(format_args!("listening on {opened}")));
+    println!("LISTENING {}", opened.port());
 
-    let mut stopped = stop_after_a_signal(|| {}).expect("{{ .Name }}: preparing the signals that stop the server");
+    let mut stopped = stop_after_a_signal(|| {})
+        .unwrap_or_else(|e| end_with(format_args!("preparing the signals that stop the server: {e}")));
     health.ready_until(stopped.clone());
 
     axum::serve(connection::Clients(listener), router.into_make_service_with_connect_info::<connection::Requests>())
@@ -624,6 +519,6 @@ pub async fn serve(handlers: RESTHandlers) {
             let _ = stopped.changed().await;
         })
         .await
-        .expect("{{ .Name }}: serving");
+        .unwrap_or_else(|e| end_with(format_args!("serving: {e}")));
 }
 `))

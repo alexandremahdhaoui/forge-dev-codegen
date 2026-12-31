@@ -45,7 +45,7 @@ fn main() {
 }
 
 async fn run_program() {
-    if let Err(error) = run().await {
+    if let Err(error) = end_after_a_crash(run()).await {
         eprintln!("{}", demo_tui_rust::types::logs::error_of_the_program("demo-tui-rust", &error_chain(&*error)));
         std::process::exit(1);
     }
@@ -82,11 +82,15 @@ fn stop_after_a_signal(log_unfinished_work: impl FnOnce() + Send + 'static) -> s
         match waiting {
             Ok((runtime, signal)) => {
                 let _ = ready.send(Ok(()));
-                runtime.block_on(signal);
-                let _ = stop.send(());
-                std::thread::sleep(STOP_LIMIT);
-                log_unfinished_work();
-                std::process::exit(0);
+
+                let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime.block_on(signal);
+                    let _ = stop.send(());
+                    std::thread::sleep(STOP_LIMIT);
+                    log_unfinished_work();
+                }));
+
+                std::process::exit(i32::from(ended.is_err()));
             }
             Err(error) => {
                 let _ = ready.send(Err(error));
@@ -121,6 +125,17 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     Ok(async move {
         interrupt.recv().await;
     })
+}
+
+async fn end_after_a_crash<T>(server: impl std::future::Future<Output = T>) -> T {
+    let mut server = std::pin::pin!(server);
+
+    std::future::poll_fn(|context| {
+        let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.as_mut().poll(context)));
+
+        polled.unwrap_or_else(|_| std::process::exit(1))
+    })
+    .await
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {

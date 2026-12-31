@@ -1,0 +1,21 @@
+{{ .Header }}
+
+package outboxtypes
+
+import "time"
+
+type Waiting struct {
+	Count      int64
+	Oldest     string
+	HasExpired bool
+}
+
+type Line struct {
+	IsError bool
+	Text    string
+}
+
+type Round struct {
+	Pause time.Duration
+	Lines []Line
+}

@@ -144,6 +144,16 @@ func buildGo(t *testing.T) *program {
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
 
+	const sender = "internal/controller/outboxcontroller/zz_generated.controller.go"
+	goprogramtest.Change(t, root, sender, "pauseBetweenLooks   = 5 * time.Second", "pauseBetweenLooks   = 50 * time.Millisecond")
+	goprogramtest.Change(t, root, sender, "longestPause        = time.Minute", "longestPause        = 200 * time.Millisecond")
+	goprogramtest.Change(t, root, sender, "	sent := delivery{", fmt.Sprintf("	if events[0].ID == %q {\n		panic(%q)\n	}\n\n	sent := delivery{", idOfACrash, textOfACrash))
+
+	for part, place := range placesOfTheCrashes("Go") {
+		crash := fmt.Sprintf("if os.Getenv(%q) == %q { panic(%q) }; ", partToCrash, part, textOfThePart(part))
+		goprogramtest.Change(t, root, place.file, place.call, crash+place.call)
+	}
+
 	goprogramtest.Write(t, root, "cmd/probe/main.go", goprogramtest.Read(t, "testdata/probe", "probe.go"))
 
 	built := t.TempDir()
@@ -165,6 +175,16 @@ func buildRust(t *testing.T) *program {
 
 	pause := fmt.Sprintf("PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(%d)", pauseBetweenFetches/time.Second)
 	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", pause)
+
+	const sender = "src/controller/zz_generated_outbox_controller_impl.rs"
+	programtest.Change(t, root, sender, "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_secs(5)", "PAUSE_BETWEEN_LOOKS: Duration = Duration::from_millis(50)")
+	programtest.Change(t, root, sender, "LONGEST_PAUSE: Duration = Duration::from_secs(60)", "LONGEST_PAUSE: Duration = Duration::from_millis(200)")
+	programtest.Change(t, root, sender, "        let is_full = ", fmt.Sprintf("        assert!(events[0].id != %q, %q);\n        let is_full = ", idOfACrash, textOfACrash))
+
+	for part, place := range placesOfTheCrashes("Rust") {
+		crash := fmt.Sprintf("if std::env::var(%q).as_deref() == Ok(%q) { panic!(%q) }; ", partToCrash, part, textOfThePart(part))
+		programtest.Change(t, root, place.file, place.call, crash+place.call)
+	}
 
 	goprogramtest.Write(t, root, "src/bin/probe.rs", goprogramtest.Read(t, "testdata/probe", "probe.rs"))
 
@@ -310,7 +330,7 @@ func theUserOfTheTicketReachesTheOutbox(t *testing.T, p *program, printer string
 		}
 	}
 
-	events, err := exec.Command(printer, database).CombinedOutput()
+	events, err := exec.Command(printer, database, "SELECT json_remove(event, '$.time', '$.changedFields') FROM outbox ORDER BY position").CombinedOutput()
 
 	const want = `{"object":"Note","objectId":"` + guest + `-bread","change":"created","action":"Note.write","userId":"` + guest + `"}
 {"object":"Note","objectId":"` + guest + `-bread","change":"deleted","action":"Note.remove","userId":"` + guest + `"}
@@ -379,10 +399,24 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the memory of strangers", func(t *testing.T) { compareTheMemoryOfStrangers(t, inGo, inRust) })
 	t.Run("answers to texts that nobody reads", func(t *testing.T) { compareTheAnswersToUnreadTexts(t, inGo, inRust) })
 	t.Run("texts that arrive after the answer", func(t *testing.T) { compareTheTextsAfterAnAnswer(t, inGo, inRust) })
+	t.Run("the limit of the headers", func(t *testing.T) { compareTheLimitOfTheHeaders(t, inGo, inRust) })
+	t.Run("clients that read slowly or not at all", func(t *testing.T) { compareTheReaders(t, inGo, inRust) })
+	t.Run("the stop during a refused text", func(t *testing.T) { compareTheStopDuringARefusedText(t, inGo, inRust) })
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })
 	t.Run("the end of a stream", func(t *testing.T) { checkTheEndOfAStream(t, inGo, inRust) })
 	t.Run("the log line of a crash", func(t *testing.T) { checkTheLogLineOfACrash(t, inGo, inRust) })
+	t.Run("a crash outside of a request", func(t *testing.T) {
+		for _, p := range []*program{inGo, inRust} {
+			aCrashOutsideOfARequestEndsTheServer(t, p)
+		}
+	})
+	t.Run("a crash inside a health check", func(t *testing.T) {
+		for _, p := range []*program{inGo, inRust} {
+			aCrashInsideAHealthCheckEndsOnlyThisCheck(t, p)
+		}
+	})
+	t.Run("a crash after the limit of a stop", func(t *testing.T) { aCrashAfterTheLimitStillEndsTheServer(t, inRust) })
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the time limit of a request", func(t *testing.T) { compareTheTimeLimitOfARequest(t, inGo, inRust) })
 	t.Run("the log of drops", func(t *testing.T) { checkTheLinesOfDrops(t, inGo, inRust) })
@@ -407,6 +441,11 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		for _, p := range []*program{inGo, inRust} {
 			theUserOfTheTicketReachesTheOutbox(t, p, printer)
 		}
+
+		t.Run("many deaths", func(t *testing.T) { noDeathLosesAnEvent(t, inGo, inRust, printer) })
+		t.Run("a stop", func(t *testing.T) { aStopSendsTheLastEvents(t, inGo, inRust, printer) })
+		t.Run("a crash", func(t *testing.T) { aCrashOfTheSenderEndsTheProgram(t, inGo, inRust, printer) })
+		t.Run("a stop without a collector", func(t *testing.T) { aStopNamesTheEventsThatWait(t, inGo, inRust, printer) })
 	})
 	t.Run("the severity of each event", checkThatEachEventWasSeen)
 }

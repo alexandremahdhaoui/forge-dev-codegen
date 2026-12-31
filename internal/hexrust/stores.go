@@ -119,13 +119,13 @@ type keyedLookup struct {
 	types   []string
 }
 
-func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
+func viewOfStore(spec controllers.Spec, store controllers.Store, domainsWithEvents []string) storeView {
 	row, _ := spec.Type(store.Row)
 	held := viewOfType(row, true)
 	name := store.Prefix()
 
 	key, _ := row.Field(store.Key)
-	statements := storeddl.StatementsOf(spec, store)
+	statements := storeddl.StatementsOf(spec, store, domainsWithEvents)
 
 	v := storeView{
 		Name:               name,
@@ -396,7 +396,7 @@ func viewOfFeed(spec controllers.Spec, feed controllers.Feed) feedView {
 
 func (w *writer) addStores() error {
 	for _, store := range w.spec.Stores {
-		v := viewOfStore(w.spec, store)
+		v := viewOfStore(w.spec, store, w.domainsWithEvents())
 		data := map[string]any{"Header": header, "Store": v}
 
 		if v.HasSecret {

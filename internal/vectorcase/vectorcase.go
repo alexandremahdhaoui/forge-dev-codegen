@@ -59,6 +59,7 @@ type Case struct {
 	Cleanup []StoryStep
 
 	exitCodeWhenPrinted int
+	answersItsExitCode  bool
 }
 
 type File struct {
@@ -72,7 +73,7 @@ type Change struct {
 }
 
 func (c Case) Succeeds() bool {
-	worked := c.Exit == 0 || c.Exit == c.exitCodeWhenPrinted && c.Stdout != ""
+	worked := c.Exit == 0 || c.Exit == c.exitCodeWhenPrinted && c.Stdout != "" || c.answersItsExitCode && c.Stderr == ""
 
 	return worked && !c.Help
 }
@@ -255,14 +256,14 @@ func (defaults Defaults) runOf(name string, d declaredCase, node *document.Node,
 		return Case{}, err
 	}
 
-	command, declared := tool.Tool.Command(words[0])
+	command, others, declared := tool.Tool.CommandOf(words)
 	if !declared {
 		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", words[0], commandsOf(tool))
 	}
 
-	c.Command, c.exitCodeWhenPrinted = command.Name, tool.ExitCodeWhenPrinted(command.Name)
+	c.Command, c.exitCodeWhenPrinted, c.answersItsExitCode = command.Name, tool.ExitCodeWhenPrinted(command.Name), tool.AnswersItsExitCode(command.Name)
 
-	if err := c.readWords(words[1:], command, tool); err != nil {
+	if err := c.readWords(others, command, tool); err != nil {
 		return Case{}, err
 	}
 
@@ -356,6 +357,12 @@ func (c *Case) readWords(words []string, command cellmanifest.Command, tool comm
 	arguments := make([]configgen.Key, 0, len(names))
 	for _, name := range names {
 		arguments = append(arguments, keys[slices.IndexFunc(keys, func(key configgen.Key) bool { return key.Name == name })])
+	}
+
+	if command.DisableFlagParsing {
+		c.Given[arguments[0].Flag] = words
+
+		return nil
 	}
 
 	keys = slices.DeleteFunc(keys, func(key configgen.Key) bool { return slices.Contains(names, key.Name) })

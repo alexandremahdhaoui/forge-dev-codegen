@@ -14,7 +14,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::types::observability::{Measurement, Span};
+use std::time::Duration;
+
+use crate::types::observability::{Event, Measurement, Span};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityError {
@@ -32,11 +34,19 @@ pub enum ObservabilityError {
         #[source]
         span: Box<ObservabilityError>,
     },
+    #[error("sending the events")]
+    Events {
+        is_refused: bool,
+        retry_after: Duration,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 #[cfg_attr(test, mockall::automock)]
 pub trait Observability: Send + Sync {
     fn measure(&self, measurement: &Measurement) -> Result<(), ObservabilityError>;
     fn trace(&self, span: &Span) -> Result<(), ObservabilityError>;
+    fn send_events(&self, events: &[Event]) -> Result<(), ObservabilityError>;
     fn close(&self) -> Result<(), ObservabilityError>;
 }

@@ -19,8 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -35,14 +35,10 @@ const (
 	largestExitCode = 125
 )
 
-var (
-	commandName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-
-	reservedCommands = map[string]string{
-		"serve": "hexagonal-rust adds it to every tool with a server",
-		"help":  "every tool has the flag --help",
-	}
-)
+var reservedCommands = map[string]string{
+	"serve": "hexagonal-rust adds it to every tool with a server",
+	"help":  "every tool has the flag --help",
+}
 
 type document struct {
 	Parameters map[string]configgen.Entry `json:"parameters"`
@@ -56,10 +52,13 @@ type declaredCommand struct {
 	Calls       string   `json:"calls"`
 	Print       string   `json:"print"`
 	ExitCode    *int     `json:"exitCodeWhenPrinted"`
+	ExitCodeOf  string   `json:"exitCode"`
 	Preview     string   `json:"preview"`
 
 	Formatting json.RawMessage `json:"formatting"`
 	MCP        json.RawMessage `json:"mcp"`
+
+	DisableFlagParsing bool `json:"disableFlagParsing"`
 }
 
 type Command struct {
@@ -74,10 +73,13 @@ type Command struct {
 	Print       string
 	Line        *Line
 	ExitCode    int
+	ExitCodeOf  *controllers.Field
 	Preview     string
 	MCP         *MCP
 	Formatting  *cellmanifest.Formatting
 	Formatted   []controllers.Type
+
+	DisableFlagParsing bool
 
 	isWrong bool
 }
@@ -158,7 +160,27 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		mistakes = append(mistakes, inCommand(c.Name, c.MCP.refuseAnEditor(called), mcpKey, enabledKey))
 	}
 
-	return s, errors.Join(append(mistakes, s.checkPreviews())...)
+	return s, errors.Join(append(mistakes, s.checkPreviews(), s.refuseUnclearNames())...)
+}
+
+func (s *spec) refuseUnclearNames() error {
+	mistakes := []error{}
+
+	for i, c := range s.Commands {
+		if first, second, hasTwoWords := strings.Cut(c.Name, " "); hasTwoWords {
+			if _, declared := s.commandNamed(first); declared {
+				mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("the command %s exists too, so %s could also be an argument of %s, rename one of them", first, second, first)))
+			}
+		}
+
+		for _, other := range s.Commands[:i] {
+			if cellmanifest.ToolNameOf(other.Name) == cellmanifest.ToolNameOf(c.Name) {
+				mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("the command %s gives the same name to its tool, rename one of them", other.Name)))
+			}
+		}
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func (s *spec) keepTheNameOf(parameter string) {
@@ -291,11 +313,12 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		Preview:     d.Preview,
 	}
 
-	reason, reserved := reservedCommands[name]
+	first, _, _ := strings.Cut(name, " ")
+	reason, reserved := reservedCommands[first]
 
 	switch {
-	case !commandName.MatchString(name):
-		return c, fmt.Errorf("the name is not kebab case")
+	case !cellmanifest.IsCommandName(name):
+		return c, fmt.Errorf("the name is not %s", cellmanifest.FormOfACommandName)
 	case reserved:
 		return c, fmt.Errorf("the name is reserved, %s", reason)
 	case d.Description == "":
@@ -311,7 +334,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	}
 
 	if d.Preview != "" {
-		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.Formatting != nil {
+		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.ExitCodeOf != "" || d.Formatting != nil || d.DisableFlagParsing {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries preview, so everything else than the description and mcp comes from the command %q", d.Preview), "preview"))
 		}
 
@@ -333,10 +356,30 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		}
 	}
 
-	mistakes = append(mistakes, c.bind(program, d.Formatting), c.refuseAWrongPromise())
+	if c.DisableFlagParsing = d.DisableFlagParsing; c.DisableFlagParsing {
+		mistakes = append(mistakes, refusal.At(s.checkEveryWord(d), "disableFlagParsing"))
+	}
+
+	mistakes = append(mistakes, c.bind(program, d.Formatting, d.ExitCodeOf), c.refuseAWrongPromise())
+
+	if c.DisableFlagParsing && c.Method.Changes {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries disableFlagParsing, and %s changes something, so the user could not type --force behind the command", c.Calls), "disableFlagParsing"))
+	}
+
 	mistakes = append(mistakes, s.checkDefaultOfTheSelection(c), s.checkShownColumns(c))
 
 	return c, errors.Join(mistakes...)
+}
+
+func (s *spec) checkEveryWord(d declaredCommand) error {
+	switch {
+	case d.Formatting != nil:
+		return fmt.Errorf("it carries disableFlagParsing, and formatting adds the flag --%s, keep one of them", cellmanifest.OutputFlag)
+	case len(d.Parameters) > 0 || len(d.Arguments) != 1 || s.Properties[d.Arguments[0]]["type"] != "array":
+		return fmt.Errorf("it carries disableFlagParsing, so arguments holds one list of texts and parameters is empty, because no flag reaches the command")
+	default:
+		return nil
+	}
 }
 
 func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
@@ -353,7 +396,48 @@ func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
 	return nil
 }
 
-func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) error {
+func (c *Command) bindExitCode(text string, program controllers.Spec) error {
+	answer := c.Method.Answer
+
+	switch {
+	case text == "":
+		return nil
+	case c.ExitCode > 0:
+		return fmt.Errorf("it carries exitCode and exitCodeWhenPrinted, and a command ends with one of them, keep one")
+	case answer == nil:
+		return fmt.Errorf("it carries exitCode, and %s answers nothing", c.Calls)
+	case answer.Kind != controllers.Named:
+		return fmt.Errorf("it carries exitCode, and %s answers %s, only one answer holds one exit code", c.Calls, answer)
+	}
+
+	format, names, err := controllers.ReadPattern("exitCode", text)
+	if err != nil {
+		return err
+	}
+
+	if format != "{}" {
+		return fmt.Errorf("exitCode is %q, write one field of the answer in braces, such as exitCode: %q", text, "{code}")
+	}
+
+	t := itemOf(program, *answer)
+
+	field, known := t.Field(names[0])
+
+	switch {
+	case !known:
+		return fmt.Errorf("exitCode names %s, the fields of %s are %s", text, t.Name, t.FieldNames())
+	case field.Shape.Kind != controllers.Integer:
+		return fmt.Errorf("exitCode names %s, and %s.%s is %s, an exit code is an integer", text, t.Name, field.Name, field.Shape)
+	case field.Secret:
+		return fmt.Errorf("exitCode names %s, and %s.%s is a secret", text, t.Name, field.Name)
+	}
+
+	c.ExitCodeOf = &field
+
+	return nil
+}
+
+func (c *Command) bind(program controllers.Spec, formatting json.RawMessage, exitCode string) error {
 	if c.Calls == "" {
 		return fmt.Errorf("calls is missing, name the method that the command runs, such as calls: Controller.method")
 	}
@@ -364,6 +448,10 @@ func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) err
 	}
 
 	c.Controller, c.Method = controller, method
+
+	if err := c.bindExitCode(exitCode, program); err != nil {
+		return refusal.At(err, "exitCode")
+	}
 
 	switch {
 	case method.Subject:
@@ -378,6 +466,8 @@ func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) err
 		return refusal.At(fmt.Errorf("it carries print, and %s answers nothing", c.Calls), "print")
 	case method.Answer != nil && len(itemOf(program, *method.Answer).Choices) > 0:
 		return fmt.Errorf("formatting is missing, %s answers %s, which has several forms, and only a format such as yaml shows each form", c.Calls, method.Answer)
+	case c.ExitCodeOf != nil && c.Print == "":
+		return nil
 	case method.Answer != nil && c.Print == "":
 		return fmt.Errorf("print is missing, %s answers %s, and print gives the line of the terminal, such as print: %q", c.Calls, method.Answer, exampleLine(program, *method.Answer))
 	case c.ExitCode > 0 && (method.Answer == nil || method.Answer.Kind != controllers.List):

@@ -39,6 +39,10 @@ const (
 	portOfALogin   = "      - kind: verifyToken\n"
 	methodsOfStore = "    methods:\n"
 
+	serverOfTheStores       = "testdata/stores_server"
+	serverOfTheStoresInRust = "../hexrust/testdata/stores_server"
+	documentOfTheServer     = "api/stores.v1.yaml"
+
 	fieldsOfEveryShape = `    edits: integer
     mood: Mood
     moods:
@@ -87,6 +91,52 @@ func copyOfTheStores(t *testing.T) string {
 	goprogramtest.Write(t, root, "controllers.yaml", above+methodsOfStore+below)
 
 	return root
+}
+
+func copyOfTheStoresWithAServer(t *testing.T) string {
+	t.Helper()
+
+	root := copyOfTheStores(t)
+	programtest.CopyOver(t, root, serverOfTheStores)
+	goprogramtest.Write(t, root, documentOfTheServer, goprogramtest.Read(t, serverOfTheStoresInRust, documentOfTheServer))
+	goprogramtest.Change(t, root, "controllers.yaml", programtest.ErrorOfTheStores, programtest.ErrorOfTheStores+programtest.StatusOfTheError)
+
+	return root
+}
+
+func TestOnlyADomainThatAServerUsesHasATableForEvents(t *testing.T) {
+	storesWith := func(root, text string) []string {
+		names := []string{}
+
+		for file, content := range goprogramtest.Build(t, root) {
+			if strings.HasSuffix(file, ".go") && strings.Contains(content, text) {
+				names = append(names, strings.TrimPrefix(file, "internal/adapter/storeadapter/zz_generated."))
+			}
+		}
+
+		return slices.Sorted(slices.Values(names))
+	}
+
+	if files := storesWith(copyOfTheStores(t), "outbox"); len(files) > 0 {
+		t.Errorf("a program without a server writes events in %v", files)
+	}
+
+	const writes = "INSERT INTO outbox"
+
+	records := []string{"badge_store_sqlite.go", "order_store_sqlite.go", "sample_store_sqlite.go"}
+	root := copyOfTheStoresWithAServer(t)
+
+	if files := storesWith(root, writes); !slices.Contains(files, records[1]) || !slices.Contains(files, "stay_store_sqlite.go") {
+		t.Errorf("a program whose server uses both domains writes events only in %v", files)
+	}
+
+	programtest.RemoveTheBookingFromTheServer(t, root, "internal/driver/restdriver/forge-dev.yaml")
+
+	if files := storesWith(root, writes); !slices.Equal(files, records) {
+		t.Errorf("a server of the domain records writes events in %v, want %v", files, records)
+	}
+
+	goprogramtest.Go(t, root, "build", "./...")
 }
 
 func TestATypeWithTheNameOfTheFunctionThatMakesAStoredRowIsRefused(t *testing.T) {
@@ -194,7 +244,10 @@ func TestGoAndRustReadAndWriteTheSameDatabaseFile(t *testing.T) {
 		tables = "TestEveryTableAsText"
 	)
 
-	e := exchange{goRoot: copyOfTheStores(t), rustRoot: programtest.Copy(t, storesInRust), directory: t.TempDir()}
+	e := exchange{goRoot: copyOfTheStoresWithAServer(t), rustRoot: programtest.Copy(t, storesInRust), directory: t.TempDir()}
+	programtest.CopyOver(t, e.rustRoot, serverOfTheStoresInRust)
+	programtest.Change(t, e.rustRoot, "controllers.yaml", programtest.ErrorOfTheStores, programtest.ErrorOfTheStores+programtest.StatusOfTheError)
+
 	for _, root := range []string{e.goRoot, e.rustRoot} {
 		goprogramtest.Change(t, root, "controllers.yaml", "    edits: integer\n", fieldsOfEveryShape)
 	}
@@ -227,7 +280,7 @@ func TestGoAndRustReadAndWriteTheSameDatabaseFile(t *testing.T) {
 func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 	t.Parallel()
 
-	root := copyOfTheStores(t)
+	root := copyOfTheStoresWithAServer(t)
 	goprogramtest.Build(t, root)
 	goprogramtest.Go(t, root, "vet", "./...")
 	goprogramtest.Go(t, root, "test", "-race", "./...")
@@ -235,6 +288,14 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 	if findings, err := goldenpath.Check(goldenpath.Options{Layout: "go", RootDir: root}); err != nil || len(findings) > 0 {
 		t.Errorf("the layers of the program with stores: %v and the error %v", findings, err)
 	}
+}
+
+func TestAProgramWithoutAServerCreatesTheTablesOfItsStoresAndNoOtherTable(t *testing.T) {
+	t.Parallel()
+
+	root := copyOfTheStores(t)
+	goprogramtest.Build(t, root)
+	goprogramtest.Go(t, root, "vet", "./...")
 
 	bin := filepath.Join(t.TempDir(), "stores")
 	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/stores")
@@ -282,9 +343,9 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 	inTheOldFile := "--records-storage-sqlite-path=" + old
 	created := "created the table %q in the sqlite file " + strconv.Quote(old) + ", because the file existed without this table\n"
 
-	expect("stores: building BadgeStore: the sqlite file "+strconv.Quote(old)+` is not empty and lacks these tables of the program: "order", "sample", "outbox". `+
+	expect("stores: building BadgeStore: the sqlite file "+strconv.Quote(old)+` is not empty and lacks these tables of the program: "order", "sample". `+
 		"Check the path of the file. If the file is the right one, "+
 		"start the program once with --records-storage-sqlite-create-missing-tables, and the program creates the tables without rows\n", 1, "file", inTheOldFile)
-	expect(fmt.Sprintf(created+created+created, "order", "sample", "outbox"), 0, "file", inTheOldFile, "--records-storage-sqlite-create-missing-tables")
+	expect(fmt.Sprintf(created+created, "order", "sample"), 0, "file", inTheOldFile, "--records-storage-sqlite-create-missing-tables")
 	expect("", 0, "file", inTheOldFile)
 }

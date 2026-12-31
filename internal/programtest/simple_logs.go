@@ -76,12 +76,17 @@ func (s Server) CheckTheLog(t *testing.T) {
 	}
 
 	ends, others := LinesAboutTheUse(t, printed), LogLines(t, printed)
-	if len(ends) != len(wanted) || len(others) != 1 {
-		t.Fatalf("the server prints %d lines about the end of a request and %d other lines, want %d and 1\n%s", len(ends), len(others), len(wanted), printed)
+	if len(ends) != len(wanted) || len(others) != 2 {
+		t.Fatalf("the server prints %d lines about the end of a request and %d other lines, want %d and 2\n%s", len(ends), len(others), len(wanted), printed)
 	}
 
 	ends = inTheOrderOfTheRequests(ends, wanted)
-	crash := others[0]
+	start, crash := others[0], others[1]
+
+	if start.SeverityText != "INFO" || start.Body != "listening on "+address {
+		t.Errorf("the start gives the line %+v, want the address %s", start, address)
+	}
+
 	if crash.SeverityText != "ERROR" || !strings.Contains(crash.Body, "the first line\n") || !strings.Contains(crash.Body, "... cut, the whole text has ") ||
 		crash.TraceID != traceOfALine || crash.SpanID != ends[1].SpanID || crash.Text("operation") != "crash" || crash.Text("request.id") != ends[1].Text("request.id") {
 		t.Errorf("the crash gives the line %+v", crash)

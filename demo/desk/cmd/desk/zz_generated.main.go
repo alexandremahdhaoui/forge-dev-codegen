@@ -38,9 +38,11 @@ import (
 	"example.org/desk/internal/util/texts"
 )
 
+var version = "0.1.0"
+
 var program = clidriver.Program{
 	Name:    "desk",
-	Version: "0.1.0",
+	Version: version,
 	About:   "Keep notes in files",
 	Flags: []clidriver.Flag{
 		{Name: "config-file", Value: "FILE", IsSwitch: false, IsSecret: false, Help: "Path to the config file [env: DESK_CONFIG_FILE] [default: {homeDir}/.config/desk/config.yaml]"},
@@ -152,12 +154,14 @@ var program = clidriver.Program{
 	},
 }
 
-func main() {
+func main() { os.Exit(runCommands(os.Args[1:])) }
+
+func runCommands(words []string) int {
 	defer logs.EndAfterACrash()
 
-	called, code, isCommand := clidriver.Read(program, os.Args[1:])
+	called, code, isCommand := clidriver.Read(program, words)
 	if !isCommand {
-		os.Exit(code)
+		return code
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -171,7 +175,7 @@ func main() {
 		code = 1
 	}
 
-	os.Exit(code)
+	return code
 }
 
 func run(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -358,9 +362,9 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 
 	switch config.Clock {
 	case "clock_fixed":
-		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime})
+		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime, ProgramVersion: version})
 	case "clock_system":
-		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
+		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{ProgramVersion: version})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret"))
 	}
@@ -406,9 +410,9 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 
 	switch config.Clock {
 	case "clock_fixed":
-		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime})
+		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime, ProgramVersion: version})
 	case "clock_system":
-		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
+		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{ProgramVersion: version})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret"))
 	}
@@ -456,9 +460,9 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 
 	switch config.Clock {
 	case "clock_fixed":
-		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime})
+		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime, ProgramVersion: version})
 	case "clock_system":
-		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
+		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{ProgramVersion: version})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret"))
 	}
@@ -504,9 +508,9 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 
 	switch config.Clock {
 	case "clock_fixed":
-		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime})
+		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime, ProgramVersion: version})
 	case "clock_system":
-		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
+		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{ProgramVersion: version})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret"))
 	}
@@ -554,9 +558,9 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 
 	switch config.Clock {
 	case "clock_fixed":
-		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime})
+		clockPort, err = clockadapter.NewFixed(ctx, clockadapter.FixedConfig{Time: config.ClockFixedTime, ProgramVersion: version})
 	case "clock_system":
-		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
+		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{ProgramVersion: version})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret"))
 	}

@@ -33,9 +33,9 @@ var accessesOfAFile = []string{
 }
 
 var packagesOfTheGenerators = []string{
-	"cmd/authz-gen", "cmd/chart-gen", "cmd/cli-go", "cmd/cli-rust-clap", "cmd/grpc-rust-tonic", "cmd/hexagonal-go", "cmd/hexagonal-rust",
+	"cmd/authz-gen", "cmd/chart-gen", "cmd/cli-go", "cmd/cli-rust-clap", "cmd/collector-gen", "cmd/grpc-rust-tonic", "cmd/hexagonal-go", "cmd/hexagonal-rust",
 	"cmd/lsp-rust", "cmd/reconciler-go", "cmd/rest-go", "cmd/rest-rust", "cmd/tui-rust", "cmd/udp-rust", "cmd/vectors-rust",
-	"internal/authzgen", "internal/chartgen", "internal/cligo", "internal/clippylist", "internal/clirust", "internal/commands", "internal/configgen",
+	"internal/authzgen", "internal/chartgen", "internal/cligo", "internal/clippylist", "internal/clirust", "internal/collectorgen", "internal/commands", "internal/configgen",
 	"internal/controllers", "internal/gomodule", "internal/grpcrust", "internal/hexgo", "internal/hexrust", "internal/labelkeys", "internal/lsprust",
 	"internal/portkinds", "internal/program", "internal/reconcilergo", "internal/reconcilers", "internal/restapi", "internal/restgo", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
 	"internal/udprust", "internal/vectorcase", "internal/vectorsrust", "internal/wire", "pkg/cellmanifest",

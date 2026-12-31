@@ -38,7 +38,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const reservedPort = "Run"
+const (
+	reservedPort      = "Run"
+	programVersion    = "ProgramVersion"
+	versionOfTheBuild = "version"
+)
 
 var errReservedPort = errors.New("the name is reserved, the generated adapter that performs a list of changes stands in internal/adapter/runadapter")
 
@@ -188,6 +192,11 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 			return fmt.Errorf("adapter %q: config: %w", a.Name, err)
 		}
 
+		if slices.ContainsFunc(adapter.Config, func(f typeField) bool { return f.Name == programVersion }) {
+			return fmt.Errorf("adapter %q: config: a field gets the Go name %s, and the generator adds this field with the version of the program, choose another name", a.Name, programVersion)
+		}
+
+		adapter.Config = append(adapter.Config, typeField{Name: programVersion, Type: "string"})
 		view.Adapters = append(view.Adapters, adapter)
 	}
 
@@ -222,6 +231,11 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 		}
 
 		w.provideAdapter(declared.Name, a, view)
+
+		name := rustname.AdapterName(declared.Name, a.Name)
+		built := w.built[name]
+		built.Constants = []assignment{{Name: programVersion, Value: versionOfTheBuild}}
+		w.built[name] = built
 	}
 
 	return nil

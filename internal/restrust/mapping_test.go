@@ -208,6 +208,41 @@ func TestEachPatternIsCompiledOnceForTheWholeServer(t *testing.T) {
 	}
 }
 
+func TestADriverWithoutAnyJSONImportsNoTypeForJSON(t *testing.T) {
+	const onlyADelete = `openapi: 3.1.0
+info:
+  title: Notes
+  version: 1.0.0
+paths:
+  /notes/{noteId}:
+    delete:
+      operationId: dropNote
+      x-auth: bearer
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The note is gone
+`
+
+	root := programtest.Copy(t, program)
+	programtest.Write(t, root, notesFile, onlyADelete)
+	programtest.Set(t, root, restCell, "layout calls", "dropNote:\n  method: Note.remove\n  request:\n    id: noteId")
+
+	files, err := programtest.GenerateCell(t, root, "driver/rest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if driver := files["src/driver/rest/mod.rs"]; driver == "" || strings.Contains(driver, "Json") {
+		t.Errorf("a driver without any JSON names Json, and the compiler refuses the unused import\n%s", driver)
+	}
+}
+
 func TestADriverWritesOnlyTheHelpersThatItsDocumentNeeds(t *testing.T) {
 	root := programtest.Copy(t, program)
 

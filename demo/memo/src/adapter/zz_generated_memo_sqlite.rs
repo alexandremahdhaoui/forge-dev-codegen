@@ -23,8 +23,7 @@ use crate::port::transaction::{Cause, Transaction, TransactionError, Transaction
 use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
 
-const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS outbox (position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL);"#;
+const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);"#;
 
 pub struct MemoSqliteStoreConfig {
     pub path: String,
@@ -134,9 +133,9 @@ impl MemoSqliteStore {
             .query_row("SELECT body FROM \"memo\" WHERE \"id\" = ?1", [id], |row| row.get(0))
             .optional()
             .map_err(sql)?;
-        let Some(before) = before else {
+        if before.is_none() {
             return Err(MemoSqliteError::Missing { key: id.to_string() });
-        };
+        }
         tx.execute("DELETE FROM \"memo\" WHERE \"id\" = ?1", [id])
             .map_err(sql)?;
         tx.execute(

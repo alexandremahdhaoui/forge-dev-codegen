@@ -10,11 +10,16 @@ import (
 {{- if .ReadsAnyPath }}
 	"path/filepath"
 {{- end }}
+{{- if .Server.Traces }}
+	"sync"
+{{- end }}
 	"syscall"
 {{ range .Imports }}
 	{{ quote . }}
 {{- end }}
 )
+
+var version = {{ quote .Version }}
 
 func main() {
 	defer logs.EndAfterACrash()
@@ -52,7 +57,7 @@ func (r *pathReader) directory(parameter, path string) string {
 {{- with .Server }}
 func serve(ctx context.Context, arguments []string) (failure error) {
 {{- if .Traces }}
-	logs.WriteJSON({{ quote $.Binary }}, {{ quote $.Version }})
+	logs.WriteJSON({{ quote $.Binary }}, version)
 {{ end }}
 	config, err := {{ .Loader }}(arguments)
 	if err != nil {
@@ -73,11 +78,12 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 {{ end }}
 {{- template "ports" .Building }}
 {{- if .Traces }}
-	defer func() {
+	closeObservability := sync.OnceFunc(func() {
 		if err := observabilityPort.Close(); err != nil {
 			logs.Errorf(ctx, "sending the last metrics and traces: %v", secrets.InError(err))
 		}
-	}()
+	})
+	defer closeObservability()
 {{ end }}
 {{- range .Controllers }}{{ template "controller" . }}{{ end }}
 {{- if $.ReadsAnyPath }}
@@ -129,11 +135,31 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 		return fmt.Errorf("starting {{ $.Binary }}: every driver is disabled, enable at least one of {{ .DriverNames }}")
 	}
 
+{{- if .SendsEvents }}
+
+	outboxes, err := sqliteDatabases.Outboxes(ctx)
+	if err != nil {
+		return err
+	}
+
+	senders := []outboxcontroller.Controller{}
+	for _, outbox := range outboxes {
+		senders = append(senders, outboxcontroller.New(outboxcontroller.ControllerPorts{Observability: observabilityPort, Outbox: outbox}))
+	}
+
+	events := outboxdriver.Start(ctx, senders)
+	defer events.Stop(closeObservability)
+{{- end }}
+
 	health.ReadyUntil(ctx)
 
 	ended := make(chan error, len(servers))
 	for _, start := range servers {
-		go func() { ended <- start(ctx) }()
+		go func() {
+			defer logs.EndAfterACrash()
+
+			ended <- start(ctx)
+		}()
 	}
 
 	for range servers {

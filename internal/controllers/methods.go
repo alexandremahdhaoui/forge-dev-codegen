@@ -42,6 +42,7 @@ var reservedControllers = map[string]string{
 	"Changes":       "the generator writes the controller that performs a list of changes",
 	"Formatting":    "the generator writes the controller that chooses the format of an answer",
 	"Observability": "the generator writes the controller that records the metrics and traces of a server",
+	"Outbox":        "the generator writes the controller that sends the events of a server",
 	"State":         "the generator writes the controller that repairs a stopped run",
 }
 

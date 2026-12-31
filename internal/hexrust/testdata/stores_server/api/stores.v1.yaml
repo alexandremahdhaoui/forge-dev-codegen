@@ -1,0 +1,72 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+openapi: 3.1.0
+info:
+  title: Stores API
+  version: 1.0.0
+paths:
+  /orders:
+    post:
+      operationId: fileOrder
+      responses:
+        "204":
+          description: The order stands in the records
+  /stays:
+    post:
+      operationId: bookRoom
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Booking"
+      responses:
+        "201":
+          description: The stay
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stay"
+components:
+  schemas:
+    Booking:
+      type: object
+      required:
+        - guestId
+        - guestName
+        - room
+        - stayId
+      properties:
+        guestId:
+          type: string
+        guestName:
+          type: string
+        room:
+          type: string
+        stayId:
+          type: string
+    Stay:
+      type: object
+      required:
+        - id
+        - guestId
+        - room
+      properties:
+        id:
+          type: string
+        guestId:
+          type: string
+        room:
+          type: string
