@@ -434,13 +434,8 @@ impl<'a> Git<'a> {
     pub fn refuse_an_open_merge(&self) -> Result<(), Cause> {
         let repository = quoted_path(self.repository);
         if let Some(command) = self.open_command()? {
-            let (finish, cancel) = if command.contains(' ') {
-                ("commit".to_string(), "reset --merge".to_string())
-            } else {
-                (format!("{command} --continue"), format!("{command} --abort"))
-            };
             return Err(Cause::new(format!(
-                "git {command} is not finished in {repository}, so the directory can hold files of another commit. Finish or cancel git {command} first:\n  git -C {repository} {finish}\n  git -C {repository} {cancel}"
+                "git {command} is not finished in {repository}, so the directory can hold files of another commit. Finish git {command}, or save your own edits before you cancel git {command}, because git can delete them. This command shows the files:\n  git -C {repository} status"
             )));
         }
         let unmerged = self.text(&["diff-files", "--name-only", "--diff-filter=U", "-z"])?;

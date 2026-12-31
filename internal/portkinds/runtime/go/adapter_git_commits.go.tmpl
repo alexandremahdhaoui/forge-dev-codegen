@@ -148,13 +148,8 @@ func (g git) refuseAnOpenMerge(ctx context.Context) error {
 
 	repository := texts.Quoted(g.repository)
 	if open != "" {
-		finish, cancel := open+" --continue", open+" --abort"
-		if strings.Contains(open, " ") {
-			finish, cancel = "commit", "reset --merge"
-		}
-
-		return fmt.Errorf("git %[1]s is not finished in %[2]s, so the directory can hold files of another commit. Finish or cancel git %[1]s first:\n  git -C %[2]s %[3]s\n  git -C %[2]s %[4]s",
-			open, repository, finish, cancel)
+		return fmt.Errorf("git %[1]s is not finished in %[2]s, so the directory can hold files of another commit. Finish git %[1]s, or save your own edits before you cancel git %[1]s, because git can delete them. This command shows the files:\n  git -C %[2]s status",
+			open, repository)
 	}
 
 	unmerged, err := g.text(ctx, "diff-files", "--name-only", "--diff-filter=U", "-z")

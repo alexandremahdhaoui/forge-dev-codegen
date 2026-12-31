@@ -236,9 +236,8 @@
         message: marks
         sign: false
       refuses: |-
-        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git merge first:
-          git -C SANDBOX/directory/repository merge --continue
-          git -C SANDBOX/directory/repository merge --abort
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git merge, or save your own edits before you cancel git merge, because git can delete them. This command shows the files:
+          git -C SANDBOX/directory/repository status
     - given:
         - git -C directory/repository merge --abort
         - git -C directory/repository rebase theirs > /dev/null 2>&1 || true

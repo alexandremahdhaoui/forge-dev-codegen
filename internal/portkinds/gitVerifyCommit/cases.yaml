@@ -277,10 +277,7 @@
           test -e evil
           test "$(git rev-parse HEAD)" = "$(git rev-parse main)"
       takes: *checked
-      refuses: |-
-        git rebase is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git rebase first:
-          git -C SANDBOX/directory/repository rebase --continue
-          git -C SANDBOX/directory/repository rebase --abort
+      refuses: git rebase is not finished in SANDBOX/directory/repository, so
     - given:
         - git -C directory/repository rebase --abort
         - git -C directory/repository switch --quiet main
@@ -297,9 +294,8 @@
           test -e evil
       takes: *checked
       refuses: |-
-        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git merge first:
-          git -C SANDBOX/directory/repository merge --continue
-          git -C SANDBOX/directory/repository merge --abort
+        git merge is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git merge, or save your own edits before you cancel git merge, because git can delete them. This command shows the files:
+          git -C SANDBOX/directory/repository status
     - given:
         - git -C directory/repository merge --abort
       takes: *checked
@@ -310,10 +306,7 @@
           git cherry-pick theirs > /dev/null 2>&1 || true
           test -e evil
       takes: *checked
-      refuses: |-
-        git cherry-pick is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git cherry-pick first:
-          git -C SANDBOX/directory/repository cherry-pick --continue
-          git -C SANDBOX/directory/repository cherry-pick --abort
+      refuses: git cherry-pick is not finished in SANDBOX/directory/repository, so
     - given:
         - |
           cd directory/repository
@@ -322,20 +315,14 @@
           git am --quiet --3way ../../patch > /dev/null 2>&1 || true
           test -e evil
       takes: *checked
-      refuses: |-
-        git am is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git am first:
-          git -C SANDBOX/directory/repository am --continue
-          git -C SANDBOX/directory/repository am --abort
+      refuses: git am is not finished in SANDBOX/directory/repository, so
     - given:
         - |
           cd directory/repository
           git am --abort
           git revert --no-commit HEAD
       takes: *checked
-      refuses: |-
-        git revert is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git revert first:
-          git -C SANDBOX/directory/repository revert --continue
-          git -C SANDBOX/directory/repository revert --abort
+      refuses: git revert is not finished in SANDBOX/directory/repository, so
     - given:
         - |
           cd directory/repository
@@ -356,10 +343,7 @@
           git merge --quiet --squash added > /dev/null
           test -e evil
       takes: *checked
-      refuses: |-
-        git merge --squash is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git merge --squash first:
-          git -C SANDBOX/directory/repository commit
-          git -C SANDBOX/directory/repository reset --merge
+      refuses: git merge --squash is not finished in SANDBOX/directory/repository, so
     - given:
         - git -C directory/repository reset --quiet --merge
       takes: *checked
@@ -370,10 +354,7 @@
           git cherry-pick --no-commit added
           test -e evil
       takes: *checked
-      refuses: |-
-        git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish or cancel git cherry-pick --no-commit first:
-          git -C SANDBOX/directory/repository commit
-          git -C SANDBOX/directory/repository reset --merge
+      refuses: git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so
 - name: own edits and staged files and a stash are accepted and a stash with a conflict is refused
   calls:
     - given:

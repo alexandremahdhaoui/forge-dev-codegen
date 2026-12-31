@@ -393,8 +393,9 @@ the old one. So `gitVerifyCommit`, `gitFetch` with `allowed_signers`, `gitBuildC
 `gitMoveBranch` refuse a repository with an unfinished `git merge`, `git rebase`,
 `git cherry-pick`, `git revert` or `git am`, and also a repository with an open conflict. The
 functions also refuse `git merge --squash`, `git pull --squash` and `git cherry-pick --no-commit`
-until the next commit. The error shows the commands that finish or cancel the work. Own edits,
-staged files and new files are accepted.
+until the next commit. Own edits, staged files and new files are accepted. Save your own edits
+before you cancel such a command. Each `--abort` and `git reset --merge` delete a staged edit,
+and `git rebase --abort` also deletes an edit that is not staged.
 
 The first check of a long history takes time, for example 5 seconds for 200 commits on
 one processor core. The tool writes a message to stderr after 3 seconds. The file
@@ -420,6 +421,8 @@ or that the commit belongs to this repository. The rule does not notice these ca
 - `git rebase` with automatic signatures signs a commit of another person again with your key.
 - A person takes files of another commit into the working directory, and git keeps no mark of it.
   Examples are `git merge --quit`, `git checkout COMMIT -- FILE`, `git restore --source` and `git apply`.
+  Two more examples are `git reset` after `git cherry-pick --no-commit`, and
+  `git switch --create NAME` after `git merge --squash`.
 
 The list of changes names the work of git with these lines:
 
