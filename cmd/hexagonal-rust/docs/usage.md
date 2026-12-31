@@ -1764,7 +1764,8 @@ context:
 logs.Warnf(ctx, "skipping the file %q", path)
 ```
 
-A line that your code or a library writes with `log/slog` has the same form. Each text and
+A line that your code or a library writes with `log/slog` has the same form, and its own
+keys stand in `attributes`. When a line gives one key twice, the last value counts. Each text and
 each error in such a line is cut in the same way, and a secret in them becomes the word
 `hidden`. A secret inside of a value of another type, for example a struct, stays visible.
 

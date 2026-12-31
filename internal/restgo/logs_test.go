@@ -209,34 +209,86 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 const ownLinesTest = `package logs
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+func writtenBy(t *testing.T, write func()) string {
+	t.Helper()
+
+	before := os.Stderr
+	defer func() { os.Stderr = before }()
+
+	file, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = file.Close() }()
+
+	os.Stderr = file
+	WriteJSON("jobs", "0.1.0")
+	write()
+
+	written, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(written)
+}
+
+func checkThatNoKeyStandsTwice(t *testing.T, line string) {
+	t.Helper()
+
+	var fields any
+	if err := json.Unmarshal([]byte(line), &fields); err != nil {
+		t.Fatalf("the line %s is no JSON: %v", line, err)
+	}
+
+	again, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := strings.Count(line, "\":"), strings.Count(string(again), "\":"); got != want {
+		t.Errorf("the line has %d keys, and %d of them differ\n%s", got, want, line)
+	}
+}
+
 func TestAnOwnLineMayHaveEveryBuiltInKeyWithAValueOfAnyType(t *testing.T) {
-	var written bytes.Buffer
-
-	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
-
-	for _, key := range []string{slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey} {
+	for _, key := range []string{slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey, "body", "severityText", "service", "version", "attributes"} {
 		for _, value := range []any{"5ms", 5, true, nil, errors.New("no answer"), time.Now(), time.Second, slog.LevelWarn, []string{"a"}, slog.GroupValue(slog.Int("a", 1))} {
-			written.Reset()
-			own.Info("a job is done", key, value)
+			line := writtenBy(t, func() { slog.Info("a job is done", key, value) })
+			checkThatNoKeyStandsTwice(t, line)
 
-			var line map[string]any
-			if err := json.Unmarshal(written.Bytes(), &line); err != nil {
-				t.Errorf("the key %s with the value %v gives the line %s: %v", key, value, written.String(), err)
-			}
-
-			if !strings.Contains(written.String(), "\"severityText\":\"INFO\",\"body\":\"a job is done\"") {
-				t.Errorf("the key %s with the value %v gives the line %s", key, value, written.String())
+			if !strings.Contains(line, "\"severityText\":\"INFO\",\"body\":\"a job is done\",\"service\":\"jobs\",\"version\":\"0.1.0\",\"attributes\":{\""+key+"\":") {
+				t.Errorf("the key %s with the value %v gives the line %s", key, value, line)
 			}
 		}
+	}
+}
+
+func TestTheLastValueOfAnOwnKeyCounts(t *testing.T) {
+	for want, write := range map[string]func(){
+		"{\"job\":\"b\"}":                     func() { slog.Info("a job is done", "job", "a", "job", "b") },
+		"{\"job\":\"c\",\"room\":1}":          func() { slog.With("job", "a", "room", 1).With("job", "b").Info("a job is done", "job", "c") },
+		"{\"job\":{\"name\":\"b\",\"no\":1}}": func() { slog.Default().WithGroup("job").With("name", "a", "no", 1).Info("a job is done", "name", "b") },
+		"{\"job\":{\"name\":\"b\"}}":          func() { slog.Info("a job is done", slog.Group("job", "name", "a"), slog.Group("job", "name", "b")) },
+	} {
+		if line := writtenBy(t, write); !strings.HasSuffix(line, ",\"attributes\":"+want+"}\n") {
+			t.Errorf("want the attributes %s, got %s", want, line)
+		}
+	}
+
+	if line := writtenBy(t, func() { slog.Default().WithGroup("job").Info("a job is done") }); strings.Contains(line, "attributes") {
+		t.Errorf("a line without own keys is %s", line)
 	}
 }
 `
@@ -244,7 +296,6 @@ func TestAnOwnLineMayHaveEveryBuiltInKeyWithAValueOfAnyType(t *testing.T) {
 const hiddenSecretsTest = `package logs
 
 import (
-	"bytes"
 	"errors"
 	"log/slog"
 	"strings"
@@ -254,15 +305,13 @@ import (
 )
 
 func TestAnOwnLineHidesASecretAndCutsALongText(t *testing.T) {
-	var written bytes.Buffer
-
 	HideSecrets(texts.NewSecrets("s3cret-s3cret"))
 	HideSecrets(texts.NewSecrets("s3cret-s3cret-of-another-tool"))
 	HideSecrets(texts.NewSecrets("a third text"))
-	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
-	own.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret-of-another-tool"), "answer", strings.Repeat("a", 100_000))
 
-	line := written.String()
+	line := writtenBy(t, func() {
+		slog.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret-of-another-tool"), "answer", strings.Repeat("a", 100_000))
+	})
 	if strings.Contains(line, "s3cret") || strings.Contains(line, "of-another-tool") || strings.Count(line, "hidden") != 3 || !strings.Contains(line, "... cut, the whole text has 100000 bytes") {
 		t.Errorf("an own line is %s", line)
 	}
