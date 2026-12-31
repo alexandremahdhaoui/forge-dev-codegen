@@ -98,7 +98,8 @@ When the login of the client is valid, or when the operation needs no login, the
 the rest of the text after its answer and throws the rest away. A client that is still sending
 then gets its answer. The server closes the connection when the text has arrived or when the
 `requestTimeLimit` is over. In the second case it logs one line. The request counts below
-`openRequests` until then.
+`openRequests` until then. When the server stops, it does not wait for the rest of such a text
+and logs one line for each of them.
 
 In all other cases the server closes the connection 500 milliseconds after its answer:
 

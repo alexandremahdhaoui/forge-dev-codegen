@@ -64,6 +64,7 @@ type Config struct {
 
 type Driver struct {
 	config     Config
+	stop       context.Context
 	open       chan struct{}
 	operations []operation
 	listener   net.Listener
@@ -248,6 +249,7 @@ func (d *Driver) Serve(ctx context.Context) error {
 		tooSlow:  fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", d.config.RequestTimeLimit),
 		tooLong:  fmt.Sprintf("refusing a request: its headers are longer than the limit of %d bytes", longestHeaders),
 	}
+	d.stop = ctx
 	ended := make(chan error, 1)
 
 	go func() { ended <- server.Serve(connections) }()
@@ -481,7 +483,15 @@ func (a *recordedAnswer) dropTheRestOfTheText() {
 
 	defer a.driver.leave()
 
-	if _, err := io.Copy(io.Discard, a.text); errors.Is(err, os.ErrDeadlineExceeded) {
+	defer context.AfterFunc(a.driver.stop, func() { _ = http.NewResponseController(a).SetReadDeadline(time.Now()) })()
+
+	_, err := io.Copy(io.Discard, a.text)
+
+	switch {
+	case !errors.Is(err, os.ErrDeadlineExceeded):
+	case a.driver.stop.Err() != nil:
+		logs.Warnf(a.ctx, "ending %s: the server stops before the rest of the text has arrived", a.operation())
+	default:
 		logs.Warnf(a.ctx, "refusing %s: the text did not arrive within %s", a.operation(), a.driver.config.RequestTimeLimit)
 	}
 }

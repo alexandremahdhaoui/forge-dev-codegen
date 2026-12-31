@@ -872,6 +872,50 @@ func statusesOf(t *testing.T, address string, requests ...string) []string {
 	return statuses
 }
 
+func compareTheStopDuringARefusedText(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const longestStop = 2 * time.Second
+
+	sent := programtest.LateTextAfter(headOf(unreadTexts["413"]), http.StatusRequestEntityTooLarge).Before
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t)
+
+		client := dial(t, p.notes)
+		defer func() { _ = client.Close() }()
+
+		if _, err := io.WriteString(client, sent); err != nil {
+			t.Fatal(err)
+		}
+
+		if line, err := bufio.NewReader(client).ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 413 ") {
+			t.Errorf("%s answers a text above the limit with %q and the error %v", p.language, line, err)
+		}
+
+		began := time.Now()
+
+		if err := p.process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+
+		if state, err := p.process.Wait(); err != nil || !state.Success() {
+			t.Errorf("%s ends with %v and %v", p.language, state, err)
+		}
+
+		if took := time.Since(began); took > longestStop {
+			t.Errorf("%s ends %s after the stop signal during a refused text, want at most %s", p.language, took, longestStop)
+		}
+
+		const want = "refusing writeNote: the text is longer than the limit of 2097152 bytes\n" +
+			"ending writeNote: the server stops before the rest of the text has arrived\n"
+
+		if got := p.bodiesOf(t, p.log()); got != want {
+			t.Errorf("%s prints\n%s\nwant\n%s", p.language, got, want)
+		}
+	}
+}
+
 func checkThatStrangersHoldNoPlace(t *testing.T, p *program, strangers map[string]programtest.LateText, note string) {
 	t.Helper()
 
