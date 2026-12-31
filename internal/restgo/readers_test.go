@@ -47,6 +47,10 @@ func askWithoutReading(t *testing.T, p *program, raw string) io.Reader {
 	client := dial(t, p.notes)
 	t.Cleanup(func() { _ = client.Close() })
 
+	if err := client.SetDeadline(time.Now().Add(5 * longestAnswer)); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := io.WriteString(client, raw); err != nil {
 		t.Fatal(err)
 	}
@@ -57,12 +61,16 @@ func askWithoutReading(t *testing.T, p *program, raw string) io.Reader {
 func readInSmallParts(client io.Reader, slowly time.Duration) (count int64, err error) {
 	const part = 64 << 10
 
-	for end := time.Now().Add(slowly); time.Now().Before(end); time.Sleep(time.Second / 10) {
+	for end := (time.Time{}); end.IsZero() || time.Now().Before(end); time.Sleep(time.Second / 10) {
 		read, err := io.CopyN(io.Discard, client, part)
 		count += read
 
 		if err != nil {
 			return count, err
+		}
+
+		if end.IsZero() {
+			end = time.Now().Add(slowly)
 		}
 	}
 
@@ -75,8 +83,8 @@ func compareTheReaders(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
 	const (
-		limit = 2 * time.Second
-		line  = "ending a connection: the client did not read its answer within 2s\n"
+		limit = 5 * time.Second
+		line  = "ending a connection: the client did not read its answer within 5s\n"
 	)
 
 	allNotes := request("GET", "/authors/"+guest+"/notes", "")
@@ -99,6 +107,8 @@ func compareTheReaders(t *testing.T, inGo, inRust *program) {
 			t.Errorf("%s gives a slow client %d bytes and the error %v, want all %d bytes", p.language, count, err, lengthOfAllNotes)
 		}
 
+		awaitTheLines(t, p, `\A(`+line+`){2}\z`)
+
 		for _, client := range silent {
 			if count, err := io.Copy(io.Discard, client); count >= lengthOfAllNotes || errors.Is(err, os.ErrDeadlineExceeded) {
 				t.Errorf("%s gives a silent client %d bytes and the error %v, want an answer that is cut", p.language, count, err)
@@ -108,7 +118,5 @@ func compareTheReaders(t *testing.T, inGo, inRust *program) {
 		if count, err := io.CopyN(io.Discard, unreadStream, lengthOfAllNotes); err != nil {
 			t.Errorf("%s ends an event stream that nobody read after %d bytes with %v", p.language, count, err)
 		}
-
-		awaitTheLines(t, p, `\A(`+line+`){2}\z`)
 	}
 }

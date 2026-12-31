@@ -68,6 +68,14 @@ func readerOf(t *testing.T, window int) *reader {
 	r.transport.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: window}
 	r.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		connection, err := new(net.Dialer).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+
+		if tcp, isTCP := connection.(*net.TCPConn); isTCP && window > 0 {
+			err = tcp.SetReadBuffer(window)
+		}
+
 		r.connection = &slowConnection{Conn: connection, left: make(chan struct{})}
 
 		return r.connection, err
@@ -136,15 +144,15 @@ func checkTheReadersOfALargeAnswer(t *testing.T, target string) {
 	t.Helper()
 
 	const (
-		limit = 2 * time.Second
-		line  = "ending a connection: the client did not read its answer within 2s\n"
+		limit = 5 * time.Second
+		line  = "ending a connection: the client did not read its answer within 5s\n"
 	)
 
 	s := start(t, target, "LEDGER_GRPC_REQUEST_TIME_LIMIT="+limit.String())
 
 	slow := readerOf(t, 0)
 	answer := slow.ask(t, s)
-	slow.connection.pause.Store(int64(50 * time.Millisecond))
+	slow.connection.pause.Store(int64(time.Second / 8))
 
 	began := time.Now()
 
@@ -156,7 +164,7 @@ func checkTheReadersOfALargeAnswer(t *testing.T, target string) {
 	silent := readerOf(t, smallWindow)
 	unread := silent.ask(t, s)
 
-	time.Sleep(2 * limit)
+	s.await(t, strings.TrimSpace(line), 1)
 
 	if count, err := io.Copy(io.Discard, unread.Body); err == nil || count >= lengthOfALargeMessage {
 		t.Errorf("a client that takes no part of its answer gets %d bytes and the error %v, want an answer that is cut", count, err)
@@ -168,9 +176,9 @@ func checkTheReadersOfALargeAnswer(t *testing.T, target string) {
 	}
 
 	blind.allowEverythingAndReadNothing(t)
-	time.Sleep(2 * limit)
+	s.await(t, strings.TrimSpace(line), 2)
 
-	if err := blind.connection.SetReadDeadline(time.Now().Add(limit)); err != nil {
+	if err := blind.connection.SetReadDeadline(time.Now().Add(longestWaitForALine)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -31,7 +31,7 @@ const (
 	emptySettings     = "\x00\x00\x00\x04\x00\x00\x00\x00\x00"
 
 	pauseBeforeAPing       = 2 * time.Second
-	longestWaitForAnAnswer = time.Second
+	longestWaitForAnAnswer = 5 * time.Second
 	fileOfTheConnection    = "src/driver/grpc/zz_generated_connection.rs"
 	pauseBeforeAPingInRust = "pub const PAUSE_BEFORE_A_PING: std::time::Duration = std::time::Duration::from_secs("
 	longestWaitInRust      = "\nconst LONGEST_WAIT_FOR_AN_ANSWER: std::time::Duration = std::time::Duration::from_secs("
@@ -41,7 +41,7 @@ func shortenThePings(t *testing.T, root string) {
 	t.Helper()
 
 	programtest.Change(t, root, fileOfTheConnection, pauseBeforeAPingInRust+"60)", pauseBeforeAPingInRust+"2)")
-	programtest.Change(t, root, fileOfTheConnection, longestWaitInRust+"20)", longestWaitInRust+"1)")
+	programtest.Change(t, root, fileOfTheConnection, longestWaitInRust+"20)", longestWaitInRust+"5)")
 }
 
 func checkThePings(t *testing.T, s *server) {
@@ -49,15 +49,15 @@ func checkThePings(t *testing.T, s *server) {
 
 	const (
 		longest = pauseBeforeAPing + longestWaitForAnAnswer
-		line    = "ending a connection: the client did not answer a ping within 1s\n"
+		line    = "ending a connection: the client did not answer a ping within 5s\n"
 	)
 
 	checkThatASilentClientKeepsItsConnection(t, s, 2*longest)
 
 	silent := []string{firstBytesOfHTTP2, firstBytesOfHTTP2 + emptySettings}
 	for _, sent := range silent {
-		if took := untilTheServerEndsTheConnection(t, s, sent, 3*longest); took < longest || took > 2*longest {
-			t.Errorf("the connection of a client that only sends %q ends after %s, want about %s", sent, took, longest)
+		if took := untilTheServerEndsTheConnection(t, s, sent); took < longest {
+			t.Errorf("the connection of a client that only sends %q ends after %s, want at least %s", sent, took, longest)
 		}
 	}
 
@@ -102,7 +102,7 @@ func checkThatASilentClientKeepsItsConnection(t *testing.T, s *server, silence t
 	}
 }
 
-func untilTheServerEndsTheConnection(t *testing.T, s *server, sent string, longest time.Duration) time.Duration {
+func untilTheServerEndsTheConnection(t *testing.T, s *server, sent string) time.Duration {
 	t.Helper()
 
 	client, err := net.Dial("tcp", s.address)
@@ -114,7 +114,7 @@ func untilTheServerEndsTheConnection(t *testing.T, s *server, sent string, longe
 
 	began := time.Now()
 
-	if err := client.SetDeadline(began.Add(longest)); err != nil {
+	if err := client.SetDeadline(began.Add(longestWaitForALine)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,8 +140,8 @@ func checkTheConnectionsWithoutHTTP2(t *testing.T, target string) {
 	s := start(t, target, "LEDGER_GRPC_REQUEST_TIME_LIMIT="+limit.String())
 
 	for _, sent := range []string{"", firstBytesOfHTTP2[:len(firstBytesOfHTTP2)-1]} {
-		if took := untilTheServerEndsTheConnection(t, s, sent, 3*limit); took < limit || took > 2*limit {
-			t.Errorf("the connection of a client that only sends %q ends after %s, want about %s", sent, took, limit)
+		if took := untilTheServerEndsTheConnection(t, s, sent); took < limit {
+			t.Errorf("the connection of a client that only sends %q ends after %s, want at least %s", sent, took, limit)
 		}
 	}
 

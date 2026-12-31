@@ -152,12 +152,13 @@ a client can keep its connection open without a call.
 
 The server sends a ping of HTTP/2 to each client that was silent for 60 seconds. The library of
 the client answers by itself, so the author of a client does nothing for the pings. When no
-answer comes within 20 seconds, the server ends the connection and logs one line. A machine
-that is gone therefore holds its connection for at most about 80 seconds.
+answer comes within 20 seconds, the server ends the connection and logs one line.
 
 A ping waits behind an answer that a slow client still reads. The server therefore waits one more
 second for each 8192 bytes that it sent before the ping, and at most 1280 seconds more. The wait
-also starts again when the client sends something or takes a part of an answer.
+also starts again when the client sends something or takes a part of an answer. A machine that is
+gone therefore holds its connection for about 80 seconds after small answers, and for at most
+about 1360 seconds after large ones.
 
 A client can answer every ping and still read nothing of its answers. When the server can send
 no part of any answer for the `requestTimeLimit`, it ends the connection with all its calls and

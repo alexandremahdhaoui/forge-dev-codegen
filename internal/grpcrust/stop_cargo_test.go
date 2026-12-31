@@ -25,6 +25,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -34,14 +35,47 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/weavertest"
 )
 
-const traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+const (
+	traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+
+	longestWaitForALine = time.Minute
+)
 
 type server struct {
 	command  *exec.Cmd
 	address  string
 	health   string
 	recorded string
-	stderr   strings.Builder
+	stderr   logOfAServer
+}
+
+type logOfAServer struct {
+	mutex   sync.Mutex
+	written strings.Builder
+}
+
+func (l *logOfAServer) Write(part []byte) (int, error) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	return l.written.Write(part)
+}
+
+func (l *logOfAServer) String() string {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	return l.written.String()
+}
+
+func (s *server) await(t *testing.T, text string, count int) {
+	t.Helper()
+
+	for end := time.Now().Add(longestWaitForALine); strings.Count(s.stderr.String(), text) < count; time.Sleep(time.Second / 10) {
+		if time.Now().After(end) {
+			t.Fatalf("the server prints\n%s\nwant %d times %q", s.stderr.String(), count, text)
+		}
+	}
 }
 
 func start(t *testing.T, target string, settings ...string) *server {
@@ -79,7 +113,9 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 	root := programtest.Copy(t, program)
 	programtest.Build(t, root)
 	shortenThePings(t, root)
+	programtest.Write(t, root, fileOfTheConnection, programtest.Read(t, root, fileOfTheConnection)+programtest.Read(t, "testdata", "connection_tests.rs"))
 	target := t.TempDir()
+	programtest.MustCargo(t, root, target, "test", "--lib", "zz_generated_connection")
 	programtest.MustCargo(t, root, target, "build")
 
 	t.Run("an open call gets its answer after the signal", func(t *testing.T) {

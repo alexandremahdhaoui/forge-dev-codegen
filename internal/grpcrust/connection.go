@@ -42,7 +42,7 @@ const SLOWEST_READER_IN_BYTES_EACH_SECOND: usize = 8_192;
 
 const MOST_BYTES_ON_THEIR_WAY: usize = 10_485_760;
 
-pub const LONGER_THAN_ANY_CONNECTION:std::time::Duration = std::time::Duration::from_secs(10 * 365 * 24 * 60 * 60);
+pub const LONGER_THAN_ANY_CONNECTION: std::time::Duration = std::time::Duration::from_secs(10 * 365 * 24 * 60 * 60);
 
 const DATA: u8 = 0;
 const HEADERS: u8 = 1;
@@ -122,6 +122,8 @@ pub struct Connection {
     silent_since: Option<std::time::Instant>,
     bytes_before_the_ping: usize,
     bytes_after_the_ping: usize,
+    latest_call: u32,
+    open_calls: HashSet<u32>,
     unread_answers: HashSet<u32>,
     client_read_at: std::time::Instant,
     end: Pin<Box<tokio::time::Sleep>>,
@@ -138,6 +140,8 @@ impl Connection {
             silent_since: None,
             bytes_before_the_ping: 0,
             bytes_after_the_ping: 0,
+            latest_call: 0,
+            open_calls: HashSet::new(),
             unread_answers: HashSet::new(),
             client_read_at: now().1,
             end: Box::pin(tokio::time::sleep(limit)),
@@ -167,12 +171,15 @@ impl Connection {
                 self.silent_since = Some(now);
                 self.bytes_before_the_ping += std::mem::take(&mut self.bytes_after_the_ping);
             }
-            DATA | HEADERS if frame.flags & IS_THE_LAST == 0 => {
-                is_read |= frame.kind == DATA;
-                self.unread_answers.insert(frame.call);
+            HEADERS if frame.flags & IS_THE_LAST == 0 => {
+                if self.open_calls.contains(&frame.call) {
+                    self.unread_answers.insert(frame.call);
+                }
             }
+            DATA if frame.flags & IS_THE_LAST == 0 => is_read = true,
             DATA | HEADERS | RESET => {
                 is_read = true;
+                self.open_calls.remove(&frame.call);
                 self.unread_answers.remove(&frame.call);
             }
             _ => {}
@@ -192,7 +199,12 @@ impl Connection {
                 self.silent_since = None;
                 self.bytes_before_the_ping = 0;
             }
+            HEADERS if frame.call > self.latest_call => {
+                self.latest_call = frame.call;
+                self.open_calls.insert(frame.call);
+            }
             RESET => {
+                self.open_calls.remove(&frame.call);
                 self.unread_answers.remove(&frame.call);
             }
             _ => {}
