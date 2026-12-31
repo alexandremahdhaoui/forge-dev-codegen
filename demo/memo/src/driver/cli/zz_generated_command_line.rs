@@ -43,6 +43,16 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
 
     join_the_words_of_the_command(program, &mut arguments)?;
 
+    if let Some((at, argument)) = place_of_every_word(program, &arguments) {
+        let own = arguments[at + 1..].iter().map(|word| format!("--{argument}={word}"));
+
+        return Ok(Invocation {
+            command: arguments[at].clone(),
+            arguments: general_flags(program, &arguments, at)?.into_iter().chain(own).collect(),
+            ..Invocation::default()
+        });
+    }
+
     let parse = |usage| {
         let line = std::iter::once(program.name).chain(arguments.iter().map(String::as_str));
 
@@ -110,6 +120,23 @@ fn join_the_words_of_the_command(program: &'static Program, words: &mut Vec<Stri
     eprintln!("{}: {} needs one of these words behind it: {}", program.name, words[at], behind.join(", "));
 
     Err(2)
+}
+
+fn place_of_every_word(program: &'static Program, words: &[String]) -> Option<(usize, &'static str)> {
+    let at = place_of_the_command(program, words)?;
+    let command = program.commands.iter().find(|command| command.takes_every_word && command.name == words[at])?;
+
+    Some((at, command.arguments.first()?.name))
+}
+
+fn general_flags(program: &'static Program, words: &[String], at: usize) -> Result<Vec<String>, i32> {
+    let matches = tool(program, Usage::Parsed)
+        .subcommand_required(false)
+        .arg_required_else_help(false)
+        .try_get_matches_from(std::iter::once(program.name).chain(words[..at].iter().map(String::as_str)))
+        .map_err(|error| explain(program, words, &error))?;
+
+    Ok(program.flags.iter().flat_map(|flag| given(flag.name, &matches)).collect())
 }
 
 fn place_of_the_command(program: &'static Program, words: &[String]) -> Option<usize> {
