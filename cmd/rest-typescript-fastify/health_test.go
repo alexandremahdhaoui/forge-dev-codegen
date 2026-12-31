@@ -144,14 +144,23 @@ func checkTheSilentClientOnTheSecondAddressOfLocalhost(t *testing.T, root string
 		t.Fatalf("the server on localhost prints %q and the error %v", line, err)
 	}
 
-	checkTheEnd := programtest.CheckTheEndOfASilentReader(t, "127.0.0.2:"+port, "", longestSilence)
+	earlier := []string{"", "GET /words/%zz HTTP/1.1\r\nHost: a\r\n\r\n"}
+	checks := []func(){}
+
+	for _, request := range earlier {
+		client := programtest.AskForALargeTextAfter(t, "127.0.0.2:"+port, request, "")
+		checks = append(checks, programtest.CheckTheEndOfASilentReader(t, client, longestSilence))
+	}
 
 	return func() {
 		t.Helper()
-		checkTheEnd()
 
-		if text, err := os.ReadFile(complaints.Name()); err != nil || !strings.Contains(string(text), lineAboutASilentReader) {
-			t.Errorf("a silent client on the second address of localhost gives the log\n%s\nand the error %v, want the line %q", text, err, lineAboutASilentReader)
+		for _, check := range checks {
+			check()
+		}
+
+		if text, err := os.ReadFile(complaints.Name()); err != nil || strings.Count(string(text), lineAboutASilentReader) != len(earlier) {
+			t.Errorf("silent clients on the second address of localhost give the log\n%s\nand the error %v, want %d times the line %q", text, err, len(earlier), lineAboutASilentReader)
 		}
 	}
 }

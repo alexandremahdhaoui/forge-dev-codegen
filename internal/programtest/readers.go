@@ -36,6 +36,12 @@ const (
 func AskForALargeText(t *testing.T, address, header string) net.Conn {
 	t.Helper()
 
+	return AskForALargeTextAfter(t, address, "", header)
+}
+
+func AskForALargeTextAfter(t *testing.T, address, earlier, header string) net.Conn {
+	t.Helper()
+
 	client, err := net.Dial("tcp", address)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +49,7 @@ func AskForALargeText(t *testing.T, address, header string) net.Conn {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	if _, err := io.WriteString(client, "GET /words/a-large-text HTTP/1.1\r\nHost: a\r\n"+header+"\r\n"); err != nil {
+	if _, err := io.WriteString(client, earlier+"GET /words/a-large-text HTTP/1.1\r\nHost: a\r\n"+header+"\r\n"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -54,8 +60,8 @@ func CheckTheReadersOfALargeText(t *testing.T, address string, longestSilence ti
 	t.Helper()
 
 	checks := []func(){
-		CheckTheEndOfASilentReader(t, address, "", longestSilence),
-		CheckTheEndOfASilentReader(t, address, lastRequest, longestSilence),
+		CheckTheEndOfASilentReader(t, AskForALargeText(t, address, ""), longestSilence),
+		CheckTheEndOfASilentReader(t, AskForALargeText(t, address, lastRequest), longestSilence),
 		readALargeTextSlowly(t, address, longestSilence+timeOfTheRest),
 	}
 
@@ -95,10 +101,9 @@ func readALargeTextSlowly(t *testing.T, address string, slowly time.Duration) (c
 	}
 }
 
-func CheckTheEndOfASilentReader(t *testing.T, address, header string, longestSilence time.Duration) (checkThatTheAnswerIsCut func()) {
+func CheckTheEndOfASilentReader(t *testing.T, client net.Conn, longestSilence time.Duration) (checkThatTheAnswerIsCut func()) {
 	t.Helper()
 
-	client := AskForALargeText(t, address, header)
 	end := time.Now().Add(longestSilence + pauseAfterTheEnd)
 
 	return func() {
@@ -111,7 +116,7 @@ func CheckTheEndOfASilentReader(t *testing.T, address, header string, longestSil
 
 		count, err := io.Copy(io.Discard, client)
 		if count >= LengthOfALargeText || errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("a client with the header %q reads nothing for %s and then gets %d bytes and the error %v, want an answer that is cut", header, longestSilence, count, err)
+			t.Errorf("a client of %s reads nothing for %s and then gets %d bytes and the error %v, want an answer that is cut", client.RemoteAddr(), longestSilence, count, err)
 		}
 	}
 }

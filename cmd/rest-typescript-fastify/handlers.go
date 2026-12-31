@@ -381,6 +381,7 @@ function logTheEnd(request: FastifyRequest, reply: FastifyReply): void {
   const logged = loggedRequestAfter(request.headers.traceparent);
   const socket = request.raw.socket;
 
+  logASilentReader(socket);
   requests.set(request, logged);
   openReplies.set(socket, [...openRepliesOf(socket), reply]);
   reply.header("x-request-id", logged.requestId);
@@ -444,7 +445,6 @@ async function main(): Promise<void> {
 
   app.addHook("onRequest", (request, reply, done) => {
     closeOnlyAfterTheText(request.raw);
-    logASilentReader(request.raw.socket);
     logTheEnd(request, reply);
 
     if (request.raw.httpVersion === "1.1" && request.headers.host === undefined) {
