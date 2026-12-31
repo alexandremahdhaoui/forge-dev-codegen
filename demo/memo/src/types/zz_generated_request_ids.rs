@@ -32,6 +32,7 @@ pub struct RequestIds {
     pub parent_span_id: Option<String>,
     pub trace_flags: String,
     pub operation: OnceLock<&'static str>,
+    pub user_id: OnceLock<String>,
 }
 
 impl RequestIds {
@@ -49,6 +50,13 @@ impl RequestIds {
             parent_span_id,
             trace_flags,
             operation: OnceLock::new(),
+            user_id: OnceLock::new(),
+        }
+    }
+
+    pub fn log_in(&self, user_id: &str) {
+        if is_a_uuid(user_id) {
+            let _ = self.user_id.set(user_id.to_string());
         }
     }
 
@@ -98,6 +106,14 @@ impl Drop for KeptIds {
     fn drop(&mut self) {
         CURRENT.set(self.0.take());
     }
+}
+
+fn is_a_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
 }
 
 fn parts_of(trace_parent: &str) -> Option<[&str; 3]> {

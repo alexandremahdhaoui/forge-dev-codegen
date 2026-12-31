@@ -447,10 +447,11 @@ struct ActiveRequest {
     observability_controller: Arc<dyn ObservabilityController>,
     now: fn() -> (SystemTime, Instant),
     unanswered: Arc<RunningRequest>,
+    _logged: Option<Arc<LoggedRequest>>,
 }
 
 impl ActiveRequest {
-    fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState) -> Self {
+    fn new(operation: &'static str, method: &axum::http::Method, state: &HttpState, logged: Option<Arc<LoggedRequest>>) -> Self {
         if let Some(ids) = RequestIds::current() {
             ids.belong_to(operation);
         }
@@ -461,6 +462,7 @@ impl ActiveRequest {
             observability_controller: state.observability_controller.clone(),
             now: state.now,
             unanswered: Arc::new(RunningRequest::new(operation, &state.running)),
+            _logged: logged,
         };
 
         log_a_loss(operation, active.observability_controller.begin(&active.counted()));
@@ -489,20 +491,19 @@ fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
     }
 }
 
-#[derive(Clone, Default)]
-struct ChosenRoute(Arc<OnceLock<usize>>);
-
 struct Started<const AT: usize>(ActiveRequest);
 
 impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        if let Some(chosen) = parts.extensions.get::<ChosenRoute>() {
-            let _ = chosen.0.set(AT);
+        let logged = parts.extensions.get::<Arc<LoggedRequest>>().cloned();
+
+        if let Some(logged) = &logged {
+            let _ = logged.route.set(AT);
         }
 
-        Ok(Self(ActiveRequest::new(OPERATIONS[AT], &parts.method, state)))
+        Ok(Self(ActiveRequest::new(OPERATIONS[AT], &parts.method, state, logged)))
     }
 }
 
@@ -535,33 +536,59 @@ pub struct HttpDriver {
     wrap: Option<fn(Router) -> Router>,
 }
 
-struct RecordedRequest {
-    state: HttpState,
+struct LoggedRequest {
+    now: fn() -> (SystemTime, Instant),
     started_at: SystemTime,
     started: Instant,
     method: String,
-    route: ChosenRoute,
-    status: Option<StatusCode>,
+    route: OnceLock<usize>,
+    status: OnceLock<StatusCode>,
     ids: Arc<RequestIds>,
+}
+
+impl LoggedRequest {
+    fn until_now(&self) -> observability::Request {
+        let chosen = self.route.get();
+
+        observability::Request {
+            started_at: self.started_at,
+            duration: (self.now)().1.saturating_duration_since(self.started),
+            operation: chosen.map(|at| OPERATIONS[*at]),
+            method: self.method.clone(),
+            route: chosen.map(|at| ROUTES[*at]),
+            status: self.status.get().map(|status| status.as_u16()),
+            trace_id: self.ids.trace_id.clone(),
+            span_id: self.ids.span_id.clone(),
+            parent_span_id: self.ids.parent_span_id.clone(),
+        }
+    }
+}
+
+impl Drop for LoggedRequest {
+    fn drop(&mut self) {
+        let request = self.until_now();
+        let mut attributes = request.attributes();
+
+        if let Some(user_id) = self.ids.user_id.get() {
+            attributes.insert("user.id", observability::AttributeValue::Text(user_id.clone()));
+        }
+
+        let _kept = keep(Some(self.ids.clone()));
+        eprintln!("{}", logs::ended(format_args!("request ended"), request.duration, attributes));
+    }
+}
+
+struct RecordedRequest {
+    observability_controller: Arc<dyn ObservabilityController>,
+    logged: Arc<LoggedRequest>,
 }
 
 impl Drop for RecordedRequest {
     fn drop(&mut self) {
-        let chosen = self.route.0.get();
-        let request = observability::Request {
-            started_at: self.started_at,
-            duration: (self.state.now)().1.saturating_duration_since(self.started),
-            operation: chosen.map(|at| OPERATIONS[*at]),
-            method: std::mem::take(&mut self.method),
-            route: chosen.map(|at| ROUTES[*at]),
-            status: self.status.map(|status| status.as_u16()),
-            trace_id: self.ids.trace_id.clone(),
-            span_id: self.ids.span_id.clone(),
-            parent_span_id: self.ids.parent_span_id.clone(),
-        };
+        let request = self.logged.until_now();
+        let _kept = keep(Some(self.logged.ids.clone()));
 
-        let _kept = keep(Some(self.ids.clone()));
-        log_a_loss(request.operation.unwrap_or("an unknown path"), self.state.observability_controller.record(&request));
+        log_a_loss(request.operation.unwrap_or("an unknown path"), self.observability_controller.record(&request));
     }
 }
 
@@ -575,21 +602,24 @@ async fn recorded(
         .get("traceparent")
         .and_then(|sent| sent.to_str().ok());
     let ids = Arc::new(RequestIds::after(trace_parent, state.random_number));
-    let route = ChosenRoute::default();
     let (started_at, started) = (state.now)();
-    let mut record = RecordedRequest {
-        state,
+    let logged = Arc::new(LoggedRequest {
+        now: state.now,
         started_at,
         started,
         method: request.method().to_string(),
-        route: route.clone(),
-        status: None,
+        route: OnceLock::new(),
+        status: OnceLock::new(),
         ids: ids.clone(),
+    });
+    let record = RecordedRequest {
+        observability_controller: state.observability_controller,
+        logged: logged.clone(),
     };
-    request.extensions_mut().insert(route);
+    request.extensions_mut().insert(logged);
 
     let mut response = with_ids(Some(ids.clone()), next.run(request)).await;
-    record.status = Some(response.status());
+    let _ = record.logged.status.set(response.status());
 
     if let Ok(request_id) = ids.request_id.parse() {
         response.headers_mut().insert("x-request-id", request_id);

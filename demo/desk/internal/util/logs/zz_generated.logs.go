@@ -102,10 +102,8 @@ func write(ctx context.Context, severity slog.Level, body string) {
 		return
 	}
 
-	logger.LogAttrs(ctx, severity, body, idsOf(ctx)...)
+	logger.LogAttrs(ctx, severity, body)
 }
-
-func idsOf(context.Context) []slog.Attr { return nil }
 
 func named(groups []string, a slog.Attr) slog.Attr {
 	a.Value = shown(a.Value)

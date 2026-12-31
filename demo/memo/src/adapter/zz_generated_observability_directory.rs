@@ -17,10 +17,12 @@
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTimeError};
+use std::time::SystemTimeError;
 
 use crate::port::observability::{Observability, ObservabilityError};
-use crate::types::observability::{text_of_time, Attributes, Instrument, Measurement, Span};
+use crate::types::observability::{
+    milliseconds_of, text_of_time, Attributes, Instrument, Measurement, Span,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityDirectoryError {
@@ -211,10 +213,6 @@ fn failed(
         function,
         source: Box::new(source),
     }
-}
-
-fn milliseconds_of(duration: Duration) -> f64 {
-    duration.as_nanos() as f64 / 1_000_000.0
 }
 
 fn create(directory: &Path) -> std::io::Result<()> {
