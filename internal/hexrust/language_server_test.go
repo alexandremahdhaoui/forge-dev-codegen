@@ -63,6 +63,7 @@ func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *
 		`"lint" => run_lint(arguments),`,
 		"menu::config::MenuLintConfig::load(arguments)",
 		`value: "PROJECT_DIR",`,
+		"driver.lint(&project.to_string_lossy(), &config.only)?",
 	} {
 		if !strings.Contains(source, want) {
 			t.Errorf("main misses %s\n%s", want, source)

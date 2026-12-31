@@ -59,6 +59,15 @@ components:
           - lint
           x-env: MENU_MENU_DIR
           x-general: true
+        only:
+          default: []
+          description: Check only this file below the directory
+          items:
+            type: string
+          type: array
+          x-commands:
+          - lint
+          x-env: MENU_ONLY
         projectDir:
           description: Directory to check
           minLength: 1

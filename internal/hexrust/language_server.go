@@ -128,7 +128,7 @@ var _ = template.Must(templates.Parse(`
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let (lines, code) = driver.lint(&project.to_string_lossy())?;
+    let (lines, code) = driver.lint(&project.to_string_lossy(), &config.only)?;
 
     {{ template "screen" . }}.print(lines)?;
 
