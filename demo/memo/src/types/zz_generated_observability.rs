@@ -140,3 +140,104 @@ fn date_of(days_since_1970: u64) -> (u64, u64, u64) {
 
     (year, month, day)
 }
+
+pub fn milliseconds_of(duration: Duration) -> f64 {
+    duration.as_nanos() as f64 / 1_000_000.0
+}
+
+const FIRST_STATUS_OF_A_SERVER_ERROR: u16 = 500;
+const STATUSES_OF_A_SERVER_ERROR: [&str; 6] = [
+    "UNKNOWN",
+    "DEADLINE_EXCEEDED",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+];
+const METHODS: [&str; 9] = [
+    "CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE",
+];
+
+impl ActiveRequest {
+    pub fn attributes(&self) -> Attributes {
+        attributes_of(self.operation, &self.method)
+    }
+}
+
+impl Request {
+    pub fn known_method(&self) -> Option<&str> {
+        METHODS.into_iter().find(|method| *method == self.method)
+    }
+
+    pub fn attributes(&self) -> Attributes {
+        let mut attributes = attributes_of(self.operation.unwrap_or("unknown"), &self.method);
+
+        if let Some(route) = self.route {
+            attributes.insert("http.route", text(route));
+        }
+
+        match self.status {
+            Some(status) => {
+                attributes.insert(
+                    "http.response.status_code",
+                    AttributeValue::Integer(status.into()),
+                );
+
+                if status >= FIRST_STATUS_OF_A_SERVER_ERROR {
+                    attributes.insert("error.type", text(&status.to_string()));
+                }
+            }
+            None => {
+                attributes.insert("error.type", text("_OTHER"));
+            }
+        }
+
+        attributes
+    }
+}
+
+impl Call {
+    pub fn attributes(&self) -> Attributes {
+        let mut attributes = Attributes::from([
+            ("operation", text(self.operation.unwrap_or("unknown"))),
+            ("rpc.system.name", text("grpc")),
+            (
+                "rpc.method",
+                text(self.method.as_deref().unwrap_or("_OTHER")),
+            ),
+        ]);
+
+        match self.status {
+            Some(status) => {
+                attributes.insert("rpc.status_code", text(status));
+
+                if STATUSES_OF_A_SERVER_ERROR.contains(&status) {
+                    attributes.insert("error.type", text(status));
+                }
+            }
+            None => {
+                attributes.insert("error.type", text("_OTHER"));
+            }
+        }
+
+        attributes
+    }
+}
+
+fn attributes_of(operation: &str, method: &str) -> Attributes {
+    let method = if METHODS.contains(&method) {
+        method
+    } else {
+        "_OTHER"
+    };
+
+    Attributes::from([
+        ("operation", text(operation)),
+        ("http.request.method", text(method)),
+        ("url.scheme", text("http")),
+    ])
+}
+
+fn text(value: &str) -> AttributeValue {
+    AttributeValue::Text(value.to_string())
+}

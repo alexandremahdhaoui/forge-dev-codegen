@@ -41,7 +41,18 @@ var (
 	secrets atomic.Pointer[texts.Secrets]
 )
 
-func HideSecrets(all texts.Secrets) { secrets.Store(&all) }
+func HideSecrets(added texts.Secrets) {
+	for {
+		known, all := secrets.Load(), added
+		if known != nil {
+			all = known.With(added)
+		}
+
+		if secrets.CompareAndSwap(known, &all) {
+			return
+		}
+	}
+}
 
 func WriteJSON(service, version string) {
 	handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: named})
@@ -91,10 +102,8 @@ func write(ctx context.Context, severity slog.Level, body string) {
 		return
 	}
 
-	logger.LogAttrs(ctx, severity, body, idsOf(ctx)...)
+	logger.LogAttrs(ctx, severity, body)
 }
-
-func idsOf(context.Context) []slog.Attr { return nil }
 
 func named(groups []string, a slog.Attr) slog.Attr {
 	a.Value = shown(a.Value)

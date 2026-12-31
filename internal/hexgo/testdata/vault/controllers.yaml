@@ -74,6 +74,26 @@ controllers:
       find:
         input: Search
         answer: Found
+  Shelf:
+    ports:
+      - kind: runConcreteFunctions
+        name: Drawer
+        adapters:
+          - wooden
+        spec:
+          methods:
+            - name: code
+              answers: string
+          wooden:
+            config:
+              code:
+                type: string
+                x-secret: true
+                description: Code of the drawer
+    methods:
+      open:
+        input: Title
+        answer: Title
 errors:
   vaultIsClosed:
     message: "the vault says {texts}"

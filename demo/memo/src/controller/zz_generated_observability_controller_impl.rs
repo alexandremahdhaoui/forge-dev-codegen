@@ -23,16 +23,6 @@ use crate::types::observability::{
     SessionsChanged, Span,
 };
 
-const FIRST_STATUS_OF_A_SERVER_ERROR: u16 = 500;
-const STATUSES_OF_A_SERVER_ERROR: [&str; 6] = [
-    "UNKNOWN",
-    "DEADLINE_EXCEEDED",
-    "UNIMPLEMENTED",
-    "INTERNAL",
-    "UNAVAILABLE",
-    "DATA_LOSS",
-];
-
 pub struct ObservabilityControllerPorts {
     pub observability: Arc<dyn Observability>,
 }
@@ -55,7 +45,7 @@ impl ObservabilityControllerImpl {
             instrument: Instrument::UpDownCounter,
             unit: "{request}",
             value,
-            attributes: attributes_of(request.operation, &request.method),
+            attributes: request.attributes(),
         })?;
 
         Ok(())
@@ -101,7 +91,7 @@ impl ObservabilityController for ObservabilityControllerImpl {
                 trace_id: request.trace_id.clone(),
                 span_id: request.span_id.clone(),
                 parent_span_id: request.parent_span_id.clone(),
-                attributes: attributes_of_the_answer(request),
+                attributes: request.attributes(),
             },
         )
     }
@@ -116,7 +106,7 @@ impl ObservabilityController for ObservabilityControllerImpl {
                 trace_id: call.trace_id.clone(),
                 span_id: call.span_id.clone(),
                 parent_span_id: call.parent_span_id.clone(),
-                attributes: attributes_of_the_call(call),
+                attributes: call.attributes(),
             },
         )
     }
@@ -177,88 +167,15 @@ fn chain_of(error: &dyn std::error::Error) -> String {
     }
 }
 
-fn attributes_of_the_call(call: &Call) -> Attributes {
-    let mut attributes = Attributes::from([
-        ("operation", text(call.operation.unwrap_or("unknown"))),
-        ("rpc.system.name", text("grpc")),
-        (
-            "rpc.method",
-            text(call.method.as_deref().unwrap_or("_OTHER")),
-        ),
-    ]);
-
-    match call.status {
-        Some(status) => {
-            attributes.insert("rpc.status_code", text(status));
-
-            if STATUSES_OF_A_SERVER_ERROR.contains(&status) {
-                attributes.insert("error.type", text(status));
-            }
-        }
-        None => {
-            attributes.insert("error.type", text("_OTHER"));
-        }
-    }
-
-    attributes
-}
-
 fn text(value: &str) -> AttributeValue {
     AttributeValue::Text(value.to_string())
 }
 
-fn attributes_of(operation: &str, method: &str) -> Attributes {
-    let method = if is_known(method) { method } else { "_OTHER" };
-
-    Attributes::from([
-        ("operation", text(operation)),
-        ("http.request.method", text(method)),
-        ("url.scheme", text("http")),
-    ])
-}
-
-fn attributes_of_the_answer(request: &Request) -> Attributes {
-    let mut attributes = attributes_of(request.operation.unwrap_or("unknown"), &request.method);
-
-    if let Some(route) = request.route {
-        attributes.insert("http.route", text(route));
-    }
-
-    match request.status {
-        Some(status) => {
-            attributes.insert(
-                "http.response.status_code",
-                AttributeValue::Integer(status.into()),
-            );
-
-            if status >= FIRST_STATUS_OF_A_SERVER_ERROR {
-                attributes.insert("error.type", text(&status.to_string()));
-            }
-        }
-        None => {
-            attributes.insert("error.type", text("_OTHER"));
-        }
-    }
-
-    attributes
-}
-
 fn name_of_the_span(request: &Request) -> String {
-    let method = if is_known(&request.method) {
-        &request.method
-    } else {
-        "HTTP"
-    };
+    let method = request.known_method().unwrap_or("HTTP");
 
     match request.route {
         Some(route) => format!("{method} {route}"),
         None => method.to_string(),
     }
-}
-
-fn is_known(method: &str) -> bool {
-    [
-        "CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE",
-    ]
-    .contains(&method)
 }

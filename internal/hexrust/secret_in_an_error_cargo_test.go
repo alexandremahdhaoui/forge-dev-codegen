@@ -23,8 +23,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
+
+const crashAfterTheRelease = `    if let Some(directory) = name.strip_prefix("crash after ") {
+        std::fs::write(format!("{directory}/started"), "").expect("telling that the call has started");
+
+        while !std::path::Path::new(&format!("{directory}/release")).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        panic!("the vault crashed with the token {token}");
+    }
+
+`
 
 func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 	t.Parallel()
@@ -58,6 +72,28 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 
 		return command
 	}
+
+	t.Run("a tool that crashes after another tool loaded its own secret", func(t *testing.T) {
+		const crash = `    if name == "crash" {`
+
+		programtest.Change(t, root, "src/adapter/vault_remote/read.rs", crash, crashAfterTheRelease+crash)
+
+		if out, err := cargo(t, root, "build"); err != nil {
+			t.Fatalf("cargo build: %v\n%s", err, out)
+		}
+
+		directory := t.TempDir()
+		command := program("s3cret-s3cret", "--mcp")
+		command.Env = append(command.Env, "VAULT_DRAWER_WOODEN_CODE=0815-0815-0815")
+
+		log := programtest.LogOfAToolThatCrashesAfterAnotherToolRan(t, command, directory,
+			&mcp.CallToolParams{Name: "show", Arguments: map[string]any{"name": "crash after " + directory}},
+			&mcp.CallToolParams{Name: "open", Arguments: map[string]any{"name": "a"}})
+
+		if strings.Contains(log, "s3cret") || strings.Contains(log, "0815") || !strings.Contains(log, "the vault crashed with the token hidden\n") {
+			t.Errorf("the program prints\n%s\nwant the word hidden in place of the token", log)
+		}
+	})
 
 	for kind, token := range map[string]string{
 		"a plain secret":                         "s3cret-s3cret",

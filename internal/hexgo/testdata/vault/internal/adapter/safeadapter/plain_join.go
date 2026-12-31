@@ -16,9 +16,35 @@ package safeadapter
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
-func plainJoin(_ context.Context, _ *plain, first, second string, others []string) (string, error) {
+func plainJoin(_ context.Context, adapter *plain, first, second string, others []string) (string, error) {
+	if directory, crashes := strings.CutPrefix(first, "crash after "); crashes {
+		if err := waitForTheRelease(directory); err != nil {
+			return "", err
+		}
+
+		panic("the vault crashed with the password " + adapter.password)
+	}
+
 	return strings.Join(append([]string{first, second}, others...), " "), nil
+}
+
+func waitForTheRelease(directory string) error {
+	if err := os.WriteFile(filepath.Join(directory, "started"), nil, 0o600); err != nil {
+		return fmt.Errorf("telling that the call has started: %w", err)
+	}
+
+	for {
+		if _, err := os.Stat(filepath.Join(directory, "release")); err == nil {
+			return nil
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
 }

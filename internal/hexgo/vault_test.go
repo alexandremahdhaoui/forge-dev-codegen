@@ -22,6 +22,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const vault = "testdata/vault"
@@ -151,4 +153,24 @@ func TestTheCrashOfACommandNamesItsPlaceAndHidesTheSecret(t *testing.T) {
 	_ = session.Close()
 
 	check("a tool", command.ProcessState.ExitCode(), complaints.String())
+}
+
+func TestACrashedToolHidesItsSecretAfterAnotherToolLoadedItsOwn(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, vault)
+	home := t.TempDir()
+
+	const password, drawer = "4711471147114711", "0815081508150815"
+
+	command := exec.Command(bin, "--mcp")
+	command.Dir, command.Env = home, []string{"HOME=" + home, "VAULT_SAFE_PLAIN_PASSWORD=" + password, "VAULT_DRAWER_WOODEN_CODE=" + drawer}
+
+	log := programtest.LogOfAToolThatCrashesAfterAnotherToolRan(t, command, home,
+		&mcp.CallToolParams{Name: "find", Arguments: map[string]any{"title": "crash after " + home}},
+		&mcp.CallToolParams{Name: "open", Arguments: map[string]any{"title": "a"}})
+
+	if strings.Contains(log, password) || strings.Contains(log, drawer) || !strings.HasPrefix(log, "panic: the vault crashed with the password hidden\n") {
+		t.Errorf("the program prints\n%s\nwant the word hidden in place of the password", log)
+	}
 }

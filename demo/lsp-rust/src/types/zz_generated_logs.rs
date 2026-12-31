@@ -41,15 +41,15 @@ pub fn write_as(form: fn(&Line) -> String) {
 }
 
 pub fn info(body: Arguments<'_>) -> String {
-    line_of(Severity::Info, body)
+    text_of(line_of(Severity::Info, body))
 }
 
 pub fn warn(body: Arguments<'_>) -> String {
-    line_of(Severity::Warn, body)
+    text_of(line_of(Severity::Warn, body))
 }
 
 pub fn error(body: Arguments<'_>) -> String {
-    line_of(Severity::Error, body)
+    text_of(line_of(Severity::Error, body))
 }
 
 pub fn error_of_the_program(name: &str, body: &str) -> String {
@@ -59,15 +59,20 @@ pub fn error_of_the_program(name: &str, body: &str) -> String {
     }
 }
 
-fn line_of(severity: Severity, body: Arguments<'_>) -> String {
-    let body = body.to_string();
+fn line_of(severity: Severity, body: Arguments<'_>) -> Line {
+    Line {
+        severity,
+        body: body.to_string(),
+    }
+}
 
+fn text_of(line: Line) -> String {
     match FORM.get() {
         Some(form) => form(&Line {
-            severity,
-            body: shortened(body),
+            body: shortened(line.body),
+            ..line
         }),
-        None => body,
+        None => line.body,
     }
 }
 

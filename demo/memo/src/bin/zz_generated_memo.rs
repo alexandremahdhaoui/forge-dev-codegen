@@ -437,7 +437,13 @@ fn json_line(line: &memo::types::logs::Line) -> String {
     memo::adapter::log_lines::json_of(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"), line)
 }
 
+static SECRETS_OF_A_PANIC: std::sync::Mutex<Option<memo::controller::HiddenSecrets>> = std::sync::Mutex::new(None);
+
 fn log_panics(secrets: memo::controller::HiddenSecrets) {
+    let mut known = SECRETS_OF_A_PANIC.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let secrets = known.take().unwrap_or_default().with(&secrets);
+    *known = Some(secrets.clone());
+
     std::panic::set_hook(Box::new(move |panic| {
         let trace = std::backtrace::Backtrace::capture();
         let trace = match trace.status() {

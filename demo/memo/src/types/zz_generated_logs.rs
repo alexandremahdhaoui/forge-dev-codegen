@@ -16,7 +16,9 @@
 
 use std::fmt::Arguments;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
+use crate::types::observability::Attributes;
 use crate::types::request_ids::RequestIds;
 
 const LONGEST_LINE: usize = 16_384;
@@ -37,6 +39,8 @@ pub struct Line {
     pub severity: Severity,
     pub body: String,
     pub ids: Option<Arc<RequestIds>>,
+    pub duration: Option<Duration>,
+    pub attributes: Attributes,
 }
 
 pub fn write_as(form: fn(&Line) -> String) {
@@ -44,15 +48,23 @@ pub fn write_as(form: fn(&Line) -> String) {
 }
 
 pub fn info(body: Arguments<'_>) -> String {
-    line_of(Severity::Info, body)
+    text_of(line_of(Severity::Info, body))
 }
 
 pub fn warn(body: Arguments<'_>) -> String {
-    line_of(Severity::Warn, body)
+    text_of(line_of(Severity::Warn, body))
 }
 
 pub fn error(body: Arguments<'_>) -> String {
-    line_of(Severity::Error, body)
+    text_of(line_of(Severity::Error, body))
+}
+
+pub fn ended(body: Arguments<'_>, duration: Duration, attributes: Attributes) -> String {
+    text_of(Line {
+        duration: Some(duration),
+        attributes,
+        ..line_of(Severity::Info, body)
+    })
 }
 
 pub fn error_of_the_program(name: &str, body: &str) -> String {
@@ -62,16 +74,23 @@ pub fn error_of_the_program(name: &str, body: &str) -> String {
     }
 }
 
-fn line_of(severity: Severity, body: Arguments<'_>) -> String {
-    let body = body.to_string();
+fn line_of(severity: Severity, body: Arguments<'_>) -> Line {
+    Line {
+        severity,
+        body: body.to_string(),
+        ids: RequestIds::current(),
+        duration: None,
+        attributes: Attributes::new(),
+    }
+}
 
+fn text_of(line: Line) -> String {
     match FORM.get() {
         Some(form) => form(&Line {
-            severity,
-            body: shortened(body),
-            ids: RequestIds::current(),
+            body: shortened(line.body),
+            ..line
         }),
-        None => body,
+        None => line.body,
     }
 }
 
