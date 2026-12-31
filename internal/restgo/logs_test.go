@@ -93,7 +93,7 @@ func checkTheLogLinesOfRequests(t *testing.T, inGo, inRust *program) {
 			{"ERROR", "checkToken", "googleVerifierJwksUrl", requestIDOfTheAnswer(t, http.MethodPost, "http://"+p.players+"/tokens", aLogin)},
 		}
 
-		lines := programtest.LogLines(t, string(must(os.ReadFile(p.stderr))))
+		lines := programtest.LogLines(t, p.completeLines())
 		if len(lines) != len(wanted) {
 			t.Fatalf("the %s server prints %d lines, want %d\n%+v", p.language, len(lines), len(wanted), lines)
 		}
@@ -187,7 +187,7 @@ func checkTheEndOfAStream(t *testing.T, inGo, inRust *program) {
 
 		time.Sleep(time.Second)
 
-		if ends := programtest.LinesAboutTheUse(t, string(must(os.ReadFile(p.stderr)))); len(ends) != 0 {
+		if ends := programtest.LinesAboutTheUse(t, p.completeLines()); len(ends) != 0 {
 			t.Errorf("the %s server prints the end of an open stream\n%+v", p.language, ends)
 		}
 
