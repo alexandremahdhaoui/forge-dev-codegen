@@ -100,7 +100,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		}
 
 		if call.Response != "" {
-			v.needBody(call.Response, c.spec.FieldsByType())
+			v.needBody(call.Response, c.spec.FieldsThatAClientChecks())
 		}
 	}
 
@@ -116,7 +116,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	c.messages = plan.Converter.Messages
 
-	wires, err := c.wireOf(plan.Converter, false)
+	wires, err := c.wireOf(plan.Converter)
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -259,8 +259,8 @@ use ` + wire.PathOfRequestIDs + `::RequestIds;
 
 mod zz_generated_wire;
 
-use zz_generated_wire::{ {{- range .Wires }}{{ . }}, {{ end }}RejectionWire};
-
+{{ with .Wires }}use zz_generated_wire::{ {{- range $i, $wire := . }}{{ if $i }}, {{ end }}{{ $wire }}{{ end -}} };
+{{ end }}
 pub struct {{ .Struct }}Config {
     pub base_url: String,
     pub time_limit: std::time::Duration,
@@ -365,7 +365,7 @@ fn segment(operation: &str, name: &str, value: &str) -> Result<String, {{ .Error
         return Err({{ .Error }}::Refused {
             operation: operation.to_string(),
             error_type: "{{ requestNotValid }}".to_string(),
-            message: format!("validating {name:?}: the value {value:?} is not allowed in a path"),
+            message: format!("The value {name} must not be {value:?} in a path."),
         });
     }
 
@@ -425,7 +425,7 @@ async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwe
     Err(rejection(operation, response).await)
 }
 
-{{ if .Bodies }}{{ template "shapes" . }}
+{{ if .Bodies }}{{ template "mistakes" . }}{{ template "shapes" . }}{{ template "read_answer" . }}
 {{ end -}}
 {{ if .HasAnswer -}}
 async fn answer<W: DeserializeOwned>(
@@ -440,7 +440,7 @@ async fn answer<W: DeserializeOwned>(
         .map_err(|source| transport(operation, source))?;
 
     serde_json::from_slice(&body)
-        .map_err(|_| "the text is no JSON".to_string())
+        .map_err(|_| "The body {{ mustBeJSON }}.".to_string())
         .and_then(|value| read_value(value, &shape))
         .map_err(|fault| Failure {
             error: {{ $.Error }}::Runtime {
@@ -486,6 +486,12 @@ async fn rejection(operation: &str, response: reqwest::Response) -> Failure<{{ $
 
 async fn reason_of(operation: &str, status: reqwest::StatusCode, response: reqwest::Response) -> {{ $.Error }} {
     let operation = operation.to_string();
+    let is_an_error_answer = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("{{ contentTypeOfAnError }}"));
 
     let body = match response.bytes().await {
         Ok(body) => body,
@@ -506,27 +512,59 @@ async fn reason_of(operation: &str, status: reqwest::StatusCode, response: reqwe
         };
     };
 
-    let Ok(wire) = serde_json::from_str::<RejectionWire>(text) else {
-        return {{ $.Error }}::Runtime {
-            operation,
-            message: format!("{status}: {text}"),
-            source: None,
-        };
+    let fields = match serde_json::from_str(text) {
+        Ok(serde_json::Value::Object(fields)) if is_an_error_answer => fields,
+        _ => {
+            return {{ $.Error }}::Runtime {
+                operation,
+                message: format!("{status}: {text}"),
+                source: None,
+            };
+        }
     };
 
-    if wire.r#type == "{{ internalError }}" {
-        return {{ .Error }}::Runtime {
-            operation,
-            message: wire.message,
-            source: None,
-        };
+    let error_type = match text_of(&fields, "type") {
+        None | Some("{{ noOwnType }}") => standard_error(status.as_u16()),
+        Some(declared) => Some(declared.strip_prefix("{{ placeOfOwnTypes }}").unwrap_or(declared)),
+    };
+    let status = status.to_string();
+    let mut sentences = vec![text_of(&fields, "detail").or_else(|| text_of(&fields, "title")).unwrap_or(&status)];
+
+    if let Some(serde_json::Value::Array(listed)) = fields.get("errors") {
+        sentences.extend(sentences_of(listed));
     }
 
-    {{ .Error }}::Refused {
-        operation,
-        error_type: wire.r#type,
-        message: wire.message,
+    let message = sentences.join(" ");
+
+    match error_type {
+        None | Some("" | "{{ internalServerError }}") => {{ .Error }}::Runtime {
+            operation,
+            message,
+            source: None,
+        },
+        Some(error_type) => {{ .Error }}::Refused {
+            operation,
+            error_type: error_type.to_string(),
+            message,
+        },
     }
+}
+
+fn text_of<'a>(fields: &'a serde_json::Map<String, serde_json::Value>, name: &str) -> Option<&'a str> {
+    fields.get(name)?.as_str().filter(|text| !text.is_empty())
+}
+
+fn sentences_of(listed: &[serde_json::Value]) -> Vec<&str> {
+    listed.iter().filter_map(|mistake| text_of(mistake.as_object()?, "detail")).collect()
+}
+
+fn standard_error(status: u16) -> Option<&'static str> {
+    Some(match status {
+{{- range standardErrors }}
+        {{ .HTTPStatus }} => "{{ .Name }}",
+{{- end }}
+        _ => return None,
+    })
 }
 {{- if $.HasStream }}
 
@@ -602,7 +640,7 @@ fn parse_frame<W: DeserializeOwned>(frame: &[u8], shape: &Shape) -> Vec<W> {
             let event = std::str::from_utf8(data)
                 .ok()
                 .and_then(|text| serde_json::from_str(text.trim_start()).ok())
-                .ok_or_else(|| "the text is no JSON".to_string())
+                .ok_or_else(|| "The body {{ mustBeJSON }}.".to_string())
                 .and_then(|value| read_value(value, shape));
 
             event

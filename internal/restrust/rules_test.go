@@ -125,7 +125,7 @@ func TestTheGoCodeNamesTheNumberTheMapAndTheParameterThatBreakARule(t *testing.T
 		{map[string]any{"page": -1}, []string{`query parameter "page"`}},
 		{map[string]any{"visitor": "x"}, []string{`query parameter "visitor"`}},
 		{map[string]any{"friends": []any{nil, "x"}}, []string{`body property "friends[]"`}},
-		{map[string]any{"badges": map[string]any{"a": "x"}}, []string{`body property "badges.*"`}},
+		{map[string]any{"badges": map[string]any{"a": []any{"x"}}}, []string{`body property "badges.*[]"`}},
 	} {
 		if broken := brokenBy(t, spec, tc.input); !slices.Equal(broken, tc.want) {
 			t.Errorf("%v breaks %v, want %v", tc.input, broken, tc.want)
@@ -142,7 +142,7 @@ func TestAFormatOfAParameterInThePathIsChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const check = `check_parameter("tag", tag.as_str(), &Shape::Format("the value is not a date like 2026-12-25", is_date)`
+	const check = `found.text("tag", &tag, &Shape::Text(&[("must be a date such as 2026-12-30", is_date)]));`
 	if driver := files["src/driver/players/mod.rs"]; !strings.Contains(driver, check) {
 		t.Errorf("the driver never checks the date in the path:\n%s", driver)
 	}

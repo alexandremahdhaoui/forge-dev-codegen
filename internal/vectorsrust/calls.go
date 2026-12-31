@@ -178,7 +178,7 @@ func (p program) outcomeOf(d driver, v vector, call wire.BoundCall, message, inp
 }
 
 func (p program) refusedOutcome(v vector, expected controllers.DeclaredError, call wire.BoundCall, input, refused string) (expectation, error) {
-	notValid := controllers.RequestNotValid.Type
+	notValid := controllers.RequestNotValid.Name
 
 	switch {
 	case refused != "" && expected.Name != notValid:

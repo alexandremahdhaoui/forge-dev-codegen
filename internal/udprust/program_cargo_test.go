@@ -322,7 +322,7 @@ func TestOnlyAClientThatWaitsForAnAnswerHasLimits(t *testing.T) {
 		}
 
 		manifest := files["src/adapter/arena_client/zz_generated_cell.yaml"]
-		for _, held := range []string{"wiring: timeLimit", "time_limit:", "wiring: maxConcurrentCalls", "max_concurrent_calls:"} {
+		for _, held := range []string{"wiring: timeLimit", "time_limit:", "wiring: maxConcurrentCalls", "max_concurrent_calls:", "operations:"} {
 			if strings.Contains(manifest, held) != waits {
 				t.Errorf("a client that waits for an answer: %t, and its manifest holds %q: %t\n%s", waits, held, !waits, manifest)
 			}
@@ -335,7 +335,7 @@ func TestTheManifestsNameTheCallsOfTheDriverAndTheRpcsOfTheClient(t *testing.T) 
 
 	for cell, wanted := range map[string][]string{
 		"driver/udp":           {"protocol: UDP", "- Game.count", "- Session.open", "type: UdpDriver", "module: driver::udp", "max_sessions:", "max_idle_ms:\n        default: 60000"},
-		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "name: Move", "type: Place", "module: types::arena_messages", "session_id:", "max_idle_ms:\n        default: 60000"},
+		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "operations:\n    - name: Hello\n    - name: Measure\n    type:", "name: Move", "type: Place", "module: types::arena_messages", "session_id:", "max_idle_ms:\n        default: 60000"},
 	} {
 		files, err := programtest.GenerateCell(t, root, cell)
 		if err != nil {

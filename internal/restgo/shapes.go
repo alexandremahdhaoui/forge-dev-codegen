@@ -16,9 +16,11 @@ package restgo
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 )
 
@@ -27,6 +29,27 @@ var (
 		"array": "isList", "boolean": "isFlag", "integer": "isInteger", "map": "isMap", "number": "isNumber", "ref": "isObject", "string": "isText", "value": "isAny",
 	}
 	checksOfFormats = map[string]string{"byte": "isBase64", "date": "isDate", "date-time": "isDateTime", "uuid": "isUUID"}
+	rulesInGo       = restapi.LanguageOfRules{
+		Format: func(name string) string { return checksOfFormats[name] },
+		OneOf: func(values []string) string {
+			quoted := make([]string, 0, len(values))
+			for _, value := range values {
+				quoted = append(quoted, configgen.Quote(value))
+			}
+
+			return "isOneOf(" + strings.Join(quoted, ", ") + ")"
+		},
+		Length: func(shortest int, longest *int) string {
+			if longest == nil {
+				return fmt.Sprintf("hasLetters(%d, %d)", shortest, math.MaxInt32)
+			}
+
+			return fmt.Sprintf("hasLetters(%d, %d)", shortest, *longest)
+		},
+		Pattern: func(p *pattern.Pattern) string {
+			return "matches(" + configgen.Quote(p.Portable.String()) + ")"
+		},
+	}
 )
 
 func shapeOf(ft restapi.FieldType) string {
@@ -43,45 +66,25 @@ func shapeOf(ft restapi.FieldType) string {
 	case "ref":
 		add("body: %s", configgen.Quote(ft.Ref))
 	case "integer":
-		if fault := ft.Bounds.FaultOfTheRange(); fault != "" {
+		if must := ft.Bounds.MustOfTheRange(); must != "" {
 			floor, ceiling := ft.Bounds.Interval()
-			add("fault: %s, floor: %d, ceiling: %d", configgen.Quote(fault), floor, ceiling)
+			add("must: %s, floor: %d, ceiling: %d", configgen.Quote(must), floor, ceiling)
 		}
 	case "number":
-		if fault := ft.Bounds.FaultOfTheNumbers(); fault != "" {
+		if must := ft.Bounds.MustOfTheNumbers(); must != "" {
 			lowest, highest := ft.Bounds.IntervalOfNumbers()
-			add("fault: %s, lowest: %v, highest: %v", configgen.Quote(fault), lowest, highest)
+			add("must: %s, lowest: %v, highest: %v", configgen.Quote(must), lowest, highest)
 		}
 	case "string":
-		addBoundsOfAText(ft.Bounds, add)
+		rules := []string{}
+		for _, rule := range ft.Bounds.RulesOfAText(rulesInGo) {
+			rules = append(rules, fmt.Sprintf("{%s, %s}", configgen.Quote(rule.Must), rule.Check))
+		}
+
+		if len(rules) > 0 {
+			add("rules: []rule{%s}", strings.Join(rules, ", "))
+		}
 	}
 
 	return "shape{" + strings.Join(parts, ", ") + "}"
-}
-
-func addBoundsOfAText(b restapi.Bounds, add func(format string, values ...any)) {
-	if fault := b.FaultOfTheFormat(); fault != "" {
-		add("fault: %s, admits: %s", configgen.Quote(fault), checksOfFormats[b.Format])
-	}
-
-	if len(b.Enum) > 0 {
-		values := make([]string, 0, len(b.Enum))
-		for _, value := range b.Enum {
-			values = append(values, configgen.Quote(value))
-		}
-
-		add("values: []string{%s}", strings.Join(values, ", "))
-	}
-
-	if b.MinLength != nil {
-		add("shortest: %d", *b.MinLength)
-	}
-
-	if b.MaxLength != nil {
-		add("longest: new(%d)", *b.MaxLength)
-	}
-
-	if b.Pattern != nil {
-		add("pattern: compiled(%s), declared: %s", configgen.Quote(b.Pattern.Portable.String()), configgen.Quote(b.Pattern.Declared))
-	}
 }

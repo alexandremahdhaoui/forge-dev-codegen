@@ -55,25 +55,25 @@ type routeView struct {
 type driverView struct {
 	shapes
 
-	Header       string
-	Traits       []traitView
-	Routes       []routeView
-	WireImports  []string
-	Patterns     []string
-	Auth         bool
-	HasStream    bool
-	UsesPath     bool
-	UsesQuery    bool
-	UsesInteger  bool
-	UsesRequired bool
-	UsesOptional bool
-	UsesEnum     bool
-	UsesLength   bool
-	UsesInvalid  bool
+	Header      string
+	Traits      []traitView
+	Routes      []routeView
+	WireImports []string
+	Auth        bool
+	HasStream   bool
+	UsesPath    bool
+	ChecksPath  bool
+	UsesQuery   bool
+	UsesInteger bool
+
+	UsesIntegerInQuery bool
+	UsesInternalError  bool
 }
 
-func (v driverView) RefusesInput() bool {
-	return v.UsesPath || v.UsesQuery || v.UsesInvalid || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
+func (v driverView) RefusesInput() bool { return v.UsesPath || v.UsesShapes() }
+
+func (v driverView) UsesShapes() bool {
+	return v.UsesQuery || v.UsesInteger || v.ChecksPath || len(v.Bodies) > 0
 }
 
 func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -106,12 +106,16 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	converter := wire.For(program, c.messages)
 
-	checks := &checkWriter{fieldsByType: c.spec.FieldsByType()}
+	checked, err := c.spec.WithEnumsOf(program, bound)
+	if err != nil {
+		return nil, manifest, err
+	}
 
+	fieldsByType := checked.FieldsByType()
 	mistakes := []error{}
 
-	for _, op := range c.spec.Operations {
-		route, err := c.route(&v, op, bound[op.ID], converter, checks)
+	for _, op := range checked.Operations {
+		route, err := c.route(&v, op, bound[op.ID], converter, fieldsByType)
 		if err != nil {
 			wrong := fmt.Errorf("operation %s calls %s.%s: %w", op.ID, bound[op.ID].Controller.Name, bound[op.ID].Method.Name, err)
 			mistakes = append(mistakes, wire.InLayout(wrong, "calls", op.ID))
@@ -124,21 +128,20 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		return nil, manifest, err
 	}
 
-	if err := v.finish(c, checks); err != nil {
+	if err := v.finish(c); err != nil {
 		return nil, manifest, err
 	}
 
 	return c.driverFiles(v, called, converter)
 }
 
-func (v *driverView) finish(c cell, checks *checkWriter) error {
-	v.UsesEnum, v.UsesLength = checks.usesEnum, checks.usesLength
+func (v *driverView) finish(c cell) error {
 	slices.Sort(v.WireImports)
 	v.WireImports = slices.Compact(v.WireImports)
 
-	for at, portable := range checks.patterns {
-		v.Patterns = append(v.Patterns, fmt.Sprintf(`static PATTERN_%d: LazyLock<Regex> = LazyLock::new(|| compiled("%s"));`, at+1, rustLiteral(portable)))
-	}
+	v.UsesInternalError = v.UsesPath || slices.ContainsFunc(v.Routes, func(r routeView) bool {
+		return strings.Contains(strings.Join(append(r.Lines, r.Answer), ""), "internal_error(")
+	})
 
 	if v.HasStream {
 		if err := portkinds.CheckCratesOf(c.root, "an operation that answers a stream", cratesOfAStream); err != nil {
@@ -146,7 +149,7 @@ func (v *driverView) finish(c cell, checks *checkWriter) error {
 		}
 	}
 
-	if len(v.Patterns) == 0 {
+	if len(v.patterns) == 0 {
 		return nil
 	}
 
@@ -161,7 +164,7 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 		return nil, manifest, err
 	}
 
-	wires, err := c.wireOf(converter, true)
+	wires, err := c.wireOf(converter)
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -183,26 +186,23 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	return []File{{Path: modFile, Content: module}, {Path: connectionFile, Content: connection}, {Path: wireFile, Content: wires}}, manifest, nil
 }
 
-func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
+func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter, fieldsByType map[string][]restapi.Field) (routeView, error) {
 	if err := op.CheckCall(call); err != nil {
 		return routeView{}, err
 	}
 
 	route := routeView{ID: op.ID, Ident: op.Ident, Method: op.MethodLower, Path: op.Path}
 
-	route.Lines = append(route.Lines, v.read(op, &route, checks.fieldsByType)...)
-
-	for _, p := range op.Params {
-		route.Lines = append(route.Lines, v.checkOfAParameter(p.Name, local(p.Ident), p.Kind, p.Bounds, false)...)
+	if lines := v.read(op, &route, fieldsByType); len(lines) > 0 {
+		route.Lines = append(append(route.Lines, "let mut found = Mistakes::default();"), lines...)
+		route.Lines = append(route.Lines, "found.end()?;")
 	}
 
-	for _, q := range op.Query {
-		route.Lines = append(route.Lines, v.checkOfAParameter(q.Name, local(q.Ident), q.Kind, q.Bounds, !q.Required)...)
+	if op.Body != "" {
+		route.Lines = append(route.Lines, "let body: "+restapi.WireName(op.Body)+" = fitting(body)?;")
 	}
 
-	route.Lines = append(route.Lines, checks.linesOf(op)...)
-
-	arguments, err := c.argumentsOf(v, op, call, converter)
+	arguments, err := c.argumentsOf(op, call, converter)
 	if err != nil {
 		return routeView{}, err
 	}
@@ -239,18 +239,24 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 			ident := local(p.Ident)
 			idents, types = append(idents, ident), append(types, "String")
 
-			if p.Kind == "integer" {
+			shape := v.shapeOf(restapi.FieldType{Kind: p.Kind, Bounds: p.Bounds})
+
+			switch {
+			case p.Kind == "integer":
 				v.UsesInteger = true
-				lines = append(lines, fmt.Sprintf("let %s = parse_integer(%q, &%s)?;", ident, p.Name, ident))
+				lines = append(lines, fmt.Sprintf("let %s = found.integer(%q, &%s, &%s);", ident, p.Name, ident, shape))
+			case shape != anyText:
+				v.ChecksPath = true
+				lines = append(lines, fmt.Sprintf("found.text(%q, &%s, &%s);", p.Name, ident, shape))
 			}
 		}
 
-		extractor := "ReadablePath(" + strings.Join(idents, ", ") + "): ReadablePath<" + strings.Join(types, ", ") + ">"
+		name, held := strings.Join(idents, ", "), strings.Join(types, ", ")
 		if len(op.Params) > 1 {
-			extractor = "ReadablePath((" + strings.Join(idents, ", ") + ")): ReadablePath<(" + strings.Join(types, ", ") + ")>"
+			name, held = "("+name+")", "("+held+")"
 		}
 
-		extractors = append(extractors, extractor)
+		extractors = append(extractors, fmt.Sprintf("ReadablePath(%s): ReadablePath<%d, %s>", name, len(v.Routes), held))
 	}
 
 	if len(op.Query) > 0 {
@@ -271,7 +277,7 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 	if op.Body != "" {
 		v.WireImports = append(v.WireImports, restapi.WireName(op.Body))
 		extractors = append(extractors, "RequestText(body): RequestText")
-		lines = append(lines, readsBody(op.Body))
+		lines = append(lines, "let body = found.body(running.operation, body, &Shape::Object(&"+shapeConst(op.Body)+"))?;")
 		v.needBody(op.Body, fieldsByType)
 	}
 
@@ -281,23 +287,20 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 }
 
 func (v *driverView) queryLine(q restapi.QueryParam) string {
-	name, line := fmt.Sprintf("%q", q.Name), ""
-
-	switch {
-	case q.Required && q.Kind == "string":
-		v.UsesRequired = true
-		line = fmt.Sprintf("required_query(&query, %s)?", name)
-	case q.Required:
-		v.UsesRequired, v.UsesInteger = true, true
-		line = fmt.Sprintf("parse_integer(%s, &required_query(&query, %s)?)?", name, name)
-	case q.Kind == "string":
-		line = fmt.Sprintf("query_text(&query, %s)?", name)
-	default:
-		v.UsesInteger = true
-		line = fmt.Sprintf("query_text(&query, %s)?.map(|raw| parse_integer(%s, &raw)).transpose()?", name, name)
+	method := "text_in"
+	if q.Kind == "integer" {
+		method = "integer_in"
+		v.UsesInteger, v.UsesIntegerInQuery = true, true
 	}
 
-	return "let " + local(q.Ident) + " = " + line + ";"
+	shape := v.shapeOf(restapi.FieldType{Kind: q.Kind, Bounds: q.Bounds})
+	line := fmt.Sprintf("let %s = found.%s(&query, %q, %t, &%s)", local(q.Ident), method, q.Name, q.Required, shape)
+
+	if q.Required {
+		line += ".unwrap_or_default()"
+	}
+
+	return line + ";"
 }
 
 func local(ident string) string {
@@ -308,21 +311,7 @@ func local(ident string) string {
 	return ident
 }
 
-func (w *checkWriter) linesOf(op restapi.Operation) []string {
-	lines := []string{}
-
-	for _, p := range op.Params {
-		lines = append(lines, w.value(restapi.FieldType{Kind: p.Kind, Bounds: p.Bounds}, false, local(p.Ident), p.Name, nil)...)
-	}
-
-	for _, q := range op.Query {
-		lines = append(lines, w.value(restapi.FieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required, local(q.Ident), q.Name, nil)...)
-	}
-
-	return append(lines, w.fields(op.Body, "body", "", nil)...)
-}
-
-func (c cell) argumentsOf(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter) ([]string, error) {
+func (c cell) argumentsOf(op restapi.Operation, call wire.BoundCall, converter *wire.Converter) ([]string, error) {
 	arguments := []string{}
 	if call.Method.Subject {
 		arguments = append(arguments, "subject")
@@ -343,11 +332,7 @@ func (c cell) argumentsOf(v *driverView, op restapi.Operation, call wire.BoundCa
 		converter.Read(op.Body)
 	}
 
-	input, err := converter.Argument(sources, call, func(place string) string {
-		v.UsesInvalid = true
-
-		return fmt.Sprintf("|cause| invalid_value(%q, cause)", place)
-	})
+	input, err := converter.Argument(sources, call, func(string) string { return "|cause| internal_error(&cause)" })
 	if input != "" {
 		arguments = append(arguments, input)
 	}
@@ -410,13 +395,10 @@ func statusExpr(status int) string {
 	return fmt.Sprintf("StatusCode::from_u16(%d).unwrap_or(StatusCode::OK)", status)
 }
 
-func ofTheServer(errorType string) (string, error) {
-	own, known := controllers.ServerErrors()[errorType]
-	if !known {
-		return "", fmt.Errorf("a server gives no error %s itself", errorType)
-	}
+func standard(name string) (string, error) {
+	declared, err := controllers.StandardErrorNamed(name)
 
-	return fmt.Sprintf("%s, %q", statusExpr(own.HTTPStatus), own.Type), nil
+	return fmt.Sprintf("%s, %q", statusExpr(declared.HTTPStatus), declared.Title), err
 }
 
 const driverTemplate = `
@@ -433,7 +415,6 @@ use axum::body::{Body, Bytes};
 use axum::extract::rejection::JsonRejection;
 {{ end -}}
 {{ if .UsesPath -}}
-use axum::extract::path::ErrorKind;
 use axum::extract::rejection::PathRejection;
 {{ end -}}
 use axum::extract::{Json, State};
@@ -465,62 +446,166 @@ use crate::types::subject::Subject;
 mod zz_generated_connection;
 mod zz_generated_wire;
 
-use zz_generated_wire::{ {{- range .WireImports }}{{ . }}, {{ end }}RejectionWire};
+{{ with .WireImports }}use zz_generated_wire::{ {{- range $i, $wire := . }}{{ if $i }}, {{ end }}{{ $wire }}{{ end -}} };
 
-type Rejection = (StatusCode, Json<RejectionWire>);
-
-fn reject(status: StatusCode, error_type: &str, message: String) -> Rejection {
-    (
-        status,
-        Json(RejectionWire {
-            r#type: error_type.to_string(),
-            status: status.as_u16(),
-            message,
-        }),
-    )
+{{ end -}}
+struct Rejection {
+    status: StatusCode,
+    challenge: &'static str,
+    retry_after: Option<u32>,
+    fields: serde_json::Map<String, serde_json::Value>,
 }
 
+impl axum::response::IntoResponse for Rejection {
+    fn into_response(self) -> axum::response::Response {
+        let content_type = [(axum::http::header::CONTENT_TYPE, "{{ contentTypeOfAnError }}")];
+        let text = serde_json::Value::Object(self.fields).to_string();
+        let mut response = (self.status, content_type, text).into_response();
+
+        if self.status == StatusCode::UNAUTHORIZED {
+            let challenge = axum::http::HeaderValue::from_static(self.challenge);
+            response.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, challenge);
+        }
+
+        if let Some(seconds) = self.retry_after {
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, seconds.into());
+        }
+
+        response
+    }
+}
+
+fn answer_of(status: StatusCode, error_type: String, title: &str) -> Rejection {
+    Rejection {
+        status,
+        challenge: "Bearer",
+        retry_after: None,
+        fields: serde_json::Map::from_iter([
+            ("type".to_string(), error_type.into()),
+            ("title".to_string(), title.into()),
+            ("status".to_string(), status.as_u16().into()),
+        ]),
+    }
+}
+
+fn standard_error(status: StatusCode, title: &str) -> Rejection {
+    answer_of(status, "{{ noOwnType }}".to_string(), title)
+}
+
+fn own_error(status: StatusCode, name: &str, title: &str, detail: String) -> Rejection {
+    let mut rejection = answer_of(status, format!("{{ placeOfOwnTypes }}{name}"), title);
+    rejection.fields.insert("detail".to_string(), detail.into());
+
+    rejection
+}
+{{ if .UsesInternalError }}
 fn internal_error(cause: &impl std::fmt::Debug) -> Rejection {
     eprintln!("{}", logs::error(format_args!("{cause:?}")));
 
-    reject({{ ofTheServer "internalError" }}, "internal error".to_string())
+    standard_error({{ standard "internalServerError" }})
 }
-
+{{ end }}
 fn rejection_of(error: ControllerError) -> Rejection {
-    let status = StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let answer = error.answer();
+    let status = StatusCode::from_u16(answer.http_status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
 
-    if error.error_type() == "{{ internalError }}" {
-        return internal_error(&error);
+    if !answer.is_standard {
+        let mut rejection = own_error(status, error.error_type(), answer.title, error.to_string());
+        rejection.retry_after = answer.retry_after;
+        rejection
+            .fields
+            .extend(answer.values.into_iter().map(|(name, value)| (name.to_string(), value.into())));
+
+        return rejection;
     }
 
-    if std::error::Error::source(&error).is_some() {
+    if status == StatusCode::UNAUTHORIZED {
+        eprintln!("{}", logs::warn(format_args!("{:?}", error.to_string())));
+    } else {
         let line_of = if status.is_server_error() { logs::error } else { logs::warn };
         eprintln!("{}", line_of(format_args!("{error:?}")));
     }
 
-    reject(status, error.error_type(), error.to_string())
+    Rejection {
+        challenge: r#"Bearer error="invalid_token""#,
+        ..standard_error(status, answer.title)
+    }
 }
 
 async fn path_not_found() -> Rejection {
-    reject({{ ofTheServer "pathNotFound" }}, "no operation has this path".to_string())
+    standard_error({{ standard "notFound" }})
 }
 
 async fn method_not_allowed() -> Rejection {
-    reject({{ ofTheServer "methodNotAllowed" }}, "no operation of this path has this method".to_string())
+    standard_error({{ standard "methodNotAllowed" }})
 }
-{{ if .RefusesInput }}
-fn not_valid(message: String) -> Rejection {
-    reject({{ ofTheServer "requestNotValid" }}, message)
-}
-{{ end }}
-{{- if .UsesInvalid }}
-fn invalid_value(name: &str, cause: String) -> Rejection {
-    not_valid(format!("validating {name:?}: {cause}"))
-}
-{{ end }}
-{{- if or .UsesPath .UsesQuery }}
-fn wrong_letters(name: &str) -> Rejection {
-    not_valid(format!("validating {name:?}: the value is not valid UTF-8"))
+{{ if .RefusesInput }}{{ template "mistakes" . }}
+impl Mistakes {
+    fn rejection(self) -> Rejection {
+        let detail = match self.count {
+            1 => "1 value of the request is wrong.".to_string(),
+            count if count > self.listed.len() => {
+                format!("{count} values of the request are wrong. The list errors holds the first {}.", self.listed.len())
+            }
+            count => format!("{count} values of the request are wrong."),
+        };
+        let mut rejection = own_error(StatusCode::BAD_REQUEST, "{{ requestNotValid }}", "{{ requestNotValidTitle }}", detail);
+        rejection.fields.insert("errors".to_string(), self.listed.into());
+
+        rejection
+    }
+{{- if .UsesShapes }}
+
+    fn end(self) -> Result<(), Rejection> {
+        if self.count == 0 {
+            return Ok(());
+        }
+
+        Err(self.rejection())
+    }
+{{- end }}
+{{- if or .ChecksPath .UsesQuery }}
+
+    fn text(&mut self, name: &str, text: &str, shape: &Shape) {
+        shape.check(&text.into(), &PlaceOfAValue::Parameter(name), self);
+    }
+{{- end }}
+{{- if .UsesInteger }}
+
+    fn integer(&mut self, name: &str, text: &str, shape: &Shape) -> i64 {
+        let value: serde_json::Value = text.parse::<i64>().map_or_else(|_| text.into(), Into::into);
+        shape.check(&value, &PlaceOfAValue::Parameter(name), self);
+
+        value.as_i64().unwrap_or_default()
+    }
+{{- end }}
+{{- if .UsesQuery }}
+
+    fn text_in(&mut self, query: &QueryMap, name: &str, is_required: bool, shape: &Shape) -> Option<String> {
+        let must = match query.get(name.as_bytes()).map(|value| String::from_utf8(value.clone())) {
+            Some(Ok(text)) => {
+                self.text(name, &text, shape);
+
+                return Some(text);
+            }
+            Some(Err(_)) => "{{ mustBeUTF8 }}",
+            None if is_required => MUST_BE_PRESENT,
+            None => return None,
+        };
+
+        self.add(&PlaceOfAValue::Parameter(name), must);
+
+        None
+    }
+{{- end }}
+{{- if .UsesIntegerInQuery }}
+
+    fn integer_in(&mut self, query: &QueryMap, name: &str, is_required: bool, shape: &Shape) -> Option<i64> {
+        let text = self.text_in(query, name, is_required, &Shape::Any)?;
+
+        Some(self.integer(name, &text, shape))
+    }
+{{- end }}
 }
 {{ end }}
 {{- if .UsesQuery }}
@@ -529,11 +614,12 @@ type QueryMap = std::collections::HashMap<Vec<u8>, Vec<u8>>;
 fn query_of(raw: &str) -> QueryMap {
     raw.split('&')
         .map(|part| part.split_once('=').unwrap_or((part, "")))
-        .map(|(name, value)| (query_bytes(name), query_bytes(value)))
+        .map(|(name, value)| (decoded_bytes(name), decoded_bytes(value)))
         .collect()
 }
-
-fn query_bytes(raw: &str) -> Vec<u8> {
+{{ end }}
+{{- if or .UsesPath .UsesQuery }}
+fn decoded_bytes(raw: &str) -> Vec<u8> {
     let mut letters = raw.bytes();
     let mut decoded = Vec::with_capacity(raw.len());
 
@@ -552,80 +638,9 @@ fn query_bytes(raw: &str) -> Vec<u8> {
 
     decoded
 }
-
-fn query_text(query: &QueryMap, name: &str) -> Result<Option<String>, Rejection> {
-    query
-        .get(name.as_bytes())
-        .map(|value| String::from_utf8(value.clone()).map_err(|_| wrong_letters(name)))
-        .transpose()
-}
 {{ end }}
-{{- if .UsesRequired }}
-fn required_query(query: &QueryMap, name: &str) -> Result<String, Rejection> {
-    query_text(query, name)?
-        .ok_or_else(|| not_valid(format!("validating {name:?}: the query parameter is required")))
-}
-{{ end }}
-{{- if .UsesInteger }}
-fn parse_integer(name: &str, raw: &str) -> Result<i64, Rejection> {
-    raw.parse()
-        .map_err(|_| not_valid(format!("validating {name:?}: the value is not an integer")))
-}
-{{ end }}
-{{- if or .Bodies .ChecksParameter }}{{ template "shapes" . }}{{ end }}
+{{- if .UsesShapes }}{{ template "shapes" . }}{{ end }}
 {{- if .Bodies }}{{ template "read_body" . }}{{ end }}
-{{- if .UsesEnum }}
-fn one_of(name: &str, value: &str, allowed: &[&str]) -> Result<(), Rejection> {
-    if allowed.contains(&value) {
-        return Ok(());
-    }
-
-    Err(not_valid(format!(
-        "validating {name:?}: the value is not one of {}",
-        allowed.join(", ")
-    )))
-}
-{{ end }}
-{{- if .UsesLength }}
-fn length_within(name: &str, value: &str, floor: usize, ceiling: Option<usize>) -> Result<(), Rejection> {
-    let length = value.chars().count();
-
-    if length >= floor && ceiling.is_none_or(|top| length <= top) {
-        return Ok(());
-    }
-
-    let bounds = match ceiling {
-        Some(top) => format!("{floor} to {top}"),
-        None => format!("at least {floor}"),
-    };
-
-    Err(not_valid(format!(
-        "validating {name:?}: the value holds {length} characters and the property takes {bounds}"
-    )))
-}
-{{ end }}
-{{- range .Patterns }}
-{{ . }}
-{{- end }}
-{{- if .Patterns }}
-
-fn compiled(pattern: &str) -> Regex {
-    RegexBuilder::new(pattern)
-        .size_limit(usize::MAX)
-        .build()
-        .expect("rest-rust compiled the pattern at generation")
-}
-
-fn matches_pattern(name: &str, value: &str, pattern: &Regex, declared: &str) -> Result<(), Rejection> {
-    if pattern.is_match(value) {
-        return Ok(());
-    }
-
-    Err(not_valid(format!(
-        "validating {name:?}: the value does not match the pattern {declared}"
-    )))
-}
-{{ end }}
 pub struct HttpDriverConfig {
     pub addr: String,
     pub open_requests: u32,
@@ -757,7 +772,7 @@ impl HttpState {
         self.free.try_acquire().map_err(|_| {
             eprintln!("{}", logs::warn(format_args!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests)));
 
-            reject({{ ofTheServer unavailable }}, "too many open requests, try again".to_string())
+            standard_error({{ standard "serviceUnavailable" }})
         })
     }
 }
@@ -856,27 +871,32 @@ async fn with_an_end_after_an_unread_text(
 }
 {{- if .UsesPath }}
 
-struct ReadablePath<T>(T);
+struct ReadablePath<const AT: usize, T>(T);
 
-impl<T: serde::de::DeserializeOwned + Send> axum::extract::FromRequestParts<HttpState> for ReadablePath<T> {
+impl<const AT: usize, T: serde::de::DeserializeOwned + Send> axum::extract::FromRequestParts<HttpState> for ReadablePath<AT, T> {
     type Rejection = Rejection;
 
     async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
         <axum::extract::Path<T> as axum::extract::FromRequestParts<HttpState>>::from_request_parts(parts, state)
             .await
             .map(|axum::extract::Path(values)| Self(values))
-            .map_err(rejection_of_path)
+            .map_err(|cause| rejection_of_path(&cause, ROUTES[AT], parts.uri.path()))
     }
 }
 
-fn rejection_of_path(cause: PathRejection) -> Rejection {
-    if let PathRejection::FailedToDeserializePathParams(unreadable) = &cause {
-        if let ErrorKind::InvalidUtf8InPathParam { key } = unreadable.kind() {
-            return wrong_letters(key);
+fn rejection_of_path(cause: &PathRejection, route: &str, path: &str) -> Rejection {
+    let mut found = Mistakes::default();
+
+    for (part, text) in route.split('/').zip(path.split('/')) {
+        if let (Some(name), Err(_)) = (part.strip_prefix('{'), String::from_utf8(decoded_bytes(text))) {
+            found.add(&PlaceOfAValue::Parameter(name.trim_end_matches('}')), "{{ mustBeUTF8 }}");
         }
     }
 
-    internal_error(&cause)
+    match found.count {
+        0 => internal_error(cause),
+        _ => found.rejection(),
+    }
 }
 {{- end }}
 {{- if .Bodies }}
@@ -1043,12 +1063,7 @@ impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for LoggedIn<AT
 }
 
 fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejection> {
-    let ticket = bearer_token(headers).ok_or_else(|| {
-        reject(
-            {{ ofTheServer "loginMissing" }},
-            "missing bearer token in the authorization header".to_string(),
-        )
-    })?;
+    let ticket = bearer_token(headers).ok_or_else(|| standard_error({{ standard "unauthorized" }}))?;
 
     tokio::task::block_in_place(|| state.authentication_controller.authenticate(ticket)).map_err(rejection_of)
 }

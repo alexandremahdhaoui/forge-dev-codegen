@@ -83,13 +83,13 @@ done
 
 	line := "calling the tool lint of " + slow + ": no answer came within the timeLimit of 500ms\n"
 
-	stdout, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-helper="+slow, "--helper-program-system-time-limit=500ms")
+	stdout, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-helper="+slow, "--helper-program-system-default-operation-time-limit=500ms")
 	if stdout != "" || stderr != line+"tools: asking for the mistakes: "+line {
 		t.Errorf("a program that never answers\nstdout %q\nstderr %q\nwant   %q twice", stdout, stderr, line)
 	}
 
-	const zero = "tools: reading the parameter helper_program_system_time_limit: the time is not above 0\n"
-	if _, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-time-limit=0s"); stderr != zero {
+	const zero = "tools: reading the parameter helper_program_system_default_operation_time_limit: the time is not above 0\n"
+	if _, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-default-operation-time-limit=0s"); stderr != zero {
 		t.Errorf("a time limit of zero gives %q, want %q", stderr, zero)
 	}
 }
@@ -126,12 +126,12 @@ func TestEveryVariableOfAProgramStartsWithTheDeclaredPrefix(t *testing.T) {
 }
 
 func TestAWrongPolicyOfAToolPortIsRefusedByName(t *testing.T) {
-	const policy = "ports.HelperProgram.adapters.helper_program_system.adapterPolicy"
+	const policy = "ports.HelperProgram.adapters.helper_program_system.adapterPolicy.defaultOperation"
 
 	for ports, want := range map[string]string{
 		"": `adapter "helper_program_system" of port "HelperProgram" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ` + policy,
 		"ports:\n  HelperProgram:\n    timeLimit: 25s\n": `unknown key "timeLimit" below ports.HelperProgram, write timeLimit below ` + policy,
-		"ports:\n  HelperProgram:\n    adapters:\n      helper_program_system:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n          timeLimit: 25s\n": `adapter "helper_program_system" of port "HelperProgram" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
+		"ports:\n  HelperProgram:\n    adapters:\n      helper_program_system:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n          defaultOperation:\n            timeLimit: 25s\n": `adapter "helper_program_system" of port "HelperProgram" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
 	} {
 		root := goprogramtest.Copy(t, tools)
 		goprogramtest.Build(t, root)

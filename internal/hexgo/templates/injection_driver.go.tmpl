@@ -36,14 +36,14 @@ func refuse(w http.ResponseWriter, refusal error) {
 	encoder := json.NewEncoder(&body)
 	encoder.SetEscapeHTML(false)
 
-	if err := encoder.Encode(map[string]any{"type": {{ quote .NotValid.Type }}, "status": {{ .NotValid.HTTPStatus }}, "message": refusal.Error()}); err != nil {
+	if err := encoder.Encode(map[string]any{"type": {{ quote .TypeOfNotValid }}, "title": {{ quote .TitleOfNotValid }}, "status": http.StatusBadRequest, "detail": refusal.Error()}); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader({{ .NotValid.HTTPStatus }})
+	w.Header().Set("Content-Type", {{ quote .ContentTypeOfAnError }})
+	w.WriteHeader(http.StatusBadRequest)
 
 	_, _ = w.Write(bytes.TrimSuffix(body.Bytes(), []byte("\n")))
 }

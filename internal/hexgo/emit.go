@@ -191,6 +191,15 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 
 	w.files = append(w.files, File{Path: configgen.SpecFile, Content: document})
 
+	policies, err := planned.Policies()
+	if err != nil {
+		return err
+	}
+
+	if policies != "" {
+		w.files = append(w.files, File{Path: program.PoliciesFile, Content: policies})
+	}
+
 	if planned.Traces() {
 		measurements, err := planned.Measurements()
 		if err != nil {

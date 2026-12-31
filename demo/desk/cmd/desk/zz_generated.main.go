@@ -70,8 +70,8 @@ var program = clidriver.Program{
 			},
 			Flags: []clidriver.Flag{
 				{Name: "other-desk", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which OtherDesk adapter to build, one of other_desk_system [env: DESK_OTHER_DESK] [default: other_desk_system]"},
+				{Name: "other-desk-system-default-operation-time-limit", Value: "DURATION", IsSwitch: false, IsSecret: false, Help: "Longest time of one call of a tool of OtherDesk [env: DESK_OTHER_DESK_SYSTEM_DEFAULT_OPERATION_TIME_LIMIT] [default: 10s]"},
 				{Name: "other-desk-system-desk", Value: "PROGRAM", IsSwitch: false, IsSecret: false, Help: "Program of the other desk [env: DESK_OTHER_DESK_SYSTEM_DESK] [default: desk]"},
-				{Name: "other-desk-system-time-limit", Value: "DURATION", IsSwitch: false, IsSecret: false, Help: "Longest time of one call of a tool of OtherDesk [env: DESK_OTHER_DESK_SYSTEM_TIME_LIMIT] [default: 10s]"},
 			},
 		},
 		{
@@ -296,11 +296,11 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 
 	switch config.OtherDesk {
 	case "other_desk_system":
-		if config.OtherDeskSystemTimeLimit <= 0 {
-			return nil, input, screen.Explain(fmt.Errorf("reading the parameter other_desk_system_time_limit: the time is not above 0"))
+		if config.OtherDeskSystemDefaultOperationTimeLimit <= 0 {
+			return nil, input, screen.Explain(fmt.Errorf("reading the parameter other_desk_system_default_operation_time_limit: the time is not above 0"))
 		}
 
-		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk, TimeLimit: config.OtherDeskSystemTimeLimit})
+		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk, TimeLimit: config.OtherDeskSystemDefaultOperationTimeLimit})
 	default:
 		return nil, input, screen.Explain(fmt.Errorf("building OtherDesk: unknown adapter, expected other_desk_system. The value is not shown because it may contain a secret"))
 	}

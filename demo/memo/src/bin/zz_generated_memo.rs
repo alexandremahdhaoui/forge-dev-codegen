@@ -280,11 +280,11 @@ static PROGRAM: Program = Program {
             help: "Which Observability adapter to build, one of observability_collector, observability_directory [env: MEMO_OBSERVABILITY] [default: observability_directory]",
         },
         Flag {
-            name: "observability-collector-time-limit",
+            name: "observability-collector-default-operation-time-limit",
             value: "DURATION",
             switch: false,
             secret: false,
-            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_TIME_LIMIT] [default: 5s]",
+            help: "Longest time of one call of observability_collector together with all repeated calls [env: MEMO_OBSERVABILITY_COLLECTOR_DEFAULT_OPERATION_TIME_LIMIT] [default: 5s]",
         },
         Flag {
             name: "observability-collector-url",
@@ -635,7 +635,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let observability: Arc<dyn Observability + Send + Sync> = match config.observability.as_str() {
         "observability_collector" => Arc::new(
             ObservabilityCollector::new(ObservabilityCollectorConfig {
-                time_limit: u64::try_from(config.observability_collector_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_time_limit: the time is not above 0")?,
+                time_limit: u64::try_from(config.observability_collector_default_operation_time_limit).ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context("reading the parameter observability_collector_default_operation_time_limit: the time is not above 0")?,
                 url: config.observability_collector_url.clone(),
                 service: env!("CARGO_BIN_NAME").to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),

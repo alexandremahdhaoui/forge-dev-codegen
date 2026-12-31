@@ -675,7 +675,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memos_storage: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memosStorage, memosStorageMemoryCapacity, memosStorageSqliteCreateMissingTables, memosStorageSqlitePath, mood, observability, observabilityCollectorDefaultOperationTimeLimit, observabilityCollectorUrl, observabilityDirectoryPath, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})

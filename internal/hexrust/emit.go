@@ -429,6 +429,15 @@ func (w *writer) addRoot(p plan, cells cells) error {
 
 	w.files = append(w.files, File{Path: ConfigSpecFile, Content: config}, File{Path: clippylist.File, Content: forbidden})
 
+	policies, err := p.Policies()
+	if err != nil {
+		return err
+	}
+
+	if policies != "" {
+		w.files = append(w.files, File{Path: program.PoliciesFile, Content: policies})
+	}
+
 	if !p.Traces() {
 		return nil
 	}

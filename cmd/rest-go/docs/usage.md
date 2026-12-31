@@ -77,7 +77,7 @@ describes the block `login`.
 
 ## Server that is not available
 
-A request gets status 503 and the type `unavailable` when the database is busy for
+A request gets the standard error 503 when the database is busy for
 more than 5 seconds, and also when the adapter `jwks` cannot load the keys of the
 login server. The server prints the cause to stderr.
 
@@ -112,9 +112,9 @@ drivers:
       openRequests: 256
 ```
 
-The server answers each request above the limit at once with status 503 and the
-type `unavailable`. It also logs one line with the operation and the limit. An
-operator changes the limit with `--rest-open-requests`.
+The server answers each request above the limit at once with status 503. It also logs
+one line with the operation and the limit. An operator changes the limit with
+`--rest-open-requests`.
 
 A request counts after its text arrived completely, and it counts until its method
 ends. The check of a login counts too. The server checks the login before it reads
@@ -192,7 +192,8 @@ ports:
     adapters:
       places_client:
         adapterPolicy:
-          timeLimit: 5s
+          defaultOperation:
+            timeLimit: 5s
           maxConcurrentCalls: 20
 ```
 
@@ -216,13 +217,13 @@ call ends, so a caller that reads no more events cancels its `ctx`.
 
 An error of the client is a `*placesclientadapter.PlacesClientError`. Its field
 `Failure` has one of two values. With `PlacesClientRefused`, the field `ErrorType`
-contains the `type` that the other server sent, for example `placeIsUnknown`, and
-`Message` contains its message. Every other failure is `PlacesClientRuntime`, for
+contains the name of the error, for example `placeIsUnknown` or `notFound`, and
+`Message` contains its text. Every other failure is `PlacesClientRuntime`, for
 example a failure of the network or a wrong answer. The guide of `rest-rust` lists
 the cases.
 
-The settings `--places-client-base-url` and `--places-client-time-limit` have the
-same names as in Rust. The guide of `rest-rust` describes the names of the messages,
+The settings `--places-client-base-url` and
+`--places-client-default-operation-time-limit` have the same names as in Rust. The guide of `rest-rust` describes the names of the messages,
 the repeated calls, the time limit, the checks of an answer, the redirects and the
 texts of a path.
 The rules are the same in Go.
@@ -254,7 +255,7 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
 - A Go client sends only the token when an operation has a token and `base_url`
   contains a password. A Rust client sends two headers `Authorization`.
 - The HTTP libraries of Go and Rust refuse some unusual requests before the
-  generated code runs. These errors have no `type`. The Go library answers with
+  generated code runs. These errors do not have the form of RFC 9457. The Go library answers with
   plain text, or without a text for a wrong `Expect`. The Rust library always
   answers without a text. The two libraries also handle some requests differently:
 

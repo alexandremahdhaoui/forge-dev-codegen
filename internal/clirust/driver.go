@@ -24,8 +24,8 @@ import (
 
 var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{
 	"quote": configgen.Quote, "snake": rustname.Snake,
-	"internalError": func() string { return controllers.InternalError.Type },
-	"unavailable":   func() string { return controllers.Unavailable.Type },
+	"internalServerError": func() string { return controllers.InternalServerError.Name },
+	"serviceUnavailable":  func() string { return controllers.ServiceUnavailable.Name },
 }).Parse(`
 {{- define "driver" -}}
 {{ .Header }}

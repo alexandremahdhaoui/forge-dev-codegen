@@ -91,6 +91,40 @@ func TestASchemaWithTheNameOfARequestIsRefusedInAClient(t *testing.T) {
 	}
 }
 
+func TestAnEnumOfOneOperationNeverLimitsAnotherOperation(t *testing.T) {
+	const operation = `post:
+  operationId: plainNote
+  requestBody:
+    content:
+      application/json:
+        schema:
+          $ref: "#/components/schemas/WriteNoteRequest"
+  responses:
+    "204":
+      description: The note is known`
+
+	for tone, want := range map[string]string{
+		"Mood":   "",
+		"string": "the property WriteNoteRequest.tone is any text, and one operation gives it to an enum of controllers.yaml with the values calm, very-loud, and another operation gives it to a type without an enum",
+		"Volume": "the property WriteNoteRequest.tone is any text, and the operations give it to two enums of controllers.yaml with different values",
+	} {
+		for _, address := range []string{"/a-plain-note", "/plain-note"} {
+			root := programtest.Copy(t, program)
+			programtest.Set(t, root, notesFile, "components schemas WriteNoteRequest properties tone enum", "")
+			programtest.Set(t, root, notesFile, "paths "+address, operation)
+			programtest.Set(t, root, restCell, "layout calls plainNote", "method: Note.plain")
+			programtest.Set(t, root, callsFile, "types Volume", "enum:\n  - loud")
+			programtest.Set(t, root, callsFile, "types PlainNote", "links:\n  map: string\ntext: string\npages:\n  optional: integer\ntone: "+tone)
+			programtest.Set(t, root, callsFile, "controllers Note methods plain", "input: PlainNote")
+
+			_, err := programtest.GenerateCell(t, root, "driver/rest")
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("the tone as %s below %s gives %v, want %q", tone, address, err, want)
+			}
+		}
+	}
+}
+
 func TestAMethodThatChangesSomethingIsRefusedInADriver(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Set(t, root, callsFile, "controllers Player ports", "- kind: writeFile\n  spec:\n    directory: homeDir")
@@ -168,9 +202,9 @@ func TestEachPatternIsCompiledOnceForTheWholeServer(t *testing.T) {
 		t.Errorf("the pattern of Home, which two properties carry, is compiled %d times", got)
 	}
 
-	length := strings.Index(driver, `length_within("cursor"`)
-	if pattern := strings.Index(driver, `matches_pattern("cursor"`); length < 0 || pattern < length {
-		t.Errorf("the driver runs the pattern at %d and the length at %d", pattern, length)
+	const lengthBeforePattern = `"cursor", true, &Shape::Text(&[("must have 2 to 4 characters", |text| (2..=4).contains(&text.chars().count())), ("must match`
+	if !strings.Contains(driver, lengthBeforePattern) {
+		t.Errorf("the driver never holds %s\n%s", lengthBeforePattern, driver)
 	}
 }
 
@@ -193,7 +227,7 @@ func TestADriverWritesOnlyTheHelpersThatItsDocumentNeeds(t *testing.T) {
 	}
 
 	for file, helpers := range map[string][]string{
-		server["src/driver/places/mod.rs"]:         {"fn one_of", "fn length_within", "fn matches_pattern", "fn authenticate", "fn event_stream", "fn required_query", "fn parse_integer", "fn check_parameter", "fn read_value", "fn is_uuid", "Shape", "Regex"},
+		server["src/driver/places/mod.rs"]:         {"fn authenticate", "fn event_stream", "fn text", "fn integer", "fn end", "fn read_value", "fn is_uuid", "fn query_of", "Shape", "Regex"},
 		client["src/adapter/places_client/mod.rs"]: {"fn is_uuid", "fn is_date", "TokenSource", "fn with_query", "fn stream_events"},
 	} {
 		for _, helper := range helpers {
