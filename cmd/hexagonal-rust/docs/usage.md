@@ -1637,7 +1637,8 @@ gives its line when the stream ends. The line has the attributes of the span in
 ```
 
 `user.id` is the field `id` of the type `Subject`. The attribute exists only after a
-login, and only when the id is a UUID, because another id can be a name. The line never
+login, and only when the id is a UUID, because another id can be a name. The UUID of a
+user stands in the log, and the author of a service sets how long logs are kept. The line never
 contains a value of a parameter, a query, a header or a body. A health check gives no
 line.
 

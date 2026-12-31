@@ -262,6 +262,13 @@ async fn a_server_lists_a_call_until_its_method_ends() {
     assert!(within(LONGEST_ANSWER, || running.lock().unwrap().is_empty()).await);
 }
 
+#[test]
+fn a_call_ends_only_once() {
+    let ids = ledger::types::request_ids::RequestIds::after(None, || 7);
+
+    assert_eq!([ids.end(), ids.end()], [true, false]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_refuses_a_message_above_the_limit() {
     let endpoint = serve(Arc::new(MeasureControllerWithPorts::new(MeasureControllerPorts {}))).await;

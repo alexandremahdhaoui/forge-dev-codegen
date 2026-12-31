@@ -821,6 +821,10 @@ impl LoggedRequest {
     }
 
     fn log_the_end(&self) {
+        if !self.ids.end() {
+            return;
+        }
+
         let request = self.until_now();
         let mut attributes = request.attributes();
 

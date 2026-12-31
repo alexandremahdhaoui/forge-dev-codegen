@@ -57,6 +57,7 @@ pub struct RequestIds {
     pub trace_flags: String,
     pub operation: OnceLock<&'static str>,
     pub user_id: OnceLock<String>,
+    has_ended: OnceLock<()>,
 }
 
 impl RequestIds {
@@ -75,7 +76,12 @@ impl RequestIds {
             trace_flags,
             operation: OnceLock::new(),
             user_id: OnceLock::new(),
+            has_ended: OnceLock::new(),
         }
+    }
+
+    pub fn end(&self) -> bool {
+        self.has_ended.set(()).is_ok()
     }
 
     pub fn log_in(&self, user_id: &str) {

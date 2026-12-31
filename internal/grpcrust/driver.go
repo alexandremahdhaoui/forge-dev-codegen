@@ -425,6 +425,10 @@ impl OpenCall {
     }
 
     fn log_the_end(&self) {
+        if !self.ids.end() {
+            return;
+        }
+
         let call = self.until_now();
         let _kept = keep(Some(self.ids.clone()));
 
