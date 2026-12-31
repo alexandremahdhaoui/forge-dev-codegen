@@ -152,9 +152,13 @@ operator changes the limit with `--rest-request-time-limit`.
   logs one line. The same happens to a new connection on which a client sends nothing.
 - When a client keeps its connection open after an answer and sends no new request, the
   server closes the connection after the same time without a log line.
+- When a client reads nothing of its answer, the server closes the connection after the same
+  time and logs one line. The time starts again after each part that the server can send, so a
+  slow client keeps its answer. A client that reads less than 8192 bytes each second can still
+  lose it.
 
-The limit ends no method and no event stream, because the request has arrived
-completely before the method starts.
+The limit ends no method, because the request has arrived completely before the method
+starts. The limit also ends no event stream, not even when the client reads none of its events.
 
 A request text above 2097152 bytes gets status 413. The server logs one line with
 the operation and this limit.

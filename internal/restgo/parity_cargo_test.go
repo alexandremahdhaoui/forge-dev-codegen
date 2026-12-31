@@ -400,6 +400,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("answers to texts that nobody reads", func(t *testing.T) { compareTheAnswersToUnreadTexts(t, inGo, inRust) })
 	t.Run("texts that arrive after the answer", func(t *testing.T) { compareTheTextsAfterAnAnswer(t, inGo, inRust) })
 	t.Run("the limit of the headers", func(t *testing.T) { compareTheLimitOfTheHeaders(t, inGo, inRust) })
+	t.Run("clients that read slowly or not at all", func(t *testing.T) { compareTheReaders(t, inGo, inRust) })
 	t.Run("the stop during a refused text", func(t *testing.T) { compareTheStopDuringARefusedText(t, inGo, inRust) })
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })

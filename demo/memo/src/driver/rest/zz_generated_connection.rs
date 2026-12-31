@@ -81,6 +81,96 @@ impl Drop for RunningMethod {
     }
 }
 
+const PAUSE_BETWEEN_WRITES: std::time::Duration = std::time::Duration::from_secs(1);
+
+pub struct Socket {
+    stream: Option<tokio::net::TcpStream>,
+    next_write: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl Socket {
+    fn new(stream: tokio::net::TcpStream) -> Self {
+        Self {
+            stream: Some(stream),
+            next_write: None,
+        }
+    }
+
+    fn poll_stream<T>(&mut self, poll: impl FnOnce(Pin<&mut tokio::net::TcpStream>) -> Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+        match &mut self.stream {
+            Some(stream) => poll(Pin::new(stream)),
+            None => Poll::Ready(Err(io::ErrorKind::NotConnected.into())),
+        }
+    }
+
+    fn poll_peek(&mut self, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<usize>> {
+        self.poll_stream(|stream| stream.poll_peek(context, buffer))
+    }
+
+    fn write_before_the_system_reports_room(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let mut stream = self.stream.take().ok_or(io::ErrorKind::NotConnected)?.into_std()?;
+        let written = io::Write::write(&mut stream, bytes);
+        self.stream = Some(tokio::net::TcpStream::from_std(stream)?);
+
+        written
+    }
+
+    fn poll_until_there_is_room(&mut self, context: &mut Context<'_>, written: Poll<io::Result<usize>>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        if written.is_ready() {
+            self.next_write = None;
+
+            return written;
+        }
+
+        let next_write = self.next_write.get_or_insert_with(|| Box::pin(tokio::time::sleep(PAUSE_BETWEEN_WRITES)));
+        ready!(std::future::Future::poll(next_write.as_mut(), context));
+        self.next_write = None;
+
+        let written = self.write_before_the_system_reports_room(bytes);
+        context.waker().wake_by_ref();
+
+        match written {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Poll::Pending,
+            written => Poll::Ready(written),
+        }
+    }
+}
+
+impl AsyncRead for Socket {
+    fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().poll_stream(|stream| stream.poll_read(context, buffer))
+    }
+}
+
+impl AsyncWrite for Socket {
+    fn poll_write(self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        let socket = self.get_mut();
+        let written = socket.poll_stream(|stream| stream.poll_write(context, bytes));
+
+        socket.poll_until_there_is_room(context, written, bytes)
+    }
+
+    fn poll_write_vectored(self: Pin<&mut Self>, context: &mut Context<'_>, parts: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
+        let socket = self.get_mut();
+        let written = socket.poll_stream(|stream| stream.poll_write_vectored(context, parts));
+        let bytes = parts.iter().find(|part| !part.is_empty()).map_or(&[][..], |part| part);
+
+        socket.poll_until_there_is_room(context, written, bytes)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.as_ref().is_some_and(AsyncWrite::is_write_vectored)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().poll_stream(|stream| stream.poll_flush(context))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().poll_stream(|stream| stream.poll_shutdown(context))
+    }
+}
+
 struct Arrival {
     open: usize,
     began: std::time::Instant,
@@ -200,7 +290,7 @@ impl Refusal {
         }
     }
 
-    fn poll(&mut self, context: &mut Context<'_>, stream: &mut tokio::net::TcpStream) -> Poll<io::Result<()>> {
+    fn poll(&mut self, context: &mut Context<'_>, stream: &mut Socket) -> Poll<io::Result<()>> {
         while !self.unsent.is_empty() {
             let count = ready!(Pin::new(&mut *stream).poll_write(context, self.unsent))?;
             self.unsent = &self.unsent[count..];
@@ -213,8 +303,19 @@ impl Refusal {
     }
 }
 
+struct UnreadAnswer {
+    _open: OpenRequest,
+    end: Pin<Box<tokio::time::Sleep>>,
+}
+
+fn log_an_unread_answer(limit: std::time::Duration) {
+    let line = logs::warn(format_args!("ending a connection: the client did not read its answer within {limit:?}"));
+
+    eprintln!("{line}");
+}
+
 pub struct TimedStream {
-    stream: tokio::net::TcpStream,
+    stream: Socket,
     limit: std::time::Duration,
     requests: Requests,
     has_started: bool,
@@ -222,13 +323,14 @@ pub struct TimedStream {
     has_more_headers: bool,
     refusal: Option<Refusal>,
     is_ending: bool,
+    unread_answer: Option<UnreadAnswer>,
     end: Pin<Box<tokio::time::Sleep>>,
 }
 
 impl TimedStream {
     pub fn new(stream: tokio::net::TcpStream, limit: std::time::Duration, now: Clock) -> Self {
         Self {
-            stream,
+            stream: Socket::new(stream),
             limit,
             requests: Requests::new(now),
             has_started: true,
@@ -236,6 +338,7 @@ impl TimedStream {
             has_more_headers: false,
             refusal: None,
             is_ending: false,
+            unread_answer: None,
             end: Box::pin(tokio::time::sleep(limit)),
         }
     }
@@ -291,6 +394,30 @@ impl TimedStream {
 
         std::future::Future::poll(self.end.as_mut(), context)
     }
+
+    fn poll_until_the_client_reads(&mut self, context: &mut Context<'_>, written: Poll<io::Result<usize>>) -> Poll<io::Result<usize>> {
+        if written.is_ready() {
+            self.unread_answer = None;
+
+            return written;
+        }
+
+        if self.unread_answer.is_none() && !self.requests.are_open() {
+            self.unread_answer = Some(UnreadAnswer {
+                _open: self.requests.open(),
+                end: Box::pin(tokio::time::sleep(self.limit)),
+            });
+        }
+
+        let Some(unread) = &mut self.unread_answer else {
+            return Poll::Pending;
+        };
+
+        ready!(std::future::Future::poll(unread.end.as_mut(), context));
+        log_an_unread_answer(self.limit);
+
+        Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
+    }
 }
 
 impl AsyncRead for TimedStream {
@@ -336,15 +463,17 @@ impl AsyncWrite for TimedStream {
     fn poll_write(self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         let client = self.get_mut();
         client.wait_for_a_request();
+        let written = Pin::new(&mut client.stream).poll_write(context, bytes);
 
-        Pin::new(&mut client.stream).poll_write(context, bytes)
+        client.poll_until_the_client_reads(context, written)
     }
 
     fn poll_write_vectored(self: Pin<&mut Self>, context: &mut Context<'_>, parts: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
         let client = self.get_mut();
         client.wait_for_a_request();
+        let written = Pin::new(&mut client.stream).poll_write_vectored(context, parts);
 
-        Pin::new(&mut client.stream).poll_write_vectored(context, parts)
+        client.poll_until_the_client_reads(context, written)
     }
 
     fn is_write_vectored(&self) -> bool {

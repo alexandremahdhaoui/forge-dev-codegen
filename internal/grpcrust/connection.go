@@ -20,12 +20,13 @@ const connectionTemplate = `
 {{- define "connection" -}}
 {{ .Header }}
 
+use std::collections::HashSet;
 use std::io;
 use std::pin::Pin;
 use std::task::{ready, Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tonic::transport::server::{Connected, TcpConnectInfo};
+use tonic::transport::server::Connected;
 
 use crate::types::logs;
 
@@ -35,14 +36,79 @@ const COUNT_OF_THE_FIRST_BYTES: usize = 24;
 
 pub const PAUSE_BEFORE_A_PING: std::time::Duration = std::time::Duration::from_secs(60);
 
-pub const LONGEST_WAIT_FOR_AN_ANSWER: std::time::Duration = std::time::Duration::from_secs(20);
+const LONGEST_WAIT_FOR_AN_ANSWER: std::time::Duration = std::time::Duration::from_secs(20);
 
-const START_OF_A_PING: [u8; 9] = [0, 0, 8, 6, 0, 0, 0, 0, 0];
+const SLOWEST_READER_IN_BYTES_EACH_SECOND: usize = 8_192;
 
-const START_OF_AN_ANSWER: [u8; 9] = [0, 0, 8, 6, 1, 0, 0, 0, 0];
+const MOST_BYTES_ON_THEIR_WAY: usize = 10_485_760;
 
-fn holds(bytes: &[u8], start: &[u8]) -> bool {
-    bytes.windows(start.len()).any(|part| part == start)
+pub const LONGER_THAN_ANY_CONNECTION: std::time::Duration = std::time::Duration::from_secs(10 * 365 * 24 * 60 * 60);
+
+const DATA: u8 = 0;
+const HEADERS: u8 = 1;
+const RESET: u8 = 3;
+const PING: u8 = 6;
+
+const IS_THE_LAST: u8 = 1;
+const IS_AN_ANSWER: u8 = 1;
+
+struct Frame {
+    kind: u8,
+    flags: u8,
+    call: u32,
+}
+
+struct Frames {
+    head: [u8; 9],
+    known: usize,
+    rest: usize,
+}
+
+impl Frames {
+    fn after(first_bytes: usize) -> Self {
+        Self {
+            head: [0; 9],
+            known: 0,
+            rest: first_bytes,
+        }
+    }
+
+    fn frame(&self) -> Frame {
+        let [_, _, _, kind, flags, call @ ..] = self.head;
+
+        Frame {
+            kind,
+            flags,
+            call: u32::from_be_bytes(call) & 0x7fff_ffff,
+        }
+    }
+
+    fn is_inside_of_data(&self) -> bool {
+        self.rest > 0 && self.frame().kind == DATA
+    }
+
+    fn follow(&mut self, mut bytes: &[u8], mut begin: impl FnMut(Frame)) {
+        while !bytes.is_empty() {
+            if self.rest > 0 {
+                let count = self.rest.min(bytes.len());
+                self.rest -= count;
+                bytes = &bytes[count..];
+
+                continue;
+            }
+
+            let count = (self.head.len() - self.known).min(bytes.len());
+            self.head[self.known..self.known + count].copy_from_slice(&bytes[..count]);
+            self.known += count;
+            bytes = &bytes[count..];
+
+            if self.known == self.head.len() {
+                self.known = 0;
+                self.rest = u32::from_be_bytes([0, self.head[0], self.head[1], self.head[2]]) as usize;
+                begin(self.frame());
+            }
+        }
+    }
 }
 
 ` + wire.TimedStream + `
@@ -51,7 +117,16 @@ pub struct Connection {
     stream: TimedStream,
     first_bytes: usize,
     open: Option<OpenRequest>,
-    unanswered_since: Option<std::time::Instant>,
+    received: Frames,
+    sent: Frames,
+    silent_since: Option<std::time::Instant>,
+    bytes_before_the_ping: usize,
+    bytes_after_the_ping: usize,
+    latest_call: u32,
+    open_calls: HashSet<u32>,
+    unread_answers: HashSet<u32>,
+    client_read_at: std::time::Instant,
+    end: Pin<Box<tokio::time::Sleep>>,
 }
 
 impl Connection {
@@ -60,11 +135,20 @@ impl Connection {
             stream: TimedStream::new(stream, limit, now),
             first_bytes: 0,
             open: None,
-            unanswered_since: None,
+            received: Frames::after(COUNT_OF_THE_FIRST_BYTES),
+            sent: Frames::after(0),
+            silent_since: None,
+            bytes_before_the_ping: 0,
+            bytes_after_the_ping: 0,
+            latest_call: 0,
+            open_calls: HashSet::new(),
+            unread_answers: HashSet::new(),
+            client_read_at: now().1,
+            end: Box::pin(tokio::time::sleep(limit)),
         }
     }
 
-    fn socket(&mut self) -> Pin<&mut tokio::net::TcpStream> {
+    fn socket(&mut self) -> Pin<&mut Socket> {
         Pin::new(&mut self.stream.stream)
     }
 
@@ -73,41 +157,109 @@ impl Connection {
     }
 
     fn has_sent(&mut self, bytes: &[u8]) {
-        if holds(bytes, &START_OF_A_PING) {
-            self.unanswered_since = Some(self.now());
+        if bytes.is_empty() {
+            return;
+        }
+
+        let now = self.now();
+        let mut is_read = self.unread_answers.is_empty() || self.sent.is_inside_of_data();
+        self.silent_since = self.silent_since.map(|_| now);
+        self.bytes_after_the_ping += bytes.len();
+
+        self.sent.follow(bytes, |frame| match frame.kind {
+            PING if frame.flags & IS_AN_ANSWER == 0 => {
+                self.silent_since = Some(now);
+                self.bytes_before_the_ping += std::mem::take(&mut self.bytes_after_the_ping);
+            }
+            HEADERS if frame.flags & IS_THE_LAST == 0 => {
+                if self.open_calls.contains(&frame.call) {
+                    self.unread_answers.insert(frame.call);
+                }
+            }
+            DATA if frame.flags & IS_THE_LAST == 0 => is_read = true,
+            DATA | HEADERS | RESET => {
+                is_read = true;
+                self.open_calls.remove(&frame.call);
+                self.unread_answers.remove(&frame.call);
+            }
+            _ => {}
+        });
+
+        if is_read {
+            self.client_read_at = now;
         }
     }
 
     fn has_received(&mut self, bytes: &[u8]) {
-        if self.unanswered_since.is_some() && (bytes.is_empty() || holds(bytes, &START_OF_AN_ANSWER)) {
-            self.unanswered_since = None;
-        }
+        let now = self.now();
+        self.silent_since = self.silent_since.map(|_| now);
+
+        self.received.follow(bytes, |frame| match frame.kind {
+            PING if frame.flags & IS_AN_ANSWER != 0 => {
+                self.silent_since = None;
+                self.bytes_before_the_ping = 0;
+            }
+            HEADERS if frame.call > self.latest_call => {
+                self.latest_call = frame.call;
+                self.open_calls.insert(frame.call);
+            }
+            RESET => {
+                self.open_calls.remove(&frame.call);
+                self.unread_answers.remove(&frame.call);
+            }
+            _ => {}
+        });
     }
 
-    fn log_a_missing_answer(&mut self) {
-        let now = self.now();
+    fn longest_silence(&self) -> std::time::Duration {
+        let seconds = self.bytes_before_the_ping.min(MOST_BYTES_ON_THEIR_WAY) / SLOWEST_READER_IN_BYTES_EACH_SECOND;
 
-        if self.unanswered_since.take().is_some_and(|since| now - since > LONGEST_WAIT_FOR_AN_ANSWER / 2) {
-            let line = logs::warn(format_args!("ending a connection: the client did not answer a ping within {LONGEST_WAIT_FOR_AN_ANSWER:?}"));
+        LONGEST_WAIT_FOR_AN_ANSWER + std::time::Duration::from_secs(seconds as u64)
+    }
+
+    fn poll_end<T>(&mut self, context: &mut Context<'_>, is_blocked: bool) -> Poll<io::Result<T>> {
+        let is_unread = is_blocked || !self.unread_answers.is_empty();
+        let end_of_an_answer = is_unread.then(|| self.client_read_at + self.stream.limit);
+        let end_of_a_ping = self.silent_since.map(|since| since + self.longest_silence());
+        let Some(latest) = end_of_an_answer.into_iter().chain(end_of_a_ping).min() else {
+            return Poll::Pending;
+        };
+
+        if self.end.deadline() != latest.into() {
+            self.end.as_mut().reset(latest.into());
+        }
+
+        ready!(std::future::Future::poll(self.end.as_mut(), context));
+
+        if end_of_an_answer == Some(latest) {
+            log_an_unread_answer(self.stream.limit);
+        } else {
+            let line = logs::warn(format_args!("ending a connection: the client did not answer a ping within {:?}", self.longest_silence()));
 
             eprintln!("{line}");
         }
+
+        Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
     }
 }
 
 impl Connected for Connection {
-    type ConnectInfo = TcpConnectInfo;
+    type ConnectInfo = ();
 
-    fn connect_info(&self) -> TcpConnectInfo {
-        self.stream.stream.connect_info()
-    }
+    fn connect_info(&self) {}
 }
 
 impl AsyncRead for Connection {
     fn poll_read(self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         let client = self.get_mut();
         let before = buffer.filled().len();
-        ready!(Pin::new(&mut client.stream).poll_read(context, buffer))?;
+        let read = Pin::new(&mut client.stream).poll_read(context, buffer);
+
+        if read.is_pending() {
+            return client.poll_end(context, false);
+        }
+
+        ready!(read)?;
         client.has_received(&buffer.filled()[before..]);
 
         if client.open.is_none() {
@@ -125,7 +277,13 @@ impl AsyncRead for Connection {
 impl AsyncWrite for Connection {
     fn poll_write(self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         let client = self.get_mut();
-        let count = ready!(client.socket().poll_write(context, bytes))?;
+        let written = client.socket().poll_write(context, bytes);
+
+        if written.is_pending() {
+            return client.poll_end(context, true);
+        }
+
+        let count = ready!(written)?;
         client.has_sent(&bytes[..count]);
 
         Poll::Ready(Ok(count))
@@ -133,10 +291,19 @@ impl AsyncWrite for Connection {
 
     fn poll_write_vectored(self: Pin<&mut Self>, context: &mut Context<'_>, parts: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
         let client = self.get_mut();
-        let count = ready!(client.socket().poll_write_vectored(context, parts))?;
+        let written = client.socket().poll_write_vectored(context, parts);
 
-        if let Some(part) = parts.first() {
-            client.has_sent(&part[..count.min(part.len())]);
+        if written.is_pending() {
+            return client.poll_end(context, true);
+        }
+
+        let count = ready!(written)?;
+        let mut unfollowed = count;
+
+        for part in parts {
+            let followed = unfollowed.min(part.len());
+            client.has_sent(&part[..followed]);
+            unfollowed -= followed;
         }
 
         Poll::Ready(Ok(count))
@@ -151,10 +318,7 @@ impl AsyncWrite for Connection {
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let client = self.get_mut();
-        client.log_a_missing_answer();
-
-        client.socket().poll_shutdown(context)
+        self.get_mut().socket().poll_shutdown(context)
     }
 }
 {{ end }}`
