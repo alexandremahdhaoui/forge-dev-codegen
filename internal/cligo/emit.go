@@ -290,7 +290,7 @@ func (v *view) addTool(c commands.Command, declared []commands.Command, tool cel
 		return err
 	}
 
-	v.Tools = append(v.Tools, toolView{Name: c.Name, Description: c.Description, Pascal: goname.Exported(c.Name), Schema: schema, MCP: *c.MCP})
+	v.Tools = append(v.Tools, toolView{Name: cellmanifest.ToolNameOf(c.Name), Description: c.Description, Pascal: goname.Exported(c.Name), Schema: schema, MCP: *c.MCP})
 
 	return nil
 }

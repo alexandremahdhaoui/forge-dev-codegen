@@ -103,6 +103,36 @@ errors:
     message: the memo "{title}" has no text
 ```
 
+### Names of commands
+
+The name of a command has one or two words. Two words group commands that belong
+together, and the user types both words, such as `demo test run lint`.
+
+```yaml
+commands:
+  test list:
+    description: Print the results of a stage
+    arguments:
+      - stage
+    calls: Test.list
+    print: "{id} {status}"
+  test run:
+    description: Run a stage
+    arguments:
+      - stage
+    calls: Test.run
+    print: "{status}"
+```
+
+- The first word alone starts nothing. `demo test` ends with the exit code 2 and
+  the text `demo: test needs one of these words behind it: list, run`.
+- `demo test --help` prints the help of the whole program with every command.
+- No flag stands between the two words.
+- The tool for an agent has a dash between the two words, such as `test-run`.
+- The generator refuses the command `test` beside `test run`, because `run` could
+  also be an argument of `test`. The generator also refuses `test-run` beside
+  `test run`, because both tools would have the same name.
+
 ### Calls
 
 `calls` names the controller method that a command runs. Every command without
@@ -661,7 +691,8 @@ Rust:
 - the parameter name `output` in a program that has a command with `formatting`
 - a parameter `homeDir` without `x-env: HOME`
 - an argument that the path of the config file depends on
-- the command names `serve` and `help`
+- the command names `serve` and `help`, also as the first of two words
+- a command name with three words or with a capital letter
 - `readOnly: true` below `mcp` on a command that changes something
 - `enabled: true` below `mcp` on a command whose controller uses the port kind
   `editFile`, because an agent has no editor and no terminal

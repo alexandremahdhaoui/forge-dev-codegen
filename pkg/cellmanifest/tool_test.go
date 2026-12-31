@@ -88,7 +88,7 @@ func TestAWrongToolIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ old, new, want string }{
 		"no name":            {"name: demo", `name: ""`, `cell "cli" provides a tool with no name`},
 		"a parameter name":   {"homeDir:", "home_dir:", `parameter "home_dir" of tool "demo" is not camel case`},
-		"a command name":     {"name: write", "name: Write", `command name "Write" of tool "demo" is not kebab case`},
+		"a command name":     {"name: write", "name: Write", `command name "Write" of tool "demo" is not one or two words in kebab case`},
 		"two commands":       {"name: diff", "name: write", `tool "demo" has command "write" twice`},
 		"an open argument":   {"arguments:\n          - greeting", "arguments:\n          - name", `command "write" uses parameter "name" and does not list it under parameters`},
 		"an open parameter":  {"          - homeDir\n        arguments", "          - home\n        arguments", `command "write" names parameter "home", which tool "demo" does not declare`},
