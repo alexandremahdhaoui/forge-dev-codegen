@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -76,6 +77,7 @@ func (s Server) CheckTheLog(t *testing.T) {
 		t.Fatalf("the server prints %d lines about the end of a request and %d other lines, want %d and 1\n%s", len(ends), len(others), len(wanted), printed)
 	}
 
+	ends = inTheOrderOfTheRequests(ends, wanted)
 	crash := others[0]
 	if crash.SeverityText != "ERROR" || !strings.Contains(crash.Body, "the first line\n") || !strings.Contains(crash.Body, "... cut, the whole text has ") ||
 		crash.TraceID != traceOfALine || crash.SpanID != ends[1].SpanID || crash.Text("operation") != "crash" || crash.Text("request.id") != ends[1].Text("request.id") {
@@ -97,6 +99,22 @@ func (s Server) CheckTheLog(t *testing.T) {
 			t.Errorf("the end of a request gives\n%+v\nwant the attributes\n%v", end, wanted[i])
 		}
 	}
+}
+
+func inTheOrderOfTheRequests(ends []LogLine, wanted []map[string]any) []LogLine {
+	placeOf := func(id string) int {
+		return slices.IndexFunc(wanted, func(attributes map[string]any) bool { return attributes["request.id"] == id })
+	}
+
+	placeOfTheEnd := func(end LogLine) int {
+		if place := placeOf(end.Text("request.id")); place >= 0 {
+			return place
+		}
+
+		return placeOf("")
+	}
+
+	return slices.SortedStableFunc(slices.Values(ends), func(a, b LogLine) int { return placeOfTheEnd(a) - placeOfTheEnd(b) })
 }
 
 func requestIDAfter(t *testing.T, address, path string) (string, bool) {
