@@ -40,6 +40,7 @@ static PROGRAM: Program = Program {
     flags: &[
         Flag {
             name: "archive-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -47,6 +48,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "config-file",
+            short: None,
             value: "FILE",
             switch: false,
             secret: false,
@@ -54,6 +56,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "home-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -61,6 +64,7 @@ static PROGRAM: Program = Program {
         },
         Flag {
             name: "menu-dir",
+            short: None,
             value: "DIRECTORY",
             switch: false,
             secret: false,
@@ -109,6 +113,7 @@ static PROGRAM: Program = Program {
             flags: &[
         Flag {
             name: "handles",
+            short: None,
             value: "TEXT",
             switch: false,
             secret: false,
