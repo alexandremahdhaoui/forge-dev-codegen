@@ -355,6 +355,51 @@
           test -e evil
       takes: *checked
       refuses: git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so
+- name: the refusal of a cherry pick without a new change and of a squashed merge names the command that ends the state
+  calls:
+    - given:
+        - *signing
+        - |
+          cd directory/repository
+          printf one > file
+          git add file
+          ../../commit --message one
+          git switch --quiet --create theirs
+          printf evil > evil
+          git add evil
+          ../../commit --no-gpg-sign --message evil
+          git switch --quiet main
+          printf evil > evil
+          git add evil
+          ../../commit --message own
+          git cherry-pick --no-commit theirs
+          test -z "$(git status --porcelain)"
+      takes: *checked
+      refuses: |-
+        git cherry-pick --no-commit is not finished in SANDBOX/directory/repository, so the directory can hold files of another commit. Finish git cherry-pick --no-commit with the first command. Or save your own edits, because git can delete them, and cancel git cherry-pick --no-commit with the second command:
+          git -C SANDBOX/directory/repository commit
+          git -C SANDBOX/directory/repository reset --merge
+    - given:
+        - git -C directory/repository reset --quiet --merge
+      takes: *checked
+      answers: *accepted
+    - given:
+        - |
+          cd directory/repository
+          git switch --quiet --create added main~1
+          printf new > new
+          git add new
+          ../../commit --no-gpg-sign --message new
+          git switch --quiet main
+          git merge --quiet --squash added > /dev/null
+          git restore --staged --worktree .
+          test -z "$(git status --porcelain)"
+      takes: *checked
+      refuses: git merge --squash is not finished in SANDBOX/directory/repository, so
+    - given:
+        - git -C directory/repository reset --quiet --merge
+      takes: *checked
+      answers: *accepted
 - name: own edits and staged files and a stash are accepted and a stash with a conflict is refused
   calls:
     - given:
