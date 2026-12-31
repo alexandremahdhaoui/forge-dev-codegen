@@ -61,7 +61,7 @@ func TestTheServerAnswersEveryErrorInOneFormAndTheHealthChecksUntilItsLastReques
 			programtest.CheckTheErrorsOfTheWords(t, address)
 			programtest.CheckThatNoClientLosesTheAnswerToALongText(t, address)
 			programtest.SendManyLongTextsThatWaitForTheirLastLetter(t, address)
-			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address)
+			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 30*time.Second)
 			programtest.CheckTheAnswerToATextThatBreaksOff(t, address)
 
 			const chunked = programtest.RequestWithAText + "Transfer-Encoding: chunked\r\n\r\n"

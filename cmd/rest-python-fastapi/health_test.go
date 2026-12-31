@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -47,7 +48,7 @@ func serverOfWords(t *testing.T) programtest.Server {
 		Hold: func(t *testing.T, address string) func(t *testing.T) {
 			finishTheHealthyClients := programtest.CheckThatHealthyClientsKeepTheirConnection(t, address)
 			finishTheRequestsWithoutAnEnd := programtest.CheckTheEndOfRequestsWithoutAnEnd(t, address)
-			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address)
+			finishTheReaders := programtest.CheckTheReadersOfALargeText(t, address, 30*time.Second)
 
 			programtest.CheckTheErrorsOfTheWords(t, address)
 

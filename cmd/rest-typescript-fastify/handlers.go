@@ -184,6 +184,14 @@ function closeOnlyAfterTheText(request: IncomingMessage): void {
   };
 }
 
+function endASilentConnection(socket: Socket): void {
+  if (socket.writableLength > 0) {
+    log("WARN", ` + "`ending a connection: the client did not read its answer within ${longestWaitForAReader / 1000}s`" + `);
+  }
+
+  socket.destroy();
+}
+
 function sendAnswer(request: FastifyRequest, reply: FastifyReply, operation: string, handler: () => RESTAnswer): FastifyReply {
   let answer: RESTAnswer;
 
@@ -234,6 +242,7 @@ function sendRefusal(error: unknown, request: FastifyRequest, reply: FastifyRepl
 const stopLimit = 5000;
 const longestWait = 1000;
 const longestWaitForARequest = 30_000;
+const longestWaitForAReader = 60_000;
 const longestText = 1_048_576;
 const longestBody = 16_384 - 1_024;
 const knownMethods = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"];
@@ -396,6 +405,7 @@ async function main(): Promise<void> {
   const app = Fastify({
     bodyLimit: longestText,
     clientErrorHandler: refuseBrokenHTTP,
+    connectionTimeout: longestWaitForAReader,
     frameworkErrors: sendRefusal,
     http: { connectionsCheckingInterval: longestWait, headersTimeout: longestWaitForARequest },
     logger: false,
@@ -403,6 +413,7 @@ async function main(): Promise<void> {
   });
   const served = new Map<string, string[]>();
 
+  app.server.on("timeout", endASilentConnection);
   app.addHook("onRequest", (request, reply, done) => {
     closeOnlyAfterTheText(request.raw);
     logTheEnd(request, reply);

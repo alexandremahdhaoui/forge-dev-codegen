@@ -27,9 +27,10 @@ const (
 	LengthOfALargeText = 8 << 20
 	LineAboutAReader   = "ending a connection: the client did not read its answer within 30s"
 
-	longestWaitForAReader = 30 * time.Second
-	partOfASlowReader     = 32 << 10
-	lastRequest           = "Connection: close\r\n"
+	pauseAfterTheEnd  = 5 * time.Second
+	timeOfTheRest     = 15 * time.Second
+	partOfASlowReader = 32 << 10
+	lastRequest       = "Connection: close\r\n"
 )
 
 func AskForALargeText(t *testing.T, address, header string) net.Conn {
@@ -49,10 +50,14 @@ func AskForALargeText(t *testing.T, address, header string) net.Conn {
 	return client
 }
 
-func CheckTheReadersOfALargeText(t *testing.T, address string) (finish func()) {
+func CheckTheReadersOfALargeText(t *testing.T, address string, longestSilence time.Duration) (finish func()) {
 	t.Helper()
 
-	checks := []func(){askWithoutReading(t, address, ""), askWithoutReading(t, address, lastRequest), readALargeTextSlowly(t, address)}
+	checks := []func(){
+		askWithoutReading(t, address, "", longestSilence),
+		askWithoutReading(t, address, lastRequest, longestSilence),
+		readALargeTextSlowly(t, address, longestSilence+timeOfTheRest),
+	}
 
 	return func() {
 		t.Helper()
@@ -63,7 +68,7 @@ func CheckTheReadersOfALargeText(t *testing.T, address string) (finish func()) {
 	}
 }
 
-func readALargeTextSlowly(t *testing.T, address string) (checkThatTheAnswerIsComplete func()) {
+func readALargeTextSlowly(t *testing.T, address string, slowly time.Duration) (checkThatTheAnswerIsComplete func()) {
 	t.Helper()
 
 	client := AskForALargeText(t, address, lastRequest)
@@ -72,7 +77,7 @@ func readALargeTextSlowly(t *testing.T, address string) (checkThatTheAnswerIsCom
 	go func() {
 		var count int64
 
-		for end := time.Now().Add(longestWaitForAReader * 3 / 2); time.Now().Before(end); time.Sleep(time.Second) {
+		for end := time.Now().Add(slowly); time.Now().Before(end); time.Sleep(time.Second) {
 			part, _ := io.CopyN(io.Discard, client, partOfASlowReader)
 			count += part
 		}
@@ -85,28 +90,28 @@ func readALargeTextSlowly(t *testing.T, address string) (checkThatTheAnswerIsCom
 		t.Helper()
 
 		if count := <-received; count <= LengthOfALargeText {
-			t.Errorf("a client that reads %d bytes each second for 45 seconds gets only %d bytes of its answer", partOfASlowReader, count)
+			t.Errorf("a client that reads %d bytes each second for %s gets only %d bytes of its answer", partOfASlowReader, slowly, count)
 		}
 	}
 }
 
-func askWithoutReading(t *testing.T, address, header string) (checkThatTheAnswerIsCut func()) {
+func askWithoutReading(t *testing.T, address, header string, longestSilence time.Duration) (checkThatTheAnswerIsCut func()) {
 	t.Helper()
 
 	client := AskForALargeText(t, address, header)
-	end := time.Now().Add(longestWaitForAReader + 5*time.Second)
+	end := time.Now().Add(longestSilence + pauseAfterTheEnd)
 
 	return func() {
 		t.Helper()
 		time.Sleep(time.Until(end))
 
-		if err := client.SetReadDeadline(time.Now().Add(longestWaitForAReader / 2)); err != nil {
+		if err := client.SetReadDeadline(time.Now().Add(timeOfTheRest)); err != nil {
 			t.Fatal(err)
 		}
 
 		count, err := io.Copy(io.Discard, client)
 		if count >= LengthOfALargeText || errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("a client with the header %q reads nothing for 30 seconds and then gets %d bytes and the error %v, want an answer that is cut", header, count, err)
+			t.Errorf("a client with the header %q reads nothing for %s and then gets %d bytes and the error %v, want an answer that is cut", header, longestSilence, count, err)
 		}
 	}
 }
