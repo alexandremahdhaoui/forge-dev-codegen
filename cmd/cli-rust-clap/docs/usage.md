@@ -167,7 +167,7 @@ controllers:
     ports:
       - kind: writeFile
         spec:
-          directory: dataDir
+          directory: homeDir
     methods:
       apply:
         input: Applied
