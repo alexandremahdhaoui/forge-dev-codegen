@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
@@ -58,6 +60,20 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 
 		return command
 	}
+
+	t.Run("a tool that crashes after another tool loaded its own secret", func(t *testing.T) {
+		directory := t.TempDir()
+		command := program("s3cret-s3cret", "--mcp")
+		command.Env = append(command.Env, "VAULT_DRAWER_WOODEN_CODE=0815-0815-0815")
+
+		log := programtest.LogOfAToolThatCrashesAfterAnotherToolRan(t, command, directory,
+			&mcp.CallToolParams{Name: "show", Arguments: map[string]any{"name": "crash after " + directory}},
+			&mcp.CallToolParams{Name: "open", Arguments: map[string]any{"name": "a"}})
+
+		if strings.Contains(log, "s3cret") || strings.Contains(log, "0815") || !strings.Contains(log, "the vault crashed with the token hidden\n") {
+			t.Errorf("the program prints\n%s\nwant the word hidden in place of the token", log)
+		}
+	})
 
 	for kind, token := range map[string]string{
 		"a plain secret":                         "s3cret-s3cret",

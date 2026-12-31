@@ -207,7 +207,15 @@ fn json_line(line: &{{ .Crate }}::types::logs::Line) -> String {
 
 {{- define "log_panics" }}
 {{- if or .Traces .HidesSecrets }}
+{{- if .HidesSecrets }}
+static SECRETS_OF_A_PANIC: std::sync::Mutex<Option<{{ .Crate }}::controller::HiddenSecrets>> = std::sync::Mutex::new(None);
+{{ end }}
 fn log_panics({{ if .HidesSecrets }}secrets: {{ .Crate }}::controller::HiddenSecrets{{ end }}) {
+{{- if .HidesSecrets }}
+    let mut known = SECRETS_OF_A_PANIC.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let secrets = known.take().unwrap_or_default().with(&secrets);
+    *known = Some(secrets.clone());
+{{ end }}
     std::panic::set_hook(Box::new({{ if .HidesSecrets }}move {{ end }}|panic| {
         let trace = std::backtrace::Backtrace::capture();
         let trace = match trace.status() {

@@ -155,11 +155,13 @@ func TestAnOwnLineHidesASecretAndCutsALongText(t *testing.T) {
 	var written bytes.Buffer
 
 	HideSecrets(texts.NewSecrets("s3cret-s3cret"))
+	HideSecrets(texts.NewSecrets("s3cret-s3cret-of-another-tool"))
+	HideSecrets(texts.NewSecrets("a third text"))
 	own := slog.New(slog.NewJSONHandler(&written, &slog.HandlerOptions{ReplaceAttr: named}))
-	own.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret"), "answer", strings.Repeat("a", 100_000))
+	own.Error("no answer to s3cret-s3cret", "error", errors.New("s3cret-s3cret is wrong"), slog.Group("call", "token", "s3cret-s3cret-of-another-tool"), "answer", strings.Repeat("a", 100_000))
 
 	line := written.String()
-	if strings.Contains(line, "s3cret") || strings.Count(line, "hidden") != 3 || !strings.Contains(line, "... cut, the whole text has 100000 bytes") {
+	if strings.Contains(line, "s3cret") || strings.Contains(line, "of-another-tool") || strings.Count(line, "hidden") != 3 || !strings.Contains(line, "... cut, the whole text has 100000 bytes") {
 		t.Errorf("an own line is %s", line)
 	}
 }

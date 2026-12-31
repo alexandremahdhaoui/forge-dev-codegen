@@ -51,3 +51,12 @@ commands:
     mcp:
       enabled: true
       readOnly: false
+  open:
+    description: Open the drawer of a secret
+    arguments:
+      - title
+    calls: Shelf.open
+    print: "{title}"
+    mcp:
+      enabled: true
+      readOnly: true
