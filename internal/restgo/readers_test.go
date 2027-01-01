@@ -15,6 +15,7 @@
 package restgo_test
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"os"
@@ -115,8 +116,28 @@ func compareTheReaders(t *testing.T, inGo, inRust *program) {
 			}
 		}
 
-		if count, err := io.CopyN(io.Discard, unreadStream, lengthOfAllNotes); err != nil {
-			t.Errorf("%s ends an event stream that nobody read after %d bytes with %v", p.language, count, err)
+		const noteAfterThePause = "the stream is still open"
+
+		events := bufio.NewReader(unreadStream)
+		readTheKeptEvents(t, p, events)
+		send(t, p.notes, request("POST", "/notes", `{"links":{},"tone":"calm","text":"`+noteAfterThePause+`"}`))
+		awaitInEveryStream(t, []*bufio.Reader{events}, noteAfterThePause)
+	}
+}
+
+func readTheKeptEvents(t *testing.T, p *program, events *bufio.Reader) {
+	t.Helper()
+
+	lastLargeNote := strconv.Itoa(countOfLargeNotes-1) + "aaa"
+
+	for {
+		line, err := events.ReadString('\n')
+		if err != nil {
+			t.Fatalf("%s gives an event stream that nobody read neither the last large note nor a reset: %v", p.language, err)
+		}
+
+		if strings.Contains(line, lastLargeNote) || strings.Contains(line, "event: reset") {
+			return
 		}
 	}
 }

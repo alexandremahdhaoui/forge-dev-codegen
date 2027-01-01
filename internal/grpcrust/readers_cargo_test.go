@@ -57,8 +57,23 @@ func (c *slowConnection) Read(into []byte) (int, error) {
 }
 
 type reader struct {
-	transport  *http.Transport
-	connection *slowConnection
+	transport            *http.Transport
+	connection           *slowConnection
+	pauseAfterTheMessage time.Duration
+}
+
+type messageOf struct {
+	rest   *strings.Reader
+	reader *reader
+}
+
+func (m messageOf) Read(into []byte) (int, error) {
+	count, err := m.rest.Read(into)
+	if m.rest.Len() == 0 {
+		m.reader.connection.pause.Store(int64(m.reader.pauseAfterTheMessage))
+	}
+
+	return count, err
 }
 
 func readerOf(t *testing.T, window int) *reader {
@@ -103,7 +118,7 @@ func largeMessage() string {
 func (r *reader) ask(t *testing.T, s *server) *http.Response {
 	t.Helper()
 
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/Measure", strings.NewReader(largeMessage()))
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+s.address+"/sample.ledger.v1.Ledger/Measure", messageOf{strings.NewReader(largeMessage()), r})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,9 +166,8 @@ func checkTheReadersOfALargeAnswer(t *testing.T, target string) {
 	s := start(t, target, "LEDGER_GRPC_REQUEST_TIME_LIMIT="+limit.String())
 
 	slow := readerOf(t, 0)
+	slow.pauseAfterTheMessage = time.Second / 8
 	answer := slow.ask(t, s)
-	slow.connection.pause.Store(int64(time.Second / 8))
-
 	began := time.Now()
 
 	if count, err := io.Copy(io.Discard, answer.Body); err != nil || count < lengthOfALargeMessage || answer.Trailer.Get("Grpc-Status") != "0" || time.Since(began) < 2*limit {
