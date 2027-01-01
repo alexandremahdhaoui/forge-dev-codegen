@@ -105,14 +105,14 @@ func checkThatASilentClientKeepsItsConnection(t *testing.T, s *server, silence t
 func untilTheServerEndsTheConnection(t *testing.T, s *server, sent string) time.Duration {
 	t.Helper()
 
+	began := time.Now()
+
 	client, err := net.Dial("tcp", s.address)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	defer func() { _ = client.Close() }()
-
-	began := time.Now()
 
 	if err := client.SetDeadline(began.Add(longestWaitForALine)); err != nil {
 		t.Fatal(err)
