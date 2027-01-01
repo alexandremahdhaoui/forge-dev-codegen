@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cligo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -232,6 +233,30 @@ func WriteModule(t *testing.T, root, program, name string) {
 
 	Write(t, root, "go.sum", Read(t, program, "go.sum"))
 	Write(t, root, "go.mod", lineOfTheModule.ReplaceAllString(Read(t, program, "go.mod"), "module "+name))
+}
+
+func RunTests(t *testing.T, root string, arguments ...string) string {
+	t.Helper()
+
+	return Go(t, root, append([]string{"test", "-timeout", limitBelowTheOwn(t).String()}, arguments...)...)
+}
+
+func limitBelowTheOwn(t *testing.T) time.Duration {
+	t.Helper()
+
+	const timeForTheReport = time.Minute
+
+	end, hasALimit := t.Deadline()
+	if !hasALimit {
+		return 0
+	}
+
+	left := time.Until(end) - timeForTheReport
+	if left <= 0 {
+		t.Fatalf("starting the tests of the program: the own limit ends in less than %s", timeForTheReport)
+	}
+
+	return left
 }
 
 func Go(t *testing.T, root string, arguments ...string) string {

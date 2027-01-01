@@ -65,5 +65,5 @@ func TestAGoProgramHidesEveryFormOfASecret(t *testing.T) {
 
 	root, _ := buildProgram(t, desk)
 	programtest.Write(t, root, "internal/driver/clidriver/screen_test.go", hiddenSecretTest)
-	goprogramtest.Go(t, root, "test", "./internal/driver/clidriver")
+	goprogramtest.RunTests(t, root, "./internal/driver/clidriver")
 }
