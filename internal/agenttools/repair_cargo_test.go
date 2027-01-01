@@ -65,6 +65,81 @@ func stopAfterReplacingTheConfigFile(t *testing.T, home, language string) {
 	}
 }
 
+func checkAConfigFileFromAPipe(t *testing.T, desks []program) {
+	t.Helper()
+
+	configOf := func(home string) string {
+		return fmt.Sprintf("noteDir: %s\npin: %s\n", filepath.Join(home, "piped"), secretPin)
+	}
+	checkTheNote := func(t *testing.T, p program, home, name string) {
+		t.Helper()
+
+		if note, err := os.ReadFile(filepath.Join(home, "piped", name)); err != nil || !strings.Contains(string(note), "hello") {
+			t.Errorf("%s: the program forgets the config file from the pipe, and the note %s is %q with the error %v", p.language, name, note, err)
+		}
+
+		if _, err := os.Stat(filepath.Join(home, "notes", name)); !os.IsNotExist(err) {
+			t.Errorf("%s: the program writes the note %s into the default directory: %v", p.language, name, err)
+		}
+	}
+
+	for _, p := range desks {
+		for _, isStopped := range []bool{false, true} {
+			home, warning := t.TempDir(), ""
+			if isStopped {
+				stopAfterTheFirstNote(t, home, p.language)
+
+				warning = repairOfOne + "\n"
+			}
+
+			got := p.runWith(configOf(home), home, []string{fixedClock}, "write", "a", "--config-file=/dev/stdin", "--text=hello", "--force")
+			if got.code != 0 || got.stderr != warning {
+				t.Errorf("%s: a command with a config file from a pipe gives %+v, want the warning %q", p.language, got, warning)
+			}
+
+			checkTheNote(t, p, home, "a.txt")
+		}
+
+		t.Run("two questions of an agent for the program in "+p.language, func(t *testing.T) {
+			home := t.TempDir()
+
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = reader.Close() }()
+
+			if _, err := writer.WriteString(configOf(home)); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			command := p.command(home, fixedClock, "DESK_CONFIG_FILE=/dev/fd/3")
+			command.ExtraFiles = []*os.File{reader}
+
+			session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), &mcp.CommandTransport{Command: command}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = session.Close() }()
+
+			for _, title := range []string{"a", "b"} {
+				result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "write", Arguments: map[string]any{"title": title, "text": "hello"}})
+				if err != nil || result.IsError {
+					t.Errorf("%s: the question %s gives %+v and the error %v", p.language, title, result, err)
+				}
+
+				checkTheNote(t, p, home, title+".txt")
+			}
+		})
+	}
+}
+
 func checkTheSecretsOfTheRepairedConfigFile(t *testing.T, desks []program) {
 	t.Helper()
 

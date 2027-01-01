@@ -153,6 +153,9 @@ import (
 	"strconv"
 {{- end}}
 	"strings"
+{{- if .File}}
+	"sync"
+{{- end}}
 {{- if .NeedTime}}
 	"time"
 {{- end}}
@@ -602,6 +605,31 @@ type {{camel .Binary.Name}}File struct {
 {{- end}}{{end}}
 }
 
+var configFromPipes = struct {
+	sync.Mutex
+	contents map[string][]byte
+}{contents: map[string][]byte{}}
+
+func contentOfTheConfigFile(path string) ([]byte, error) {
+	if info, err := os.Stat(path); err != nil || info.Mode().IsRegular() {
+		return os.ReadFile(path)
+	}
+
+	configFromPipes.Lock()
+	defer configFromPipes.Unlock()
+
+	if content, isRead := configFromPipes.contents[path]; isRead {
+		return content, nil
+	}
+
+	content, err := os.ReadFile(path)
+	if err == nil {
+		configFromPipes.contents[path] = content
+	}
+
+	return content, err
+}
+
 func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, place string{{end}}) ({{camel .Binary.Name}}File, error) {
 	file := {{camel .Binary.Name}}File{texts: map[string]string{}, lists: map[string][]string{}, maps: map[string]map[string]string{}}
 	if path == "" {
@@ -626,7 +654,7 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 	}
 {{- end}}
 
-	body, err := os.ReadFile(path)
+	body, err := contentOfTheConfigFile(path)
 	if errors.Is(err, fs.ErrNotExist) && !named {
 		return file, nil
 	}

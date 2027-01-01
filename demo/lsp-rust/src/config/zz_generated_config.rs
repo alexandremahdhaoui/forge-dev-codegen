@@ -317,6 +317,27 @@ struct MenuFileStrings {
 }
 
 impl MenuFile {
+    #[allow(clippy::disallowed_methods)]
+    fn text_of(path: &str) -> std::io::Result<String> {
+        static PIPES: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
+            std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+        if std::fs::metadata(path).map_or(true, |found| found.is_file()) {
+            return std::fs::read_to_string(path);
+        }
+
+        let mut pipes = PIPES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if let Some(text) = pipes.get(path) {
+            return Ok(text.clone());
+        }
+
+        let text = std::fs::read_to_string(path)?;
+        pipes.insert(path.to_string(), text.clone());
+
+        Ok(text)
+    }
+
     #[allow(clippy::disallowed_methods, clippy::single_element_loop)]
     fn read(path: &str, named: bool) -> Result<Self, ConfigError> {
         if path.is_empty() {
@@ -327,7 +348,7 @@ impl MenuFile {
             ConfigError::File(format!("{path:?}: {cause}"))
         };
 
-        let text = match std::fs::read_to_string(path) {
+        let text = match Self::text_of(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && !named => {
                 return Ok(Self::default())

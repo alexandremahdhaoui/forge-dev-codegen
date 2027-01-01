@@ -255,6 +255,7 @@ func TestAnAgentUsesAProgramInRustLikeAProgramInGo(t *testing.T) {
 	t.Run("a canceled question", func(t *testing.T) { checkACanceledQuestion(t, desks) })
 	t.Run("a list of questions", func(t *testing.T) { checkAListOfQuestions(t, desks) })
 	t.Run("a line that is too long", func(t *testing.T) { checkALineThatIsTooLong(t, desks) })
+	t.Run("a config file from a pipe", func(t *testing.T) { checkAConfigFileFromAPipe(t, desks) })
 	t.Run("the secrets after the repair of a stopped command", func(t *testing.T) { checkTheSecretsOfTheRepairedConfigFile(t, desks) })
 	t.Run("words behind the flag", func(t *testing.T) { compareTheWordsBehindTheFlag(t, desks) })
 }

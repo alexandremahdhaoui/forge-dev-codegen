@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -412,6 +413,31 @@ type echoFile struct {
 	maps  map[string]map[string]string
 }
 
+var configFromPipes = struct {
+	sync.Mutex
+	contents map[string][]byte
+}{contents: map[string][]byte{}}
+
+func contentOfTheConfigFile(path string) ([]byte, error) {
+	if info, err := os.Stat(path); err != nil || info.Mode().IsRegular() {
+		return os.ReadFile(path)
+	}
+
+	configFromPipes.Lock()
+	defer configFromPipes.Unlock()
+
+	if content, isRead := configFromPipes.contents[path]; isRead {
+		return content, nil
+	}
+
+	content, err := os.ReadFile(path)
+	if err == nil {
+		configFromPipes.contents[path] = content
+	}
+
+	return content, err
+}
+
 func readEchoFile(path string, named bool, place string) (echoFile, error) {
 	file := echoFile{texts: map[string]string{}, lists: map[string][]string{}, maps: map[string]map[string]string{}}
 	if path == "" {
@@ -428,7 +454,7 @@ func readEchoFile(path string, named bool, place string) (echoFile, error) {
 		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, hidden))
 	}
 
-	body, err := os.ReadFile(path)
+	body, err := contentOfTheConfigFile(path)
 	if errors.Is(err, fs.ErrNotExist) && !named {
 		return file, nil
 	}
