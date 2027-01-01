@@ -40,9 +40,7 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
     }
 
     pub fn perform(&self, input: &Input, force: bool) -> Result<(), DriverError> {
-        let recovered = self.state.recover().map_err(|error| self.explain(error))?;
-        self.screen.warn(undone_changes(&recovered));
-        self.keep(&recovered.kept);
+        repair_a_stopped_run(self.state.as_ref(), &self.screen)?;
 
         let checked = self.show(input)?;
         let count = number_of_changes(checked.as_ref());
@@ -56,9 +54,9 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
 
         let done = checked.perform().map_err(|error| {
             self.screen.warn(warn());
-            self.explain(error)
+            explain(&self.screen, error)
         })?;
-        self.keep(&done.kept);
+        keep(&self.screen, &done.kept);
         self.screen.print(if count == 0 { "Nothing to do" } else { "Done" })?;
         self.fail(&failures)
     }
@@ -139,7 +137,7 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
     }
 
     fn show(&self, input: &Input) -> Result<Box<dyn CheckedChanges>, DriverError> {
-        let checked = self.controller.check(input).map_err(|error| self.explain(error))?;
+        let checked = self.controller.check(input).map_err(|error| explain(&self.screen, error))?;
 
         let changes = checked.show();
 
@@ -151,17 +149,28 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
 
         Ok(checked)
     }
+}
 
-    fn keep(&self, files: &[String]) {
-        for text in kept_files(files) {
-            self.screen.warn(Some(text));
-        }
-    }
+pub fn repair_a_stopped_run(state: &dyn StateController, screen: &Screen) -> Result<bool, DriverError> {
+    let report = state.recover().map_err(|error| explain(screen, error))?;
+    let repaired = undone_changes(&report);
+    let is_repaired = repaired.is_some();
 
-    fn explain(&self, error: ChangesError) -> DriverError {
-        self.keep(&error.kept);
-        self.screen.error(None, &error)
+    screen.warn(repaired);
+    keep(screen, &report.kept);
+
+    Ok(is_repaired)
+}
+
+fn keep(screen: &Screen, files: &[String]) {
+    for text in kept_files(files) {
+        screen.warn(Some(text));
     }
+}
+
+fn explain(screen: &Screen, error: ChangesError) -> DriverError {
+    keep(screen, &error.kept);
+    screen.error(None, &error)
 }
 
 fn undone_changes(report: &RunReport) -> Option<String> {

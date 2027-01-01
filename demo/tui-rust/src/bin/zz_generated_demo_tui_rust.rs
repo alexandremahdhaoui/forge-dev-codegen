@@ -281,7 +281,16 @@ async fn run_setup(arguments: &[String], force: bool) -> anyhow::Result<i32> {
         return show_setup(arguments).await;
     }
 
-    let config = demo_tui_rust::config::DemoTuiRustSetupConfig::load(arguments).context("loading the configuration")?;
+    let config = demo_tui_rust::config::DemoTuiRustSetupConfig::load(arguments)?;
+
+    let run = Arc::new(demo_tui_rust::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(demo_tui_rust::controller::changes_run::StateControllerImpl::new(run.clone()));
+
+    let screen = tool::screen::Screen::new(None);
+    let config = match tool::changes::repair_a_stopped_run(state.as_ref(), &screen)? {
+        true => demo_tui_rust::config::DemoTuiRustSetupConfig::load(arguments)?,
+        false => config,
+    };
 
     let archive_settings = ArchiveSettings {
         board_dir: directory("boardDir", &config.board_dir)?,
@@ -291,10 +300,6 @@ async fn run_setup(arguments: &[String], force: bool) -> anyhow::Result<i32> {
             reads: Arc::new(ArchiveReadsSystem::new(archive_settings.clone())),
         }));
 
-    let run = Arc::new(demo_tui_rust::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(demo_tui_rust::controller::changes_run::StateControllerImpl::new(run.clone()));
-
-    let screen = tool::screen::Screen::new(None);
     let input = demo_tui_rust::types::start::Start { rows: config.rows.clone(), title: config.title.clone() };
 
     let changes = Arc::new(demo_tui_rust::controller::ArchiveSaveChangesImpl::new(archive_controller, run, archive_settings));
