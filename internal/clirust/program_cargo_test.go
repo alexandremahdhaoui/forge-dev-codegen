@@ -888,7 +888,8 @@ Usage: memo write [OPTIONS]
 Options:
       --api-token <TEXT>  Token that the memo carries [env: MEMO_API_TOKEN] [required]
       --mood <calm|loud>  Way to write the text [env: MEMO_MOOD] [default: calm]
-      --tags <TEXT>       Words that help to find the memo [can be repeated] [env: MEMO_TAGS]
+      --tags <TEXT>       Words that help [can be repeated] [env: MEMO_TAGS]
+                          to find the memo
       --text <TEXT>       Text of the memo [env: MEMO_TEXT] [required]
       --title <TEXT>      Name of the memo [env: MEMO_TITLE] [default: today]
       --force             Perform the changes without the question
