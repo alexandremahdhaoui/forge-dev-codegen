@@ -431,6 +431,8 @@ data: {"chatId":"chat-1","text":"hello"}
   counts the events of all keys of the store.
 - **A restart of the server also gives a `reset`.** The list is in memory, so the first part
   of the `id` is different after each start.
+- **The `id` shows how busy the store is.** The number counts the events of all keys, so a
+  client of one chat can see how many events all chats had since the start of the server.
 - **Each copy of a program has its own list.** A client that moves to another copy gets a
   `reset`. A stream never sends the events of writes in another copy.
 

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -243,4 +244,59 @@ func TestAnEndedSubscriptionEndsItsEventsAndNeverStopsThePublisher(t *testing.T)
 func TestASubscriptionToAnEmptyKeyIsRefused(t *testing.T) {
 	_, err := newFeed(t).Subscribe(t.Context(), "")
 	refused(t, err, `subscribing to line events for "": opening the line memory feed: the key is empty`)
+}
+
+func TestManySubscribersComeAndGoWhileOthersPublish(t *testing.T) {
+	const (
+		publishers  = 8
+		subscribers = 50
+		eventsEach  = 100
+	)
+
+	feed := smallFeed(t)
+	ctx, end := context.WithTimeout(t.Context(), time.Minute)
+
+	defer end()
+
+	var running sync.WaitGroup
+
+	for publisher := range publishers {
+		running.Go(func() {
+			for number := range eventsEach {
+				if err := feed.Publish(ctx, "chat-"+strconv.Itoa(publisher%2), storestypes.Line{LineId: strconv.Itoa(number)}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+
+	for subscriber := range subscribers {
+		running.Go(func() {
+			for range 5 {
+				subscription, leave := context.WithCancel(ctx)
+
+				events, err := feed.Subscribe(subscription, "chat-"+strconv.Itoa(subscriber%2))
+				if err != nil {
+					t.Error(err)
+				}
+
+				events.ContinueAfter(events.Position())
+
+				short, stop := context.WithTimeout(subscription, 5*time.Millisecond)
+				_, _ = events.Next(short)
+
+				stop()
+				leave()
+			}
+		})
+	}
+
+	running.Wait()
+
+	last := must[lines](t)(feed.Subscribe(ctx, "chat-0"))
+	done(t, feed.Publish(ctx, "chat-0", line))
+
+	if got := arrival(t, last); got != line {
+		t.Errorf("the feed gives %+v after many subscribers, want %+v", got, line)
+	}
 }

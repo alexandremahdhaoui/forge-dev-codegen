@@ -30,6 +30,9 @@ use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::Extension;
 use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+{{- if .HasStream }}
+use tokio::sync::watch;
+{{- end }}
 
 use super::RunningRequest;
 use crate::types::logs;
@@ -43,16 +46,15 @@ struct Methods {
     running: usize,
     reader: Option<Waker>,
     unsent: Vec<Arc<RunningRequest>>,
-{{- if .HasStream }}
-    is_full: bool,
-    stream: Option<Waker>,
-{{- end }}
 }
 
 #[derive(Clone)]
 pub struct Connection {
     methods: Arc<Mutex<Methods>>,
     pub requests: Requests,
+{{- if .HasStream }}
+    is_full: watch::Sender<bool>,
+{{- end }}
 }
 
 pub struct RunningMethod {
@@ -66,17 +68,8 @@ impl Connection {
     }
 {{- if .HasStream }}
 
-    fn tell_the_stream(&self, is_full: bool) {
-        let mut methods = self.methods();
-        methods.is_full = is_full;
-
-        if is_full {
-            return;
-        }
-
-        if let Some(stream) = methods.stream.take() {
-            stream.wake();
-        }
+    fn tell_every_stream(&self, is_full: bool) {
+        self.is_full.send_if_modified(|was_full| std::mem::replace(was_full, is_full) != is_full);
     }
 {{- end }}
 }
@@ -95,18 +88,7 @@ pub struct OpenStream {
 
 impl OpenStream {
     pub async fn until_the_client_has_room(&self) {
-        std::future::poll_fn(|context| {
-            let mut methods = self.connection.methods();
-
-            if !methods.is_full {
-                return Poll::Ready(());
-            }
-
-            methods.stream = Some(context.waker().clone());
-
-            Poll::Pending
-        })
-        .await;
+        let _is_open = self.connection.is_full.subscribe().wait_for(|is_full| !is_full).await.is_ok();
     }
 }
 
@@ -150,7 +132,7 @@ pub struct Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        self.connection.tell_the_stream(false);
+        self.connection.tell_every_stream(false);
     }
 }
 {{- end }}
@@ -190,7 +172,7 @@ impl AsyncWrite for Client {
         self.is_sending = true;
 {{ if .HasStream }}
         let written = Pin::new(&mut self.stream).poll_write(context, bytes);
-        self.connection.tell_the_stream(written.is_pending());
+        self.connection.tell_every_stream(written.is_pending());
 
         written
 {{- else }}
@@ -206,7 +188,7 @@ impl AsyncWrite for Client {
         self.is_sending = true;
 {{ if .HasStream }}
         let written = Pin::new(&mut self.stream).poll_write_vectored(context, parts);
-        self.connection.tell_the_stream(written.is_pending());
+        self.connection.tell_every_stream(written.is_pending());
 
         written
 {{- else }}
@@ -274,6 +256,9 @@ impl Listener for Clients {
         let connection = Connection {
             methods: Arc::default(),
             requests: stream.requests(),
+{{- if .HasStream }}
+            is_full: watch::Sender::new(false),
+{{- end }}
         };
         let client = Client {
             stream,

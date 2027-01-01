@@ -16,6 +16,7 @@ package restgo_test
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -24,11 +25,13 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const (
@@ -156,15 +159,13 @@ func writeEvents(t *testing.T, p *program, count, length int) {
 	running.Wait()
 }
 
-func openASilentStream(t *testing.T, p *program) {
-	t.Helper()
-
+func dialerWithASmallBuffer() *net.Dialer {
 	const (
 		partOfARealNetwork = 1400
 		smallestBuffer     = 4096
 	)
 
-	dialer := net.Dialer{Control: func(_, _ string, raw syscall.RawConn) (failed error) {
+	return &net.Dialer{Control: func(_, _ string, raw syscall.RawConn) (failed error) {
 		err := raw.Control(func(file uintptr) {
 			failed = syscall.SetsockoptInt(int(file), syscall.IPPROTO_TCP, syscall.TCP_MAXSEG, partOfARealNetwork)
 			if failed == nil {
@@ -177,8 +178,12 @@ func openASilentStream(t *testing.T, p *program) {
 
 		return failed
 	}}
+}
 
-	client, err := dialer.DialContext(t.Context(), "tcp", p.notes)
+func openASilentStream(t *testing.T, p *program) {
+	t.Helper()
+
+	client, err := dialerWithASmallBuffer().DialContext(t.Context(), "tcp", p.notes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,5 +241,116 @@ func compareTheMemoryOfSilentStreams(t *testing.T, inGo, inRust *program) {
 		}
 
 		_ = p.process.Kill()
+	}
+}
+
+type pausedConnection struct {
+	net.Conn
+	pause *sync.RWMutex
+}
+
+func (c pausedConnection) Read(into []byte) (int, error) {
+	c.pause.RLock()
+	defer c.pause.RUnlock()
+
+	return c.Conn.Read(into)
+}
+
+func TestTwoStreamsOfOneConnectionBothContinueAfterAPauseOfTheClient(t *testing.T) {
+	t.Parallel()
+
+	const last = "the-last-note"
+
+	p := buildRust(t)
+	programtest.Change(t, p.root, "Cargo.toml", `axum = { version = "0.8", optional = true }`, `axum = { version = "0.8", features = ["http2"], optional = true }`)
+	p.compile(t)
+	p.start(t, "--note-event-memory-feed-kept-events=1MB")
+
+	var (
+		pause       sync.RWMutex
+		connections atomic.Int32
+	)
+
+	transport := &http.Transport{Protocols: new(http.Protocols), DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		connections.Add(1)
+
+		connection, err := dialerWithASmallBuffer().DialContext(ctx, network, address)
+
+		return pausedConnection{Conn: connection, pause: &pause}, err
+	}}
+	transport.Protocols.SetUnencryptedHTTP2(true)
+
+	streams := []*bufio.Reader{}
+
+	for range 2 {
+		asked, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+p.notes+streamOfTheGuest, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		asked.Header.Set("Authorization", "Bearer "+ticket)
+
+		response, err := transport.RoundTrip(asked)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = response.Body.Close() })
+
+		if response.ProtoMajor != 2 || response.StatusCode != http.StatusOK {
+			t.Fatalf("a stream has the version %s and the status %s", response.Proto, response.Status)
+		}
+
+		streams = append(streams, bufio.NewReader(response.Body))
+	}
+
+	if count := connections.Load(); count != 1 {
+		t.Fatalf("the two streams use %d connections, want 1", count)
+	}
+
+	pause.Lock()
+	writeEvents(t, p, 6000, lengthOfAnEvent)
+	pause.Unlock()
+
+	awaitInEveryStream(t, streams, "event: reset")
+
+	if answer := send(t, p.notes, request("POST", "/notes", `{"links":{},"tone":"calm","text":"`+last+`"}`)); !strings.HasPrefix(answer, "201 ") {
+		t.Fatalf("the last note gets the answer %.200s", answer)
+	}
+
+	awaitInEveryStream(t, streams, last)
+}
+
+func awaitInEveryStream(t *testing.T, streams []*bufio.Reader, text string) {
+	t.Helper()
+
+	arrived := make([]chan error, len(streams))
+
+	for index, stream := range streams {
+		arrived[index] = make(chan error, 1)
+
+		go func() {
+			for {
+				line, err := stream.ReadString('\n')
+				if err != nil || strings.Contains(line, text) {
+					arrived[index] <- err
+
+					return
+				}
+			}
+		}()
+	}
+
+	late := time.After(longestAnswer)
+
+	for index := range streams {
+		select {
+		case err := <-arrived[index]:
+			if err != nil {
+				t.Fatalf("stream %d of the connection ends before %q: %v", index, text, err)
+			}
+		case <-late:
+			t.Fatalf("stream %d of the connection never gives %q", index, text)
+		}
 	}
 }
