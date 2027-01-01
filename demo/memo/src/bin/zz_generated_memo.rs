@@ -109,7 +109,7 @@ static PROGRAM: Program = Program {
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "Words that help to find the memo [can be repeated] [env: MEMO_TAGS]",
+            help: "Words that help [can be repeated] [env: MEMO_TAGS]\nto find the memo",
         },
         Flag {
             name: "text",
@@ -217,7 +217,7 @@ static PROGRAM: Program = Program {
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "Words that help to find the memo [can be repeated] [env: MEMO_TAGS]",
+            help: "Words that help [can be repeated] [env: MEMO_TAGS]\nto find the memo",
         },
         Flag {
             name: "text",
