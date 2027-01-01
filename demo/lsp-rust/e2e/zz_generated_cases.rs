@@ -302,7 +302,7 @@ const CASES: &[Case] = &[
     Case {
         name: "lint_with_only_refuses_a_file_that_does_not_exist",
         after: None,
-        files: &[],
+        files: &[("menuDir/menu.yaml", b"dishes:\n  soup: {}\n")],
         run: &["lint", "{menuDir}", "--only=nope.yaml"],
         stdin: "",
         stdout: "",

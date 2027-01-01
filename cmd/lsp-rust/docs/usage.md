@@ -179,9 +179,11 @@ without a file to lint gives a warning with the patterns below `files`.
 `menu lint DIRECTORY --only FILE` prints the findings of one file and runs the
 methods behind `lint` and `lintOnSave` only for this file. The flag can be used
 several times. The command still reads the names of all files in the directory, so
-a name that another file defines is known. FILE is a path below the directory. The
-command refuses a missing file and a file outside of the directory. A file that the
-search skips is an error, because nobody checked the file.
+a name that another file defines is known. If FILE holds an unknown name, the command
+also prints the errors of the other files, because a broken file can hide the
+definition of the name. FILE is a path below the directory. The command refuses a
+missing file and a file outside of the directory. A file that the search skips is an
+error, because nobody checked the file.
 
 A search with `**` skips hidden directories, links to directories and cache
 directories. A cache directory contains the file `CACHEDIR.TAG`, like the
