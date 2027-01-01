@@ -8,16 +8,45 @@ import (
 	"io"
 	"os"
 	"strings"
-	"sync"
 	"syscall"
 	"unicode"
 
 	{{ quote .Texts }}
 )
 
-var readTheStandardInputOnce = sync.OnceValues(func() ([]byte, error) { return io.ReadAll(os.Stdin) })
+type FileOfTheUser struct {
+	refusal string
+	path    string
+	content []byte
+	isRead  bool
+}
 
-func RefusalOfTheStandardInput(isForAnAgent, asks bool) string {
+func NewFileOfTheUser(isForAnAgent, asks bool) *FileOfTheUser {
+	return &FileOfTheUser{refusal: refusalOfTheStandardInput(isForAnAgent, asks)}
+}
+
+func (f *FileOfTheUser) ReadOnce(path string) (name string, content []byte, err error) {
+	if !f.isRead || f.path != path {
+		content, err = readFile(path, f.refusal)
+		if err != nil {
+			return "", nil, err
+		}
+
+		f.path, f.content, f.isRead = path, content, true
+	}
+
+	return nameOf(path), f.content, nil
+}
+
+func nameOf(path string) string {
+	if path == "-" {
+		return "standard input"
+	}
+
+	return path
+}
+
+func refusalOfTheStandardInput(isForAnAgent, asks bool) string {
 	switch {
 	case isForAnAgent:
 		return "the agent uses the standard input, give the path of a file"
@@ -28,21 +57,20 @@ func RefusalOfTheStandardInput(isForAnAgent, asks bool) string {
 	}
 }
 
-func ReadFile(path, refusal string) (name string, content []byte, err error) {
-	if path != "-" {
-		content, err = os.ReadFile(path)
+func readFile(path, refusal string) ([]byte, error) {
+	read := func() ([]byte, error) { return os.ReadFile(path) }
 
-		return path, content, cannotRead(path, err)
+	if path == "-" {
+		if refusal != "" {
+			return nil, fmt.Errorf("cannot read %s: %s", nameOf(path), refusal)
+		}
+
+		read = func() ([]byte, error) { return io.ReadAll(os.Stdin) }
 	}
 
-	name = "standard input"
-	if refusal != "" {
-		return "", nil, fmt.Errorf("cannot read %s: %s", name, refusal)
-	}
+	content, err := read()
 
-	content, err = readTheStandardInputOnce()
-
-	return name, content, cannotRead(name, err)
+	return content, cannotRead(nameOf(path), err)
 }
 
 func cannotRead(path string, err error) error {

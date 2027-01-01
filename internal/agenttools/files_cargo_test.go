@@ -116,8 +116,8 @@ func checkTheCommandThatReadsAFile(t *testing.T, desks []program) {
 		ofTheTyped   = theDirectory + "create HOME/notes/taken.txt\n  + from standard input\n  + b: 2\n"
 		question     = "Perform these changes? [y/N] "
 
-		afterTheRepair = "create HOME/notes/taken.txt\n  + from standard input\n  + b: 2\n"
-		repaired       = "The last command stopped before its end. Undone changes: 1. Completed changes: 0.\n"
+		createdNote = "create HOME/notes/taken.txt\n"
+		repaired    = "The last command stopped before its end. Undone changes: 1. Completed changes: 0.\n"
 
 		needsForce    = "desk: cannot read standard input: the question of this command needs the standard input too, start the command with --force\n"
 		typed         = "b: 2\n"
@@ -165,11 +165,23 @@ func checkTheCommandThatReadsAFile(t *testing.T, desks []program) {
 			}
 		}
 
-		stopped := home(t)
-		stopAfterTheFirstNote(t, stopped, p.language)
+		for _, step := range []struct{ words, stdin, stdout string }{
+			{"take -f - --force", typed, createdNote + "  + from standard input\n  + b: 2\nDone\n"},
+			{"take -f /dev/stdin --force", typed, createdNote + "  + from /dev/stdin\n  + b: 2\nDone\n"},
+			{"take -f a.yaml", "y\n", createdNote + "  + from a.yaml\n  + a: 1\nPerform this change? [y/N] Done\n"},
+			{"take -f a.yaml", "n\n", createdNote + "  + from a.yaml\n  + a: 1\nPerform this change? [y/N] "},
+		} {
+			stopped := home(t)
+			stopAfterTheFirstNote(t, stopped, p.language)
 
-		if got, want := p.runWith(typed, stopped, nil, "take", "-f", "-", "--force"), (ended{afterTheRepair + "Done\n", repaired, 0}); got != want {
-			t.Errorf("%s: after a stopped command, desk take gives %+v\nwant %+v", p.language, got, want)
+			want := ended{step.stdout, repaired, 0}
+			if step.stdin == "n\n" {
+				want = ended{step.stdout, repaired + "desk: Canceled, this change was not made\n", 1}
+			}
+
+			if got := p.runWith(step.stdin, stopped, nil, strings.Fields(step.words)...); got != want {
+				t.Errorf("%s: after a stopped command, desk %s with the input %q gives %+v\nwant %+v", p.language, step.words, step.stdin, got, want)
+			}
 		}
 
 		at := home(t)
@@ -194,6 +206,16 @@ func checkTheCommandThatReadsAFile(t *testing.T, desks []program) {
 
 		if content := programtest.Read(t, at, "notes/taken.txt"); content != "from a.yaml\na: 1\n" {
 			t.Errorf("%s: the agent wrote %q", p.language, content)
+		}
+
+		programtest.Write(t, at, "a.yaml", "a: 2\n")
+
+		if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "take", Arguments: map[string]any{"source": "a.yaml"}}); err != nil {
+			t.Fatal(err)
+		}
+
+		if content := programtest.Read(t, at, "notes/taken.txt"); content != "from a.yaml\na: 2\n" {
+			t.Errorf("%s: the second call of the agent reads the old file and writes %q", p.language, content)
 		}
 	}
 }
