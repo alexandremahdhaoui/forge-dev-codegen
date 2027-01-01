@@ -93,6 +93,10 @@ func (t toolPlan) Formats() bool {
 	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return c.Formatting != nil })
 }
 
+func (p plan) HasAConfigFile() bool {
+	return slices.ContainsFunc(p.Document.Keys, func(k program.Key) bool { return k.Key == cellmanifest.ConfigFile })
+}
+
 func (p plan) HidesWrongWords() bool {
 	return slices.ContainsFunc(p.Document.Keys, func(k program.Key) bool { return k.Secret || k.Property["x-secret"] == true })
 }
@@ -391,6 +395,13 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- template "serve" $plan }}
     Ok(0)
 {{- else }}
+{{- if not .Server }}{{ template "state_and_screen" . }}{{ end }}
+{{- if and .Changes (not .IsPreview) $plan.HasAConfigFile }}
+    let config = match tool::changes::repair_a_stopped_run(state.as_ref(), &screen)? {
+        true => {{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments)?,
+        false => config,
+    };
+{{ end }}
 {{- template "ports" . }}
 {{- if .Injects }}
     if injection.is_some() {
@@ -421,7 +432,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 
 {{- define "screen" }}tool::screen::Screen::new({{ if .Secrets }}Some(secrets.texts()){{ else }}None{{ end }}){{ end -}}
 
-{{- define "command" }}
+{{- define "state_and_screen" }}
 {{- if .Warns }}
 {{- if .IsTool }}
     let run = {{ .Crate }}::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?);
@@ -435,6 +446,9 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- if .IsTool }}
     let screen = if is_for_an_agent { screen.for_an_agent() } else { screen };
 {{- end }}
+{{- end -}}
+
+{{- define "command" }}
 {{- if and .ReadsAFile (not .IsTool) }}
     let refusal = {{ template "refusal_of_the_standard_input" . }};
 {{- end }}

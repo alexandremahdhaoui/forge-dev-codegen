@@ -544,6 +544,10 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
     memo::types::logs::hide_secrets(secrets.texts());
     log_panics();
 
+    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
+
+    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
@@ -554,10 +558,6 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
     let write_controller: Arc<dyn WriteController + Send + Sync> =
         Arc::new(memo::controller::WriteControllerWithHiddenSecrets::new(write_controller, secrets.clone()));
 
-    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
-
-    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
@@ -571,6 +571,10 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
 fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoShowConfig::load(arguments)?;
 
+    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run));
+
+    let screen = tool::screen::Screen::new(None);
     let injection = config.inject_errors.then(|| {
         eprintln!("{}", memo::types::logs::warn(format_args!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true")));
 
@@ -624,10 +628,6 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
             memo_store: memo_store.clone(),
         }));
 
-    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run));
-
-    let screen = tool::screen::Screen::new(None);
     let input = memo::types::title::Title { title: config.title.clone() };
 
     let driver = tool::ShowDriver::new(show_controller, state, screen);
@@ -641,6 +641,15 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
     memo::types::logs::hide_secrets(secrets.texts());
     log_panics();
 
+    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
+
+    let screen = tool::screen::Screen::new(Some(secrets.texts()));
+    let config = match tool::changes::repair_a_stopped_run(state.as_ref(), &screen)? {
+        true => memo::config::MemoWriteConfig::load(arguments)?,
+        false => config,
+    };
+
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
@@ -651,10 +660,6 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
     let write_controller: Arc<dyn WriteController + Send + Sync> =
         Arc::new(memo::controller::WriteControllerWithHiddenSecrets::new(write_controller, secrets.clone()));
 
-    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
-
-    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
