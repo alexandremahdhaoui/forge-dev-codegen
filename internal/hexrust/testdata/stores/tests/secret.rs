@@ -52,7 +52,7 @@ fn files_of(path: &Path) -> Vec<PathBuf> {
 }
 
 fn feed() -> Arc<PassChangeMemoryFeed> {
-    Arc::new(PassChangeMemoryFeed::new(PassChangeMemoryFeedConfig::default()))
+    Arc::new(PassChangeMemoryFeed::new(PassChangeMemoryFeedConfig { kept_events: "8MB".to_string() }).unwrap())
 }
 
 fn sqlite_store(path: &Path, feed: Arc<PassChangeMemoryFeed>) -> PassSqliteStore {
@@ -154,7 +154,7 @@ fn a_pass_is_found_by_its_plain_text_and_never_by_its_digest() {
 fn an_update_changes_every_other_property_and_the_secret_still_opens_the_pass() {
     in_both_adapters("update", |store, feed| {
         store.put(pass("pass-1", SECRET)).unwrap();
-        let changes = feed.subscribe("account-1").unwrap();
+        let mut changes = feed.subscribe("account-1").unwrap();
 
         let held = store.get_by_secret(SECRET).unwrap().unwrap();
         let revoked = StoredPass {

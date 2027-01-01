@@ -57,7 +57,7 @@ async fn serve() -> String {
 }
 
 async fn serve_with_store() -> (String, NoteMemoryStore) {
-    let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
+    let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig { kept_events: "8MB".to_string() }).unwrap());
     let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
     let authentication: Arc<dyn AuthenticationController> =
         Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
@@ -189,7 +189,7 @@ async fn a_client_writes_finds_lists_and_drops_a_note() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_gives_every_note_of_its_author() {
     let url = serve().await;
-    let events = client(&url, "ticket-of-ada")
+    let mut events = client(&url, "ticket-of-ada")
         .watch_notes(WatchNotesRequest { author: "bob".to_string() })
         .unwrap();
 
@@ -507,7 +507,7 @@ async fn all_repeated_calls_together_end_after_one_time_limit() {
 async fn a_stream_stays_open_longer_than_the_time_limit() {
     let time_limit = TIME_LIMIT * 10;
     let url = serve().await;
-    let events = client_with_limit(&url, "ticket-of-ada", time_limit)
+    let mut events = client_with_limit(&url, "ticket-of-ada", time_limit)
         .watch_notes(WatchNotesRequest { author: "bob".to_string() })
         .unwrap();
 

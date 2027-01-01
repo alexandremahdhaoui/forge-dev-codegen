@@ -15,7 +15,7 @@ use arena::driver::udp::{UdpDriverConfig, UdpDriverError};
 use arena::port::arena_client::{ArenaClient, ArenaClientError};
 use arena::types::arena_messages::{Hello, Measures as MeasuresMessage, Move as MoveMessage, Nothing, Place as PlaceMessage};
 use arena::types::count::Count;
-use arena::types::event_stream::{EventSender, Events};
+use arena::types::event_stream::{EventList, EventSender, Events};
 use arena::types::listener::Listener;
 use arena::types::measures::Measures;
 use arena::types::place::Place;
@@ -33,6 +33,7 @@ struct Game {
     moves: Mutex<Vec<Step>>,
     pause: Duration,
     events_at_once: usize,
+    kept: Option<Arc<EventList<Count>>>,
 }
 
 fn count(total: i64) -> Count {
@@ -62,6 +63,16 @@ impl Game {
 
 impl GameController for Game {
     fn count(&self, input: Listener) -> Result<Events<Count>, ControllerError> {
+        if let Some(kept) = &self.kept {
+            let events = kept.subscribe("");
+
+            for _ in 0..self.events_at_once {
+                kept.add("", count(1));
+            }
+
+            return Ok(events);
+        }
+
         let (sender, counts) = Events::channel();
         let listener = String::from_utf8(input.session_id).unwrap();
         let mut listeners = self.listeners.lock().unwrap();
@@ -541,6 +552,31 @@ async fn a_second_hello_ends_the_events_of_the_first_one() {
 
     assert_eq!(second.receive().await, count_of(ADA, 1));
     assert!(first.answers_to(&[]).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_is_too_far_behind_continues_with_a_new_event() {
+    let kept = Arc::new(EventList::new("a".to_string(), 1000));
+    let game = Game {
+        kept: Some(kept.clone()),
+        events_at_once: 1000,
+        ..Game::default()
+    };
+    let server = Server::start_with(64, game).await;
+    let ada = server.peer().await;
+    ada.enter(ADA).await;
+
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+
+    loop {
+        assert!(tokio::time::Instant::now() < deadline, "the session gets no new event");
+        kept.add("", count(2));
+
+        if let Ok(event) = tokio::time::timeout(Duration::from_millis(100), ada.receive()).await {
+            assert_eq!(event, count_of(ADA, 2));
+            return;
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

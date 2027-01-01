@@ -85,7 +85,7 @@ func done(t *testing.T, err error) {
 func open(t *testing.T, path string) opened {
 	t.Helper()
 
-	feed := must[passchangesubscribeadapter.PassChangeSubscribe](t)(passchangesubscribeadapter.NewMemory(t.Context(), passchangesubscribeadapter.MemoryConfig{}))
+	feed := must[passchangesubscribeadapter.PassChangeSubscribe](t)(passchangesubscribeadapter.NewMemory(t.Context(), passchangesubscribeadapter.MemoryConfig{KeptEvents: "8MB"}))
 
 	databases := storeadapter.NewSqliteDatabases()
 

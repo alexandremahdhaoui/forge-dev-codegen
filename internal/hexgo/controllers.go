@@ -254,7 +254,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 		}
 
 		if m.Stream != "" {
-			method.Answer = "<-chan " + w.typesPackage() + "." + m.Stream
+			method.Answer = eventsOf(w.typesPackage() + "." + m.Stream)
 		}
 
 		if m.Changes {
@@ -292,6 +292,10 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 
 	if view.Changes {
 		view.Imports = append(view.Imports, w.packageOf(runTypes))
+	}
+
+	if strings.Contains(text, typeOfEvents) {
+		view.Imports = append(view.Imports, w.packageOf(eventStreamPlace))
 	}
 
 	if strings.Contains(text, typeOfFailures) {

@@ -71,6 +71,7 @@ var eventsOfTheLog = []eventOfTheLog{
 	event("WARN", `^ending a connection: the client did not read its answer within `),
 	event("WARN", `^refusing \w+: the text did not arrive within `),
 	event("WARN", `^ending \w+: the server stops before the rest of the text has arrived$`),
+	event("WARN", `^the stream \w+ is (an unknown number of|\d+) events? behind and must read the state again$`),
 	event("WARN", ` a test can make the ports of this program fail, because `),
 }
 

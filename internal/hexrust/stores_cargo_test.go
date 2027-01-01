@@ -145,6 +145,7 @@ func TestOnlyADomainThatAServerUsesHasATableForEvents(t *testing.T) {
 	}
 
 	programtest.RemoveTheBookingFromTheServer(t, root, "src/driver/rest/forge-dev.yaml")
+	programtest.Change(t, root, wiringFile, "  StaySubscribe:\n    keptEvents: 8MB\n", "")
 
 	if files := storesWithEvents(root); !slices.Equal(files, records) {
 		t.Errorf("a server of the domain records writes events in %v, want %v", files, records)
@@ -170,7 +171,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 
 	goReadsTheSameNumbers(t, root, numbers)
 
-	for name, count := range map[string]string{"allowed_values": "3", "deleted_text": "3", "every_row": "7", "feed": "2", "keyed": "13", "missing_tables": "9", "numbers": "1", "order": "7", "outbox": "12", "power_cut": "1", "personal_data": "7", "private": "5", "secret": "10", "transaction": "19", "verifier": "26", "write_lock": "3"} {
+	for name, count := range map[string]string{"allowed_values": "3", "deleted_text": "3", "every_row": "7", "feed": "7", "keyed": "13", "missing_tables": "9", "numbers": "1", "order": "7", "outbox": "12", "power_cut": "1", "personal_data": "7", "private": "5", "secret": "10", "transaction": "19", "verifier": "26", "write_lock": "3"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)

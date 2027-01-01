@@ -21,11 +21,11 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"example.org/stores/internal/adapter/passchangesubscribeadapter"
 	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
+	"example.org/stores/internal/util/eventstream"
 )
 
 const (
@@ -45,7 +45,7 @@ func pass(id, plain string) storestypes.Pass {
 func newChanges(t *testing.T) passchangesubscribeadapter.PassChangeSubscribe {
 	t.Helper()
 
-	return must[passchangesubscribeadapter.PassChangeSubscribe](t)(passchangesubscribeadapter.NewMemory(t.Context(), passchangesubscribeadapter.MemoryConfig{}))
+	return must[passchangesubscribeadapter.PassChangeSubscribe](t)(passchangesubscribeadapter.NewMemory(t.Context(), passchangesubscribeadapter.MemoryConfig{KeptEvents: "8MB"}))
 }
 
 func passesAt(t *testing.T, path string, feed passchangesubscribeadapter.PassChangeSubscribe) storeadapter.PassStore {
@@ -148,7 +148,7 @@ func TestAnUpdateChangesEveryOtherPropertyAndTheSecretStillOpensThePass(t *testi
 	inBothPassStores(t, func(t *testing.T, store storeadapter.PassStore, feed passchangesubscribeadapter.PassChangeSubscribe) {
 		done(t, store.Put(t.Context(), pass("pass-1", secret)))
 
-		changes := must[<-chan storestypes.PassChange](t)(feed.Subscribe(t.Context(), "account-1"))
+		changes := must[eventstream.Events[storestypes.PassChange]](t)(feed.Subscribe(t.Context(), "account-1"))
 		found := must[*storestypes.StoredPass](t)
 
 		revoked := *found(store.GetBySecret(t.Context(), secret))
@@ -158,12 +158,7 @@ func TestAnUpdateChangesEveryOtherPropertyAndTheSecretStillOpensThePass(t *testi
 		same(t, found(store.GetBySecret(t.Context(), secret)), &revoked)
 		same(t, found(store.GetByAccountIdAndInviteCode(t.Context(), "account-1", invite)), &revoked)
 
-		select {
-		case change := <-changes:
-			same(t, change, storestypes.PassChange{AccountId: "account-1", Revoked: true})
-		case <-time.After(time.Minute):
-			t.Error("no change arrives")
-		}
+		same(t, arrival(t, changes), storestypes.PassChange{AccountId: "account-1", Revoked: true})
 
 		revoked.Id = "pass-9"
 		if err := store.Update(t.Context(), revoked); !isMissing(err) {

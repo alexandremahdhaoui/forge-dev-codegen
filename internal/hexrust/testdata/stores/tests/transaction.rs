@@ -56,7 +56,7 @@ impl StaySubscribe for FeedWithPauses {
 
 fn new_feed() -> Arc<FeedWithPauses> {
     Arc::new(FeedWithPauses {
-        feed: StayMemoryFeed::new(StayMemoryFeedConfig {}),
+        feed: StayMemoryFeed::new(StayMemoryFeedConfig { kept_events: "8MB".to_string() }).unwrap(),
         published: AtomicUsize::new(0),
     })
 }
@@ -134,7 +134,7 @@ fn stays_in(hotel: &Hotel, room: &str) -> Vec<Stay> {
 fn an_error_after_two_writes_leaves_both_stores_unchanged_and_sends_no_event() {
     for hotel in [hotel_in_sqlite(&free_path("error")), hotel_in_memory()] {
         let ada = hotel.front_desk.book(booking("ada", "101")).unwrap();
-        let events = hotel.feed.subscribe("101").unwrap();
+        let mut events = hotel.feed.subscribe("101").unwrap();
 
         let refused = hotel.front_desk.book(booking("bob", "101")).unwrap_err();
 
@@ -148,7 +148,7 @@ fn an_error_after_two_writes_leaves_both_stores_unchanged_and_sends_no_event() {
 #[test]
 fn a_preview_reads_its_own_row_and_saves_nothing_and_sends_no_event() {
     for hotel in [hotel_in_sqlite(&free_path("preview")), hotel_in_memory()] {
-        let events = hotel.feed.subscribe("101").unwrap();
+        let mut events = hotel.feed.subscribe("101").unwrap();
         let ada = stay("ada", "101");
 
         let transaction = Arc::new(Transaction::preview());
@@ -167,7 +167,7 @@ fn a_preview_reads_its_own_row_and_saves_nothing_and_sends_no_event() {
 #[test]
 fn a_method_that_succeeds_saves_both_rows_and_then_sends_its_event() {
     for hotel in [hotel_in_sqlite(&free_path("success")), hotel_in_memory()] {
-        let events = hotel.feed.subscribe("101").unwrap();
+        let mut events = hotel.feed.subscribe("101").unwrap();
 
         let ada = hotel.front_desk.book(booking("ada", "101")).unwrap();
 
@@ -186,7 +186,7 @@ fn same_stay_of(guest: usize) -> Stay {
     }
 }
 
-fn waiting(events: &Events<Stay>) -> Vec<Stay> {
+fn waiting(events: &mut Events<Stay>) -> Vec<Stay> {
     std::iter::from_fn(|| events.try_next().ok()).collect()
 }
 
@@ -212,7 +212,7 @@ fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
     const WRITERS: usize = 8;
 
     for hotel in [hotel_in_memory(), hotel_in_sqlite(&free_path("event_order"))] {
-        let events = hotel.feed.subscribe("101").unwrap();
+        let mut events = hotel.feed.subscribe("101").unwrap();
 
         for round in 0..300 {
             std::thread::scope(|scope| {
@@ -222,7 +222,7 @@ fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
                 }
             });
 
-            let last = waiting(&events).last().cloned().unwrap();
+            let last = waiting(&mut events).last().cloned().unwrap();
 
             assert_eq!(stays_in(&hotel, "101"), vec![last], "round {round}");
         }
@@ -233,7 +233,7 @@ fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
 fn a_listener_that_never_reads_stops_no_write_and_no_other_listener() {
     for hotel in [hotel_in_sqlite(&free_path("silent_listener")), hotel_in_memory()] {
         let _silent = hotel.feed.subscribe("101").unwrap();
-        let events = hotel.feed.subscribe("101").unwrap();
+        let mut events = hotel.feed.subscribe("101").unwrap();
         let (finished, written) = std::sync::mpsc::channel();
         let stays = hotel.stays.clone();
 
@@ -249,7 +249,7 @@ fn a_listener_that_never_reads_stops_no_write_and_no_other_listener() {
         }
 
         let expected: Vec<Stay> = (0..500).map(same_stay_of).collect();
-        assert_eq!(waiting(&events), expected);
+        assert_eq!(waiting(&mut events), expected);
     }
 }
 

@@ -20,6 +20,8 @@ drivers:
       openRequests: 256
       requestTimeLimit: 30s
 ports:
+  LineSubscribe:
+    keptEvents: 8MB
   Observability:
     default: observability_directory
     adapters:
@@ -27,6 +29,10 @@ ports:
         adapterPolicy:
           defaultOperation:
             timeLimit: 5s
+  PassChangeSubscribe:
+    keptEvents: 8MB
+  StaySubscribe:
+    keptEvents: 8MB
 storage:
   hotel:
     default: sqlite

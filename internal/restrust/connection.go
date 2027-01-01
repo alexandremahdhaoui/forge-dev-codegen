@@ -43,6 +43,10 @@ struct Methods {
     running: usize,
     reader: Option<Waker>,
     unsent: Vec<Arc<RunningRequest>>,
+{{- if .HasStream }}
+    is_full: bool,
+    stream: Option<Waker>,
+{{- end }}
 }
 
 #[derive(Clone)]
@@ -60,6 +64,21 @@ impl Connection {
     fn methods(&self) -> MutexGuard<'_, Methods> {
         self.methods.lock().unwrap_or_else(PoisonError::into_inner)
     }
+{{- if .HasStream }}
+
+    fn tell_the_stream(&self, is_full: bool) {
+        let mut methods = self.methods();
+        methods.is_full = is_full;
+
+        if is_full {
+            return;
+        }
+
+        if let Some(stream) = methods.stream.take() {
+            stream.wake();
+        }
+    }
+{{- end }}
 }
 
 pub fn began(extensions: &axum::http::Extensions, now: Clock) -> std::time::Instant {
@@ -69,8 +88,33 @@ pub fn began(extensions: &axum::http::Extensions, now: Clock) -> std::time::Inst
 }
 {{- if .HasStream }}
 
-pub fn open_until_the_end(connection: &OfTheRequest) -> Option<OpenRequest> {
-    connection.as_ref().map(|Extension(ConnectInfo(connection))| connection.requests.open())
+pub struct OpenStream {
+    connection: Connection,
+    _open: OpenRequest,
+}
+
+impl OpenStream {
+    pub async fn until_the_client_has_room(&self) {
+        std::future::poll_fn(|context| {
+            let mut methods = self.connection.methods();
+
+            if !methods.is_full {
+                return Poll::Ready(());
+            }
+
+            methods.stream = Some(context.waker().clone());
+
+            Poll::Pending
+        })
+        .await;
+    }
+}
+
+pub fn open_until_the_end(connection: &OfTheRequest) -> Option<OpenStream> {
+    connection.as_ref().map(|Extension(ConnectInfo(connection))| OpenStream {
+        connection: connection.clone(),
+        _open: connection.requests.open(),
+    })
 }
 {{- end }}
 
@@ -102,6 +146,14 @@ pub struct Client {
     is_sending: bool,
     unread: Option<UnreadBytes>,
 }
+{{- if .HasStream }}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.connection.tell_the_stream(false);
+    }
+}
+{{- end }}
 
 impl AsyncRead for Client {
     fn poll_read(mut self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
@@ -136,8 +188,14 @@ impl AsyncRead for Client {
 impl AsyncWrite for Client {
     fn poll_write(mut self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         self.is_sending = true;
+{{ if .HasStream }}
+        let written = Pin::new(&mut self.stream).poll_write(context, bytes);
+        self.connection.tell_the_stream(written.is_pending());
 
+        written
+{{- else }}
         Pin::new(&mut self.stream).poll_write(context, bytes)
+{{- end }}
     }
 
     fn poll_write_vectored(
@@ -146,8 +204,14 @@ impl AsyncWrite for Client {
         parts: &[io::IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
         self.is_sending = true;
+{{ if .HasStream }}
+        let written = Pin::new(&mut self.stream).poll_write_vectored(context, parts);
+        self.connection.tell_the_stream(written.is_pending());
 
+        written
+{{- else }}
         Pin::new(&mut self.stream).poll_write_vectored(context, parts)
+{{- end }}
     }
 
     fn is_write_vectored(&self) -> bool {

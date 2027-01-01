@@ -19,6 +19,9 @@ import (
 	"unicode/utf8"
 
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+{{- if .HasStream }}
+	{{ quote (printf "%s/internal/util/eventstream" .Module) }}
+{{- end }}
 	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
 	{{ quote (printf "%s/internal/util/logs" .Module) }}
 	{{ quote (printf "%s/internal/util/requestids" .Module) }}
@@ -183,7 +186,7 @@ func NewRest(_ context.Context, config RestConfig{{ if .HasLogin }}, token func(
 	return &rest{config: config, places: places, client: client{{ if .HasLogin }}, token: token{{ end }}}, nil
 }
 {{ range .Calls }}
-func (c *rest) {{ .Name }}(ctx context.Context, {{ if .HasInput }}request{{ else }}_{{ end }} {{ .Request }}) ({{ if .Stream }}<-chan {{ end }}{{ .Reply }}, error) {
+func (c *rest) {{ .Name }}(ctx context.Context, {{ if .HasInput }}request{{ else }}_{{ end }} {{ .Request }}) ({{ .Answered }}, error) {
 	asked := call{
 		operation: {{ quote .ID }},
 		method:    {{ quote .Method }},

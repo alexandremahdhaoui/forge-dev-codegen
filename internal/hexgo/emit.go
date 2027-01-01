@@ -169,7 +169,7 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 
 	for _, step := range []func() error{
 		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, w.addToolPorts, w.addParallelPorts, addObservability, w.addOutbox,
-		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addFileOfTheUser, w.addHealthChecks, w.addRequestIDs, w.addLogs,
+		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addFileOfTheUser, w.addHealthChecks, w.addRequestIDs, w.addLogs, w.addEventStream,
 	} {
 		if err := step(); err != nil {
 			return err

@@ -38,6 +38,10 @@ type clientView struct {
 	Pauses   string
 }
 
+func (v clientView) HasStream() bool {
+	return slices.ContainsFunc(v.Calls, func(c callView) bool { return c.Stream })
+}
+
 type callView struct {
 	ID       string
 	Name     string
@@ -61,13 +65,16 @@ type pairView struct {
 	Value string
 }
 
-func (c callView) Signature() string {
-	reply := c.Reply
+func (c callView) Answered() string {
 	if c.Stream {
-		reply = "<-chan " + reply
+		return "eventstream.Events[" + c.Reply + "]"
 	}
 
-	return "(ctx context.Context, request " + c.Request + ") (" + reply + ", error)"
+	return c.Reply
+}
+
+func (c callView) Signature() string {
+	return "(ctx context.Context, request " + c.Request + ") (" + c.Answered() + ", error)"
 }
 
 func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.Layout, module string) ([]File, error) {
@@ -105,7 +112,7 @@ func generateClient(spec *restapi.Spec, program controllers.Spec, layout wire.La
 	}
 
 	names := []string{"client", "connection_linux", "connection_other", "values"}
-	if slices.ContainsFunc(calls, func(c callView) bool { return c.Stream }) {
+	if v.HasStream() {
 		names = append(names, "events")
 	}
 

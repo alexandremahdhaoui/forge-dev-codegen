@@ -47,7 +47,7 @@ func (p *planner) choiceOf(trait, consumer string, byName map[string]cellmanifes
 
 	for _, name := range names {
 		c.Adapters = append(c.Adapters, Adapter{
-			Adapter: byName[name].Adapter, Word: name, Prefix: name, Policy: p.Wiring.Ports[trait].Adapters[name].AdapterPolicy, owner: fmt.Sprintf("adapter %q", name),
+			Adapter: byName[name].Adapter, Word: name, Prefix: name, Policy: p.Wiring.Ports[trait].Adapters[name].AdapterPolicy, KeptEvents: p.Wiring.Ports[trait].KeptEvents, owner: fmt.Sprintf("adapter %q", name),
 		})
 	}
 

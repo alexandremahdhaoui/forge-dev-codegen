@@ -13,6 +13,8 @@ ports:
         adapterPolicy:
           defaultOperation:
             timeLimit: 5s
+  StaySubscribe:
+    keptEvents: 8MB
 storage:
   hotel:
     default: sqlite

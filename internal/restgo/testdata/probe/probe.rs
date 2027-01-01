@@ -54,7 +54,7 @@ fn print<E: Error>(answer: Result<String, E>) {
     }
 }
 
-fn events<T>(events: &Events<T>, show: impl Fn(&T) -> String) -> String {
+fn events<T>(events: &mut Events<T>, show: impl Fn(&T) -> String) -> String {
     let mut shown = Vec::new();
 
     loop {
@@ -62,6 +62,7 @@ fn events<T>(events: &Events<T>, show: impl Fn(&T) -> String) -> String {
 
         match events.next_within(longest) {
             Ok(event) => shown.push(show(&event)),
+            Err(NoEvent::Reset(behind)) => shown.push(behind.to_string()),
             Err(NoEvent::Ended) => return shown.join(", ") + ", the end",
             Err(_) => return shown.join(", ") + ", and still open",
         }
@@ -122,20 +123,20 @@ fn play(notes: &dyn NotesClient, places: &dyn PlacesClient, operation: &str, inp
             print(notes.list_notes(request).map(|page| page.notes.iter().map(note).collect::<Vec<_>>().join("\n")));
         }
         "refuse" => print(notes.refuse(RefuseRequest { reason: text(0) }).map(|_| "nothing".to_string())),
-        "watchNotes" => print(notes.watch_notes(WatchNotesRequest { author: text(0) }).map(|stream| {
+        "watchNotes" => print(notes.watch_notes(WatchNotesRequest { author: text(0) }).map(|mut stream| {
             if let Some(written) = input.get(1) {
                 notes.write_note(write(written.clone(), None)).unwrap();
             }
 
-            events(&stream, |event| format!("{} {}", event.id, event.tone))
+            events(&mut stream, |event| format!("{} {}", event.id, event.tone))
         })),
         "getPlace" => print(places.get_place(GetPlaceRequest { name: text(0) }).map(|found| place(&found))),
         "getPlaceBesideAStream" => {
-            let stream = places.watch_places(WatchPlacesRequest {}).unwrap();
+            let mut stream = places.watch_places(WatchPlacesRequest {}).unwrap();
 
-            print(places.get_place(GetPlaceRequest { name: text(0) }).map(|found| place(&found) + ", " + &events(&stream, place)));
+            print(places.get_place(GetPlaceRequest { name: text(0) }).map(|found| place(&found) + ", " + &events(&mut stream, place)));
         }
-        "watchPlaces" => print(places.watch_places(WatchPlacesRequest {}).map(|stream| events(&stream, place))),
+        "watchPlaces" => print(places.watch_places(WatchPlacesRequest {}).map(|mut stream| events(&mut stream, place))),
         "log" => {
             logs::write_as(|line| json_of("probe", "0.1.0", line));
             eprintln!("{}", logs::error(format_args!("{}", text(0).repeat(text(1).parse().unwrap()))));

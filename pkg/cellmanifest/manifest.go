@@ -188,7 +188,17 @@ const (
 
 	MaxConcurrentCallsField = "max_concurrent_calls"
 	MaxConcurrentCallsKey   = "maxConcurrentCalls"
+
+	KeptEventsField = "kept_events"
+	KeptEventsKey   = "keptEvents"
 )
+
+func KeptEvents(event string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeString, Wiring: KeptEventsKey,
+		Description: "Size of the list of the last " + event + " events that all streams share, such as 8MB",
+	}
+}
 
 func MaxConcurrentCalls(called string) ConfigField {
 	return ConfigField{
@@ -541,7 +551,9 @@ func (a Adapter) validate(cell string) error {
 		return err
 	}
 
-	limits := map[string]ConfigField{TimeLimitField: TimeLimit(a.Name), MaxConcurrentCallsField: MaxConcurrentCalls(a.Name)}
+	limits := map[string]ConfigField{
+		KeptEventsField: KeptEvents(a.Name), TimeLimitField: TimeLimit(a.Name), MaxConcurrentCallsField: MaxConcurrentCalls(a.Name),
+	}
 	if err := errors.Join(validateConfig(owner, a.Config), refuseAnotherLimit(owner, a.Config, limits)); err != nil {
 		return err
 	}

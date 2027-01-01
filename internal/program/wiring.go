@@ -36,6 +36,7 @@ const (
 	adaptersKey         = "adapters"
 	adapterPolicyKey    = "adapterPolicy"
 	defaultOperationKey = "defaultOperation"
+	exampleOfKeptEvents = "8MB"
 	mainKey             = "main"
 	handwritten         = "handwritten"
 	valuesOfMain        = "the only value is handwritten, and without the key the generator writes main"
@@ -44,6 +45,7 @@ const (
 var (
 	errPrefixIsEmpty = errors.New("envPrefix is empty, remove the key and binary gives the prefix")
 	variablePrefix   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+	sizeOfAList      = regexp.MustCompile(`^[1-9][0-9]{0,8}(kB|MB|GB|KiB|MiB|GiB)$`)
 )
 
 type Wiring struct {
@@ -80,6 +82,8 @@ type WiringPort struct {
 	Default  string                   `json:"default"`
 	Adapters map[string]WiringAdapter `json:"adapters,omitempty"`
 
+	KeptEvents *string `json:"keptEvents,omitempty"`
+
 	MisplacedTimeLimit json.RawMessage `json:"timeLimit,omitempty"`
 }
 
@@ -104,6 +108,10 @@ func isATime(text string) bool {
 	return err == nil && limit >= time.Millisecond && configgen.IsDuration(text)
 }
 
+func placeOfTheKeptEvents(trait string) []any {
+	return []any{"ports", trait, cellmanifest.KeptEventsKey}
+}
+
 func placeOfThePolicy(trait, adapter string) []any {
 	return []any{"ports", trait, adaptersKey, adapter, adapterPolicyKey}
 }
@@ -117,11 +125,18 @@ func placeOfTheTimeLimit(trait, adapter string) []any {
 }
 
 func (p WiringPort) validate(trait string) error {
-	if p.Default == "" && len(p.Adapters) == 0 && p.MisplacedTimeLimit == nil {
-		return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, or write adapters with the adapterPolicy of an adapter", trait), "ports", trait)
+	if p.Default == "" && len(p.Adapters) == 0 && p.KeptEvents == nil && p.MisplacedTimeLimit == nil {
+		return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, write adapters with the adapterPolicy of an adapter, or write keptEvents for the events of a store", trait), "ports", trait)
 	}
 
 	mistakes := []error{}
+	if size := p.KeptEvents; size != nil && !sizeOfAList.MatchString(*size) {
+		mistakes = append(mistakes, refusal.At(
+			fmt.Errorf("port %q: keptEvents is %q, write a number above 0 with one of the units kB, MB, GB, KiB, MiB and GiB, such as %s", trait, *size, exampleOfKeptEvents),
+			placeOfTheKeptEvents(trait)...,
+		))
+	}
+
 	for _, adapter := range slices.Sorted(maps.Keys(p.Adapters)) {
 		mistakes = append(mistakes, p.Adapters[adapter].AdapterPolicy.validate(trait, adapter))
 	}
@@ -242,7 +257,7 @@ func unknownKeys(doc []byte) error {
 	for _, section := range []struct {
 		name string
 		keys []string
-	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{adaptersKey, "default", cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
+	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{adaptersKey, "default", cellmanifest.KeptEventsKey, cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
@@ -341,7 +356,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and keptEvents, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit", key), key))
 		}
 	}
 

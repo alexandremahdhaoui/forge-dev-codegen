@@ -1,6 +1,8 @@
 binary: players
 envPrefix: GAME
 ports:
+  NoteEventSubscribe:
+    keptEvents: 8MB
   Observability:
     default: observability_directory
     adapters:

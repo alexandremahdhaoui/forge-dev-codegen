@@ -108,7 +108,7 @@ layout:
     - adapter/identity_client
 `
 		keysOfTheWiring = "the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, " +
-			"an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, " +
+			"an entry of ports has the keys adapters, default and keptEvents, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, " +
 			"an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit"
 	)
 
@@ -117,11 +117,11 @@ layout:
 		want           []string
 	}{
 		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapter: a\n", cells, []string{
-			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
-			`wiring:6: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
+			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and keptEvents, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
+			`wiring:6: unknown key "adapter", the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and keptEvents, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
 		}},
 		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
-			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters and default, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
+			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors, main, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys adapters, default and keptEvents, an entry of adapters has the key adapterPolicy, adapterPolicy has the keys defaultOperation and maxConcurrentCalls, defaultOperation has the key timeLimit, an entry of drivers has the keys enabled and limits, and limits has the keys openRequests and requestTimeLimit`,
 			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
 			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
 			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
@@ -135,9 +135,20 @@ layout:
 		}},
 		"a binary and a default": {"binary: \"\"\nports:\n  ChatStore: {}\n", cells, []string{
 			`wiring:1: binary is empty, it names the binary main lands in`,
-			`wiring:3: port "ChatStore" is empty, write default to choose one of several adapters, or write adapters with the adapterPolicy of an adapter`,
+			`wiring:3: port "ChatStore" is empty, write default to choose one of several adapters, write adapters with the adapterPolicy of an adapter, or write keptEvents for the events of a store`,
 		}},
-		"policies without a use": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  IdentityClient:\n    adapters:\n      identity_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n          maxConcurrentCalls: 5\n  TicketVerifier:\n    default: ticket_verifier_client\n    adapters:\n      ticket_verifier_client:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n          defaultOperation:\n            timeLimit: 5s\n      ticket_verifier_jwks:\n        adapterPolicy:\n          maxConcurrentCalls: 5\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
+		"events without a known size": {"binary: social\nports:\n  ChatEventSubscribe:\n    keptEvents: 8\n  Guests:\n    keptEvents: 8 MB\n  Openings:\n    keptEvents: 0MB\n", cells, []string{
+			`wiring:4: key "ports.ChatEventSubscribe.keptEvents" holds a number, it takes a text, so put it in quotes`,
+		}},
+		"events with a wrong size": {"binary: social\nports:\n  Guests:\n    keptEvents: 8 MB\n  Openings:\n    keptEvents: 0MB\n", cells, []string{
+			`wiring:4: port "Guests": keptEvents is "8 MB", write a number above 0 with one of the units kB, MB, GB, KiB, MiB and GiB, such as 8MB`,
+			`wiring:6: port "Openings": keptEvents is "0MB", write a number above 0 with one of the units kB, MB, GB, KiB, MiB and GiB, such as 8MB`,
+		}},
+		"events of a port without a feed": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatEventSubscribe:\n    default: chat_event_memory_feed\n    keptEvents: 8MB\n  IdentityClient:\n    adapters:\n      identity_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n  TicketVerifier:\n    default: ticket_verifier_client\n    keptEvents: 8MB\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
+			`wiring:9: wiring port "ChatEventSubscribe": chat_event_memory_feed is its only adapter, so default chooses nothing, remove default`,
+			`wiring:19: port "TicketVerifier" keeps no events, so keptEvents limits nothing, remove keptEvents`,
+		}},
+		"policies without a use": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  IdentityClient:\n    adapters:\n      identity_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n          maxConcurrentCalls: 5\n  TicketVerifier:\n    default: ticket_verifier_client\n    adapters:\n      ticket_verifier_client:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n          defaultOperation:\n            timeLimit: 5s\n      ticket_verifier_jwks:\n        adapterPolicy:\n          maxConcurrentCalls: 5\n  ChatEventSubscribe:\n    keptEvents: 8MB\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
 			`wiring:14: adapter "identity_client" of port "IdentityClient" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
 			`wiring:22: adapter "ticket_verifier_client" of port "TicketVerifier" waits for no answer, so timeLimit limits nothing, remove defaultOperation`,
 			`wiring:20: adapter "ticket_verifier_client" of port "TicketVerifier" takes no maxConcurrentCalls, remove maxConcurrentCalls`,
@@ -161,25 +172,26 @@ layout:
 		"a missing driver": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n", cells, []string{
 			`wiring:2: wiring the drivers: cell "lines" provides driver "spare" and the wiring never names it`,
 		}},
-		"two ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  Clock:\n    default: clock_system\n  TicketVerifier:\n    default: postgres\nstorage:\n  friends:\n    default: postgres\n", cells, []string{
-			`wiring:14: wiring the storage of friends: the default is "postgres", and its stores have the adapters memory, sqlite`,
+		"two ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  Clock:\n    default: clock_system\n  TicketVerifier:\n    default: postgres\n  ChatEventSubscribe:\n    keptEvents: 8MB\nstorage:\n  friends:\n    default: postgres\n", cells, []string{
+			`wiring:16: wiring the storage of friends: the default is "postgres", and its stores have the adapters memory, sqlite`,
 			`wiring:8: wiring port "Clock": clock_system is its only adapter, so the entry chooses nothing, remove the entry`,
 			`wiring:7: adapter "identity_client" of port "IdentityClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient.adapters.identity_client.adapterPolicy.defaultOperation`,
 			`wiring:11: wiring port "TicketVerifier": the default is "postgres", which no cell provides, the cells provide ticket_verifier_client, ticket_verifier_secret`,
 		}},
-		"a store below ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: chat_sqlite\n  IdentityClient:\n    adapters:\n      identity_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n  TicketVerifier:\n    default: ticket_verifier_client\nstorage:\n  friends:\n    default: sqlite\n  hotel:\n    default: sqlite\n", cells, []string{
-			`wiring:21: wiring the storage: no store of controllers.yaml has the domain "hotel", the domains are friends`,
+		"a store below ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: chat_sqlite\n  IdentityClient:\n    adapters:\n      identity_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n  TicketVerifier:\n    default: ticket_verifier_client\n  ChatEventSubscribe:\n    keptEvents: 8MB\nstorage:\n  friends:\n    default: sqlite\n  hotel:\n    default: sqlite\n", cells, []string{
+			`wiring:23: wiring the storage: no store of controllers.yaml has the domain "hotel", the domains are friends`,
 			`wiring:8: wiring port "ChatStore": it is a store, and one choice counts for all stores of a domain, so write default below storage.friends`,
 		}},
-		"clients without a time limit": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  TicketVerifier:\n    default: ticket_verifier_client\n    timeLimit: 5s\n  IdentityClient:\n    default: identity_client\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
+		"clients without a time limit": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  TicketVerifier:\n    default: ticket_verifier_client\n    timeLimit: 5s\n  IdentityClient:\n    default: identity_client\n  ChatEventSubscribe:\n    keptEvents: 8MB\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
 			`wiring:11: adapter "identity_client" of port "IdentityClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient.adapters.identity_client.adapterPolicy.defaultOperation`,
 			`wiring:10: unknown key "timeLimit" below ports.TicketVerifier, remove timeLimit, because no adapter of the port has a timeLimit`,
 		}},
-		"a time limit in the old place": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  TicketVerifier:\n    default: ticket_verifier_client\n  IdentityClient:\n    timeLimit: 5s\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
+		"a time limit in the old place": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  TicketVerifier:\n    default: ticket_verifier_client\n  IdentityClient:\n    timeLimit: 5s\n  ChatEventSubscribe:\n    keptEvents: 8MB\nstorage:\n  friends:\n    default: sqlite\n", cells, []string{
 			`wiring:11: unknown key "timeLimit" below ports.IdentityClient, write timeLimit below ports.IdentityClient.adapters.identity_client.adapterPolicy.defaultOperation`,
 		}},
 		"a wiring without ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\n", cells, []string{
 			`wiring:1: wiring the storage of friends: its stores have the adapters memory, sqlite and the wiring names no default, write default: sqlite below storage.friends`,
+			`wiring:1: port "ChatEventSubscribe" keeps the last events for all its streams and has no keptEvents. Add a line such as keptEvents: 8MB below ports.ChatEventSubscribe`,
 			`wiring:1: adapter "identity_client" of port "IdentityClient" waits for an answer and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient.adapters.identity_client.adapterPolicy.defaultOperation`,
 			`wiring:1: wiring the ports: controller "AuthenticationController" consumes port "TicketVerifier", the cells provide ticket_verifier_client, ticket_verifier_secret for it and the wiring names no choice`,
 		}},

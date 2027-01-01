@@ -243,7 +243,7 @@ async fn a_client_refuses_an_answer_with_a_wrong_format_and_names_its_place() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_drops_an_event_with_a_wrong_format_and_reads_the_next_event() {
     let events = "data: {\"name\": \"a\", \"id\": \"x\"}\n\ndata: {\"name\": \"b\"}\n\n";
-    let places = client_that_reads("text/event-stream", events).await.watch_places(WatchPlacesRequest {}).unwrap();
+    let mut places = client_that_reads("text/event-stream", events).await.watch_places(WatchPlacesRequest {}).unwrap();
 
     assert_eq!(places.next_within(Duration::from_secs(60)).unwrap().name, "b");
     assert_eq!(places.next_within(Duration::from_secs(60)).unwrap_err(), NoEvent::Ended);

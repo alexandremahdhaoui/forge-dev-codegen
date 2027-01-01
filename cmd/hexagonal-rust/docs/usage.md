@@ -191,8 +191,24 @@ of the field, which needs the crate `aws-lc-rs`.
 in one database, and the section Storage of a domain describes it.
 
 `publishes` sends an event for each `put` to every subscriber of the key. The
-port of the subscriber is the name of the event and the word `Subscribe`. The feed
-keeps every event in memory until the subscriber reads it, without a limit.
+port of the subscriber is the name of the event and the word `Subscribe`. The feed is
+the adapter of this port. The feed keeps each event once in one list, and all
+subscribers read from this list. `keptEvents` in `wiring.yaml` is the size of the
+list and has no default:
+
+```yaml
+binary: social
+ports:
+  ChatEventSubscribe:
+    keptEvents: 8MB
+```
+
+The units are `kB`, `MB`, `GB`, `KiB`, `MiB` and `GiB`. A list of `8MB` holds about 6500
+events of 1 kB. The feed counts the text of an event, its key and 128 bytes more.
+When the list is full, the feed removes the oldest event. A subscriber whose next event
+is gone gets `NoEvent::Reset`, reads the state again from the store and then gets
+the new events. A subscriber that never reads therefore needs no memory for events.
+An operator changes the size with `--chat-event-memory-feed-kept-events`.
 
 The adapter carries the name of the store. The store `ChatStore` has the
 adapters `chat_sqlite` and `chat_memory`.
@@ -1420,6 +1436,8 @@ storage:
   friends:
     default: sqlite
 ports:
+  ChatEventSubscribe:
+    keptEvents: 8MB
   IdentityClient:
     adapters:
       identity_client:
@@ -1835,8 +1853,8 @@ each error in such a line is cut in the same way, and a secret in them becomes t
 
 ## Fixed numbers
 
-You choose the numbers `timeLimit`, `maxConcurrentCalls`, `openRequests` and
-`requestTimeLimit`.
+You choose the numbers `timeLimit`, `maxConcurrentCalls`, `openRequests`,
+`requestTimeLimit` and `keptEvents`.
 The programs also contain numbers that no setting changes. The table names every fixed
 number that a user or an operator can notice, for programs in Go and in Rust. A log
 line goes to stderr.
@@ -2038,6 +2056,7 @@ writes the loader from this file.
 | `<adapter>_max_concurrent_calls` | the limit of calls at the same time, `maxConcurrentCalls` in the `adapterPolicy` gives the default. The key exists only when the wiring has the number |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
+| `<adapter>_kept_events` | the size of the list of events of a feed, `keptEvents` in the wiring gives the default |
 | `<driver>_open_requests` | the largest number of open requests of a server, `openRequests` in the wiring gives the default |
 | `<driver>_request_time_limit` | the longest time until a request to a server has arrived, `requestTimeLimit` in the wiring gives the default |
 | `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |

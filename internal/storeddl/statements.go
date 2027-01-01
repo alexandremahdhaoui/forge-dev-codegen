@@ -200,5 +200,8 @@ func Adapters(store controllers.Store) []cellmanifest.Adapter {
 }
 
 func FeedAdapter(feed controllers.Feed, kind string) cellmanifest.Adapter {
-	return cellmanifest.Adapter{Name: rustname.Snake(feed.Event) + "_" + kind + "_feed", Implements: feed.Port()}
+	return cellmanifest.Adapter{
+		Name: rustname.Snake(feed.Event) + "_" + kind + "_feed", Implements: feed.Port(), Fallible: true,
+		Config: map[string]cellmanifest.ConfigField{cellmanifest.KeptEventsField: cellmanifest.KeptEvents(feed.Event)},
+	}
 }

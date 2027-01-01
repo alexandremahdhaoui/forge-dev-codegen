@@ -39,8 +39,6 @@ const (
 	longestBody          = 2 << 20
 	longestStop          = 5 * time.Second
 	longestEndOfAHandler = 500 * time.Millisecond
-	pauseOfAStream       = 15 * time.Second
-	longestStream        = 100 * 365 * 24 * time.Hour
 
 	jsonContent = "application/json"
 
@@ -783,47 +781,3 @@ func percentDecoded(text string) string {
 }
 
 type stream func(w http.ResponseWriter, r *http.Request)
-
-func streamOf[T any](events <-chan T, write func(T) any) stream {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.WriteHeader(http.StatusOK)
-
-		connection := http.NewResponseController(w)
-		pause := time.NewTicker(pauseOfAStream)
-
-		defer pause.Stop()
-		defer func() { _ = connection.SetWriteDeadline(time.Time{}) }()
-
-		_ = connection.SetWriteDeadline(time.Now().Add(longestStream))
-
-		for frame := ""; ; {
-			if _, err := io.WriteString(w, frame); err != nil || connection.Flush() != nil || r.Method == http.MethodHead {
-				return
-			}
-
-			pause.Reset(pauseOfAStream)
-
-			select {
-			case <-r.Context().Done():
-				return
-			case <-pause.C:
-				frame = ": keep-alive\n\n"
-			case event, isOpen := <-events:
-				if !isOpen {
-					return
-				}
-
-				text, err := jsonvalues.Text(write(event))
-				if err != nil {
-					logs.Errorf(r.Context(), "ending the event stream: %v", err)
-
-					return
-				}
-
-				frame = "data: " + text + "\n\n"
-			}
-		}
-	}
-}

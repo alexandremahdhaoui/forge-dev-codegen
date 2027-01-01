@@ -617,7 +617,19 @@ where
         while let Some(end) = frame_end(&buffer) {
             let frame: Vec<u8> = buffer.drain(..end + 2).collect();
 
+            if is_a_reset(&frame) {
+                sender.until_every_event_is_read().await;
+
+                if !sender.reset() {
+                    return;
+                }
+
+                continue;
+            }
+
             for event in parse_frame::<W>(&frame, &shape) {
+                sender.until_every_event_is_read().await;
+
                 if !sender.send(T::from(event)) {
                     return;
                 }
@@ -640,6 +652,14 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 
 fn frame_end(buffer: &[u8]) -> Option<usize> {
     buffer.windows(2).position(|pair| pair == b"\n\n")
+}
+
+fn is_a_reset(frame: &[u8]) -> bool {
+    frame
+        .split(|letter| *letter == b'\n')
+        .filter_map(|line| line.strip_prefix(b"event:"))
+        .next_back()
+        .is_some_and(|name| name.trim_ascii() == b"reset")
 }
 
 fn parse_frame<W: DeserializeOwned>(frame: &[u8], shape: &Shape) -> Vec<W> {

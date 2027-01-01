@@ -1,0 +1,98 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	{{ quote (printf "%s/internal/util/eventstream" .Module) }}
+	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/logs" .Module) }}
+)
+
+const (
+	pauseOfAStream = 15 * time.Second
+	longestStream  = 100 * 365 * 24 * time.Hour
+)
+
+func streamOf[T any](operation string, events eventstream.Events[T], write func(T) any) stream {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+
+		connection := http.NewResponseController(w)
+
+		defer func() { _ = connection.SetWriteDeadline(time.Time{}) }()
+
+		_ = connection.SetWriteDeadline(time.Now().Add(longestStream))
+
+		frame, isOpen := firstFrame(r, events), true
+		for isOpen {
+			if _, err := io.WriteString(w, frame); err != nil || connection.Flush() != nil || r.Method == http.MethodHead {
+				return
+			}
+
+			frame, isOpen = nextFrame(r.Context(), operation, events, write)
+		}
+	}
+}
+
+func firstFrame[T any](r *http.Request, events eventstream.Events[T]) string {
+	if position := r.Header.Get("Last-Event-ID"); position != "" {
+		events.ContinueAfter(position)
+
+		return ""
+	}
+
+	if id := idOf(events); id != "" {
+		return id + "\n"
+	}
+
+	return ""
+}
+
+func idOf[T any](events eventstream.Events[T]) string {
+	position := events.Position()
+	if position == "" {
+		return ""
+	}
+
+	return "id: " + position + "\n"
+}
+
+func nextFrame[T any](ctx context.Context, operation string, events eventstream.Events[T], write func(T) any) (frame string, isOpen bool) {
+	limited, end := context.WithTimeout(ctx, pauseOfAStream)
+	defer end()
+
+	event, err := events.Next(limited)
+	reset, isReset := errors.AsType[*eventstream.ResetError](err)
+
+	switch {
+	case ctx.Err() != nil || errors.Is(err, eventstream.ErrEnded):
+		return "", false
+	case isReset:
+		logs.Warnf(ctx, "the stream %s is %v and must read the state again", operation, reset)
+
+		return "event: reset\n" + idOf(events) + "data: {}\n\n", true
+	case errors.Is(err, context.DeadlineExceeded):
+		return ": keep-alive\n" + idOf(events) + "\n", true
+	}
+
+	text := ""
+	if err == nil {
+		text, err = jsonvalues.Text(write(event))
+	}
+
+	if err != nil {
+		logs.Errorf(ctx, "ending the event stream: %v", err)
+
+		return "", false
+	}
+
+	return idOf(events) + "data: " + text + "\n\n", true
+}

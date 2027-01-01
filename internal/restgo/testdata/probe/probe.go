@@ -14,6 +14,7 @@ import (
 	"example.org/players/internal/adapter/placesclientadapter"
 	"example.org/players/internal/types/notesclienttypes"
 	"example.org/players/internal/types/placesclienttypes"
+	"example.org/players/internal/util/eventstream"
 	"example.org/players/internal/util/injection"
 	"example.org/players/internal/util/logs"
 )
@@ -74,21 +75,27 @@ func print(text string, err error) {
 	fmt.Println(text)
 }
 
-func eventsIn[T any](stream <-chan T, show func(T) string) string {
+func eventsIn[T any](stream eventstream.Events[T], show func(T) string) string {
 	seen := []string{}
 	longest := time.Minute
 
 	for {
-		select {
-		case event, isOpen := <-stream:
-			if !isOpen {
-				return strings.Join(seen, ", ") + ", the end"
-			}
+		ctx, end := context.WithTimeout(context.Background(), longest)
+		event, err := stream.Next(ctx)
+		reset, isReset := errors.AsType[*eventstream.ResetError](err)
 
+		end()
+
+		switch {
+		case isReset:
+			seen = append(seen, reset.Error())
+		case errors.Is(err, eventstream.ErrEnded):
+			return strings.Join(seen, ", ") + ", the end"
+		case err != nil:
+			return strings.Join(seen, ", ") + ", and still open"
+		default:
 			seen = append(seen, show(event))
 			longest = 2 * time.Second
-		case <-time.After(longest):
-			return strings.Join(seen, ", ") + ", and still open"
 		}
 	}
 }

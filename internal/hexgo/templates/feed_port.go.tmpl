@@ -6,11 +6,12 @@ import (
 	"context"
 
 	{{ quote .Types }}
+	{{ quote .EventStream }}
 	{{ quote .Texts }}
 )
 
 type {{ .Port }} interface {
-	Subscribe(ctx context.Context, key string) (<-chan {{ .Event }}, error)
+	{{ .Subscribe }}
 	Publish(ctx context.Context, key string, event {{ .Event }}) error
 }
 

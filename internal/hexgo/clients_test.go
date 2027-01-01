@@ -27,7 +27,7 @@ import (
 
 const (
 	cellOfRooms   = "internal/adapter/hotelroomsclientadapter"
-	policyOfRooms = "ports:\n  HotelRoomsClient:\n    adapters:\n      hotel_rooms_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n"
+	policyOfRooms = "  HotelRoomsClient:\n    adapters:\n      hotel_rooms_client:\n        adapterPolicy:\n          defaultOperation:\n            timeLimit: 5s\n"
 
 	documentOfRooms = `openapi: 3.1.0
 paths:
@@ -101,7 +101,7 @@ func storesWithAClient(t *testing.T) string {
 	root := copyOfTheStores(t)
 	goprogramtest.Change(t, root, "controllers.yaml", bookMethod, bookMethod+"      find:\n        answer: Stay\n")
 	goprogramtest.Change(t, root, "controllers.yaml", "      - StaySubscribe\n", "      - StaySubscribe\n      - HotelRoomsClient\n")
-	goprogramtest.Change(t, root, "wiring.yaml", "storage:\n", policyOfRooms+"storage:\n")
+	goprogramtest.Change(t, root, "wiring.yaml", "ports:\n", "ports:\n"+policyOfRooms)
 	goprogramtest.Change(t, root, "internal/driver/clidriver/cli.yaml", bookCommand, bookCommand+findCommand)
 	goprogramtest.Change(t, root, "forge-dev.yaml", "    - driver/clidriver\n", "    - driver/clidriver\n    - adapter/hotelroomsclientadapter\n")
 	goprogramtest.Write(t, root, cellOfRooms+"/forge-dev.yaml", "name: stores\nkind: rest\nopenapi:\n  specPath: ../../../api/rooms.v1.yaml\n")

@@ -1,0 +1,262 @@
+{{ .Header }}
+
+package eventstream
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+const bytesBesideTheText = 128
+
+var ErrEnded = errors.New("the stream of events ended")
+
+type ResetError struct {
+	Behind  uint64
+	IsKnown bool
+}
+
+func (e *ResetError) Error() string {
+	switch {
+	case !e.IsKnown:
+		return "an unknown number of events behind"
+	case e.Behind == 1:
+		return "1 event behind"
+	default:
+		return strconv.FormatUint(e.Behind, 10) + " events behind"
+	}
+}
+
+type Events[T any] interface {
+	Next(ctx context.Context) (T, error)
+	Position() string
+	ContinueAfter(position string)
+}
+
+type Received[T any] struct {
+	Event   T
+	IsReset bool
+}
+
+type received[T any] <-chan Received[T]
+
+func From[T any](events <-chan Received[T]) Events[T] { return received[T](events) }
+
+func (r received[T]) Next(ctx context.Context) (none T, _ error) {
+	select {
+	case <-ctx.Done():
+		return none, ctx.Err()
+	case next, isOpen := <-r:
+		switch {
+		case !isOpen:
+			return none, ErrEnded
+		case next.IsReset:
+			return none, &ResetError{}
+		default:
+			return next.Event, nil
+		}
+	}
+}
+
+func (r received[T]) Position() string { return "" }
+
+func (r received[T]) ContinueAfter(string) {}
+
+type List[T any] struct {
+	mutex   sync.Mutex
+	start   string
+	most    int
+	bytes   int
+	latest  uint64
+	removed uint64
+	order   []kept
+	keys    map[string]*eventsOfAKey[T]
+}
+
+type kept struct {
+	key   string
+	bytes int
+}
+
+type eventsOfAKey[T any] struct {
+	removed uint64
+	events  []event[T]
+	streams int
+	arrived chan struct{}
+}
+
+type event[T any] struct {
+	number uint64
+	read   func() (T, error)
+}
+
+func NewList[T any](start, size string) (*List[T], error) {
+	most, err := bytesOf(size)
+	if err != nil {
+		return nil, err
+	}
+
+	return &List[T]{start: start, most: most, keys: map[string]*eventsOfAKey[T]{}}, nil
+}
+
+func bytesOf(size string) (int, error) {
+	digits := strings.TrimRight(size, "kKMGiB")
+	unit, isKnown := map[string]int{"kB": 1e3, "MB": 1e6, "GB": 1e9, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30}[size[len(digits):]]
+
+	number, err := strconv.ParseUint(digits, 10, 31)
+	if err != nil || !isKnown || number == 0 {
+		return 0, fmt.Errorf("the size of the kept events is %q, write a number above 0 with one of the units kB, MB, GB, KiB, MiB and GiB, such as 8MB", size)
+	}
+
+	return int(number) * unit, nil
+}
+
+func (l *List[T]) of(key string) *eventsOfAKey[T] {
+	held, isHeld := l.keys[key]
+	if !isHeld {
+		held = &eventsOfAKey[T]{removed: l.removed}
+		l.keys[key] = held
+	}
+
+	return held
+}
+
+func (l *List[T]) forget(key string) {
+	if held := l.keys[key]; held.streams == 0 && len(held.events) == 0 {
+		delete(l.keys, key)
+	}
+}
+
+func (l *List[T]) Add(key string, length int, read func() (T, error)) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	l.latest++
+
+	held, added := l.of(key), kept{key: key, bytes: length + len(key) + bytesBesideTheText}
+	held.events = append(held.events, event[T]{number: l.latest, read: read})
+	l.order = append(l.order, added)
+	l.bytes += added.bytes
+
+	for l.bytes > l.most {
+		l.removeTheOldest()
+	}
+
+	if held.arrived != nil {
+		close(held.arrived)
+		held.arrived = nil
+	}
+}
+
+func (l *List[T]) removeTheOldest() {
+	oldest := l.order[0]
+	l.order[0] = kept{}
+	l.order = l.order[1:]
+	l.bytes -= oldest.bytes
+	l.removed++
+
+	held := l.keys[oldest.key]
+	held.events[0] = event[T]{}
+	held.events = held.events[1:]
+	held.removed = l.removed
+
+	l.forget(oldest.key)
+}
+
+func (l *List[T]) Subscribe(ctx context.Context, key string) Events[T] {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	held := l.of(key)
+	held.streams++
+
+	context.AfterFunc(ctx, func() {
+		l.mutex.Lock()
+		defer l.mutex.Unlock()
+
+		held.streams--
+		l.forget(key)
+	})
+
+	return &stream[T]{list: l, held: held, ended: ctx.Done(), position: l.latest}
+}
+
+type stream[T any] struct {
+	list     *List[T]
+	held     *eventsOfAKey[T]
+	ended    <-chan struct{}
+	position uint64
+	isLost   bool
+}
+
+func (s *stream[T]) Next(ctx context.Context) (none T, _ error) {
+	for {
+		read, arrived, err := s.take()
+
+		switch {
+		case err != nil:
+			return none, err
+		case read != nil:
+			return read()
+		}
+
+		select {
+		case <-s.ended:
+			return none, ErrEnded
+		case <-ctx.Done():
+			return none, ctx.Err()
+		case <-arrived:
+		}
+	}
+}
+
+func (s *stream[T]) take() (read func() (T, error), arrived <-chan struct{}, err error) {
+	s.list.mutex.Lock()
+	defer s.list.mutex.Unlock()
+
+	before, isLost := s.position, s.isLost
+	s.position, s.isLost = s.list.latest, false
+
+	if isLost || before < s.held.removed {
+		return nil, nil, &ResetError{Behind: s.list.latest - before, IsKnown: !isLost}
+	}
+
+	at, _ := slices.BinarySearchFunc(s.held.events, before+1, func(e event[T], number uint64) int { return cmp.Compare(e.number, number) })
+	if at < len(s.held.events) {
+		s.position = s.held.events[at].number
+
+		return s.held.events[at].read, nil, nil
+	}
+
+	if s.held.arrived == nil {
+		s.held.arrived = make(chan struct{})
+	}
+
+	return nil, s.held.arrived, nil
+}
+
+func (s *stream[T]) Position() string {
+	s.list.mutex.Lock()
+	defer s.list.mutex.Unlock()
+
+	return s.list.start + "-" + strconv.FormatUint(s.position, 10)
+}
+
+func (s *stream[T]) ContinueAfter(position string) {
+	s.list.mutex.Lock()
+	defer s.list.mutex.Unlock()
+
+	start, digits, _ := strings.Cut(position, "-")
+	number, err := strconv.ParseUint(digits, 10, 64)
+	s.isLost = err != nil || start != s.list.start || number > s.list.latest
+
+	if !s.isLost {
+		s.position = number
+	}
+}

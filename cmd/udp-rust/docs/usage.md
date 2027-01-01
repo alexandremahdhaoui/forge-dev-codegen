@@ -230,7 +230,11 @@ to the second hello, because the driver does not interrupt a running send. A
 client that says hello several times in a short time can get one such event from
 each of its old sessions, one after the other.
 
-The events of a session need no thread.
+The events of a session need no thread. When the network takes the events of a store more
+slowly than the program writes them, a session can fall too far behind. The list of events
+with the size `keptEvents` then no longer holds the next event of this session. The driver
+logs one line such as `the stream Count is 1200 events behind and continues with the next event`.
+The client gets no message about the lost events, as for each datagram that the network loses.
 
 The generator refuses an event without the key `hello` and an event whose reply
 message has a field.

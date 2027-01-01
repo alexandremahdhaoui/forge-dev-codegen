@@ -111,7 +111,7 @@ func goTypeOf(field cellmanifest.Field) string {
 func methodOfRpc(rpc cellmanifest.Rpc, messages string) readingMethod {
 	reply := messages + "." + rpc.Reply.Type
 	if rpc.Stream {
-		reply = "<-chan " + reply
+		reply = eventsOf(reply)
 	}
 
 	return readingMethod{Signature: goname.Exported(rpc.Name) + "(ctx context.Context, request " + messages + "." + rpc.Request.Type + ") (" + reply + ", error)"}
@@ -128,7 +128,14 @@ func (w *writer) readsOfClient(port cellmanifest.Port, messages, imported string
 		}
 
 		view.Methods = append(view.Methods, methodOfRpc(rpc, messages))
+
+		if rpc.Stream {
+			view.Imports = append(view.Imports, w.packageOf(eventStreamPlace))
+		}
 	}
+
+	slices.Sort(view.Imports)
+	view.Imports = slices.Compact(view.Imports)
 
 	if len(view.Methods) > 0 {
 		w.reading[port.Trait] = view

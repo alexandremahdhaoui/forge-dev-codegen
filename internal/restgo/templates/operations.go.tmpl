@@ -50,7 +50,7 @@ func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Contro
 					return nil, err
 				}
 {{ if .Event }}
-				return streamOf(answer, func(answer {{ .Event }}) any { return {{ .Answer }} }), nil
+				return streamOf({{ quote .ID }}, answer, func(answer {{ .Event }}) any { return {{ .Answer }} }), nil
 {{- else }}
 				return {{ .Answer }}, nil
 {{- end }}

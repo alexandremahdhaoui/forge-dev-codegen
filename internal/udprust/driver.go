@@ -324,7 +324,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError, ` + observability.Controller + `};
 {{- if .Events }}
-use crate::types::event_stream::Events;
+use crate::types::event_stream::{Events, NoEvent};
 {{- end }}
 use crate::types::logs;
 use crate::types::observability::{ {{- if .Hello }}AttributeValue, Attributes, {{ end }}Message, OpenedTrace{{ if .Hello }}, SessionsChanged{{ end }}};
@@ -584,7 +584,15 @@ impl Listener {
     }
 
     async fn forward<T, M: prost::Message>(self, rpc: &'static str, hash: u8, mut events: Events<T>, convert: fn(T) -> Result<M, String>) {
-        while let Some(event) = std::future::poll_fn(|context| events.poll_next(context)).await {
+        loop {
+            let event = match std::future::poll_fn(|context| events.poll_next(context)).await {
+                Ok(event) => event,
+                Err(NoEvent::Reset(behind)) => {
+                    eprintln!("{}", logs::warn(format_args!("the stream {rpc} is {behind} and continues with the next event")));
+                    continue;
+                }
+                Err(NoEvent::Ended | NoEvent::NotYet) => return,
+            };
             let datagram = convert(event).and_then(|message| wire::datagram_of(&self.session_id, hash, &message));
 
             let Some(address) = self.address() else {

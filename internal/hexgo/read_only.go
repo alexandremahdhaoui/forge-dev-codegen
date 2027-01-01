@@ -68,8 +68,8 @@ func (w *writer) readsOfStore(port string, view storeView) {
 
 func (w *writer) readsOfFeed(view feedView) {
 	w.reading[view.Port] = readOnlyPort{
-		Port: view.Port, Package: view.Package, Place: adapterPlace(view.Port), Imports: []string{view.Types}, IsWrapped: true,
-		Methods: []readingMethod{{Signature: "Subscribe(ctx context.Context, key string) (<-chan " + view.Event + ", error)"}},
+		Port: view.Port, Package: view.Package, Place: adapterPlace(view.Port), Imports: []string{view.Types, view.EventStream}, IsWrapped: true,
+		Methods: []readingMethod{{Signature: view.Subscribe()}},
 	}
 }
 

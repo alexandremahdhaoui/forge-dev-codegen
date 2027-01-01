@@ -90,6 +90,11 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		t.Errorf("the server does not print exactly one line %q\n%s", tooLong, printed)
 	}
 
+	const behind = " events behind and continues with the next event\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_session_that_is_too_far_behind", "--", "--nocapture"); strings.Count(printed, behind) != 1 {
+		t.Errorf("the server does not print exactly one line %q\n%s", behind, printed)
+	}
+
 	programtest.CheckLayers(t, root)
 	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
 	checkTheMeasurements(t, root, filepath.Join(target, "debug", "arena"))
@@ -126,6 +131,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "told.drop_from(peer, cause);", "let _ = cause;\n                    send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await;"},
 		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", followed, "let _ = (peer, address);\n\n        true"},
 		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", streams, kept},
+		"a_session_that_is_too_far_behind_continues_with_a_new_event":                    {"arena", "                    continue;\n", "                    return;\n"},
 		"each_session_sends_at_most_one_event_after_the_next_hello":                      {"arena", "            tokio::task::yield_now().await;\n", ""},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},

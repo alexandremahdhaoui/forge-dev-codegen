@@ -7,114 +7,38 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
-	"sync"
+	"fmt"
+	"math/rand/v2"
 
 	{{ quote .Types }}
+	{{ quote .EventStream }}
 	{{ quote .JSONValues }}
 )
 
-type MemoryConfig struct{}
-
-type memoryFeed struct {
-	mutex     sync.Mutex
-	listeners map[string][]*listener
+type MemoryConfig struct {
+	KeptEvents string
 }
 
-type listener struct {
-	mutex   sync.Mutex
-	waiting []string
-	arrived chan struct{}
-	ends    <-chan struct{}
+type memoryFeed struct{ events *eventstream.List[{{ .Event }}] }
+
+func NewMemory(_ context.Context, config MemoryConfig) ({{ .Port }}, error) {
+	events, err := eventstream.NewList[{{ .Event }}](fmt.Sprintf("%016x", rand.Uint64()), config.KeptEvents)
+	if err != nil {
+		return nil, fmt.Errorf("opening the {{ .Snake }} memory feed: %w", err)
+	}
+
+	return &memoryFeed{events: events}, nil
 }
 
-func NewMemory(context.Context, MemoryConfig) ({{ .Port }}, error) {
-	return &memoryFeed{listeners: map[string][]*listener{}}, nil
-}
-
-func (f *memoryFeed) Subscribe(ctx context.Context, key string) (<-chan {{ .Event }}, error) {
+func (f *memoryFeed) Subscribe(ctx context.Context, key string) (eventstream.Events[{{ .Event }}], error) {
 	if key == "" {
 		return nil, &{{ .Port }}Error{Failure: {{ .Port }}Subscribe, Cause: errors.New("opening the {{ .Snake }} memory feed: the key is empty")}
 	}
 
-	added := &listener{arrived: make(chan struct{}, 1), ends: ctx.Done()}
-	events := make(chan {{ .Event }})
-
-	go added.forward(events)
-
-	f.mutex.Lock()
-	f.listeners[key] = append(f.listeners[key], added)
-	f.mutex.Unlock()
-
-	context.AfterFunc(ctx, func() { f.remove(key, added) })
-
-	return events, nil
-}
-
-func (f *memoryFeed) remove(key string, ended *listener) {
-	f.mutex.Lock()
-	defer f.mutex.Unlock()
-
-	f.listeners[key] = slices.DeleteFunc(f.listeners[key], func(l *listener) bool { return l == ended })
-	if len(f.listeners[key]) == 0 {
-		delete(f.listeners, key)
-	}
-}
-
-func (l *listener) forward(events chan<- {{ .Event }}) {
-	defer close(events)
-
-	for {
-		for _, body := range l.take() {
-			event, err := read(body)
-			if err != nil {
-				return
-			}
-
-			select {
-			case <-l.ends:
-				return
-			case events <- event:
-			}
-		}
-
-		select {
-		case <-l.ends:
-			return
-		case <-l.arrived:
-		}
-	}
-}
-
-func (l *listener) add(body string) {
-	l.mutex.Lock()
-	l.waiting = append(l.waiting, body)
-	l.mutex.Unlock()
-
-	select {
-	case l.arrived <- struct{}{}:
-	default:
-	}
-}
-
-func (l *listener) take() []string {
-	l.mutex.Lock()
-	defer l.mutex.Unlock()
-
-	taken := l.waiting
-	l.waiting = nil
-
-	return taken
+	return f.events.Subscribe(ctx, key), nil
 }
 
 func (f *memoryFeed) Publish(_ context.Context, key string, event {{ .Event }}) error {
-	f.mutex.Lock()
-	defer f.mutex.Unlock()
-
-	if len(f.listeners[key]) == 0 {
-		return nil
-	}
-
 	body, err := jsonvalues.Text({{ .Write }})
 	if err == nil {
 		_, err = read(body)
@@ -124,9 +48,7 @@ func (f *memoryFeed) Publish(_ context.Context, key string, event {{ .Event }}) 
 		return &{{ .Port }}Error{Failure: {{ .Port }}Publish, Subject: key, Cause: err}
 	}
 
-	for _, l := range f.listeners[key] {
-		l.add(body)
-	}
+	f.events.Add(key, len(body), func() ({{ .Event }}, error) { return read(body) })
 
 	return nil
 }

@@ -249,9 +249,11 @@ func (c *controller) FindPlace(ctx context.Context, ports Ports, input greeterty
 }
 ```
 
-A method for an event stream returns a channel. The client closes the channel when
-the stream ends. The stream ends when the server closes it or when the `ctx` of the
-call ends, so a caller that reads no more events cancels its `ctx`.
+A method for an event stream returns `eventstream.Events`. Its method `Next` waits for the
+next event. `Next` answers `eventstream.ErrEnded` when the stream ends and an
+`*eventstream.ResetError` when the server sends the event `reset`. The stream ends when the
+server closes it or when the `ctx` of the call ends, so a caller that reads no more events
+cancels its `ctx`.
 
 An error of the client is a `*placesclientadapter.PlacesClientError`. Its field
 `Failure` has one of two values. With `PlacesClientRefused`, the field `ErrorType`

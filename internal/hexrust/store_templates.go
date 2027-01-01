@@ -1006,85 +1006,54 @@ fn holds_the_utc_millisecond_form(value: &str) -> bool {
 {{- define "memory_feed" -}}
 {{ .Header }}
 {{ $e := .Event }}
-use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::hash::{BuildHasher, RandomState};
 
 use crate::port::{{ $e.PortSnake }}::{{ "{" }}{{ $e.Port }}, {{ $e.Port }}Error{{ "}" }};
-use crate::types::event_stream;
+use crate::types::event_stream::{bytes_of, EventList, Events};
 use crate::types::{{ $e.Snake }}::{{ $e.Name }};
 
-#[derive(Default)]
-pub struct {{ $e.MemoryConfigStruct }} {}
+pub struct {{ $e.MemoryConfigStruct }} {
+    pub kept_events: String,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ $e.Name }}MemoryError {
-    #[error("locking the {{ $e.Snake }} memory feed: poisoned")]
-    Poisoned,
+    #[error("opening the {{ $e.Snake }} memory feed: the size of the kept events is {0:?}, write a number above 0 with one of the units kB, MB, GB, KiB, MiB and GiB, such as 8MB")]
+    Size(String),
     #[error("opening the {{ $e.Snake }} memory feed: the key is empty")]
     EmptyKey,
 }
 
-type Listeners = HashMap<String, Vec<event_stream::EventSender<{{ $e.Name }}>>>;
-
 pub struct {{ $e.MemoryStruct }} {
-    listeners: Mutex<Listeners>,
+    events: EventList<{{ $e.Name }}>,
 }
 
 impl {{ $e.MemoryStruct }} {
-    pub fn new(config: {{ $e.MemoryConfigStruct }}) -> Self {
-        let {{ $e.MemoryConfigStruct }} {} = config;
+    pub fn new(config: {{ $e.MemoryConfigStruct }}) -> Result<Self, {{ $e.Name }}MemoryError> {
+        let {{ $e.MemoryConfigStruct }} { kept_events } = config;
+        let most_bytes = bytes_of(&kept_events).ok_or({{ $e.Name }}MemoryError::Size(kept_events))?;
+        let start = format!("{:016x}", RandomState::new().hash_one(()));
 
-        Self {
-            listeners: Mutex::new(HashMap::new()),
-        }
-    }
-
-    fn listeners(&self) -> Result<MutexGuard<'_, Listeners>, {{ $e.Name }}MemoryError> {
-        self.listeners
-            .lock()
-            .map_err(|_| {{ $e.Name }}MemoryError::Poisoned)
+        Ok(Self {
+            events: EventList::new(start, most_bytes),
+        })
     }
 }
 
 impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
-    fn subscribe(&self, key: &str) -> Result<event_stream::Events<{{ $e.Name }}>, {{ $e.Port }}Error> {
-        let refuse = |source: {{ $e.Name }}MemoryError| {{ $e.Port }}Error::Subscribe {
-            key: key.to_string(),
-            source: Box::new(source),
-        };
-
+    fn subscribe(&self, key: &str) -> Result<Events<{{ $e.Name }}>, {{ $e.Port }}Error> {
         if key.is_empty() {
-            return Err(refuse({{ $e.Name }}MemoryError::EmptyKey));
+            return Err({{ $e.Port }}Error::Subscribe {
+                key: key.to_string(),
+                source: Box::new({{ $e.Name }}MemoryError::EmptyKey),
+            });
         }
 
-        let (sender, events) = event_stream::Events::channel();
-
-        self.listeners()
-            .map_err(refuse)?
-            .entry(key.to_string())
-            .or_default()
-            .push(sender);
-
-        Ok(events)
+        Ok(self.events.subscribe(key))
     }
 
     fn publish(&self, key: &str, event: {{ $e.Name }}) -> Result<(), {{ $e.Port }}Error> {
-        let mut listeners = self
-            .listeners()
-            .map_err(|source| {{ $e.Port }}Error::Publish {
-                key: key.to_string(),
-                source: Box::new(source),
-            })?;
-
-        let Some(senders) = listeners.get_mut(key) else {
-            return Ok(());
-        };
-
-        senders.retain(|sender| sender.send(event.clone()));
-
-        if senders.is_empty() {
-            listeners.remove(key);
-        }
+        self.events.add(key, event);
 
         Ok(())
     }

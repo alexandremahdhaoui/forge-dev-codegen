@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"example.org/players/internal/types/playerstypes"
+	"example.org/players/internal/util/eventstream"
 )
 
 func (c *controller) Remove(ctx context.Context, ports Ports, subject playerstypes.Subject, input playerstypes.FindNote) error {
@@ -56,7 +57,7 @@ func (c *controller) Refuse(_ context.Context, _ Ports, input playerstypes.Refus
 	}
 }
 
-func (c *controller) Watch(ctx context.Context, ports Ports, _ playerstypes.Subject, input playerstypes.WatchNotes) (<-chan playerstypes.NoteEvent, error) {
+func (c *controller) Watch(ctx context.Context, ports Ports, _ playerstypes.Subject, input playerstypes.WatchNotes) (eventstream.Events[playerstypes.NoteEvent], error) {
 	return ports.NoteEventSubscribe.Subscribe(ctx, input.Author)
 }
 

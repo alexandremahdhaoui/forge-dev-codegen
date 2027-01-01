@@ -17,6 +17,7 @@ package program
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -44,6 +45,8 @@ type Adapter struct {
 	Prefix   string
 	Database string
 	Policy   AdapterPolicy
+
+	KeptEvents *string
 
 	owner string
 }
@@ -232,6 +235,8 @@ func keysOfAnAdapter(adapter Adapter, choice string) []Key {
 			}
 
 			declared.Default = *adapter.Policy.MaxConcurrentCalls
+		case cellmanifest.KeptEventsKey:
+			declared.Default = *adapter.KeptEvents
 		}
 
 		keys = append(keys, DeclaredKey(adapter.KeyOf(field), adapter.owner, declared).PickedBy(choice, adapter.Word))
@@ -284,7 +289,7 @@ func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
 	}
 
 	block, isWired := p.Wiring.Ports[trait]
-	if err := checkPolicies(trait, adapters, block); err != nil {
+	if err := errors.Join(checkPolicies(trait, adapters, block), checkKeptEvents(trait, adapters, block.KeptEvents)); err != nil {
 		return nil, "", err
 	}
 
@@ -301,7 +306,7 @@ func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
 		), place...)
 	case block.Default == "":
 		return provided, provided[0], nil
-	case len(provided) == 1 && len(block.Adapters) > 0:
+	case len(provided) == 1 && (len(block.Adapters) > 0 || block.KeptEvents != nil):
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so default chooses nothing, remove default", trait, provided[0]), "ports", trait, "default")
 	case len(provided) == 1:
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0]), "ports", trait)
@@ -312,6 +317,23 @@ func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
 			"wiring port %q: the default is %q, which no cell provides, the cells provide %s",
 			trait, block.Default, list(provided),
 		), "ports", trait, "default")
+	}
+}
+
+func checkKeptEvents(trait string, adapters map[string]cellmanifest.Adapter, size *string) error {
+	keepsEvents := slices.ContainsFunc(slices.Collect(maps.Values(adapters)), func(adapter cellmanifest.Adapter) bool {
+		return adapter.Config[cellmanifest.KeptEventsField].Wiring == cellmanifest.KeptEventsKey
+	})
+
+	switch {
+	case keepsEvents && size == nil:
+		return refusal.At(fmt.Errorf(
+			"port %q keeps the last events for all its streams and has no keptEvents. Add a line such as keptEvents: %s below ports.%s", trait, exampleOfKeptEvents, trait,
+		), placeOfTheKeptEvents(trait)...)
+	case !keepsEvents && size != nil:
+		return refusal.At(fmt.Errorf("port %q keeps no events, so keptEvents limits nothing, remove keptEvents", trait), placeOfTheKeptEvents(trait)...)
+	default:
+		return nil
 	}
 }
 

@@ -106,6 +106,10 @@ func (w *writer) injectInto(port injectedPort) {
 		port.Imports = append(port.Imports, w.packageOf(w.typesPlace()))
 	}
 
+	if slices.ContainsFunc(port.Methods, func(m injectedMethod) bool { return strings.Contains(m.Signature, typeOfEvents) }) {
+		port.Imports = append(port.Imports, w.packageOf(eventStreamPlace))
+	}
+
 	port.Imports = append(port.Imports, w.packageOf(injectionPlace))
 	w.injected = append(w.injected, port)
 }
@@ -209,7 +213,7 @@ func (w *writer) injectIntoFeed(v feedView) {
 	w.injectInto(injectedPort{
 		Port: v.Port, Package: v.Package, Place: adapterPlace(v.Port), order: orderOfStores,
 		Methods: []injectedMethod{
-			{readingMethod: readingMethod{Signature: "Subscribe(ctx context.Context, key string) (<-chan " + v.Event + ", error)"}, Failure: failed("Subscribe")},
+			{readingMethod: readingMethod{Signature: v.Subscribe()}, Failure: failed("Subscribe")},
 			{readingMethod: readingMethod{Signature: "Publish(ctx context.Context, key string, event " + v.Event + ") error"}, Failure: failed("Publish")},
 		},
 	})

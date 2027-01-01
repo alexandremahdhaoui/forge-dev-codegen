@@ -110,17 +110,22 @@ type publishView struct {
 }
 
 type feedView struct {
-	Header     string
-	Package    string
-	Port       string
-	Types      string
-	Texts      string
-	JSONValues string
-	Event      string
-	Snake      string
-	Write      string
-	Read       string
-	JSON       *jsonTypes
+	Header      string
+	Package     string
+	Port        string
+	Types       string
+	Texts       string
+	JSONValues  string
+	EventStream string
+	Event       string
+	Snake       string
+	Write       string
+	Read        string
+	JSON        *jsonTypes
+}
+
+func (v feedView) Subscribe() string {
+	return "Subscribe(ctx context.Context, key string) (" + eventsOf(v.Event) + ", error)"
 }
 
 type lookupView struct {
@@ -498,7 +503,7 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 	event, _ := w.spec.Type(feed.Event)
 	v := feedView{
 		Header: header, Package: adapterPackage(feed.Port()), Port: feed.Port(), Types: w.packageOf(w.typesPlace()),
-		Texts: w.packageOf("internal/util/texts"), JSONValues: w.packageOf(jsonValuesPlace),
+		Texts: w.packageOf("internal/util/texts"), JSONValues: w.packageOf(jsonValuesPlace), EventStream: w.packageOf(eventStreamPlace),
 		Event: w.goType(named(event.Name)), Snake: event.Snake, JSON: w.newJSONTypes(),
 	}
 	v.Write, v.Read = v.JSON.write("event", named(event.Name)), v.JSON.read(named(event.Name))
@@ -518,7 +523,7 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 		}
 
 		adapter := storeddl.FeedAdapter(feed, kind)
-		adapter.Module, adapter.Type, adapter.Fallible = "adapter", goname.Exported(kind), true
+		adapter.Module, adapter.Type = "adapter", goname.Exported(kind)
 		w.provide(v.Package, adapter)
 	}
 

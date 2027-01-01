@@ -333,6 +333,9 @@ func casesOfFakeServers() map[string]fakeCase {
 		"events between other lines": {places, 0, []string{
 			stream + ": keep-alive\n\nevent: x\ndata: {\"name\":\"a\"}\n\ndata:{\"name\":\"b\"}\ndata:   {\"name\":\"c\"}  \n\n\n\ndata: {\"name\":\"\xff\"}\n\nid: 1\n\ndata: {\"name\":\"never\"}\n",
 		}},
+		"a reset between events": {places, 0, []string{
+			stream + "id: 7f3a-1\n\nid: 7f3a-2\ndata: {\"name\":\"a\"}\n\nevent: reset\nid: 7f3a-9\ndata: {}\n\nevent:reset\n\ndata: {\"name\":\"b\"}\n\n",
+		}},
 		"wrong events": {places, 0, []string{
 			stream + "data: {\"name\":1}\n\ndata: {}\n\ndata: no JSON\n\ndata: [1]\n\ndata: {\"name\":\"b\",\"id\":\"no uuid\"}\n\ndata: {\"name\":\"last\"}\n\n",
 		}},

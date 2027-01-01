@@ -283,6 +283,10 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 		v.needBody(op.Body, fieldsByType)
 	}
 
+	if op.Stream {
+		extractors = append(extractors, "headers: HeaderMap")
+	}
+
 	route.Extractors = strings.Join(extractors, ", ")
 
 	return lines
@@ -370,7 +374,7 @@ func (v *driverView) answer(op restapi.Operation, call wire.BoundCall, converter
 	}
 
 	v.HasStream = true
-	route.Return, route.Answer = "Response", "event_stream(running, open, answer, "+convert+")"
+	route.Return, route.Answer = "Response", "event_stream(&headers, running, open, answer, "+convert+")"
 
 	return nil
 }
@@ -426,7 +430,7 @@ use axum::extract::{Json, State};
 {{- else -}}
 use axum::extract::State;
 {{- end }}
-{{ if .Auth -}}
+{{ if or .Auth .HasStream -}}
 use axum::http::HeaderMap;
 {{ end -}}
 use axum::http::StatusCode;
@@ -442,7 +446,7 @@ use regex::{Regex, RegexBuilder};
 
 use crate::controller::{ {{- range .Traits }}{{ .Name }}, {{ end }}ControllerError, ` + observability.Controller + `};
 {{- if .HasStream }}
-use crate::` + wire.PathOfEvents + `;
+use crate::types::` + wire.ModuleOfEvents + `::{Events, NoEvent};
 {{- end }}
 use crate::types::logs;
 use crate::types::observability;
@@ -1292,25 +1296,49 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 {{- end }}
 {{- if .HasStream }}
 
-const EVENT_STREAM_BUFFER: usize = 16;
+const EVENT_STREAM_BUFFER: usize = 1;
 
 const EVENT_STREAM_KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(15);
 
-async fn event_frame<T, W: serde::Serialize>(events: &mut Events<T>, convert: fn(T) -> W) -> Option<Bytes> {
-    let next = std::future::poll_fn(|context| events.poll_next(context));
+fn first_frame<T>(headers: &HeaderMap, events: &mut Events<T>) -> Option<Bytes> {
+    let Some(position) = headers.get("last-event-id").filter(|sent| !sent.is_empty()) else {
+        return events.position().map(|position| Bytes::from(format!("id: {position}\n\n")));
+    };
 
-    match tokio::time::timeout(EVENT_STREAM_KEEP_ALIVE, next).await {
-        Ok(event) => serde_json::to_string(&convert(event?))
-            .inspect_err(|error| eprintln!("{}", logs::error(format_args!("ending the event stream: {error}"))))
-            .ok()
-            .map(|json| Bytes::from(format!("data: {json}\n\n"))),
-        Err(_) => Some(Bytes::from_static(b": keep-alive\n\n")),
-    }
+    events.continue_after(&String::from_utf8_lossy(position.as_bytes()));
+
+    None
+}
+
+async fn next_frame<T, W: serde::Serialize>(operation: &str, events: &mut Events<T>, convert: fn(T) -> W) -> Option<Bytes> {
+    let next = std::future::poll_fn(|context| events.poll_next(context));
+    let next = tokio::time::timeout(EVENT_STREAM_KEEP_ALIVE, next).await;
+    let id = events.position().map(|position| format!("id: {position}\n")).unwrap_or_default();
+
+    let frame = match next {
+        Err(_) => format!(": keep-alive\n{id}\n"),
+        Ok(Ok(event)) => {
+            let json = serde_json::to_string(&convert(event))
+                .inspect_err(|error| eprintln!("{}", logs::error(format_args!("ending the event stream: {error}"))))
+                .ok()?;
+
+            format!("{id}data: {json}\n\n")
+        }
+        Ok(Err(NoEvent::Reset(behind))) => {
+            eprintln!("{}", logs::warn(format_args!("the stream {operation} is {behind} and must read the state again")));
+
+            format!("event: reset\n{id}data: {{"{{}}"}}\n\n")
+        }
+        Ok(Err(NoEvent::Ended | NoEvent::NotYet)) => return None,
+    };
+
+    Some(Bytes::from(frame))
 }
 
 fn event_stream<T, W>(
+    headers: &HeaderMap,
     running: ActiveRequest,
-    open: Option<zz_generated_connection::OpenRequest>,
+    open: Option<zz_generated_connection::OpenStream>,
     mut events: Events<T>,
     convert: fn(T) -> W,
 ) -> Response
@@ -1319,12 +1347,26 @@ where
     W: serde::Serialize + 'static,
 {
     let (mut sender, body) = http_body_util::channel::Channel::<Bytes>::new(EVENT_STREAM_BUFFER);
+    let mut frame = first_frame(headers, &mut events);
 
     tokio::spawn(with_ids(RequestIds::current(), async move {
-        let _until_the_end = (running, open);
+        let operation = running.operation;
+        let _until_the_end = running;
 
-        while let Some(frame) = event_frame(&mut events, convert).await {
-            if sender.send_data(frame).await.is_err() {
+        loop {
+            if let Some(frame) = frame {
+                if sender.send_data(frame).await.is_err() {
+                    break;
+                }
+            }
+
+            if let Some(open) = &open {
+                open.until_the_client_has_room().await;
+            }
+
+            frame = next_frame(operation, &mut events, convert).await;
+
+            if frame.is_none() {
                 break;
             }
         }

@@ -5,6 +5,8 @@ storage:
   friends:
     default: sqlite
 ports:
+  ChatEventSubscribe:
+    keptEvents: 8MB
   IdentityClient:
     adapters:
       identity_client:

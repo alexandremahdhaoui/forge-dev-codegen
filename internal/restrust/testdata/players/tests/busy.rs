@@ -155,7 +155,7 @@ impl TicketVerifier for Everybody {
 }
 
 async fn notes(pause: Duration) -> String {
-    let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
+    let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig { kept_events: "8MB".to_string() }).unwrap());
     let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
     let mut driver = notes_driver::HttpDriver::new(notes_driver::HttpDriverParts {
         config: notes_driver::HttpDriverConfig {

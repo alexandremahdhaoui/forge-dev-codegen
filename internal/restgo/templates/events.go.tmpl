@@ -11,10 +11,11 @@ import (
 	"strings"
 	"unicode"
 
+	{{ quote (printf "%s/internal/util/eventstream" .Module) }}
 	{{ quote (printf "%s/internal/util/logs" .Module) }}
 )
 
-func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) T) (<-chan T, error) {
+func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read func(any) T) (eventstream.Events[T], error) {
 	var stream io.ReadCloser
 
 	ctx, end := context.WithCancelCause(ctx)
@@ -30,7 +31,7 @@ func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read
 		return nil, err
 	}
 
-	events := make(chan T)
+	events := make(chan eventstream.Received[T])
 
 	go func() {
 		defer end(nil)
@@ -43,12 +44,12 @@ func eventsOf[T any](ctx context.Context, c *rest, asked call, body string, read
 		}
 	}()
 
-	return events, nil
+	return eventstream.From(events), nil
 }
 
-func forward[T any](ctx context.Context, stream io.Reader, events chan<- T, read func(data string) (T, error)) error {
+func forward[T any](ctx context.Context, stream io.Reader, events chan<- eventstream.Received[T], read func(data string) (T, error)) error {
 	lines := bufio.NewReader(stream)
-	frame := []string{}
+	frame, isReset := []string{}, false
 
 	for {
 		line, err := lines.ReadString('\n')
@@ -64,25 +65,43 @@ func forward[T any](ctx context.Context, stream io.Reader, events chan<- T, read
 			frame = append(frame, strings.TrimLeftFunc(data, unicode.IsSpace))
 		}
 
+		if name, isName := strings.CutPrefix(line, "event:"); isName {
+			isReset = strings.TrimSpace(name) == "reset"
+		}
+
 		if line != "\n" {
 			continue
 		}
 
-		for _, data := range frame {
-			event, err := read(data)
-			if err != nil {
-				logs.Warnf(ctx, "dropping an event of the stream: %v", err)
-
-				continue
-			}
-
+		for _, next := range eventsIn(ctx, frame, isReset, read) {
 			select {
-			case events <- event:
+			case events <- next:
 			case <-ctx.Done():
 				return nil
 			}
 		}
 
-		frame = frame[:0]
+		frame, isReset = frame[:0], false
 	}
+}
+
+func eventsIn[T any](ctx context.Context, frame []string, isReset bool, read func(data string) (T, error)) []eventstream.Received[T] {
+	if isReset {
+		return []eventstream.Received[T]{ {IsReset: true} }
+	}
+
+	events := []eventstream.Received[T]{}
+
+	for _, data := range frame {
+		event, err := read(data)
+		if err != nil {
+			logs.Warnf(ctx, "dropping an event of the stream: %v", err)
+
+			continue
+		}
+
+		events = append(events, eventstream.Received[T]{Event: event})
+	}
+
+	return events
 }

@@ -271,15 +271,17 @@ A program with a server answers health checks over HTTP on the setting
 | every enabled server listens | 200 `ok` | 200 `ok` |
 | the program stops | 200 `ok` | 500 `not ready` |
 
-A method with the key `stream` returns a channel of events:
+A method with the key `stream` returns `eventstream.Events`:
 
 ```go
-func (c *controller) Watch(ctx context.Context, ports Ports, input chattypes.Room) (<-chan chattypes.Line, error)
+func (c *controller) Watch(ctx context.Context, ports Ports, input chattypes.Room) (eventstream.Events[chattypes.Line], error) {
+	return ports.LineSubscribe.Subscribe(ctx, input.Name)
+}
 ```
 
-The method closes the channel after the last event. The server cancels `ctx` when
-the client disconnects or the program stops. The method must stop sending when
-`ctx` is canceled.
+The server cancels `ctx` when the client disconnects or the program stops. A method that
+makes its own events sends them on a channel and returns `eventstream.From(channel)`. Such a
+method closes the channel after the last event and stops sending when `ctx` is canceled.
 
 ## Clients
 
@@ -994,10 +996,12 @@ interface `TicketStore`:
   value, for example with `%v`. The guide of `hexagonal-rust` lists every place that
   leaves the value out.
 - A store with `publishes` sends an event for each `Put` to every subscriber of
-  the key. A controller reads the events from the channel that the method
-  `Subscribe` of the feed answers. The channel closes when the context of the
-  subscriber ends. The feed keeps every event in memory until the subscriber
-  reads it, without a limit.
+  the key. The method `Subscribe` of the feed answers `eventstream.Events`, and its
+  method `Next` waits for the next event. The events end when the context of the
+  subscriber ends. The feed keeps each event once for all subscribers, in a list with the
+  size `keptEvents` of `wiring.yaml`. A subscriber that is too far behind gets an
+  `*eventstream.ResetError` and reads the state again. The guide of `hexagonal-rust`
+  describes the key.
 
 Each method of a controller runs in one transaction with the same rules as in
 Rust, and the guide of `hexagonal-rust` describes them. When the method returns an

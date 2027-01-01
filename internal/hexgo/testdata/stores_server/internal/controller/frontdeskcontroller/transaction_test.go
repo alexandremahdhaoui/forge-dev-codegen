@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -32,6 +33,7 @@ import (
 	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/controller/frontdeskcontroller"
 	"example.org/stores/internal/types/storestypes"
+	"example.org/stores/internal/util/eventstream"
 )
 
 const undone = "sqlite undid the whole transaction after an earlier error"
@@ -99,7 +101,7 @@ func (f feedWithPauses) Publish(ctx context.Context, key string, event storestyp
 func newFeed(t *testing.T) staysubscribeadapter.StaySubscribe {
 	t.Helper()
 
-	return feedWithPauses{must[staysubscribeadapter.StaySubscribe](t)(staysubscribeadapter.NewMemory(t.Context(), staysubscribeadapter.MemoryConfig{}))}
+	return feedWithPauses{must[staysubscribeadapter.StaySubscribe](t)(staysubscribeadapter.NewMemory(t.Context(), staysubscribeadapter.MemoryConfig{KeptEvents: "8MB"}))}
 }
 
 func hotelWith(guests storeadapter.TransactionalGuestStore, stays storeadapter.TransactionalStayStore, feed staysubscribeadapter.StaySubscribe) hotel {
@@ -155,13 +157,14 @@ func staysIn(t *testing.T, hotel hotel, room string) []storestypes.Stay {
 	return must[[]storestypes.Stay](t)(hotel.stays.PageByRoom(t.Context(), room, nil, nil))
 }
 
-func noEvent(t *testing.T, events <-chan storestypes.Stay) {
+func noEvent(t *testing.T, events eventstream.Events[storestypes.Stay]) {
 	t.Helper()
 
-	select {
-	case event := <-events:
-		t.Errorf("an event arrives: %+v", event)
-	case <-time.After(50 * time.Millisecond):
+	ctx, end := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer end()
+
+	if event, err := events.Next(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("an event arrives: %+v and the error %v", event, err)
 	}
 }
 
@@ -176,7 +179,7 @@ func inTransaction(work func(transaction *storeadapter.Transaction) error) error
 func TestAnErrorAfterTwoWritesLeavesBothStoresUnchangedAndSendsNoEvent(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
 		ada := must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 
 		_, err := hotel.frontDesk.Book(t.Context(), booking("bob", "101"))
 
@@ -189,7 +192,7 @@ func TestAnErrorAfterTwoWritesLeavesBothStoresUnchangedAndSendsNoEvent(t *testin
 
 func TestAPreviewReadsItsOwnRowAndSavesNothingAndSendsNoEvent(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		ada := storestypes.Stay{Id: "ada-101", GuestId: "ada", Room: "101"}
 
 		seen, err := storeadapter.Run(storeadapter.NewPreview(), func(transaction *storeadapter.Transaction) ([]storestypes.Stay, error) {
@@ -211,12 +214,12 @@ func TestAPreviewReadsItsOwnRowAndSavesNothingAndSendsNoEvent(t *testing.T) {
 
 func TestAMethodThatSucceedsSavesBothRowsAndThenSendsItsEvent(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		ada := must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
 
 		same(t, must[*storestypes.Guest](t)(hotel.guests.Get(t.Context(), "ada")).Name, "guest ada")
 		same(t, staysIn(t, hotel, "101"), []storestypes.Stay{ada})
-		same(t, <-events, ada)
+		same(t, must[storestypes.Stay](t)(events.Next(t.Context())), ada)
 		noEvent(t, events)
 	})
 }
@@ -239,7 +242,7 @@ func TestTheLastEventIsTheSavedRowWhenManyMethodsWriteTheRowAtOnce(t *testing.T)
 	const writers = 8
 
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 
 		for round := range 300 {
 			var running sync.WaitGroup
@@ -260,7 +263,7 @@ func TestTheLastEventIsTheSavedRowWhenManyMethodsWriteTheRowAtOnce(t *testing.T)
 
 			last := storestypes.Stay{}
 			for range writers {
-				last = <-events
+				last = must[storestypes.Stay](t)(events.Next(t.Context()))
 			}
 
 			if saved := staysIn(t, hotel, "101"); !reflect.DeepEqual(saved, []storestypes.Stay{last}) {
@@ -272,8 +275,8 @@ func TestTheLastEventIsTheSavedRowWhenManyMethodsWriteTheRowAtOnce(t *testing.T)
 
 func TestAListenerThatNeverReadsStopsNoWriteAndNoOtherListener(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
-		_ = must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		_ = must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		written := make(chan error, 500)
 
 		go func() {
@@ -292,14 +295,14 @@ func TestAListenerThatNeverReadsStopsNoWriteAndNoOtherListener(t *testing.T) {
 		}
 
 		for count := range 500 {
-			same(t, (<-events).GuestId, strconv.Itoa(count))
+			same(t, must[storestypes.Stay](t)(events.Next(t.Context())).GuestId, strconv.Itoa(count))
 		}
 	})
 }
 
 func TestNoEventLeavesBeforeTheEndOfTheMethod(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		stay := storestypes.Stay{Id: "stay", GuestId: "ada", Room: "101"}
 
 		done(t, inTransaction(func(transaction *storeadapter.Transaction) error {
@@ -308,7 +311,7 @@ func TestNoEventLeavesBeforeTheEndOfTheMethod(t *testing.T) {
 
 			return err
 		}))
-		same(t, <-events, stay)
+		same(t, must[storestypes.Stay](t)(events.Next(t.Context())), stay)
 	})
 }
 
@@ -336,14 +339,14 @@ func TestAMethodThatPanicsChangesNothingAndTheNextMethodCanWrite(t *testing.T) {
 
 func TestAClientThatLeavesDoesNotUndoTheMethod(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
-		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[eventstream.Events[storestypes.Stay]](t)(hotel.feed.Subscribe(t.Context(), "101"))
 		left, leave := context.WithCancel(t.Context())
 		leave()
 
 		ada := must[storestypes.Stay](t)(hotel.frontDesk.Book(left, booking("ada", "101")))
 
 		same(t, staysIn(t, hotel, "101"), []storestypes.Stay{ada})
-		same(t, <-events, ada)
+		same(t, must[storestypes.Stay](t)(events.Next(t.Context())), ada)
 	})
 }
 

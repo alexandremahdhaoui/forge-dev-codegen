@@ -462,13 +462,14 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 	w.injectInto(v.injected())
 
 	for _, kind := range feed.Adapters {
-		name := v.Snake + "_" + kind + "_feed"
+		adapter := storeddl.FeedAdapter(feed, kind)
+		adapter.Type, adapter.Module = v.MemoryStruct, "adapter::"+adapter.Name
 
-		if err := w.render(storeTemplates, "adapter", name, "memory_feed", data); err != nil {
+		if err := w.render(storeTemplates, "adapter", adapter.Name, "memory_feed", data); err != nil {
 			return err
 		}
 
-		w.adapt(cellmanifest.Adapter{Name: name, Type: v.MemoryStruct, Module: "adapter::" + name, Implements: v.Port})
+		w.adapt(adapter)
 	}
 
 	return nil

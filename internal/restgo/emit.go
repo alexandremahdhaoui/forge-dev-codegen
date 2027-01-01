@@ -144,7 +144,12 @@ func generate(document []byte, opts Options) ([]File, error) {
 		},
 	}
 
-	return emit(w.view(module, layout.Cell), []string{"driver", "operations", "values"}, cellmanifest.Manifest{
+	names := []string{"driver", "operations", "values"}
+	if slices.ContainsFunc(w.operations, func(o operationView) bool { return o.Event != "" }) {
+		names = append(names, "streams")
+	}
+
+	return emit(w.view(module, layout.Cell), names, cellmanifest.Manifest{
 		Cell: layout.Cell, Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{driver}},
 	})
 }

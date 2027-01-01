@@ -412,6 +412,37 @@ responses:
           $ref: "#/components/schemas/ChatLine"
 ```
 
+The events of a store come from one list that all clients share. The size of this list
+is `keptEvents` in `wiring.yaml`, and the guide of `hexagonal-rust` describes the key.
+Each event of a store has the line `id:` with its position in the list:
+
+```text
+id: 5b1f09c2d7a4e683-812
+data: {"chatId":"chat-1","text":"hello"}
+```
+
+- **A client that connects again continues after its last event.** The client sends the
+  last `id` in the header `Last-Event-ID`, and a browser does so by itself. The driver
+  first sends an `id` without an event, so a client without an event can continue too.
+- **A client that is too far behind gets the event `reset`.** The list no longer holds the
+  next event of this client. The client reads the state again with a normal request, and
+  the stream goes on with the new events. The server logs one line such as
+  `the stream watchNotes is 1200 events behind and must read the state again`. The number
+  counts the events of all keys of the store.
+- **A restart of the server also gives a `reset`.** The list is in memory, so the first part
+  of the `id` is different after each start.
+- **Each copy of a program has its own list.** A client that moves to another copy gets a
+  `reset`. A stream never sends the events of writes in another copy.
+
+```text
+event: reset
+id: 5b1f09c2d7a4e683-2012
+data: {}
+```
+
+A client opens the stream first and reads the state second. An event between both steps is
+then not lost. The client can get an event that the state already contains.
+
 ## Many requests at the same time
 
 The key `openRequests` in `wiring.yaml` is required for each server. It is the
@@ -473,9 +504,9 @@ in the same way.
 A server behind the program that never answers cannot block a request without an
 end, because each generated client has a `timeLimit`.
 
-The program keeps every event in memory until the client of the stream reads it.
-A client that opens a stream and never reads makes the program use more memory
-with each event, and no limit stops this growth.
+A client that opens a stream and never reads needs no memory for the events of a store,
+because all streams share one list with a stated size. The section Streams describes
+the list.
 
 The server can answer before it has read the complete text of a request, for example
 with 401, 404, 405, 413 or 415. This answer has the header `Connection: close`.
@@ -620,7 +651,9 @@ token, password or text to the other server.
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is a `Runtime` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
-function. A stream method gives `Events` from `crate::types::event_stream`.
+function. A stream method gives `Events` from `crate::types::event_stream`. The client
+reads the next event from the network only after your program took the last one. The event
+`reset` of the server arrives as `NoEvent::Reset`.
 
 ## Crates in Cargo.toml
 

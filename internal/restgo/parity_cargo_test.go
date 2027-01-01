@@ -255,13 +255,8 @@ func firstEvents(t *testing.T, p *program) string {
 	events := bufio.NewReader(response.Body)
 	shown := response.Header.Get("Content-Type") + " " + response.Header.Get("Cache-Control") + "\n"
 
-	for range 4 {
-		line, err := events.ReadString('\n')
-		if err != nil {
-			t.Fatalf("%s ends the stream: %v", p.language, err)
-		}
-
-		shown += line
+	for range 3 {
+		shown += nextFrame(t, p, events)
 	}
 
 	return shown
@@ -401,6 +396,8 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("texts that arrive after the answer", func(t *testing.T) { compareTheTextsAfterAnAnswer(t, inGo, inRust) })
 	t.Run("the limit of the headers", func(t *testing.T) { compareTheLimitOfTheHeaders(t, inGo, inRust) })
 	t.Run("clients that read slowly or not at all", func(t *testing.T) { compareTheReaders(t, inGo, inRust) })
+	t.Run("streams that continue", func(t *testing.T) { compareTheStreamsThatContinue(t, inGo, inRust) })
+	t.Run("the memory of streams that nobody reads", func(t *testing.T) { compareTheMemoryOfSilentStreams(t, inGo, inRust) })
 	t.Run("the stop during a refused text", func(t *testing.T) { compareTheStopDuringARefusedText(t, inGo, inRust) })
 	t.Run("the log lines of requests", func(t *testing.T) { checkTheLogLinesOfRequests(t, inGo, inRust) })
 	t.Run("the user of a request", func(t *testing.T) { checkTheUserOfARequest(t, inGo, inRust) })

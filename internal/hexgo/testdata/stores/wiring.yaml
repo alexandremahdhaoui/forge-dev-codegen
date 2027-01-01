@@ -13,6 +13,13 @@
 # limitations under the License.
 
 binary: stores
+ports:
+  LineSubscribe:
+    keptEvents: 8MB
+  PassChangeSubscribe:
+    keptEvents: 8MB
+  StaySubscribe:
+    keptEvents: 8MB
 storage:
   hotel:
     default: sqlite

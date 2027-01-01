@@ -50,7 +50,7 @@ struct Opened {
 }
 
 fn open(path: &str) -> Opened {
-    let feed = Arc::new(PassChangeMemoryFeed::new(PassChangeMemoryFeedConfig::default()));
+    let feed = Arc::new(PassChangeMemoryFeed::new(PassChangeMemoryFeedConfig { kept_events: "8MB".to_string() }).unwrap());
     let databases = SqliteDatabases::default();
 
     Opened {
