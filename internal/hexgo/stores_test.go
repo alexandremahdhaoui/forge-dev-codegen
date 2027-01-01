@@ -283,7 +283,7 @@ func TestTheStoresKeepTheContractOfTheRustStores(t *testing.T) {
 	root := copyOfTheStoresWithAServer(t)
 	goprogramtest.Build(t, root)
 	goprogramtest.Go(t, root, "vet", "./...")
-	goprogramtest.Go(t, root, "test", "-race", "-timeout", "60m", "./...")
+	goprogramtest.RunTests(t, root, "-race", "./...")
 
 	if findings, err := goldenpath.Check(goldenpath.Options{Layout: "go", RootDir: root}); err != nil || len(findings) > 0 {
 		t.Errorf("the layers of the program with stores: %v and the error %v", findings, err)

@@ -452,7 +452,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing
 	goprogramtest.Write(t, root, "readtypeddocuments/internal/adapter/runadapter/disappeared_test.go", goprogramtest.Read(t, "testdata", "disappeared_test.go"))
 	goprogramtest.Go(t, root, "vet", "./...")
 
-	out := goprogramtest.Go(t, root, "test", "-v", "./...")
+	out := goprogramtest.RunTests(t, root, "-v", "./...")
 	if passed := strings.Count(out, "--- PASS: TestCase"); passed != count {
 		t.Fatalf("%d of %d cases ran\n%s", passed, count, out)
 	}

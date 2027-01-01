@@ -139,7 +139,7 @@ func buildGo(t *testing.T) *program {
 	programtest.Write(t, root, "internal/util/logs/own_lines_test.go", ownLinesTest)
 	programtest.Write(t, root, "internal/util/logs/hidden_secrets_test.go", hiddenSecretsTest)
 	programtest.Write(t, root, "internal/driver/restdriver/crash_test.go", crashTest)
-	goprogramtest.Go(t, root, "test", "./internal/util/requestids", "./internal/util/logs", "./internal/driver/restdriver")
+	goprogramtest.RunTests(t, root, "./internal/util/requestids", "./internal/util/logs", "./internal/driver/restdriver")
 
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)

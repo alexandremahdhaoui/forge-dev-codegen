@@ -431,7 +431,11 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfOpen(noteController, runs, noteSettings), state, screen), input, nil
+	buildAgain := func() (*clidriver.DriverOfChanges[desktypes.Title], desktypes.Title, error) {
+		return buildOpen(ctx, arguments)
+	}
+
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfOpen(noteController, runs, noteSettings), state, screen, buildAgain), input, nil
 }
 
 func runPreview(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -481,7 +485,11 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, noteSettings), state, screen), input, nil
+	buildAgain := func() (*clidriver.DriverOfChanges[desktypes.Draft], desktypes.Draft, error) {
+		return buildPreview(ctx, arguments)
+	}
+
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, noteSettings), state, screen, buildAgain), input, nil
 }
 
 func runShow(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -579,7 +587,11 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, noteSettings), state, screen), input, nil
+	buildAgain := func() (*clidriver.DriverOfChanges[desktypes.Draft], desktypes.Draft, error) {
+		return buildWrite(ctx, arguments)
+	}
+
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, noteSettings), state, screen, buildAgain), input, nil
 }
 
 type pathReader struct{ err error }

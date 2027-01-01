@@ -29,10 +29,11 @@ type DriverOfChanges[Input any] struct {
 	controller changescontroller.Changes[Input]
 	state      changescontroller.State
 	screen     *Screen
+	buildAgain func() (*DriverOfChanges[Input], Input, error)
 }
 
-func NewDriverOfChanges[Input any](controller changescontroller.Changes[Input], state changescontroller.State, screen *Screen) *DriverOfChanges[Input] {
-	return &DriverOfChanges[Input]{controller: controller, state: state, screen: screen}
+func NewDriverOfChanges[Input any](controller changescontroller.Changes[Input], state changescontroller.State, screen *Screen, buildAgain func() (*DriverOfChanges[Input], Input, error)) *DriverOfChanges[Input] {
+	return &DriverOfChanges[Input]{controller: controller, state: state, screen: screen, buildAgain: buildAgain}
 }
 
 func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isForced bool) error {
@@ -44,6 +45,10 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 	}
 
 	d.report(recovered)
+
+	if recovered.TakenBack+recovered.Finished > 0 {
+		return d.performWithTheRepairedConfigFile(ctx, isForced)
+	}
 
 	checked, err := d.show(ctx, input)
 	if err != nil {
@@ -78,6 +83,22 @@ func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isFor
 	}
 
 	return d.fail(failures, "The command made these changes:")
+}
+
+func (d *DriverOfChanges[Input]) performWithTheRepairedConfigFile(ctx context.Context, isForced bool) error {
+	d.state.Release()
+
+	again, input, err := d.buildAgain()
+	if err != nil {
+		return d.screen.Explain(err)
+	}
+
+	again.screen.secrets = again.screen.secrets.With(d.screen.secrets)
+	again.screen.record = d.screen.record
+	err = again.Perform(ctx, input, isForced)
+	d.screen.wordsForAnAgent = again.screen.wordsForAnAgent
+
+	return err
 }
 
 func (d *DriverOfChanges[Input]) fail(failures, wordsForAnAgent string) error {

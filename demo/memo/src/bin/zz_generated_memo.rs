@@ -649,6 +649,9 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
         true => memo::config::MemoWriteConfig::load(arguments)?,
         false => config,
     };
+    *secrets = secrets.with(vec![config.api_token.clone()]);
+    memo::types::logs::hide_secrets(secrets.texts());
+    let screen = screen.that_hides(secrets.texts());
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,

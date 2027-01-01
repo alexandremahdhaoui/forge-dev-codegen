@@ -125,10 +125,21 @@ func screenOf(name string) *clidriver.Screen {
 	}
 }
 
+func driverOf(f fixed) *clidriver.DriverOfChanges[desktypes.Draft] {
+	buildAgain := func() (*clidriver.DriverOfChanges[desktypes.Draft], desktypes.Draft, error) {
+		repaired := f
+		repaired.name = "repaired"
+
+		return driverOf(repaired), desktypes.Draft{}, nil
+	}
+
+	return clidriver.NewDriverOfChanges[desktypes.Draft](f, f, screenOf(f.name), buildAgain)
+}
+
 func run(words []string) error {
 	ctx := context.Background()
 	f := fixed{name: words[1], before: contentOf(words, 2), after: contentOf(words, 3), fromHistory: len(words) > 4 && words[4] == "history"}
-	changes := clidriver.NewDriverOfChanges[desktypes.Draft](f, f, screenOf(f.name))
+	changes := driverOf(f)
 
 	switch words[0] {
 	case "show":

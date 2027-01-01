@@ -84,5 +84,5 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 	}
 
 	goprogramtest.Go(t, root, "vet", "./...")
-	goprogramtest.Go(t, root, "test", "-parallel", "16", "-timeout", "20m", ".")
+	goprogramtest.RunTests(t, root, "-parallel", "16", ".")
 }

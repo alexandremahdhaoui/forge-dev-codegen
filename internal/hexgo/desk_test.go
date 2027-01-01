@@ -139,14 +139,78 @@ func TestAnInterruptBeforeTheAnswerMakesNoneOfTheChanges(t *testing.T) {
 	})
 }
 
+func TestACommandReadsTheConfigFileAfterTheRepairOfAStoppedCommand(t *testing.T) {
+	t.Parallel()
+
+	const (
+		warning      = "The last command stopped before its end. Undone changes: 1. Completed changes: 0."
+		pinOfTheFile = "8822-secret-8822"
+	)
+
+	_, bin := buildProgram(t, desk)
+	home := t.TempDir()
+	stopAfterReplacingTheConfigFile(t, home, pinOfTheFile)
+
+	stdout, stderr, code := play(t, bin, home, "", "write", "a", "--text=hello", "--force")
+	if code != 0 || stderr != warning+"\n" || !strings.Contains(stdout, "+ pin: hidden\n") || strings.Contains(stdout, pinOfTheFile) {
+		t.Errorf("the command gives %d\nstdout\n%s\nstderr\n%s", code, stdout, stderr)
+	}
+
+	if note, err := os.ReadFile(filepath.Join(home, "notes", "a.txt")); err != nil || !strings.Contains(string(note), pinOfTheFile) {
+		t.Errorf("the repaired config file names the directory notes, and it has the note %q with the error %v", note, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(home, "wrong")); !os.IsNotExist(err) {
+		t.Errorf("the command still writes into the directory of the config file before the repair: %v", err)
+	}
+
+	stopAfterReplacingTheConfigFile(t, home, pinOfTheFile)
+
+	result, err := connect(t, bin, home, nil).CallTool(context.Background(), &mcp.CallToolParams{Name: "open", Arguments: map[string]any{"title": "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text := textOf(result); result.IsError || !strings.Contains(text, `"warnings":["`+warning+`"`) {
+		t.Errorf("the agent gets the answer %s", text)
+	}
+}
+
+func stopAfterReplacingTheConfigFile(t *testing.T, home, pin string) {
+	t.Helper()
+
+	config := filepath.Join(home, ".config", "desk")
+	contentWith := func(directory, pin string) string {
+		return fmt.Sprintf("noteDir: %s\npin: %s\n", filepath.Join(home, directory), pin)
+	}
+	before, after := contentWith("notes", pin), contentWith("wrong", "1199-secret-1199")
+	log := fmt.Sprintf(`{"version":1,"run":"desk-1","directories":[],"files":[{"place":{"root":%q,"name":"config.yaml"},"old":"0600 %x","new":"0600 %x"}]}`,
+		config, sha256.Sum256([]byte(before)), sha256.Sum256([]byte(after)))
+
+	writeFiles(t, map[string]string{
+		filepath.Join(config, "config.yaml"):                       after,
+		filepath.Join(config, ".config.yaml.desk-1"):               before,
+		filepath.Join(home, ".local", "state", "desk", "run.swap"): log,
+	})
+}
+
 func stopAfterWritingANote(t *testing.T, home string) {
 	t.Helper()
 
-	notes, state := filepath.Join(home, "notes"), filepath.Join(home, ".local", "state", "desk")
+	notes := filepath.Join(home, "notes")
 	log := fmt.Sprintf(`{"version":1,"run":"desk-1","directories":[{"root":%q,"name":"notes"}],"files":[{"place":{"root":%q,"name":"first.txt"},"old":"","new":"0600 %x"}]}`,
 		home, notes, sha256.Sum256([]byte("first")))
 
-	for path, content := range map[string]string{filepath.Join(notes, "first.txt"): "first", filepath.Join(state, "run.swap"): log} {
+	writeFiles(t, map[string]string{
+		filepath.Join(notes, "first.txt"):                          "first",
+		filepath.Join(home, ".local", "state", "desk", "run.swap"): log,
+	})
+}
+
+func writeFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+
+	for path, content := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}

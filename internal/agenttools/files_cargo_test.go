@@ -16,6 +16,8 @@ package agenttools_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,14 +91,34 @@ func (c *controller) Take(ctx context.Context, ports Ports, input desktypes.Take
 `
 )
 
+func stopAfterTheFirstNote(t *testing.T, home, language string) {
+	t.Helper()
+
+	log := `{"version":1,"run":"desk-1","directories":[],"files":[{"place":{"root":%q,"name":"first.txt"},"old":"","new":"0600 %x"}]}`
+	if language == "Rust" {
+		log = `{"version":1,"run":"desk-1","directories":[],"keeps":[],"files":[{"place":{"root":%q,"name":"first.txt"},"old":null,"new":"0600 %x"}],"states":[]}`
+	}
+
+	programtest.Write(t, home, "notes/first.txt", "first")
+	programtest.Write(t, home, ".local/state/desk/run.swap", fmt.Sprintf(log, filepath.Join(home, "notes"), sha256.Sum256([]byte("first"))))
+
+	if err := os.Chmod(filepath.Join(home, "notes", "first.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func checkTheCommandThatReadsAFile(t *testing.T, desks []program) {
 	t.Helper()
 
 	const (
-		theDirectory  = "create the directory HOME/notes\n"
-		ofTheFile     = theDirectory + "create HOME/notes/taken.txt\n  + from a.yaml\n  + a: 1\n"
-		ofTheTyped    = theDirectory + "create HOME/notes/taken.txt\n  + from standard input\n  + b: 2\n"
-		question      = "Perform these changes? [y/N] "
+		theDirectory = "create the directory HOME/notes\n"
+		ofTheFile    = theDirectory + "create HOME/notes/taken.txt\n  + from a.yaml\n  + a: 1\n"
+		ofTheTyped   = theDirectory + "create HOME/notes/taken.txt\n  + from standard input\n  + b: 2\n"
+		question     = "Perform these changes? [y/N] "
+
+		afterTheRepair = "create HOME/notes/taken.txt\n  + from standard input\n  + b: 2\n"
+		repaired       = "The last command stopped before its end. Undone changes: 1. Completed changes: 0.\n"
+
 		needsForce    = "desk: cannot read standard input: the question of this command needs the standard input too, start the command with --force\n"
 		typed         = "b: 2\n"
 		refusesAgents = "cannot read standard input: the agent uses the standard input, give the path of a file"
@@ -141,6 +163,13 @@ func checkTheCommandThatReadsAFile(t *testing.T, desks []program) {
 			if _, missing := os.Stat(filepath.Join(at, "notes", "taken.txt")); (missing == nil) != step.isWritten {
 				t.Errorf("%s: after desk %s the note has the state %v", p.language, step.words, missing)
 			}
+		}
+
+		stopped := home(t)
+		stopAfterTheFirstNote(t, stopped, p.language)
+
+		if got, want := p.runWith(typed, stopped, nil, "take", "-f", "-", "--force"), (ended{afterTheRepair + "Done\n", repaired, 0}); got != want {
+			t.Errorf("%s: after a stopped command, desk take gives %+v\nwant %+v", p.language, got, want)
 		}
 
 		at := home(t)

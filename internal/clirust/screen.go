@@ -74,6 +74,12 @@ impl Screen {
 {{- end }}
         }
     }
+{{- if .Changes }}
+
+    pub fn that_hides(self, secrets: Vec<String>) -> Self {
+        Self { secrets, ..self }
+    }
+{{- end }}
 {{- if .Tools }}
 
     pub fn for_an_agent(self) -> Self {

@@ -84,9 +84,9 @@ const (
 `
 
 	listOfTheWriteInGo      = "	changes.WriteFileInNoteDir("
-	failureOfTheWriteInGo   = "	if input.Importance == 13 {\n		changes.FailAfter(\"the other desk does not answer\\nthe pin is \" + input.Pin)\n	}\n\n"
+	failureOfTheWriteInGo   = "	if input.Importance == 13 {\n		changes.FailAfter(\"the other desk does not answer\\nthe pin is \" + input.Pin)\n	}\n\n	if input.Importance == 14 {\n		panic(\"no room for \" + input.Title)\n	}\n\n"
 	listOfTheWriteInRust    = "        changes.write_file_in_note_dir("
-	failureOfTheWriteInRust = "        if input.importance == 13 {\n            changes.fail_after(format!(\"the other desk does not answer\\nthe pin is {}\", input.pin));\n        }\n\n"
+	failureOfTheWriteInRust = "        if input.importance == 13 {\n            changes.fail_after(format!(\"the other desk does not answer\\nthe pin is {}\", input.pin));\n        }\n\n        if input.importance == 14 {\n            panic!(\"no room for {}\", input.title);\n        }\n\n"
 
 	aboutTheAgent = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
 	greeting      = `{"jsonrpc":"2.0","id":"greeting","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
@@ -255,6 +255,7 @@ func TestAnAgentUsesAProgramInRustLikeAProgramInGo(t *testing.T) {
 	t.Run("a canceled question", func(t *testing.T) { checkACanceledQuestion(t, desks) })
 	t.Run("a list of questions", func(t *testing.T) { checkAListOfQuestions(t, desks) })
 	t.Run("a line that is too long", func(t *testing.T) { checkALineThatIsTooLong(t, desks) })
+	t.Run("the secrets after the repair of a stopped command", func(t *testing.T) { checkTheSecretsOfTheRepairedConfigFile(t, desks) })
 	t.Run("words behind the flag", func(t *testing.T) { compareTheWordsBehindTheFlag(t, desks) })
 }
 

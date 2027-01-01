@@ -104,7 +104,11 @@ pub struct HiddenSecrets(Arc<Vec<String>>);
 
 impl HiddenSecrets {
     pub fn new(secrets: Vec<String>) -> Self {
-        let mut texts = Vec::new();
+        Self::default().with(secrets)
+    }
+
+    pub fn with(&self, secrets: Vec<String>) -> Self {
+        let mut texts = self.texts();
 
         for secret in &secrets {
             let lines = secret.lines().map(str::trim).filter(|line| line.len() >= SHORTEST_LINE);

@@ -33,7 +33,7 @@ func TestAToolCallKeepsItsContract(t *testing.T) {
 
 	const tests = 24
 
-	out := goprogramtest.Go(t, root, "test", "-race", "-count=1", "-v", "./internal/adapter/helperprogramadapter")
+	out := goprogramtest.RunTests(t, root, "-race", "-count=1", "-v", "./internal/adapter/helperprogramadapter")
 	if passed := strings.Count(out, "\n--- PASS: "); passed != tests {
 		t.Errorf("the contract runs %d tests and not %d\n%s", passed, tests, out)
 	}
