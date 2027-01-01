@@ -95,7 +95,7 @@ fn together(refused: Vec<ConfigError>) -> ConfigError {
     }
 }
 
-type Flags = HashMap<String, String>;
+type Flags = HashMap<String, Vec<String>>;
 
 struct Source {
     key: &'static str,
@@ -106,7 +106,7 @@ struct Source {
 
 impl Source {
     fn read(&self, flags: &Flags) -> Result<Option<String>, ConfigError> {
-        match flags.get(self.flag) {
+        match flags.get(self.flag).and_then(|values| values.last()) {
             Some(text) => Ok(Some(text.clone())),
             None => self.read_variable(flags),
         }
@@ -127,6 +127,28 @@ impl Source {
             Some(text) if text.is_empty() => Err(self.refuse(flags, "the value is empty")),
             found => Ok(found),
         }
+    }
+
+    fn read_entries(&self, flags: &Flags) -> Result<Option<Vec<String>>, ConfigError> {
+        let (entries, place) = match (flags.get(self.flag), self.read_variable(flags)) {
+            (Some(values), _) if self.argument => (values.clone(), "among the words"),
+            (Some(values), _) => (values.clone(), "of a repeated flag"),
+            (None, Ok(Some(raw))) => (raw.split(',').map(str::to_string).collect(), "between two commas"),
+            (None, Ok(None)) => return Ok(None),
+            (None, Err(error)) => return Err(error),
+        };
+
+        if entries == [""] && place != "among the words" {
+            return Ok(Some(Vec::new()));
+        }
+
+        if entries.iter().any(String::is_empty) {
+            let cause = format!("parsing {} {:?}: an entry {place} is empty", self.key, entries.join(","));
+
+            return Err(self.refuse(flags, cause));
+        }
+
+        Ok(Some(entries))
     }
 
     fn place(&self, flags: &Flags) -> String {
@@ -182,8 +204,8 @@ fn parse_bool(raw: &str) -> Result<bool, ConfigError> {
 fn parse_flags(
     args: &[String],
     known: &HashMap<&str, bool>,
-) -> Result<HashMap<String, String>, ConfigError> {
-    let mut out = HashMap::new();
+) -> Result<HashMap<String, Vec<String>>, ConfigError> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let mut i = 0;
 
     while i < args.len() {
@@ -208,14 +230,14 @@ fn parse_flags(
 
         match value {
             Some(v) => {
-                out.insert(name, v);
+                out.entry(name).or_default().push(v);
             }
             None if is_bool => {
-                out.insert(name, "true".to_string());
+                out.entry(name).or_default().push("true".to_string());
             }
             None if i + 1 < args.len() => {
                 i += 1;
-                out.insert(name, args[i].clone());
+                out.entry(name).or_default().push(args[i].clone());
             }
             None => {
                 return Err(ConfigError::Parse(format!("reading flag {name:?}: missing value")))
@@ -246,6 +268,16 @@ fn json_escape(s: &str) -> String {
     out
 }
 
+fn json_string(s: &str) -> String {
+    format!("\"{}\"", json_escape(s))
+}
+
+fn json_list(values: &[String]) -> String {
+    let items: Vec<String> = values.iter().map(|value| json_string(value)).collect();
+
+    ["[", &items.join(","), "]"].concat()
+}
+
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -263,6 +295,8 @@ struct MenuFile {
     handles: Option<String>,
     #[serde(rename = "menuDir", deserialize_with = "present")]
     menu_dir: Option<String>,
+    #[serde(rename = "only", deserialize_with = "present")]
+    only: Option<Vec<String>>,
     #[serde(rename = "projectDir", deserialize_with = "present")]
     project_dir: Option<String>,
 }
@@ -276,6 +310,8 @@ struct MenuFileStrings {
     handles: Option<String>,
     #[serde(rename = "menuDir", deserialize_with = "present")]
     menu_dir: Option<String>,
+    #[serde(rename = "only", deserialize_with = "present")]
+    only: Option<Vec<String>>,
     #[serde(rename = "projectDir", deserialize_with = "present")]
     project_dir: Option<String>,
 }
@@ -865,6 +901,8 @@ impl MenuLspConfig {
 pub struct MenuLintConfig {
     /// Directory that holds the file guests.txt
     pub menu_dir: String,
+    /// Check only this file below the directory
+    pub only: Vec<String>,
     /// Directory to check
     pub project_dir: String,
 }
@@ -877,6 +915,7 @@ impl MenuLintConfig {
         known.insert("config-file", false);
         known.insert("home-dir", false);
         known.insert("menu-dir", false);
+        known.insert("only", false);
         known.insert("project-dir", false);
 
         let flags = parse_flags(args, &known)?;
@@ -949,6 +988,19 @@ impl MenuLintConfig {
 
             Ok(Some(raw))
         });
+        let value_only = gather(&mut refused, || {
+            let from = Source {
+                key: "only",
+                flag: "only",
+                variable: "MENU_ONLY",
+                argument: false,
+            };
+            let raw = from.read_entries(&flags)?
+                .or_else(|| file.only.clone());
+            let raw = raw.unwrap_or_default();
+
+            Ok(Some(raw))
+        });
         let value_project_dir = gather(&mut refused, || {
             let from = Source {
                 key: "projectDir",
@@ -969,10 +1021,12 @@ impl MenuLintConfig {
         let (
             true,
             Some(menu_dir),
+            Some(only),
             Some(project_dir),
         ) = (
             refused.is_empty(),
             value_menu_dir,
+            value_only,
             value_project_dir,
         ) else {
             return Err(together(refused));
@@ -980,14 +1034,16 @@ impl MenuLintConfig {
 
         Ok(Self {
             menu_dir,
+            only,
             project_dir,
         })
     }
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 2] = [
+        let mut pairs: [String; 3] = [
             format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)),
+            format!("{}:{}", "\"only\"", json_list(&self.only)),
             format!("{}:\"{}\"", "\"projectDir\"", json_escape(&self.project_dir)),
         ];
         pairs.sort();

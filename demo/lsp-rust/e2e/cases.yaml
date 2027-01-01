@@ -226,6 +226,40 @@ lint_finds_a_week_in_every_directory_below_seasons:
     stdout: |
       {menuDir}/seasons/week.yaml:1:9: unknown dish "stew", expected soup
       {menuDir}/seasons/winter/snow/week.yaml:1:9: unknown dish "stew", expected soup
+lint_with_only_prints_the_findings_of_the_named_files:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        caviar: {}
+        soup: {}
+    menuDir/seasons/one/week.yaml: |
+      monday: stew
+    menuDir/seasons/three/week.yaml: |
+      monday: stew
+    menuDir/seasons/two/week.yaml: |
+      monday: soup
+  run:
+    - lint
+    - '{menuDir}'
+    - --only=seasons/one/week.yaml
+    - --only=seasons/two/week.yaml
+  expect:
+    exit: 1
+    stdout: |
+      {menuDir}/seasons/one/week.yaml:1:9: unknown dish "stew", expected caviar or soup
+lint_with_only_refuses_a_file_that_does_not_exist:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+  run:
+    - lint
+    - '{menuDir}'
+    - --only=nope.yaml
+  expect:
+    exit: 1
+    stderr: |
+      menu: reading the file "nope.yaml": No such file or directory (os error 2)
 lint_refuses_a_directory_that_does_not_exist:
   run:
     - lint

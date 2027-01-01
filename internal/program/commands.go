@@ -252,6 +252,16 @@ func (p *planner) addLanguageServer(server cellmanifest.Driver) error {
 			"format":      cellmanifest.FormatDirectory,
 			"description": "Directory to check",
 		},
+	}, Key{
+		Key:      "only",
+		Owner:    owner,
+		Commands: []string{cellmanifest.CommandLint},
+		Property: map[string]any{
+			"type":        "array",
+			"items":       map[string]any{"type": "string"},
+			"default":     []string{},
+			"description": "Check only this file below the directory",
+		},
 	})
 
 	return nil

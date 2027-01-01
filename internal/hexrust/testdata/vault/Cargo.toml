@@ -28,7 +28,7 @@ opentelemetry-proto = { version = "0.33.1", default-features = false, features =
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace"], optional = true }
 prost = { version = "0.14", optional = true }
 reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "rustls"], optional = true }
-rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "db01993", optional = true }
+rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "6b819db", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", optional = true }
 serde_json = { version = "1", features = ["float_roundtrip"] }
