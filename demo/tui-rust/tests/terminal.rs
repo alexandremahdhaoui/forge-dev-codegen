@@ -1279,6 +1279,32 @@ fn nothing_changes_before_y_and_the_screen_shows_the_list_of_the_command_line() 
 }
 
 #[test]
+fn a_key_that_was_pressed_before_the_list_is_visible_never_answers_the_question() {
+    let home = empty_home("an_early_answer");
+    let mut terminal = Program {
+        flags: "--rows=@.",
+        ..program(&home)
+    }
+    .open();
+
+    terminal.shows_row(1, "@.");
+
+    for early in ["sy", "story"] {
+        terminal.press(early);
+        terminal.shows_row(1, "Review the changes");
+        terminal.press("n");
+        terminal.shows_row(3, "nothing is saved");
+    }
+
+    terminal.press(&format!("sy{CONTROL_C}"));
+    let closed = terminal.close();
+
+    assert_eq!(std::fs::read_dir(home.join("boards")).expect("the boards").count(), 0);
+    closed.assert_exit(0);
+    closed.assert_restored();
+}
+
+#[test]
 fn y_performs_the_changes_and_the_program_prints_the_list_after_the_screen() {
     let home = empty_home("an_answer");
     let (mut terminal, _) = review_of_a_new_board(&home);

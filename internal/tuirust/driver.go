@@ -436,6 +436,10 @@ impl TuiDriver {
         let texts: Vec<&str> = text.lines().collect();
         let mut at = 0;
 
+        if self.forget_the_early_keys()? == Answer::Interrupt {
+            return Ok(Answer::Interrupt);
+        }
+
         loop {
             self.draw(&frame_of(title, &texts, at, is_question), None)?;
 
@@ -458,6 +462,18 @@ impl TuiDriver {
                 }
             }
         }
+    }
+
+    fn forget_the_early_keys(&mut self) -> Result<Answer, TuiDriverError> {
+        while event::poll(Duration::ZERO).map_err(|source| self.unreadable(source))? {
+            match event::read().map_err(|source| self.unreadable(source))? {
+                Event::Key(key) if matches!(input_of(key), Input::Interrupt) => return Ok(Answer::Interrupt),
+                Event::Resize(..) => self.follow_the_window()?,
+                _ => {}
+            }
+        }
+
+        Ok(Answer::No)
     }
 
     fn outside_the_screen<T>(&mut self, work: impl FnOnce(&Self) -> T) -> Result<T, TuiDriverError> {

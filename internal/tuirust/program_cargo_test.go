@@ -197,6 +197,7 @@ func TestTheDriverRunsInsideATerminalAndAWrongDriverFailsItsTest(t *testing.T) {
 		"the_flag_force_runs_the_command_in_a_terminal_without_a_screen":                                          {mainFile, "if !force && ", "if "},
 		"the_command_without_a_terminal_asks_on_the_command_line_as_before":                                       {driver, "stdin().is_terminal() && stdout().is_terminal()", "stdin().is_terminal() && stdout().is_terminal() || true"},
 		"nothing_changes_before_y_and_the_screen_shows_the_list_of_the_command_line":                              {driver, "Answer::No => return Ok(Some(\"declined\")),", "Answer::No => {}"},
+		"a_key_that_was_pressed_before_the_list_is_visible_never_answers_the_question":                            {driver, "if self.forget_the_early_keys()? == Answer::Interrupt {", "if at > texts.len() {"},
 		"y_performs_the_changes_and_the_program_prints_the_list_after_the_screen":                                 {driver, "self.report.push(text.clone());", ""},
 		"a_failed_change_stands_on_the_screen_and_in_the_printed_list":                                            {driver, "self.report.push(format!(", "drop(format!("},
 		"a_list_that_changed_after_the_review_needs_a_second_answer":                                              {changes, "if review.changes != approved.changes {", "if review.changes.len() != approved.changes.len() {"},
