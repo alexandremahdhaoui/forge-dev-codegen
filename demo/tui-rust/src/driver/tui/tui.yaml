@@ -12,10 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-width: 12
-height: 6
+command: setup
 tickMs: 100
-prompt: enter
 keys:
   left:
     - h
@@ -33,12 +31,24 @@ keys:
     - a
   end-turn:
     - space
+  write:
+    - enter
+  back:
+    - escape
+  edit:
+    - e
+  save:
+    - s
   quit:
     - q
 calls:
+  apply:
+    method: Archive.save
   key:
     method: Board.press
   line:
     method: Board.enter
+  start:
+    method: Board.begin
   tick:
     method: Board.tick

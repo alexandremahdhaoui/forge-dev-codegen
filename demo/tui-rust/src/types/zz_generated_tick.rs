@@ -16,5 +16,6 @@
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tick {
-    pub frame: super::frame::Frame,
+    pub applied: Option<super::applied::Applied>,
+    pub state: super::board_state::BoardState,
 }

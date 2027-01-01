@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -62,5 +63,26 @@ func TestTheNameHealthIsRefusedWithTheNameOfTheGenerator(t *testing.T) {
 	_, err := program.New(inputWithADriver("hexagonal-go (forge-dev-codegen)", program.HealthDriver))
 	if want := `wiring driver "health": hexagonal-go writes the driver health itself`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("the error is %v, want %s", err, want)
+	}
+}
+
+func TestTwoScreensWhoseCommandsAreNotClearAreRefusedWithBothNames(t *testing.T) {
+	for second, want := range map[string]string{
+		"setup":       `wiring driver "second": the command setup opens the screen of the driver first already, choose another command`,
+		"setup board": `wiring driver "second": the command setup board and the command setup begin with the same word, so the second word of one could also be an argument of the other, rename one of them`,
+	} {
+		drivers := map[string]cellmanifest.DriverEntry{}
+		for name, command := range map[string]string{"first": "setup", "second": second} {
+			drivers[name] = cellmanifest.DriverEntry{Driver: cellmanifest.Driver{Name: name, Calls: []string{"Board.begin"}, Screen: &cellmanifest.Screen{Command: command, Start: "Board.begin"}}}
+		}
+
+		_, err := program.New(program.Input{
+			Spec:   controllers.Spec{Controllers: []controllers.Controller{{Name: "Board", Methods: []controllers.Method{{Name: "begin"}}}}},
+			Wiring: program.Wiring{Binary: "memo"},
+			Merged: cellmanifest.Merged{Drivers: drivers, Tool: &cellmanifest.ToolEntry{Cell: "driver/cli", Tool: cellmanifest.Tool{Name: "memo"}}},
+		})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("the error is %v, want %s", err, want)
+		}
 	}
 }

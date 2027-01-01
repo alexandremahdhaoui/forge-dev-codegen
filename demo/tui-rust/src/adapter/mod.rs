@@ -20,15 +20,33 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_archive_reads_system;
 pub mod zz_generated_board_reads_system;
+pub mod zz_generated_editor_of_the_screen;
 pub mod zz_generated_read_file;
 pub mod zz_generated_run_files;
+pub mod zz_generated_run_journal;
 pub mod zz_generated_run_names;
+pub mod zz_generated_run_programs;
+pub mod zz_generated_run_system;
+pub mod zz_generated_write_file;
+
+pub use zz_generated_archive_reads_system as archive_reads_system;
 
 pub use zz_generated_board_reads_system as board_reads_system;
+
+pub use zz_generated_editor_of_the_screen as editor_of_the_screen;
 
 pub use zz_generated_read_file as read_file;
 
 pub use zz_generated_run_files as run_files;
 
+pub use zz_generated_run_journal as run_journal;
+
 pub use zz_generated_run_names as run_names;
+
+pub use zz_generated_run_programs as run_programs;
+
+pub use zz_generated_run_system as run_system;
+
+pub use zz_generated_write_file as write_file;

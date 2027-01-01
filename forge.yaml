@@ -455,6 +455,10 @@ build:
     src: ./demo/collector
     engine: forge://forge-dev
 
+  - name: gen-demo-tui-rust-cli
+    src: ./demo/tui-rust/src/driver/cli
+    engine: forge://forge-dev
+
   - name: gen-demo-tui-rust-tui
     src: ./demo/tui-rust/src/driver/tui
     engine: forge://forge-dev

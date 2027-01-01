@@ -170,7 +170,7 @@ func (p *planner) addDrivers() error {
 	}
 
 	for _, name := range provided {
-		if p.Merged.Drivers[name].Driver.Command != "" {
+		if p.Merged.Drivers[name].Driver.CommandThatStartsIt() != "" {
 			if p.Merged.Tool == nil {
 				mistakes = append(mistakes, fmt.Errorf("wiring driver %q: a command starts this driver, and the program has no commands, add the cell driver/cli", name))
 			}
@@ -240,7 +240,7 @@ func (p *planner) addDriver(name string, wired WiringDriver, provided []string) 
 		return fmt.Errorf("no cell manifest provides a driver with that name, the cells provide %s", list(provided))
 	}
 
-	if command := entry.Driver.Command; command != "" {
+	if command := entry.Driver.CommandThatStartsIt(); command != "" {
 		return fmt.Errorf("the command %s starts this driver and nothing can switch it off, remove the entry", command)
 	}
 

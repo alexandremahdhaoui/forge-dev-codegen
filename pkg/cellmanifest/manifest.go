@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -74,9 +75,25 @@ type Driver struct {
 	Calls      []string               `json:"calls" yaml:"calls"`
 	Parameters []string               `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
+	Screen     *Screen                `json:"screen,omitempty" yaml:"screen,omitempty"`
+}
+
+type Screen struct {
+	Command     string   `json:"command" yaml:"command"`
+	Start       string   `json:"start" yaml:"start"`
+	Apply       string   `json:"apply,omitempty" yaml:"apply,omitempty"`
+	Directories []string `json:"directories,omitempty" yaml:"directories,omitempty"`
 }
 
 func (d Driver) Traces() bool { return len(d.Metrics) > 0 }
+
+func (d Driver) CommandThatStartsIt() string {
+	if d.Screen != nil {
+		return d.Screen.Command
+	}
+
+	return d.Command
+}
 
 type Adapter struct {
 	Name       string                 `json:"name" yaml:"name"`
@@ -501,6 +518,12 @@ func (d Driver) validate(cell string) error {
 		}
 	}
 
+	if d.Screen != nil {
+		if err := d.Screen.validate(owner, d.Calls); err != nil {
+			return err
+		}
+	}
+
 	if len(d.Parameters) > 0 && d.Command == "" {
 		return fmt.Errorf("%s takes the parameter %s, and only a driver with a command takes parameters", owner, d.Parameters[0])
 	}
@@ -508,6 +531,22 @@ func (d Driver) validate(cell string) error {
 	return errors.Join(validateConfig(owner, d.Config), refuseAnotherLimit(owner, d.Config, map[string]ConfigField{
 		OpenRequestsField: OpenRequests(d.Name), RequestTimeLimitField: RequestTimeLimit(d.Name),
 	}))
+}
+
+func (s Screen) validate(owner string, calls []string) error {
+	if !commandNamePattern.MatchString(s.Command) {
+		return fmt.Errorf("the screen of %s has the command %q, and a command name is kebab case", owner, s.Command)
+	}
+
+	if !slices.Contains(calls, s.Start) {
+		return fmt.Errorf("the screen of %s starts with %q, and calls does not list this method", owner, s.Start)
+	}
+
+	if s.Apply != "" && !slices.Contains(calls, s.Apply) {
+		return fmt.Errorf("the screen of %s applies %q, and calls does not list this method", owner, s.Apply)
+	}
+
+	return nil
 }
 
 func (a Adapter) validate(cell string) error {

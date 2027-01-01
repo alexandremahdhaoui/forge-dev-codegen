@@ -54,7 +54,7 @@ components:
           description: The runnable inputs. Unused here.
         wiringSpec:
           type: string
-          description: The text of the terminal document that wiring.specPath names. It carries the width and the height of the frame, the tick in milliseconds, the keys of each action, the key of the prompt and the controller method behind each input.
+          description: The text of the terminal document that wiring.specPath names. It carries the command that opens the screen, the tick in milliseconds, the keys of each action and the controller method behind each input.
         checksum:
           type: string
           description: The source checksum forge-dev computed.

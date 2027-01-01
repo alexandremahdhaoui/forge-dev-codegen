@@ -23,7 +23,10 @@ components:
           description: Directory that holds the first board in the file first.txt
           minLength: 1
           type: string
+          x-commands:
+          - setup
           x-env: DEMO_TUI_RUST_BOARD_DIR
+          x-general: true
         configFile:
           default: '{homeDir}/.config/demo-tui-rust/config.yaml'
           description: Path to the config file
@@ -31,27 +34,44 @@ components:
           minLength: 1
           type: string
           x-env: DEMO_TUI_RUST_CONFIG_FILE
-        driver_tui:
-          default: true
-          description: Whether the tui driver starts
-          type: boolean
-          x-env: DEMO_TUI_RUST_DRIVER_TUI
-          x-flag: driver-tui
+          x-general: true
         homeDir:
           description: Home directory of the user
           minLength: 1
           type: string
           x-env: HOME
-        tui_tick_ms:
-          default: 100
-          description: The time the tui driver waits for a key before it calls the
-            method of the tick
-          type: integer
-          x-env: DEMO_TUI_RUST_TUI_TICK_MS
-          x-flag: tui-tick-ms
+          x-general: true
+        rows:
+          default: []
+          description: Rows of the first board
+          items:
+            type: string
+          type: array
+          x-commands:
+          - setup
+          x-env: DEMO_TUI_RUST_ROWS
+        stateDir:
+          default: '{homeDir}/.local/state/demo-tui-rust'
+          description: Directory that holds the lock, the log and the list of written
+            files
+          minLength: 1
+          type: string
+          x-commands:
+          - setup
+          x-env: DEMO_TUI_RUST_STATE_DIR
+          x-general: true
+        title:
+          default: first board
+          description: Title of the board
+          type: string
+          x-commands:
+          - setup
+          x-env: DEMO_TUI_RUST_TITLE
       required:
       - homeDir
       type: object
+      x-commands:
+      - setup
 info:
   description: The demo of tui-rust. One program moves an at sign on a board in the
     terminal.

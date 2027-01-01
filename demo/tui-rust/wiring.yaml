@@ -13,6 +13,3 @@
 # limitations under the License.
 
 binary: demo-tui-rust
-drivers:
-  tui:
-    enabled: true

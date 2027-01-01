@@ -35,6 +35,7 @@ type Command struct {
 	Declared    cellmanifest.Command
 	Shown       cellmanifest.Command
 	Language    *cellmanifest.Driver
+	Screen      *Screen
 	IsServe     bool
 	Lints       bool
 	Changes     bool
@@ -120,7 +121,7 @@ func (p *planner) addCommands() error {
 		}
 	}
 
-	mistakes = append(mistakes, p.addLanguageServers())
+	mistakes = append(mistakes, p.addScreens(), p.addLanguageServers())
 
 	if len(p.Drivers) > 0 {
 		p.Commands = append(p.Commands, Command{Name: ServeCommand, About: "Start the servers", IsServe: true})
@@ -170,7 +171,9 @@ func (p *planner) addKeyOfACommand(key Key, command string) {
 		return
 	}
 
-	p.Document.Keys[at].Commands = append(p.Document.Keys[at].Commands, command)
+	if !slices.Contains(p.Document.Keys[at].Commands, command) {
+		p.Document.Keys[at].Commands = append(p.Document.Keys[at].Commands, command)
+	}
 }
 
 func (p *planner) addLanguageServers() error {
@@ -216,7 +219,7 @@ func (p *planner) addLanguageServer(server cellmanifest.Driver) error {
 			return fmt.Errorf("the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", c.Name)
 		}
 
-		for _, other := range p.Merged.Tool.Tool.Commands {
+		for _, other := range p.Commands {
 			if second, isBehind := strings.CutPrefix(other.Name, c.Name+" "); isBehind {
 				return fmt.Errorf("the command %s begins with %s, and the driver adds the command %s, so %s could also be an argument of %s, rename the command in cli.yaml",
 					other.Name, c.Name, c.Name, second, c.Name)
@@ -345,6 +348,10 @@ func (p *planner) addSettings() error {
 		used = append(used, p.Spec.SettingsReadBy(c, p.Functions, keys)...)
 	}
 
+	for _, c := range p.Commands {
+		used = append(used, c.directoriesOfTheScreen()...)
+	}
+
 	if p.Spec.Changes() {
 		used = append(used, controllers.StateDir)
 	}
@@ -412,6 +419,17 @@ func (p *planner) checkDirectoriesOfAdapters() error {
 		}
 	}
 
+	for _, c := range p.Commands {
+		for _, directory := range c.directoriesOfTheScreen() {
+			if declared[directory] == nil {
+				mistakes = append(mistakes, refusal.In(refusal.Controllers, fmt.Errorf(
+					"the screen of the command %s edits a file below %q, and no parameter with format: directory has this name, the names are %s",
+					c.Name, directory, list(sortedKeys(declared)),
+				)))
+			}
+		}
+	}
+
 	return errors.Join(mistakes...)
 }
 
@@ -434,8 +452,8 @@ func (p *planner) commandsReadingSettings(keys []configgen.Key) map[string][]str
 	}
 
 	for _, c := range p.Commands {
-		wanted := slices.Clone(c.Declared.Parameters)
-		consumers := c.Controllers
+		wanted := slices.Concat(c.Declared.Parameters, c.directoriesOfTheScreen())
+		consumers := slices.Concat(c.Controllers, c.ControllersOfTheScreen())
 
 		if c.IsServe {
 			consumers = p.Controllers
@@ -506,8 +524,8 @@ func (p *planner) addFlags() error {
 }
 
 func (p *planner) addInput(c *Command) error {
-	if c.IsServe || c.Language != nil {
-		return nil
+	if c.Shown.Calls == "" {
+		return p.addInputOfTheScreen(c)
 	}
 
 	for _, key := range c.Loader.Config {
@@ -525,7 +543,9 @@ func (p *planner) addInput(c *Command) error {
 		return err
 	}
 
-	_, err = wire.Parameters(p.Spec, "", method.Input, c.Input)
+	if _, err := wire.Parameters(p.Spec, "", method.Input, c.Input); err != nil {
+		return err
+	}
 
-	return err
+	return p.addInputOfTheScreen(c)
 }

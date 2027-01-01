@@ -160,6 +160,13 @@ func TestTheSchemaAcceptsAManifestTheContractAllows(t *testing.T) {
 				"      module: driver::lsp\n      command: lsp\n      calls:\n        - Menu.checkDocument\n",
 		},
 		{
+			name: "a driver with a screen validates against the schema",
+			manifestYAML: "version: \"1\"\ncell: tui\ngenerator: tui-rust\n" +
+				"provides:\n  drivers:\n    - name: tui\n      type: TuiDriver\n" +
+				"      module: driver::tui\n      calls:\n        - Machine.setup\n        - Setup.begin\n" +
+				"      screen:\n        command: setup\n        start: Setup.begin\n        apply: Machine.setup\n        directories:\n          - homeDir\n",
+		},
+		{
 			name: "a build script under a directory of the cell validates against the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"buildScript: build/zz_generated_build.rs\n",

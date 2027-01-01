@@ -21,20 +21,39 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_archive_controller;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_archive_controller_impl;
 pub mod zz_generated_board_controller;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_board_controller_impl;
+pub mod zz_generated_changes;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_changes_run;
 pub mod zz_generated_controller_error;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_port_errors;
 
 #[cfg(feature = "layer-controller")]
+mod archive_controller;
+
+#[cfg(feature = "layer-controller")]
 mod board_controller;
+
+pub use zz_generated_archive_controller::{ArchiveController};
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_archive_controller_impl::{ArchiveControllerImpl, ArchiveControllerPorts, ArchiveControllerWithPorts, ArchiveMethods, ArchivePorts, ArchiveSaveChangesImpl};
 
 pub use zz_generated_board_controller::{BoardController};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_board_controller_impl::{BoardControllerImpl, BoardControllerPorts, BoardControllerWithPorts, BoardMethods, BoardPorts};
+
+pub use zz_generated_changes as changes;
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_changes_run as changes_run;
 
 pub use zz_generated_controller_error::{ControllerError, PortError};
 

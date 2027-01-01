@@ -28,4 +28,5 @@ generate:
   docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
 layout:
   cells:
+    - driver/cli
     - driver/tui

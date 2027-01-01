@@ -22,15 +22,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
-const (
-	MaxSide   = 200
-	MaxTickMs = 60000
-)
+const MaxTickMs = 60000
 
 var namedKeys = map[string]string{
 	"backspace": "Input::Backspace",
@@ -44,12 +42,10 @@ var namedKeys = map[string]string{
 }
 
 type spec struct {
-	Width  int                        `json:"width"`
-	Height int                        `json:"height"`
-	TickMs int                        `json:"tickMs"`
-	Prompt string                     `json:"prompt"`
-	Keys   map[string][]string        `json:"keys"`
-	Calls  map[string]configgen.Entry `json:"calls"`
+	Command string                     `json:"command"`
+	TickMs  int                        `json:"tickMs"`
+	Keys    map[string][]string        `json:"keys"`
+	Calls   map[string]configgen.Entry `json:"calls"`
 }
 
 func parseSpec(doc []byte) (spec, error) {
@@ -73,12 +69,13 @@ func parseSpec(doc []byte) (spec, error) {
 func (s spec) check() error {
 	mistakes := []error{}
 
-	for _, number := range []struct {
-		name       string
-		value, max int
-	}{{"width", s.Width, MaxSide}, {"height", s.Height, MaxSide}, {"tickMs", s.TickMs, MaxTickMs}} {
-		if number.value < 1 || number.value > number.max {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("%s is %d, and it is a number from 1 to %d", number.name, number.value, number.max), number.name))
+	if s.TickMs < 1 || s.TickMs > MaxTickMs {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("tickMs is %d, and it is a number from 1 to %d", s.TickMs, MaxTickMs), "tickMs"))
+	}
+
+	if s.Command != "" {
+		if err := commands.CheckName(s.Command); err != nil {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("command %q: %w", s.Command, err), "command"))
 		}
 	}
 
@@ -86,11 +83,7 @@ func (s spec) check() error {
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("keys is missing, it maps each action to its keys"), "keys"))
 	}
 
-	if _, err := patternOf(s.Prompt); err != nil {
-		mistakes = append(mistakes, refusal.At(fmt.Errorf("prompt: %w", err), "prompt"))
-	}
-
-	places := map[string]string{s.Prompt: "prompt"}
+	places := map[string]string{}
 
 	for _, action := range s.actions() {
 		if len(s.Keys[action]) == 0 {

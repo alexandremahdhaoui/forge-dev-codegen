@@ -63,6 +63,7 @@ type commandPlan struct {
 	Server      string
 	Formatting  *cellmanifest.Formatting
 	Formatters  []formatView
+	Opens       *screenPlan
 }
 
 func (c commandPlan) Controller() controllerPlan { return c.Controllers[0] }
@@ -106,7 +107,7 @@ func (t toolPlan) TakesArguments() bool {
 }
 
 func (p plan) Async() bool {
-	return len(p.Drivers) > 0 || p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
+	return p.Waits() || p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
 }
 
 func (p plan) cratesOfMain() []string {
@@ -118,12 +119,12 @@ func (p plan) cratesOfMain() []string {
 }
 
 func (t toolPlan) ReadsDirectoryText() bool {
-	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return strings.Contains(c.Input, directoryTextCall) })
+	return slices.ContainsFunc(t.withScreens(), func(c commandPlan) bool { return strings.Contains(c.Input, directoryTextCall) })
 }
 
 func (t toolPlan) ReadsDirectory() bool {
-	return t.ReadsDirectoryText() || slices.ContainsFunc(t.Commands, func(c commandPlan) bool {
-		return c.Warns || slices.ContainsFunc(everyController(c.Ports, c.Controllers), controllerPlan.ReadsDirectory)
+	return t.ReadsDirectoryText() || slices.ContainsFunc(t.withScreens(), func(c commandPlan) bool {
+		return c.Warns || c.Opens != nil && len(c.Opens.Edited) > 0 || slices.ContainsFunc(everyController(c.Ports, c.Controllers), controllerPlan.ReadsDirectory)
 	})
 }
 
@@ -175,7 +176,7 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 	var err error
 
 	switch {
-	case planned.IsServe:
+	case planned.IsServe, planned.IsOnlyAScreen():
 	case planned.Language != nil:
 		c.Server = planned.Language.Module + "::" + planned.Language.Type
 
@@ -202,21 +203,27 @@ func (v view) command(p plan, planned program.Command) (commandPlan, error) {
 			c.Controllers[i].IsPreview = planned.IsPreview() && slices.ContainsFunc(c.Controllers[i].Ports, v.isStore)
 		}
 
-		if c.Input, err = v.inputOf(planned); err != nil {
-			err = fmt.Errorf("wiring the command %q: %w", planned.Name, err)
-		}
+		c.Input, err = v.inputOf(planned.Shown.Calls, planned.Input)
 	}
 
-	return c, err
+	if err == nil && planned.Screen != nil {
+		c.Opens, err = v.screen(c)
+	}
+
+	if err != nil {
+		return c, fmt.Errorf("wiring the command %q: %w", planned.Name, err)
+	}
+
+	return c, nil
 }
 
-func (v view) inputOf(planned program.Command) (string, error) {
-	_, method, err := v.spec.Call(planned.Shown.Calls)
+func (v view) inputOf(call string, given []wire.Parameter) (string, error) {
+	_, method, err := v.spec.Call(call)
 	if err != nil || method.Input == "" {
 		return "", err
 	}
 
-	fields, err := wire.Parameters(v.spec, v.crate, method.Input, planned.Input)
+	fields, err := wire.Parameters(v.spec, v.crate, method.Input, given)
 	if err != nil {
 		return "", err
 	}
@@ -340,7 +347,7 @@ static PROGRAM: Program = Program {
     };
 
 {{ if .HidesSecrets }}    let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
-{{ end }}    let ended = run(&called.command, &called.arguments{{ if .Tool.TakesForce }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}{{ if .HidesSecrets }}, &mut secrets{{ end }}){{ if .Drivers }}.await{{ end }};
+{{ end }}    let ended = run(&called.command, &called.arguments{{ if .Tool.TakesForce }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}{{ if .HidesSecrets }}, &mut secrets{{ end }}){{ if .Waits }}.await{{ end }};
     let code = ended.unwrap_or_else(|error| {
         eprintln!("{}", {{ .Crate }}::types::logs::error_of_the_program("{{ .Binary }}", &{{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error)));
         1
@@ -348,7 +355,7 @@ static PROGRAM: Program = Program {
 
     std::process::exit(code);
 }
-{{ if not .HidesSecrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ template "log_panics" . }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ if not .HidesSecrets }}{{ template "error_chain" }}{{ end }}{{ if .Waits }}{{ template "stop" . }}{{ end }}{{ template "log_panics" . }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?
@@ -357,13 +364,13 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not valid UTF-8"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.TakesForce }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
+{{ if .Waits }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.TakesForce }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
     match command {
 {{- if .Tool.HasTools }}
         tool::command_line::SERVE_TOOLS => serve_tools(arguments),
 {{- end }}
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ if .IsServe }}end_after_a_crash({{ end }}{{ .Fn }}(arguments{{ if .TakesForce }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .IsServe }}).await{{ end }},
+        {{ text .Name }} => {{ if .Waits }}end_after_a_crash({{ end }}{{ .Fn }}(arguments{{ if .TakesForce }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .Waits }}).await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }
@@ -371,10 +378,13 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{ $plan := . }}
 {{- if .Tool.HasTools }}{{ template "serve_tools" . }}{{ end }}
 {{- range .Tool.Commands }}
+{{- with .Opens }}{{ template "show_the_screen" . }}{{ end }}
+{{- if .IsOnlyAScreen }}{{ template "only_a_screen" . }}{{ else }}
 {{- if .IsTool }}{{ template "tool" . }}
 fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ end }}, is_for_an_agent: bool{{ if .ReadsAFile }}, refusal: Option<&'static str>{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<({{ .Driver }}, {{ .InputType }})> {
 {{- else }}
-{{ if .IsServe }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+{{ if .Waits }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+{{- template "open_the_screen" . }}
 {{- end }}
 {{- if and .IsServe $plan.Traces }}
     {{ $plan.Crate }}::types::logs::write_as(json_line);
@@ -416,7 +426,7 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- if .Server }}{{ template "language_server" . }}{{ else }}{{ template "command" . }}{{ end }}
 {{- end }}
 }
-{{ end }}
+{{ end }}{{ end }}
 {{- end -}}
 
 {{- define "flag" }}
@@ -502,7 +512,8 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
 {{- define "secrets_parameter" }}{{ if .Secrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}{{ end -}}
 
 {{- define "tool" }}
-fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+{{ if .Waits }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .TakesForce }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ template "secrets_parameter" . }}) -> anyhow::Result<i32> {
+{{- template "open_the_screen" . }}
     let (driver, {{ template "value_of_the_input" . }}) = build_{{ .Snake }}(arguments{{ if .ReadsForce }}, force{{ end }}, false{{ if .ReadsAFile }}, {{ template "refusal_of_the_standard_input" . }}{{ end }}{{ if .Secrets }}, secrets{{ end }})?;
 {{ template "run_the_driver" . }}
 }

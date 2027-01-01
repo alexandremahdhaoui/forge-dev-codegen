@@ -33,7 +33,14 @@ The manifest lists what the cell provides.
   LanguageController of the crate rust-lsp-common to `new` as the first
   argument. `parameters` lists the general parameters of the program that the
   methods of a language server read. hexagonal-rust hands them to `new` as the
-  last argument, in the struct `Parameters` of the module of the driver
+  last argument, in the struct `Parameters` of the module of the driver.
+  A driver with `screen` is a terminal screen. `command` is the command of the
+  program that opens the screen, so `wiring.yaml` never names the driver.
+  `start` is the method that gives the first frame, and hexagonal-rust fills its
+  input with the parameters of the command. `apply` is the method with
+  `changes: true` whose changes the screen performs. `directories` lists the
+  settings with `format: directory` below which the screen opens files in the
+  editor of the user. `apply` and `directories` can be left out
 - `provides.adapters` an adapter, the port it implements, whether its `new` is
   fallible, the port traits it consumes under `ports`, its config fields.
   hexagonal-rust builds a consumed port before the adapter and hands it to

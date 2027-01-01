@@ -2193,6 +2193,12 @@ such as `menu lsp`. An editor starts this command. `wiring.yaml` does not name t
 driver, because the command starts the server. A program with a language server
 needs a cell with commands.
 
+A terminal document of tui-rust with the key `command` opens a screen, such as
+`demo-tui-rust setup`. `wiring.yaml` does not name this driver either. `cli.yaml`
+can declare the same command with flags. Main then opens the screen when the
+input and the output are a terminal and the call has no `--force`. In every other
+call main runs the command of `cli.yaml`. The guide of tui-rust shows an example.
+
 Each command loads only its own keys. The config schema carries `x-commands`,
 and configgen-gen writes one loader for each command. A missing key of the
 server therefore never stops a command. The flag of a setting works before and

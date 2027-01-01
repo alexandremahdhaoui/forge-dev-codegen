@@ -68,9 +68,13 @@ impl Screen {
     }
 
     pub fn failure(&self, texts: &[String]) -> DriverError {
+        DriverError(self.text(texts))
+    }
+
+    pub fn text(&self, texts: &[String]) -> String {
         let lines: Vec<String> = self.hide(&texts.join("\n")).lines().map(printable).collect();
 
-        DriverError(lines.join("\n"))
+        lines.join("\n")
     }
 
     fn hide(&self, text: &str) -> String {

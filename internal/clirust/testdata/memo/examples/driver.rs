@@ -10,7 +10,7 @@ use memo::driver::cli::ShowDriver;
 use memo::types::draft::Draft;
 use memo::types::memo::Memo;
 use memo::types::mood::Mood;
-use memo::types::run::{RunReport, ShownChange};
+use memo::types::run::{Applied, RunReport, ShownChange};
 use memo::types::title::Title;
 
 const SECRET: &str = "typed-secret";
@@ -147,6 +147,26 @@ fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
             .run(Title { title: String::new() })
             .map(|_| ()),
         "preview" => ChangesDriver::new(Arc::new(fixed), state, screen).preview(&input),
+        "review" | "apply" | "apply another list" => {
+            let approved = match command {
+                "apply another list" => Fixed { after: None, ..fixed.clone() },
+                _ => fixed.clone(),
+            };
+            let approved = ChangesDriver::new(Arc::new(approved), state.clone(), Screen::new(None)).review(&input)?;
+            let driver = ChangesDriver::new(Arc::new(fixed), state, screen);
+
+            if command == "review" {
+                println!("{}", driver.review(&input)?.text);
+                return Ok(());
+            }
+
+            match driver.apply(&input, &approved)? {
+                Applied::Done { text, has_problems } => println!("{text}\nproblems: {has_problems}"),
+                Applied::ListIsNew(review) => println!("the list is new\n{}", review.text),
+            }
+
+            Ok(())
+        }
         _ => ChangesDriver::new(Arc::new(fixed), state, screen).perform(&input, command != "ask"),
     }
 }

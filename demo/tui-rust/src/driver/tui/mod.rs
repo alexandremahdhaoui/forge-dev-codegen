@@ -14,26 +14,32 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::io::{stdout, Write};
+use std::io::{stdin, stdout, IsTerminal, Stdout, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crossterm::style::Print;
-use crossterm::terminal::{Clear, ClearType, DisableLineWrap, EnableLineWrap, EnterAlternateScreen, LeaveAlternateScreen};
-use crossterm::{cursor, execute, queue, terminal};
+use ratatui::backend::CrosstermBackend;
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::terminal::{
+    BeginSynchronizedUpdate, Clear, ClearType, DisableLineWrap, EnableLineWrap, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use ratatui::crossterm::{cursor, execute, queue, terminal};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line as Row, Span};
+use ratatui::widgets::{Clear as Blank, List, ListState};
+use ratatui::{Frame as Window, Terminal, TerminalOptions, Viewport};
 
 use crate::controller::{BoardController, ControllerError};
+use crate::types::run::{Applied, Review};
 
 mod zz_generated_wire;
 
-use zz_generated_wire::{Frame, Step};
+use zz_generated_wire::{EditedFile, Frame, KeyHelp, Line, Part, Step};
 
-const WIDTH: usize = 12;
-const HEIGHT: u16 = 6;
-const LINES_OF_STATUS_MESSAGE_AND_PROMPT: u16 = 3;
-const NEEDED_HEIGHT: u16 = HEIGHT + LINES_OF_STATUS_MESSAGE_AND_PROMPT;
 const TIME_BETWEEN_TWO_LOOKS_AT_THE_STOP: Duration = Duration::from_millis(100);
+const WINDOW_OF_AN_UNKNOWN_SIZE: (u16, u16) = (80, 24);
+const THE_CHANGES_FAILED: (&str, &str) = ("The changes failed", "bad");
 
 pub struct TuiDriverConfig {
     pub tick_ms: i64,
@@ -57,6 +63,8 @@ pub enum TuiDriverError {
         #[source]
         source: std::io::Error,
     },
+    #[error("drawing a frame: selected is {selected}, and the frame has {count} lines, the first line has the number 0")]
+    Selected { selected: i64, count: usize },
     #[error("leaving the terminal")]
     Leave {
         #[source]
@@ -76,10 +84,13 @@ pub enum TuiDriverError {
     },
     #[error("{place}: {cause}")]
     Value { place: &'static str, cause: String },
+    #[error("printing the list of changes")]
+    Report {
+        #[source]
+        source: std::io::Error,
+    },
     #[error("binding the terminal driver: tick_ms is {tick_ms}, and the smallest value is 1")]
     Tick { tick_ms: i64 },
-    #[error("binding the terminal driver: {needs}, and the terminal has {width} columns and {height} lines", needs = needed_size())]
-    TooSmall { width: u16, height: u16 },
     #[error("joining the loop of the terminal")]
     Join {
         #[source]
@@ -99,27 +110,57 @@ enum Input {
     Left,
     Right,
     Interrupt,
+    Resized,
+    Tick,
     Other,
 }
 
+#[derive(PartialEq)]
+enum Answer {
+    Yes,
+    No,
+    Interrupt,
+}
+
+pub type OpenTheEditor = Box<dyn Fn(&str, &str) -> Result<(), String> + Send>;
+
+pub type ReviewTheChanges = Box<dyn Fn(&crate::types::start::Start) -> Result<Review, String> + Send>;
+pub type ApplyTheChanges = Box<dyn Fn(&crate::types::start::Start, &Review) -> Result<Applied, String> + Send>;
+
+type Screen = Terminal<CrosstermBackend<Stdout>>;
+
 pub struct TuiDriver {
     config: TuiDriverConfig,
+    open_the_editor: OpenTheEditor,
     board_controller: Arc<dyn BoardController>,
-    is_open: bool,
+    start: crate::types::start::Start,
+    review_the_changes: ReviewTheChanges,
+    apply_the_changes: ApplyTheChanges,
+    report: Vec<String>,
+    screen: Option<Screen>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 pub struct TuiDriverParts {
     pub config: TuiDriverConfig,
+    pub open_the_editor: OpenTheEditor,
     pub board_controller: Arc<dyn BoardController>,
+    pub start: crate::types::start::Start,
+    pub review_the_changes: ReviewTheChanges,
+    pub apply_the_changes: ApplyTheChanges,
 }
 
 impl TuiDriver {
     pub fn new(parts: TuiDriverParts) -> Self {
         Self {
             config: parts.config,
+            open_the_editor: parts.open_the_editor,
             board_controller: parts.board_controller,
-            is_open: false,
+            start: parts.start,
+            review_the_changes: parts.review_the_changes,
+            apply_the_changes: parts.apply_the_changes,
+            report: Vec::new(),
+            screen: None,
             stop: None,
         }
     }
@@ -135,230 +176,364 @@ impl TuiDriver {
             });
         }
 
-        let (width, height) = terminal::size().map_err(|source| TuiDriverError::Enter { source })?;
-
-        if is_too_small((width, height)) {
-            return Err(TuiDriverError::TooSmall { width, height });
-        }
-
-        println!("TUI {WIDTH}x{NEEDED_HEIGHT}");
-
-        enter_the_terminal().map_err(|source| TuiDriverError::Enter { source })?;
-
-        self.is_open = true;
+        self.screen = Some(enter_the_terminal().map_err(|source| TuiDriverError::Enter { source })?);
 
         Ok(())
     }
 
     pub fn announce(&self) -> Result<(), TuiDriverError> {
-        if !self.is_open {
-            return Err(TuiDriverError::NotBound);
-        }
-
-        Ok(())
+        self.screen.is_some().then_some(()).ok_or(TuiDriverError::NotBound)
     }
 
-    pub async fn serve(self) -> Result<(), TuiDriverError> {
+    pub async fn serve(mut self) -> Result<(), TuiDriverError> {
         self.announce()?;
 
-        let (mut driver, outcome) = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let outcome = self.run();
 
-            (self, outcome)
+            outcome.and(self.close())
         })
         .await
-        .map_err(|source| TuiDriverError::Join { source })?;
-
-        driver.is_open = false;
-
-        let left = leave_the_terminal().map_err(|source| TuiDriverError::Leave { source });
-
-        outcome.and(left)
+        .map_err(|source| TuiDriverError::Join { source })?
     }
 
-    fn run(&self) -> Result<(), TuiDriverError> {
-        let tick_ms = self.config.tick_ms.unsigned_abs();
-        let blank = Frame {
-            rows: vec![" ".repeat(WIDTH); usize::from(HEIGHT)],
-            status: String::new(),
-            message: String::new(),
-        };
+    fn run(&mut self) -> Result<(), TuiDriverError> {
+        let mut step = self.start()?;
+        let mut typed = step.frame.input.clone();
 
-        let mut prompt: Option<String> = None;
-        let mut step = self.tick(blank)?;
+        event::poll(Duration::ZERO).map_err(|source| self.unreadable(source))?;
 
-        listen_for_a_new_window_size().map_err(|source| TuiDriverError::Read { tick_ms, source })?;
+        loop {
+            let mut left_the_screen = false;
+            let mut applied = None;
 
-        while !step.ends {
-            draw(&step.frame, prompt.as_deref()).map_err(|source| TuiDriverError::Draw { source })?;
+            if let Some(file) = step.edits.take() {
+                left_the_screen = true;
 
-            step = loop {
-                let input = self.read_input(Duration::from_millis(tick_ms)).map_err(|source| TuiDriverError::Read { tick_ms, source })?;
-                let size = terminal::size().map_err(|source| TuiDriverError::Read { tick_ms, source })?;
-
-                if is_too_small(size) && !matches!(input, None | Some(Input::Interrupt)) {
-                    continue;
+                if self.edit(&file)? == Answer::Interrupt {
+                    return Ok(());
                 }
+            }
 
-                break match (input, &mut prompt) {
-                    (Some(Input::Interrupt), _) => return Ok(()),
-                    (None, _) => self.tick(step.frame)?,
-                    (Some(Input::Enter), Some(text)) => {
-                        let text = std::mem::take(text);
-                        prompt = None;
+            if let Some(input) = step.applies.take() {
+                left_the_screen = true;
+                applied = self.apply(&input)?;
 
-                        self.line(step.frame, text)?
-                    }
-                    (Some(Input::Escape), Some(_)) => {
-                        prompt = None;
+                if applied.is_none() {
+                    return Ok(());
+                }
+            }
 
-                        step
-                    }
-                    (Some(Input::Backspace), Some(text)) => {
-                        text.pop();
+            if step.ends {
+                return Ok(());
+            }
 
-                        step
-                    }
-                    (Some(Input::Char(letter)), Some(text)) => {
-                        text.push(letter);
+            if left_the_screen {
+                step = self.tick(step.state, applied)?;
+                keep_the_typed_text(&mut typed, &step.frame);
 
-                        step
-                    }
-                    (Some(Input::Enter), None) => {
-                        prompt = Some(String::new());
+                continue;
+            }
 
-                        step
-                    }
-                    (Some(input), None) => match action_of(&input) {
-                        Some(action) => self.key(step.frame, action)?,
-                        None => continue,
-                    },
-                    _ => continue,
-                };
+            step = match self.next(step, &mut typed)? {
+                Some(step) => step,
+                None => return Ok(()),
             };
         }
-
-        Ok(())
     }
 
-    fn read_input(&self, tick: Duration) -> std::io::Result<Option<Input>> {
-        let mut left = tick;
+    fn next(&mut self, step: Step, typed: &mut Option<String>) -> Result<Option<Step>, TuiDriverError> {
+        loop {
+            self.draw(&step.frame, typed.as_deref())?;
+
+            loop {
+                match (self.read_input()?, typed.as_mut()) {
+                    (Input::Interrupt, _) => return Ok(None),
+                    (Input::Tick, _) => {
+                        let next = self.tick(step.state, None)?;
+                        keep_the_typed_text(typed, &next.frame);
+
+                        return Ok(Some(next));
+                    }
+                    (Input::Resized, _) => break,
+                    (Input::Char(letter), Some(text)) => {
+                        text.push(letter);
+                        break;
+                    }
+                    (Input::Backspace, Some(text)) => {
+                        text.pop();
+                        break;
+                    }
+                    (Input::Enter, Some(text)) => {
+                        let next = self.line(step.state, std::mem::take(text))?;
+                        typed.clone_from(&next.frame.input);
+
+                        return Ok(Some(next));
+                    }
+                    (input, _) => {
+                        if let Some(action) = action_of(&input) {
+                            let next = self.key(step.state, action)?;
+
+                            match (&next.frame.input, next.frame.selected) == (&step.frame.input, step.frame.selected) {
+                                true => keep_the_typed_text(typed, &next.frame),
+                                false => typed.clone_from(&next.frame.input),
+                            }
+
+                            return Ok(Some(next));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn edit(&mut self, file: &EditedFile) -> Result<Answer, TuiDriverError> {
+        match self.outside_the_screen(|driver| (driver.open_the_editor)(&file.directory, &file.path))? {
+            Ok(()) => Ok(Answer::Yes),
+            Err(reason) => self.ask(("Cannot edit the file", "bad"), &reason, false),
+        }
+    }
+
+    fn apply(&mut self, input: &crate::types::start::Start) -> Result<Option<&'static str>, TuiDriverError> {
+        let mut title = ("Review the changes", "strong");
+        let mut review = match (self.review_the_changes)(input) {
+            Ok(review) => review,
+            Err(error) => return self.show(THE_CHANGES_FAILED, &error, "failed"),
+        };
+
+        loop {
+            match self.ask(title, &review.text, true)? {
+                Answer::Interrupt => return Ok(None),
+                Answer::No => return Ok(Some("declined")),
+                Answer::Yes => {}
+            }
+
+            match self.outside_the_screen(|driver| (driver.apply_the_changes)(input, &review))? {
+                Ok(Applied::ListIsNew(list)) => {
+                    title = ("The list is new. Review the changes again", "warning");
+                    review = list;
+                }
+                Ok(Applied::Done { text, has_problems }) => {
+                    self.report.push(text.clone());
+
+                    let title = match has_problems {
+                        true => ("Done, with problems at the end of the list", "warning"),
+                        false => ("Done", "good"),
+                    };
+
+                    return self.show(title, &text, "performed");
+                }
+                Err(error) => {
+                    self.report.push(format!("{}\n{error}", review.text));
+
+                    return self.show(THE_CHANGES_FAILED, &format!("{error}\n{}", review.text), "failed");
+                }
+            }
+        }
+    }
+
+    fn show(&mut self, title: (&str, &str), text: &str, applied: &'static str) -> Result<Option<&'static str>, TuiDriverError> {
+        let answer = self.ask(title, text, false)?;
+
+        Ok((answer != Answer::Interrupt).then_some(applied))
+    }
+
+    fn ask(&mut self, title: (&str, &str), text: &str, is_question: bool) -> Result<Answer, TuiDriverError> {
+        let texts: Vec<&str> = text.lines().collect();
+        let mut at = 0;
+
+        loop {
+            self.draw(&frame_of(title, &texts, at, is_question), None)?;
+
+            loop {
+                match self.read_input()? {
+                    Input::Interrupt => return Ok(Answer::Interrupt),
+                    Input::Char('y') if is_question => return Ok(Answer::Yes),
+                    Input::Char('n') | Input::Escape if is_question => return Ok(Answer::No),
+                    Input::Enter | Input::Escape if !is_question => return Ok(Answer::No),
+                    Input::Up | Input::Char('k') if at > 0 => {
+                        at -= 1;
+                        break;
+                    }
+                    Input::Down | Input::Char('j') if at + 1 < texts.len() => {
+                        at += 1;
+                        break;
+                    }
+                    Input::Resized => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn outside_the_screen<T>(&mut self, work: impl FnOnce(&Self) -> T) -> Result<T, TuiDriverError> {
+        self.screen = None;
+        leave_the_terminal().map_err(|source| TuiDriverError::Leave { source })?;
+
+        let result = work(self);
+
+        self.screen = Some(enter_the_terminal().map_err(|source| TuiDriverError::Enter { source })?);
+        forget_the_typed_keys().map_err(|source| self.unreadable(source))?;
+
+        Ok(result)
+    }
+
+    fn draw(&mut self, frame: &Frame, typed: Option<&str>) -> Result<(), TuiDriverError> {
+        let screen = self.screen.as_mut().ok_or(TuiDriverError::NotBound)?;
+        let count = frame.lines.len();
+        let selected = usize::try_from(frame.selected)
+            .ok()
+            .filter(|selected| *selected < count.max(1))
+            .ok_or(TuiDriverError::Selected {
+                selected: frame.selected,
+                count,
+            })?;
+
+        queue!(stdout(), BeginSynchronizedUpdate)
+            .and_then(|()| screen.draw(|window| draw_the_lines(window, frame, selected, typed)).map(|_| ()))
+            .and_then(|()| execute!(stdout(), EndSynchronizedUpdate))
+            .map_err(|source| TuiDriverError::Draw { source })
+    }
+
+    fn follow_the_window(&mut self) -> Result<(), TuiDriverError> {
+        let screen = self.screen.as_mut().ok_or(TuiDriverError::NotBound)?;
+
+        window()
+            .and_then(|area| screen.resize(area))
+            .map_err(|source| TuiDriverError::Draw { source })
+    }
+
+    fn read_input(&mut self) -> Result<Input, TuiDriverError> {
+        let mut left = Duration::from_millis(self.config.tick_ms.unsigned_abs());
 
         loop {
             if self.stop.as_ref().is_some_and(|stop| stop.has_changed().unwrap_or(true)) {
-                return Ok(Some(Input::Interrupt));
+                return Ok(Input::Interrupt);
             }
 
             let wait = left.min(TIME_BETWEEN_TWO_LOOKS_AT_THE_STOP);
 
-            if event::poll(wait)? {
-                return Ok(match event::read()? {
-                    Event::Key(key) if key.kind != KeyEventKind::Release => Some(input_of(key)),
-                    _ => None,
-                });
+            if event::poll(wait).map_err(|source| self.unreadable(source))? {
+                match event::read().map_err(|source| self.unreadable(source))? {
+                    Event::Key(key) if key.kind != KeyEventKind::Release => return Ok(input_of(key)),
+                    Event::Resize(..) => return self.follow_the_window().map(|()| Input::Resized),
+                    _ => continue,
+                }
             }
 
             left -= wait;
 
             if left.is_zero() {
-                return Ok(None);
+                return Ok(Input::Tick);
             }
         }
     }
 
-    fn key(&self, frame: Frame, action: &'static str) -> Result<Step, TuiDriverError> {
+    fn unreadable(&self, source: std::io::Error) -> TuiDriverError {
+        TuiDriverError::Read {
+            tick_ms: self.config.tick_ms.unsigned_abs(),
+            source,
+        }
+    }
+
+    fn start(&self) -> Result<Step, TuiDriverError> {
+        let input = "the start".to_string();
+
+        let step = self.board_controller.begin(self.start.clone()).map_err(running(input))?;
+
+        Ok(step.into())
+    }
+
+    fn key(&self, state: crate::types::board_state::BoardState, action: &'static str) -> Result<Step, TuiDriverError> {
         let input = format!("the key of {action}");
 
-        let step = self.board_controller.press(crate::types::key_press::KeyPress { frame: frame.into(), key: action.parse::<crate::types::key::Key>().map_err(|cause| TuiDriverError::Value { place: "reading key", cause })? }).map_err(running(input))?;
+        let step = self.board_controller.press(crate::types::key_press::KeyPress { key: action.parse::<crate::types::key::Key>().map_err(|cause| TuiDriverError::Value { place: "reading key", cause })?, state }).map_err(running(input))?;
 
         Ok(step.into())
     }
 
-    fn line(&self, frame: Frame, text: String) -> Result<Step, TuiDriverError> {
+    fn line(&self, state: crate::types::board_state::BoardState, text: String) -> Result<Step, TuiDriverError> {
         let input = format!("the line {text:?}");
 
-        let step = self.board_controller.enter(crate::types::line::Line { frame: frame.into(), text }).map_err(running(input))?;
+        let step = self.board_controller.enter(crate::types::typed::Typed { state, text }).map_err(running(input))?;
 
         Ok(step.into())
     }
 
-    fn tick(&self, frame: Frame) -> Result<Step, TuiDriverError> {
+    fn tick(&self, state: crate::types::board_state::BoardState, applied: Option<&'static str>) -> Result<Step, TuiDriverError> {
         let input = "a tick".to_string();
 
-        let step = self.board_controller.tick(crate::types::tick::Tick { frame: frame.into() }).map_err(running(input))?;
+        let step = self.board_controller.tick(crate::types::tick::Tick { applied: applied.map(|x| x.parse::<crate::types::applied::Applied>()).transpose().map_err(|cause| TuiDriverError::Value { place: "reading applied", cause })?, state }).map_err(running(input))?;
 
         Ok(step.into())
+    }
+
+    fn close(&mut self) -> Result<(), TuiDriverError> {
+        if self.screen.take().is_some() {
+            leave_the_terminal().map_err(|source| TuiDriverError::Leave { source })?;
+        }
+
+        for text in std::mem::take(&mut self.report) {
+            writeln!(stdout(), "{text}").map_err(|source| TuiDriverError::Report { source })?;
+        }
+
+        Ok(())
     }
 }
 
 impl Drop for TuiDriver {
     fn drop(&mut self) {
-        if !self.is_open {
-            return;
-        }
-
-        if let Err(error) = leave_the_terminal() {
-            eprintln!("{}", crate::types::logs::error(format_args!("leaving the terminal of a dropped driver: {error}")));
+        if let Err(error) = self.close() {
+            log_the_end(&error);
         }
     }
+}
+
+pub fn has_a_terminal() -> bool {
+    stdin().is_terminal() && stdout().is_terminal()
+}
+
+pub fn restore_the_terminal() {
+    if let Err(error) = leave_the_terminal() {
+        log_the_end(&error);
+    }
+}
+
+fn log_the_end(error: &dyn std::error::Error) {
+    eprintln!("{}", crate::types::logs::error(format_args!("restoring the terminal: {error}")));
 }
 
 fn running(input: String) -> impl FnOnce(ControllerError) -> TuiDriverError {
     move |source| TuiDriverError::Controller { input, source }
 }
 
-fn is_too_small((width, height): (u16, u16)) -> bool {
-    let is_known = width > 0 && height > 0;
-    let fits = usize::from(width) >= WIDTH && height >= NEEDED_HEIGHT;
-
-    is_known && !fits
-}
-
-fn needed_size() -> String {
-    format!("the program needs {WIDTH} columns and {NEEDED_HEIGHT} lines")
-}
-
-fn needed_size_inside((width, height): (u16, u16)) -> Vec<String> {
-    let (width, height) = (usize::from(width), usize::from(height));
-    let sentence = lines_of(&format!("{}, Control C ends it", needed_size()), width);
-
-    if sentence.len() <= height && sentence.iter().all(|line| line.len() <= width) {
-        return sentence;
-    }
-
-    vec![format!("{WIDTH}x{NEEDED_HEIGHT}")]
-}
-
-fn lines_of(text: &str, width: usize) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-
-    for word in text.split(' ') {
-        match lines.last_mut() {
-            Some(line) if line.len() + 1 + word.len() <= width => {
-                line.push(' ');
-                line.push_str(word);
-            }
-            _ => lines.push(word.to_string()),
-        }
-    }
-
-    lines
-}
-
-fn enter_the_terminal() -> std::io::Result<()> {
+fn enter_the_terminal() -> std::io::Result<Screen> {
     terminal::enable_raw_mode()?;
 
-    if let Err(source) = execute!(stdout(), EnterAlternateScreen, DisableLineWrap, cursor::Hide) {
-        terminal::disable_raw_mode()?;
+    let entered = window().and_then(|area| {
+        execute!(stdout(), EnterAlternateScreen, Clear(ClearType::All), DisableLineWrap, cursor::Hide)?;
 
-        return Err(source);
+        Terminal::with_options(
+            CrosstermBackend::new(stdout()),
+            TerminalOptions {
+                viewport: Viewport::Fixed(area),
+            },
+        )
+    });
+
+    if entered.is_err() {
+        terminal::disable_raw_mode()?;
+    }
+
+    entered
+}
+
+fn forget_the_typed_keys() -> std::io::Result<()> {
+    while event::poll(Duration::ZERO)? {
+        event::read()?;
     }
 
     Ok(())
-}
-
-fn listen_for_a_new_window_size() -> std::io::Result<()> {
-    event::poll(Duration::ZERO).map(|_| ())
 }
 
 fn leave_the_terminal() -> std::io::Result<()> {
@@ -367,41 +542,159 @@ fn leave_the_terminal() -> std::io::Result<()> {
     terminal::disable_raw_mode().and(shown)
 }
 
-fn draw(frame: &Frame, prompt: Option<&str>) -> std::io::Result<()> {
-    let mut out = stdout();
+fn part(text: impl Into<String>, style: &str) -> Part {
+    Part {
+        text: text.into(),
+        style: style.to_string(),
+    }
+}
 
-    queue!(out, Clear(ClearType::All))?;
+fn frame_of(title: (&str, &str), texts: &[&str], at: usize, is_question: bool) -> Frame {
+    let help = |key: &str, description: &str| KeyHelp {
+        key: key.to_string(),
+        description: description.to_string(),
+    };
+    let first = [vec![part(title.0, title.1)], Vec::new()];
+    let list = texts.iter().enumerate().map(|(number, text)| {
+        let mark = if number == at { "> " } else { "  " };
 
-    let size = terminal::size()?;
+        vec![part(mark, "plain"), part(*text, style_of_a_change(text))]
+    });
+    let lines: Vec<Line> = first.into_iter().chain(list).map(|parts| Line { parts }).collect();
+    let selected = (at + 2).min(lines.len() - 1);
+    let keys = match is_question {
+        true => vec![help("y", "apply"), help("↑↓", "move"), help("n", "back")],
+        false => vec![help("↑↓", "move"), help("enter", "back")],
+    };
 
-    if is_too_small(size) {
-        for (y, line) in (0..).zip(needed_size_inside(size)) {
-            queue!(out, cursor::MoveTo(0, y), Print(line))?;
+    Frame {
+        lines,
+        selected: i64::try_from(selected).unwrap_or(i64::MAX),
+        keys,
+        input: None,
+    }
+}
+
+fn style_of_a_change(text: &str) -> &'static str {
+    match text {
+        _ if text.starts_with("  + ") => "good",
+        _ if text.starts_with("  - ") => "bad",
+        _ if text.starts_with("  ") => "quiet",
+        _ => "strong",
+    }
+}
+
+fn window() -> std::io::Result<Rect> {
+    let (columns, rows) = match terminal::size()? {
+        (0, _) | (_, 0) => WINDOW_OF_AN_UNKNOWN_SIZE,
+        size => size,
+    };
+
+    Ok(Rect::new(0, 0, columns, rows))
+}
+
+fn keep_the_typed_text(typed: &mut Option<String>, frame: &Frame) {
+    if typed.is_none() || frame.input.is_none() {
+        typed.clone_from(&frame.input);
+    }
+}
+
+fn draw_the_lines(window: &mut Window, frame: &Frame, selected: usize, typed: Option<&str>) {
+    let [list, last] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(window.area());
+    let height = usize::from(list.height);
+    let rows = frame.lines.iter().map(|line| row_of(&line.parts));
+    let mut place = ListState::default().with_selected(Some(selected));
+
+    window.render_stateful_widget(List::new(rows).scroll_padding(height / 2), list, &mut place);
+    window.render_widget(row_of(&line_of_keys(frame, (frame.lines.len() > height).then_some(selected))), last);
+
+    if let (Some(typed), Some(line)) = (typed, frame.lines.get(selected)) {
+        if let Some(row) = list.rows().nth(selected - place.offset()) {
+            draw_the_typed_text(window, row, columns_of(&row_of(&line.parts)), typed);
         }
+    }
+}
 
-        queue!(out, cursor::Hide)?;
+fn draw_the_typed_text(window: &mut Window, row: Rect, label: u16, typed: &str) {
+    let text = Row::from(printable(typed)).right_aligned();
+    let columns = columns_of(&text);
+    let space = columns.saturating_add(1).min(row.width / 2).max(1);
+    let label = label.min(row.width - space);
+    let behind_the_label = Rect {
+        x: row.x + label,
+        width: row.width - label,
+        ..row
+    };
+    let shown = Rect {
+        width: columns.min(behind_the_label.width - 1),
+        ..behind_the_label
+    };
 
-        return out.flush();
+    window.render_widget(Blank, behind_the_label);
+    window.render_widget(text, shown);
+    window.set_cursor_position((shown.right(), row.y));
+}
+
+fn columns_of(row: &Row) -> u16 {
+    u16::try_from(row.width()).unwrap_or(u16::MAX)
+}
+
+fn line_of_keys(frame: &Frame, selected: Option<usize>) -> Vec<Part> {
+    let mut parts = Vec::new();
+
+    for KeyHelp { key, description } in &frame.keys {
+        parts.extend([part(key, "strong"), part(format!(" {description}   "), "quiet")]);
     }
 
-    for (y, row) in (0..HEIGHT).zip(&frame.rows) {
-        queue!(out, cursor::MoveTo(0, y), Print(row))?;
+    if let Some(selected) = selected {
+        parts.push(part(format!("line {} of {}", selected + 1, frame.lines.len()), "quiet"));
     }
 
-    queue!(out, cursor::MoveTo(0, HEIGHT), Print(&frame.status))?;
-    queue!(out, cursor::MoveTo(0, HEIGHT + 1), Print(&frame.message))?;
+    parts
+}
 
-    match prompt {
-        Some(text) => queue!(out, cursor::MoveTo(0, HEIGHT + 2), Print("> "), Print(text), cursor::Show)?,
-        None => queue!(out, cursor::Hide)?,
+fn row_of(parts: &[Part]) -> Row<'static> {
+    parts.iter().map(|part| Span::styled(printable(&part.text), look_of(&part.style))).collect()
+}
+
+fn look_of(style: &str) -> Style {
+    match style {
+        "strong" => Style::new().add_modifier(Modifier::BOLD),
+        "quiet" => Style::new().add_modifier(Modifier::DIM),
+        _ => color_of(style).map_or_else(Style::new, |color| Style::new().fg(color)),
+    }
+}
+
+fn color_of(style: &str) -> Option<Color> {
+    if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
+        return None;
     }
 
-    out.flush()
+    match style {
+        "good" => Some(Color::Green),
+        "warning" => Some(Color::Yellow),
+        "bad" => Some(Color::Red),
+        _ => None,
+    }
+}
+
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|letter| match letter {
+            '\t' => "    ".to_string(),
+            letter if letter.is_control() => letter.escape_default().to_string(),
+            letter => letter.to_string(),
+        })
+        .collect()
 }
 
 fn input_of(key: KeyEvent) -> Input {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         return Input::Interrupt;
+    }
+
+    if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+        return Input::Other;
     }
 
     match key.code {
@@ -420,12 +713,16 @@ fn input_of(key: KeyEvent) -> Input {
 fn action_of(input: &Input) -> Option<&'static str> {
     match input {
         Input::Char('a') => Some("act"),
+        Input::Escape => Some("back"),
         Input::Char('j') | Input::Down => Some("down"),
+        Input::Char('e') => Some("edit"),
         Input::Char(' ') => Some("end-turn"),
         Input::Char('h') | Input::Left => Some("left"),
         Input::Char('q') => Some("quit"),
         Input::Char('l') | Input::Right => Some("right"),
+        Input::Char('s') => Some("save"),
         Input::Char('k') | Input::Up => Some("up"),
+        Input::Enter => Some("write"),
         _ => None,
     }
 }

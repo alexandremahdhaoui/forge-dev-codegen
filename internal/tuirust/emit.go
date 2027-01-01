@@ -16,6 +16,7 @@ package tuirust
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -39,18 +40,29 @@ const (
 	modFile  = "mod.rs"
 	wireFile = "zz_generated_wire.rs"
 
-	callKey  = "key"
-	callLine = "line"
-	callTick = "tick"
-	frame    = "Frame"
-	step     = "Step"
+	callApply = "apply"
+	callKey   = "key"
+	callLine  = "line"
+	callStart = "start"
+	callTick  = "tick"
+	frame     = "Frame"
+	edited    = "EditedFile"
+	keyHelp   = "KeyHelp"
+	line      = "Line"
+	part      = "Part"
+	step      = "Step"
+
+	directoryField = "directory"
+	editsField     = "edits"
+	stateField     = "state"
 )
 
 var (
-	inputs          = []string{callKey, callLine, callTick}
-	cratesOfADriver = []string{"crossterm", "thiserror", "tokio"}
+	inputs          = []string{callKey, callLine, callStart, callTick}
+	cratesOfADriver = []string{"ratatui", "thiserror", "tokio"}
+	styles          = []string{"plain", "strong", "quiet", "good", "warning", "bad"}
+	results         = []string{"performed", "declined", "failed"}
 	text            = wire.Shape{Kind: controllers.String}
-	frameField      = wire.Field{Name: "frame", Ident: "frame", Shape: wire.Shape{Kind: controllers.Named, Type: frame}}
 )
 
 type Options struct {
@@ -74,22 +86,34 @@ type bindingView struct {
 }
 
 type methodView struct {
-	ReadsFrame bool
-	Call       string
-	Step       string
+	ReadsState   bool
+	ReadsApplied bool
+	Call         string
+	Step         string
+}
+
+type offer struct {
+	wire.Source
+	missing string
 }
 
 type driverView struct {
 	Header      string
 	Spec        spec
 	Controllers []controllerView
-	Prompt      string
 	Bindings    []bindingView
 	Key         methodView
 	Line        methodView
+	Start       methodView
 	Tick        methodView
+	StartInput  string
+	State       string
+	Directories []string
+	Applies     string
 	Conversions []wire.Conversion
 }
+
+func (v driverView) LeavesTheScreen() bool { return len(v.Directories) > 0 || v.Applies != "" }
 
 func Generate(doc []byte, opts Options) ([]File, error) {
 	files, err := generate(doc, opts)
@@ -100,18 +124,55 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	return files, nil
 }
 
-func messagesIn(module string) map[string]wire.Message {
-	return map[string]wire.Message{
-		frame: {Name: frame, Rust: module + "::" + frame, Fields: []wire.Field{
-			{Name: "rows", Ident: "rows", Shape: wire.Shape{Kind: controllers.List, Item: &text}},
-			{Name: "status", Ident: "status", Shape: text},
-			{Name: "message", Ident: "message", Shape: text},
-		}},
-		step: {Name: step, Rust: module + "::" + step, Fields: []wire.Field{
-			frameField,
-			{Name: "ends", Ident: "ends", Shape: wire.Shape{Kind: controllers.Boolean}},
-		}},
+func field(name string, shape wire.Shape) wire.Field {
+	return wire.Field{Name: name, Ident: name, Shape: shape}
+}
+
+func optional(shape wire.Shape) wire.Shape {
+	return wire.Shape{Kind: controllers.Optional, Item: &shape}
+}
+
+func ofTheProgram(name string) wire.Shape {
+	return wire.Shape{Kind: controllers.Named, Type: name, IsOfTheProgram: true}
+}
+
+func messagesIn(module string, edits bool, state, applied string) map[string]wire.Message {
+	messages := map[string]wire.Message{}
+	add := func(name string, fields ...wire.Field) {
+		messages[name] = wire.Message{Name: name, Rust: module + "::" + name, Fields: fields}
 	}
+	listOf := func(message string) wire.Shape {
+		return wire.Shape{Kind: controllers.List, Item: &wire.Shape{Kind: controllers.Named, Type: message}}
+	}
+
+	add(part, field("text", text), field("style", wire.Shape{Kind: controllers.String, Values: styles}))
+	add(line, field("parts", listOf(part)))
+	add(keyHelp, field("key", text), field("description", text))
+	add(frame,
+		field("lines", listOf(line)), field("selected", wire.Shape{Kind: controllers.Integer}),
+		field("keys", listOf(keyHelp)), field("input", optional(text)))
+
+	ofAStep := []wire.Field{field("frame", wire.Shape{Kind: controllers.Named, Type: frame}), field("ends", wire.Shape{Kind: controllers.Boolean})}
+
+	if state != "" {
+		ofAStep = append(ofAStep, field(stateField, ofTheProgram(state)))
+	}
+
+	if edits {
+		add(edited, field(directoryField, text), field("path", text))
+
+		file := field(editsField, optional(wire.Shape{Kind: controllers.Named, Type: edited}))
+		file.WithoutField = "None"
+		ofAStep = append(ofAStep, file)
+	}
+
+	if applied != "" {
+		ofAStep = append(ofAStep, field("applies", optional(ofTheProgram(applied))))
+	}
+
+	add(step, ofAStep...)
+
+	return messages
 }
 
 func generate(doc []byte, opts Options) ([]File, error) {
@@ -143,17 +204,22 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	bound, called, wrongCalls := wire.Bind(s.Calls, "input", inputs, program)
+	bound, called, wrongCalls := wire.Bind(s.Calls, "input", inputs, program, callApply)
 	if err := errors.Join(s.check(), wrongCalls); err != nil {
 		return nil, err
 	}
 
-	traits, err := program.Traits(called)
+	v, err := viewOf(s, layout.Cell, program, bound)
 	if err != nil {
 		return nil, err
 	}
 
-	v, err := viewOf(s, layout.Cell, program, bound)
+	shown := []string{}
+	for _, input := range inputs {
+		shown = append(shown, nameOf(bound[input]))
+	}
+
+	traits, err := program.Traits(shown)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +238,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	manifest, err := cellmanifest.Marshal(manifestOf(layout.Cell, s, called))
+	manifest, err := cellmanifest.Marshal(manifestOf(layout.Cell, s, called, bound, v.Directories))
 	if err != nil {
 		return nil, err
 	}
@@ -182,20 +248,54 @@ func generate(doc []byte, opts Options) ([]File, error) {
 
 func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire.BoundCall) (driverView, error) {
 	v := driverView{Header: header, Spec: s}
-	converter := wire.For(program, messagesIn("crate::driver::"+cell+"::zz_generated_wire"))
+	apply, applies := bound[callApply]
+
+	state, err := stateOf(program, bound[callStart])
+	if err != nil {
+		return v, inCall(callStart, bound[callStart], err)
+	}
+
+	if s.Command != "" {
+		if v.Directories, err = directoriesOf(program, bound); err != nil {
+			return v, err
+		}
+	}
+
+	converter := wire.For(program, messagesIn("crate::driver::"+cell+"::zz_generated_wire", len(v.Directories) > 0, state, apply.Method.Input))
+	kept := offer{Source: wire.Source{Field: field(stateField, ofTheProgram(state)), Place: "the state of the screen", Expr: "state"}}
+	result := offer{Source: wire.Source{Field: field("applied", optional(wire.Shape{Kind: controllers.String, Values: results})), Place: "the result of the changes", Expr: "applied"}}
+
+	if state == "" {
+		kept.missing = "the step of " + nameOf(bound[callStart]) + " has no field state"
+	} else {
+		v.State = converter.Path(state)
+	}
+
+	if !applies {
+		result.missing = "calls names no method for apply"
+	}
 
 	action := wire.Field{Name: "key", Ident: "key", Shape: wire.Shape{Kind: controllers.String, Values: s.actions()}}
 	unknownActions, missingActions := checkActions(s, program, bound[callKey], action)
 	mistakes := []error{unknownActions, missingActions}
 
+	if applies {
+		if err := checkApply(s, apply); err != nil {
+			return v, errors.Join(append(mistakes, inCall(callApply, apply, err))...)
+		}
+
+		v.Applies = converter.Path(apply.Method.Input)
+	}
+
 	for _, input := range []struct {
 		name    string
 		sources []wire.Source
+		offers  []offer
 		view    *methodView
 	}{
-		{callKey, []wire.Source{{Field: action, Place: "the action of a key", Expr: "action"}}, &v.Key},
-		{callLine, []wire.Source{{Field: wire.Field{Name: "text", Ident: "text", Shape: text}, Place: "the text of a line", Expr: "text"}}, &v.Line},
-		{callTick, nil, &v.Tick},
+		{callKey, []wire.Source{{Field: action, Place: "the action of a key", Expr: "action"}}, []offer{kept}, &v.Key},
+		{callLine, []wire.Source{{Field: field("text", text), Place: "the text of a line", Expr: "text"}}, []offer{kept}, &v.Line},
+		{callTick, nil, []offer{kept, result}, &v.Tick},
 	} {
 		if input.name == callKey && unknownActions != nil {
 			continue
@@ -203,24 +303,28 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 
 		call := bound[input.name]
 
-		method, err := methodOf(&program, converter, call, input.sources)
+		method, err := methodOf(&program, converter, call, input.sources, input.offers)
 		if err != nil {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("the input %s calls %s.%s: %w", input.name, call.Controller.Name, call.Method.Name, err), "calls", input.name))
+			mistakes = append(mistakes, inCall(input.name, call, err))
 		}
 
 		*input.view = method
 	}
 
-	err := errors.Join(mistakes...)
+	if v.Start, err = startOf(s, &program, converter, bound[callStart]); err != nil {
+		mistakes = append(mistakes, inCall(callStart, bound[callStart], err))
+	}
+
+	if input := bound[callStart].Method.Input; input != "" {
+		v.StartInput = converter.Path(input)
+	}
+
+	err = errors.Join(mistakes...)
 	if err != nil {
 		return v, err
 	}
 
 	if v.Conversions, err = converter.Conversions(); err != nil {
-		return v, err
-	}
-
-	if v.Prompt, err = patternOf(s.Prompt); err != nil {
 		return v, err
 	}
 
@@ -274,10 +378,55 @@ func checkActions(s spec, program controllers.Spec, call wire.BoundCall, action 
 	return nil, refusal.At(errors.Join(mistakes...), "keys")
 }
 
+func nameOf(call wire.BoundCall) string { return call.Controller.Name + "." + call.Method.Name }
+
+func inCall(input string, call wire.BoundCall, err error) error {
+	return refusal.At(fmt.Errorf("the input %s calls %s: %w", input, nameOf(call), err), "calls", input)
+}
+
+func checkApply(s spec, call wire.BoundCall) error {
+	switch {
+	case s.Command == "":
+		return errors.New("only a screen of a command can change something, name the command in command")
+	case !call.Method.Changes:
+		return errors.New("the method changes nothing, name a method with changes: true or leave apply out")
+	case call.Method.Subject:
+		return errors.New("the method needs a subject, and a terminal carries no ticket")
+	case call.Method.Input == "":
+		return errors.New("the method takes no input, and a step asks for the changes with the input of this method")
+	case len(call.Request)+len(call.Reply) > 0:
+		return errors.New("request and reply map the fields of a frame and a step, and this method reads none of them, remove both")
+	default:
+		return nil
+	}
+}
+
+func startOf(s spec, program *controllers.Spec, converter *wire.Converter, call wire.BoundCall) (methodView, error) {
+	if err := checkForm(call.Method); err != nil {
+		return methodView{}, err
+	}
+
+	if len(call.Request) > 0 {
+		return methodView{}, refusal.At(errors.New("request maps a field, and the parameters of the command fill the input by their names, remove request"), "request")
+	}
+
+	argument := ""
+
+	if call.Method.Input != "" {
+		if s.Command == "" {
+			return methodView{}, errors.New("the method takes an input, and only the parameters of a command can fill it, name the command in command")
+		}
+
+		argument = "self.start.clone()"
+	}
+
+	return answerOf(program, converter, call, argument)
+}
+
 func checkForm(method controllers.Method) error {
 	switch {
 	case method.Changes:
-		return errors.New("the method changes something, and only a command can show the changes and ask")
+		return errors.New("the method changes something, and only a command can show the changes and ask, name the method in calls.apply")
 	case method.Subject:
 		return errors.New("the method needs a subject, and a terminal carries no ticket")
 	case method.Stream != "":
@@ -291,27 +440,125 @@ func checkForm(method controllers.Method) error {
 	}
 }
 
-func methodOf(program wire.Program, converter *wire.Converter, call wire.BoundCall, sources []wire.Source) (methodView, error) {
+func fieldOfTheStep(program controllers.Spec, call wire.BoundCall, name string) (step controllers.Type, shape controllers.Shape, isDeclared bool) {
+	if call.Method.Answer == nil {
+		return controllers.Type{}, controllers.Shape{}, false
+	}
+
+	t, _ := program.Type(call.Method.Answer.Type)
+
+	at := slices.IndexFunc(t.Fields, func(f controllers.Field) bool { return cmp.Or(call.Reply[f.Name], f.Name) == name })
+	if at == -1 {
+		return t, controllers.Shape{}, false
+	}
+
+	return t, t.Fields[at].Shape, true
+}
+
+func stateOf(program controllers.Spec, start wire.BoundCall) (string, error) {
+	t, shape, isDeclared := fieldOfTheStep(program, start, stateField)
+	if isDeclared && shape.Kind != controllers.Named {
+		return "", fmt.Errorf("%s.%s is %s, and the state of a screen needs a name below types", t.Name, stateField, shape)
+	}
+
+	return shape.Type, nil
+}
+
+func directoriesOf(program controllers.Spec, bound map[string]wire.BoundCall) ([]string, error) {
+	directories := []string{}
+
+	for _, input := range inputs {
+		_, shape, isDeclared := fieldOfTheStep(program, bound[input], editsField)
+		if !isDeclared {
+			continue
+		}
+
+		names, err := directoriesIn(program, shape)
+		if err != nil {
+			return nil, inCall(input, bound[input], err)
+		}
+
+		directories = append(directories, names...)
+	}
+
+	slices.Sort(directories)
+
+	return slices.Compact(directories), nil
+}
+
+func directoriesIn(program controllers.Spec, edits controllers.Shape) ([]string, error) {
+	if edits.Kind == controllers.Optional && edits.Item.Kind == controllers.Named {
+		file, _ := program.Type(edits.Item.Type)
+
+		if directory, isDeclared := file.Field(directoryField); isDeclared {
+			names, _ := program.Type(directory.Shape.Type)
+			if names.IsEnum() {
+				return names.Values, nil
+			}
+		}
+	}
+
+	return nil, fmt.Errorf("%s of a step is %s, and a screen needs an optional type with the field %s, whose enum names settings with format: directory, and the field path", editsField, edits, directoryField)
+}
+
+func methodOf(program wire.Program, converter *wire.Converter, call wire.BoundCall, sources []wire.Source, offers []offer) (methodView, error) {
 	if err := checkForm(call.Method); err != nil {
 		return methodView{}, err
 	}
 
-	v := methodView{}
+	reads := map[string]bool{}
 
-	if _, reads := wire.FieldFor(program, call, frameField); reads {
-		v.ReadsFrame = true
-		sources = append(sources, wire.Source{Field: frameField, Place: "the frame on the screen", Expr: "frame"})
+	for _, o := range offers {
+		f, isRead := wire.FieldFor(program, call, o.Field)
+		if !isRead {
+			continue
+		}
+
+		if o.missing != "" {
+			return methodView{}, fmt.Errorf("%s.%s gets no value, because %s", call.Method.Input, f.Name, o.missing)
+		}
+
+		reads[o.Name] = true
+		sources = append(sources, o.Source)
 	}
 
 	argument, err := converter.Argument(sources, call, faultAt("reading"))
 	if err != nil {
+		return methodView{}, err
+	}
+
+	v, err := answerOf(program, converter, call, argument)
+	v.ReadsState, v.ReadsApplied = reads[stateField], reads["applied"]
+
+	return v, err
+}
+
+func answerOf(program wire.Program, converter *wire.Converter, call wire.BoundCall, argument string) (methodView, error) {
+	v := methodView{Call: fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)}
+
+	var err error
+	if v.Step, err = converter.Answer("step", *call.Method.Answer, call.Reply, step, faultAt("drawing")); err != nil {
 		return v, err
 	}
 
-	v.Call = fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
-	v.Step, err = converter.Answer("step", *call.Method.Answer, call.Reply, step, faultAt("drawing"))
+	return v, checkFieldsOfAStep(program, converter.Messages[step].Fields, call)
+}
 
-	return v, err
+func checkFieldsOfAStep(program wire.Program, known []wire.Field, call wire.BoundCall) error {
+	t, _ := program.Type(call.Method.Answer.Type)
+
+	paired, err := wire.Pairs(known, t, call.Reply)
+	if err != nil {
+		return refusal.At(err, "reply")
+	}
+
+	for _, f := range t.Fields {
+		if _, isRead := paired[f.Name]; !isRead {
+			return fmt.Errorf("the screen never reads %s.%s, the fields of a step are applies, edits, ends, frame and state, edits needs the key command, applies needs the method calls.apply, and state needs the field in the step of calls.start", t.Name, f.Name)
+		}
+	}
+
+	return nil
 }
 
 func faultAt(action string) func(place string) string {
@@ -320,15 +567,23 @@ func faultAt(action string) func(place string) string {
 	}
 }
 
-func manifestOf(cell string, s spec, called []string) cellmanifest.Manifest {
-	m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: Generator}
+func manifestOf(cell string, s spec, called []string, bound map[string]wire.BoundCall, directories []string) cellmanifest.Manifest {
+	driver := cellmanifest.Driver{Name: cell, Type: "TuiDriver", Module: "driver::" + cell, Drains: true, Calls: called}
 
-	m.Provides.Drivers = []cellmanifest.Driver{{
-		Name: cell, Type: "TuiDriver", Module: "driver::" + cell, Drains: true, Calls: called,
-		Config: map[string]cellmanifest.ConfigField{
+	if s.Command == "" {
+		driver.Config = map[string]cellmanifest.ConfigField{
 			"tick_ms": {Type: cellmanifest.FieldTypeDuration, Default: s.TickMs, Description: "The time the " + cell + " driver waits for a key before it calls the method of the tick"},
-		},
-	}}
+		}
+	} else {
+		driver.Screen = &cellmanifest.Screen{Command: s.Command, Start: nameOf(bound[callStart]), Directories: directories}
+
+		if apply, applies := bound[callApply]; applies {
+			driver.Screen.Apply = nameOf(apply)
+		}
+	}
+
+	m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: Generator}
+	m.Provides.Drivers = []cellmanifest.Driver{driver}
 
 	return m
 }

@@ -24,10 +24,82 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context};
 
-use demo_tui_rust::config::DemoTuiRustConfig;
+use demo_tui_rust::driver::cli as tool;
+use demo_tui_rust::driver::cli::program::{Command, Flag, Program};
+use demo_tui_rust::adapter::archive_reads_system::ArchiveReadsSystem;
 use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
+use demo_tui_rust::controller::{ArchiveController, ArchiveControllerWithPorts, ArchiveControllerPorts};
 use demo_tui_rust::controller::{BoardController, BoardControllerWithPorts, BoardControllerPorts};
+use demo_tui_rust::types::archive_ports::ArchiveSettings;
 use demo_tui_rust::types::board_ports::BoardSettings;
+
+static PROGRAM: Program = Program {
+    name: "demo-tui-rust",
+    version: env!("CARGO_PKG_VERSION"),
+    about: "Move an at sign on a board in the terminal",
+    flags: &[
+        Flag {
+            name: "board-dir",
+            short: None,
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Directory that holds the first board in the file first.txt [env: DEMO_TUI_RUST_BOARD_DIR] [default: {homeDir}/boards]",
+        },
+        Flag {
+            name: "config-file",
+            short: None,
+            value: "FILE",
+            switch: false,
+            secret: false,
+            help: "Path to the config file [env: DEMO_TUI_RUST_CONFIG_FILE] [default: {homeDir}/.config/demo-tui-rust/config.yaml]",
+        },
+        Flag {
+            name: "home-dir",
+            short: None,
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Home directory of the user [env: HOME] [required by some commands]",
+        },
+        Flag {
+            name: "state-dir",
+            short: None,
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Directory that holds the lock, the log and the list of written files [env: DEMO_TUI_RUST_STATE_DIR] [default: {homeDir}/.local/state/demo-tui-rust]",
+        },
+    ],
+    commands: &[
+        Command {
+            name: "setup",
+            about: "Choose the first board and save the board",
+            arguments: &[
+            ],
+            flags: &[
+        Flag {
+            name: "rows",
+            short: None,
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Rows of the first board [can be repeated] [env: DEMO_TUI_RUST_ROWS]",
+        },
+        Flag {
+            name: "title",
+            short: None,
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Title of the board [env: DEMO_TUI_RUST_TITLE] [default: first board]",
+        },
+            ],
+            takes_every_word: false,
+            force: Some("Perform the changes without the question"),
+        },
+    ],
+};
 
 fn main() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -45,10 +117,18 @@ fn main() {
 }
 
 async fn run_program() {
-    if let Err(error) = end_after_a_crash(run()).await {
+    let called = match tool::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
+        Ok(called) => called,
+        Err(code) => std::process::exit(code),
+    };
+
+    let ended = run(&called.command, &called.arguments, called.force).await;
+    let code = ended.unwrap_or_else(|error| {
         eprintln!("{}", demo_tui_rust::types::logs::error_of_the_program("demo-tui-rust", &error_chain(&*error)));
-        std::process::exit(1);
-    }
+        1
+    });
+
+    std::process::exit(code);
 }
 
 fn error_chain(error: &dyn std::error::Error) -> String {
@@ -142,17 +222,23 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 
-async fn run() -> anyhow::Result<()> {
-    let mut args = Vec::new();
-
-    for (at, word) in std::env::args_os().enumerate().skip(1) {
-        match word.into_string() {
-            Ok(word) => args.push(word),
-            Err(_) => return Err(anyhow::anyhow!("the argument {at} is not valid UTF-8")),
-        }
+async fn run(command: &str, arguments: &[String], force: bool) -> anyhow::Result<i32> {
+    match command {
+        "setup" => end_after_a_crash(run_setup(arguments, force)).await,
+        other => bail!("running {other:?}: demo-tui-rust has no such command"),
     }
+}
 
-    let config = DemoTuiRustConfig::load(&args).context("loading the configuration")?;
+async fn show_setup(arguments: &[String]) -> anyhow::Result<i32> {
+    let config = demo_tui_rust::config::DemoTuiRustSetupConfig::load(arguments).context("loading the configuration")?;
+
+    let archive_settings = ArchiveSettings {
+        board_dir: directory("boardDir", &config.board_dir)?,
+    };
+    let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
+        Arc::new(ArchiveControllerWithPorts::new(ArchiveControllerPorts {
+            reads: Arc::new(ArchiveReadsSystem::new(archive_settings.clone())),
+        }));
 
     let board_settings = BoardSettings {
         board_dir: directory("boardDir", &config.board_dir)?,
@@ -162,38 +248,59 @@ async fn run() -> anyhow::Result<()> {
             reads: Arc::new(BoardReadsSystem::new(board_settings)),
         }));
 
-    let stopped = stop_after_a_signal(|| {}).context("preparing the signals that stop demo-tui-rust")?;
-    let mut servers = tokio::task::JoinSet::new();
+    let run = Arc::new(demo_tui_rust::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(demo_tui_rust::controller::changes_run::StateControllerImpl::new(run.clone()));
+    let changes = Arc::new(demo_tui_rust::controller::ArchiveSaveChangesImpl::new(archive_controller.clone(), run, archive_settings));
+    let review = tool::changes::ChangesDriver::new(changes.clone(), state.clone(), tool::screen::Screen::new(None));
+    let apply = tool::changes::ChangesDriver::new(changes, state, tool::screen::Screen::new(None));
 
-    if config.driver_tui {
-        let mut tui_driver = demo_tui_rust::driver::tui::TuiDriver::new(demo_tui_rust::driver::tui::TuiDriverParts {
-            config: demo_tui_rust::driver::tui::TuiDriverConfig {
-                tick_ms: config.tui_tick_ms,
-            },
-            board_controller: board_controller.clone(),
-        });
+    let editor = demo_tui_rust::adapter::editor_of_the_screen::EditorOfTheScreen::new(vec![
+        ("boardDir", directory("boardDir", &config.board_dir)?),
+    ]);
 
-        tui_driver
-            .bind()
-            .await
-            .context("binding the tui driver, which reads --tui-tick-ms, DEMO_TUI_RUST_TUI_TICK_MS or the config file")?;
+    let mut driver = demo_tui_rust::driver::tui::TuiDriver::new(demo_tui_rust::driver::tui::TuiDriverParts {
+        config: demo_tui_rust::driver::tui::TuiDriverConfig::default(),
+        open_the_editor: Box::new(move |directory, path| editor.open(directory, path)),
+        board_controller: board_controller.clone(),
+        start: demo_tui_rust::types::start::Start { rows: config.rows.clone(), title: config.title.clone() },
+        review_the_changes: Box::new(move |input| review.review(input).map_err(|error| error.to_string())),
+        apply_the_changes: Box::new(move |input, approved| apply.apply(input, approved).map_err(|error| error.to_string())),
+    });
 
-        tui_driver
-            .announce()
-            .context("announcing the tui driver")?;
+    let stopped = stop_after_a_signal(demo_tui_rust::driver::tui::restore_the_terminal).context("preparing the signals that stop demo-tui-rust")?;
 
-        tui_driver.stop_with(stopped.clone());
+    driver.bind().await.context("opening the screen")?;
+    driver.stop_with(stopped);
+    driver.serve().await.context("showing the screen")?;
 
-        servers.spawn(async move { tui_driver.serve().await.context("serving the tui driver") });
+    Ok(0)
+}
+
+async fn run_setup(arguments: &[String], force: bool) -> anyhow::Result<i32> {
+    if !force && demo_tui_rust::driver::tui::has_a_terminal() {
+        return show_setup(arguments).await;
     }
 
-    if servers.is_empty() {
-        bail!("starting demo-tui-rust: every driver is disabled, enable at least one of tui");
-    }
+    let config = demo_tui_rust::config::DemoTuiRustSetupConfig::load(arguments).context("loading the configuration")?;
 
-    while let Some(ended) = servers.join_next().await {
-        ended.context("joining a driver")??;
-    }
+    let archive_settings = ArchiveSettings {
+        board_dir: directory("boardDir", &config.board_dir)?,
+    };
+    let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
+        Arc::new(ArchiveControllerWithPorts::new(ArchiveControllerPorts {
+            reads: Arc::new(ArchiveReadsSystem::new(archive_settings.clone())),
+        }));
 
-    Ok(())
+    let run = Arc::new(demo_tui_rust::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(demo_tui_rust::controller::changes_run::StateControllerImpl::new(run.clone()));
+
+    let screen = tool::screen::Screen::new(None);
+    let input = demo_tui_rust::types::start::Start { rows: config.rows.clone(), title: config.title.clone() };
+
+    let changes = Arc::new(demo_tui_rust::controller::ArchiveSaveChangesImpl::new(archive_controller, run, archive_settings));
+    let driver = tool::changes::ChangesDriver::new(changes, state, screen);
+
+    driver.perform(&input, force)?;
+
+    Ok(0)
 }

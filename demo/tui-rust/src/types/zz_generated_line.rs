@@ -16,6 +16,5 @@
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
-    pub frame: super::frame::Frame,
-    pub text: String,
+    pub parts: Vec<super::part::Part>,
 }

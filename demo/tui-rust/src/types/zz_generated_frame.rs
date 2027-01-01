@@ -16,7 +16,8 @@
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
-    pub message: String,
-    pub rows: Vec<String>,
-    pub status: String,
+    pub input: Option<String>,
+    pub keys: Vec<super::key_help::KeyHelp>,
+    pub lines: Vec<super::line::Line>,
+    pub selected: i64,
 }

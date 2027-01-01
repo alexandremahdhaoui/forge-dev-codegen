@@ -46,7 +46,7 @@ it fills, then the library that fills it.
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
-| tui-rust | tui x rust | crossterm, tokio |
+| tui-rust | tui x rust | ratatui, tokio, and the cell of cli-rust-clap for a screen that changes something |
 | lsp-rust | lsp x rust | rust-lsp-common |
 | vectors-rust | vectors x rust | mockall, tower |
 | reconciler-go | reconciler x go | the standard library, or controller-runtime with Kubernetes |
@@ -63,8 +63,10 @@ bubblewrap, so this stage needs the program `bwrap`.
 `demo/desk` consumes cli-go and hexagonal-go. A person and an agent call the
 same commands of this Go program.
 
-`demo/tui-rust` consumes tui-rust and hexagonal-rust. The stage `demo-tui-rust`
-runs the driver inside a terminal of the program `script` of util-linux.
+`demo/tui-rust` consumes tui-rust, cli-rust-clap and hexagonal-rust. The command
+`setup` of this demo opens a screen in a terminal and saves a board after a
+question. The stage `demo-tui-rust` runs the program inside a terminal of the
+program `script` of util-linux.
 
 `demo/parking` and `demo/website` consume reconciler-go. `demo/parking` runs
 without Kubernetes. `demo/website` is an operator, and hexagonal-go writes its

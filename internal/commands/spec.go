@@ -295,6 +295,19 @@ func inCommand(name string, err error, path ...any) error {
 	return refusal.At(fmt.Errorf("command %q: %w", name, err), "commands", name)
 }
 
+func CheckName(name string) error {
+	if !cellmanifest.IsCommandName(name) {
+		return fmt.Errorf("the name is not %s", cellmanifest.FormOfACommandName)
+	}
+
+	first, _, _ := strings.Cut(name, " ")
+	if reason, reserved := reservedCommands[first]; reserved {
+		return fmt.Errorf("the name is reserved, %s", reason)
+	}
+
+	return nil
+}
+
 func (s *spec) commandOf(name string, declared configgen.Entry, program controllers.Spec) (Command, error) {
 	var d declaredCommand
 	if err := declared.Decode(&d); err != nil {
@@ -313,15 +326,11 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		Preview:     d.Preview,
 	}
 
-	first, _, _ := strings.Cut(name, " ")
-	reason, reserved := reservedCommands[first]
+	if err := CheckName(name); err != nil {
+		return c, err
+	}
 
-	switch {
-	case !cellmanifest.IsCommandName(name):
-		return c, fmt.Errorf("the name is not %s", cellmanifest.FormOfACommandName)
-	case reserved:
-		return c, fmt.Errorf("the name is reserved, %s", reason)
-	case d.Description == "":
+	if d.Description == "" {
 		return c, fmt.Errorf("it has no description, --help prints the description")
 	}
 

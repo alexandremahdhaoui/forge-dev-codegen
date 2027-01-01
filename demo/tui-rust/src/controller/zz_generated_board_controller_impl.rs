@@ -18,9 +18,10 @@ use std::sync::Arc;
 
 use crate::controller::ControllerError;
 use crate::types::key_press::KeyPress;
-use crate::types::line::Line;
+use crate::types::start::Start;
 use crate::types::step::Step;
 use crate::types::tick::Tick;
+use crate::types::typed::Typed;
 use crate::controller::BoardController;
 use crate::port::board_reads::BoardReads;
 
@@ -29,7 +30,8 @@ pub struct BoardPorts<'a> {
 }
 
 pub trait BoardMethods {
-    fn enter(&self, ports: &BoardPorts, input: Line) -> Result<Step, ControllerError>;
+    fn begin(&self, ports: &BoardPorts, input: Start) -> Result<Step, ControllerError>;
+    fn enter(&self, ports: &BoardPorts, input: Typed) -> Result<Step, ControllerError>;
     fn press(&self, ports: &BoardPorts, input: KeyPress) -> Result<Step, ControllerError>;
     fn tick(&self, ports: &BoardPorts, input: Tick) -> Result<Step, ControllerError>;
 }
@@ -57,7 +59,11 @@ impl BoardControllerWithPorts {
 }
 
 impl BoardController for BoardControllerWithPorts {
-    fn enter(&self, input: Line) -> Result<Step, ControllerError> {
+    fn begin(&self, input: Start) -> Result<Step, ControllerError> {
+        self.call(|ports| BoardMethods::begin(&BoardControllerImpl, ports, input))
+    }
+
+    fn enter(&self, input: Typed) -> Result<Step, ControllerError> {
         self.call(|ports| BoardMethods::enter(&BoardControllerImpl, ports, input))
     }
 

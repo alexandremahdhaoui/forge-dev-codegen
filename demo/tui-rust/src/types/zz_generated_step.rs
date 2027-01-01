@@ -16,6 +16,9 @@
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
+    pub applies: Option<super::start::Start>,
+    pub edits: Option<super::edited_file::EditedFile>,
     pub ends: bool,
     pub frame: super::frame::Frame,
+    pub state: super::board_state::BoardState,
 }

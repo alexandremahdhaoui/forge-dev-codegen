@@ -288,8 +288,13 @@ func ReadCell(crateDir, place string) (Declaration, bool, error) {
 		}
 	}
 
-	servers, err := commandsOfDrivers(crateDir)
-	d.Tool.Commands = append(d.Tool.Commands, servers...)
+	added, err := commandsOfDrivers(crateDir)
+
+	for _, command := range added {
+		if _, isDeclared := d.Tool.Command(command.Name); !isDeclared {
+			d.Tool.Commands = append(d.Tool.Commands, command)
+		}
+	}
 
 	return d, true, err
 }
@@ -330,6 +335,10 @@ func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
 				commands = append(commands,
 					cellmanifest.Command{Name: driver.Command},
 					cellmanifest.Command{Name: cellmanifest.CommandLint, Arguments: []string{cellmanifest.ProjectDir}})
+			}
+
+			if driver.Screen != nil {
+				commands = append(commands, cellmanifest.Command{Name: driver.Screen.Command})
 			}
 		}
 	}

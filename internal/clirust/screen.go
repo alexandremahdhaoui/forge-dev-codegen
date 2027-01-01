@@ -183,21 +183,35 @@ impl Screen {
     }
 
     pub fn failure(&self, texts: &[String]) -> DriverError {
+        DriverError(self.text(texts))
+    }
+
+    pub fn text(&self, texts: &[String]) -> String {
         let lines: Vec<String> = self.hide(&texts.join("\n")).lines().map(printable).collect();
 
-        DriverError(lines.join("\n"))
+        lines.join("\n")
     }
 {{- if .Changes }}
 
     pub fn show(&self, change: &ShownChange) -> Result<(), DriverError> {
-        if change.is_announcement() {
-{{- if .Tools }}
-            if self.record.is_some() {
-                self.warn(Some(printable(&self.hide(&change.action))));
-                return Ok(());
+        let text = self.text_of(change);
+{{ if .Tools }}
+        if let Some(record) = &self.record {
+            if change.is_announcement() {
+                self.warn(Some(text));
+            } else {
+                record.borrow_mut().changes.push(text);
             }
+
+            return Ok(());
+        }
 {{ end }}
-            return self.write(&[&printable(&self.hide(&change.action)), "\n"].concat());
+        self.write(&[&text, "\n"].concat())
+    }
+
+    pub fn text_of(&self, change: &ShownChange) -> String {
+        if change.is_announcement() {
+            return printable(&self.hide(&change.action));
         }
 
         let mut lines = vec![printable(&self.hide(&format!("{} {}", change.action, change.target)))];
@@ -244,12 +258,7 @@ impl Screen {
             }
         }
 
-{{ if .Tools }}        if let Some(record) = &self.record {
-            record.borrow_mut().changes.push(lines.join("\n"));
-            return Ok(());
-        }
-
-{{ end }}        self.write(&[&lines.join("\n"), "\n"].concat())
+        lines.join("\n")
     }
 
     pub fn ask(&self, count: usize) -> Result<(), DriverError> {

@@ -16,13 +16,15 @@
 
 use crate::controller::ControllerError;
 use crate::types::key_press::KeyPress;
-use crate::types::line::Line;
+use crate::types::start::Start;
 use crate::types::step::Step;
 use crate::types::tick::Tick;
+use crate::types::typed::Typed;
 
 #[cfg_attr(test, mockall::automock)]
 pub trait BoardController: Send + Sync {
-    fn enter(&self, input: Line) -> Result<Step, ControllerError>;
+    fn begin(&self, input: Start) -> Result<Step, ControllerError>;
+    fn enter(&self, input: Typed) -> Result<Step, ControllerError>;
     fn press(&self, input: KeyPress) -> Result<Step, ControllerError>;
     fn tick(&self, input: Tick) -> Result<Step, ControllerError>;
 }

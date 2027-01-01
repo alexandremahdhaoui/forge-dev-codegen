@@ -91,15 +91,16 @@ func FieldFor(program Program, call BoundCall, offered Field) (controllers.Field
 	return input.Fields[at], true
 }
 
-func Bind(calls map[string]configgen.Entry, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
+func Bind(calls map[string]configgen.Entry, what string, surface []string, program controllers.Spec, optional ...string) (map[string]BoundCall, []string, error) {
 	bound := map[string]BoundCall{}
 	called := []string{}
 	mistakes := []error{}
-	isUnknown := func(name string) bool { return !slices.Contains(surface, name) }
+	known := slices.Concat(surface, optional)
+	isUnknown := func(name string) bool { return !slices.Contains(known, name) }
 
 	for _, name := range slices.Sorted(maps.Keys(calls)) {
 		if isUnknown(name) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("calls names %s, the %ss are %s", name, what, strings.Join(slices.Sorted(slices.Values(surface)), ", ")), name))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("calls names %s, the %ss are %s", name, what, strings.Join(slices.Sorted(slices.Values(known)), ", ")), name))
 
 			continue
 		}

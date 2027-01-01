@@ -19,17 +19,19 @@ generator: tui-rust (forge-dev-codegen)
 provides:
   drivers:
   - calls:
+    - Archive.save
+    - Board.begin
     - Board.enter
     - Board.press
     - Board.tick
-    config:
-      tick_ms:
-        default: 100
-        description: The time the tui driver waits for a key before it calls the method
-          of the tick
-        type: duration
     drains: true
     module: driver::tui
     name: tui
+    screen:
+      apply: Archive.save
+      command: setup
+      directories:
+      - boardDir
+      start: Board.begin
     type: TuiDriver
 version: "1"

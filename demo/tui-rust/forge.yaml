@@ -17,6 +17,10 @@ name: demo-tui-rust
 artifactStorePath: .forge/artifact-store.yaml
 
 build:
+  - name: gen-cli
+    src: ./src/driver/cli
+    engine: forge://forge-dev
+
   - name: gen-tui
     src: ./src/driver/tui
     engine: forge://forge-dev

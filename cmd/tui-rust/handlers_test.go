@@ -58,10 +58,8 @@ func TestTheEngineFillsTheTuiRustCellOnly(t *testing.T) {
 
 func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
 	const wrongKeys = `
-width: 12
-height: 600
+command: Set Up
 tickMs: 100
-prompt: enter
 keys:
   left:
     - h
@@ -75,10 +73,8 @@ calls:
 `
 
 	const wrongCalls = `
-width: 12
-height: 6
+command: setup
 tickMs: 100
-prompt: enter
 keys:
   left:
     - h
@@ -90,24 +86,34 @@ keys:
     - l
   act:
     - a
+  write:
+    - enter
+  back:
+    - escape
+  edit:
+    - e
+  save:
+    - s
   quit:
     - q
 calls:
+  apply:
+    method: Archive.save
   key:
     method: Board.press
   line:
     method: Board.enter
     reply:
       end: ends
+  start:
+    method: Board.begin
   tick:
     method: Board.press
 `
 
 	const wrongAction = `
-width: 12
-height: 6
+command: setup
 tickMs: 100
-prompt: enter
 keys:
   left:
     - h
@@ -120,14 +126,26 @@ keys:
   act:
     - a
   end-turm:
+    - space
+  write:
+    - enter
+  back:
+    - escape
+  edit:
     - e
+  save:
+    - s
   quit:
     - q
 calls:
+  apply:
+    method: Archive.save
   key:
     method: Board.press
   line:
     method: Board.enter
+  start:
+    method: Board.begin
   tick:
     method: Board.press
 `
@@ -137,20 +155,21 @@ calls:
 		want           []string
 	}{
 		"a misspelled action beside a wrong call": {wrongAction, "", []string{
-			`wiring:17: reading the terminal document: keys names end-turm, the values of Key in controllers.yaml are left, down, up, right, act, end-turn, quit`,
-			`wiring:26: the input tick calls Board.press: KeyPress.key gets no value, the request carries frame, name both alike or map a direct field with request`,
+			`wiring:15: reading the terminal document: keys names end-turm, the values of Key in controllers.yaml are left, down, up, right, act, end-turn, write, back, edit, save, quit`,
+			`wiring:36: the input tick calls Board.press: KeyPress.key gets no value, the request carries state, name both alike or map a direct field with request`,
 		}},
-		"a side and two keys": {wrongKeys, "", []string{
-			`wiring:3: height is 600, and it is a number from 1 to 200`,
-			`wiring:9: keys.left: "lefft" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`,
-			`wiring:12: keys.left and keys.quit both hold the key "h"`,
-			`wiring:13: the input line has no entry in calls, write method: Controller.method below line to name the method that answers it`,
-			`wiring:13: the input tick has no entry in calls, write method: Controller.method below tick to name the method that answers it`,
+		"a command and two keys": {wrongKeys, "", []string{
+			`wiring:2: command "Set Up": the name is not one or two words in kebab case`,
+			`wiring:7: keys.left: "lefft" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`,
+			`wiring:10: keys.left and keys.quit both hold the key "h"`,
+			`wiring:11: the input line has no entry in calls, write method: Controller.method below line to name the method that answers it`,
+			`wiring:11: the input start has no entry in calls, write method: Controller.method below start to name the method that answers it`,
+			`wiring:11: the input tick has no entry in calls, write method: Controller.method below tick to name the method that answers it`,
 		}},
 		"an action without a key and two calls": {wrongCalls, "", []string{
-			`wiring:6: reading the terminal document: keys gives no key to end-turn, a value of Key in controllers.yaml`,
-			`wiring:25: the mapping names "end", the fields of Step are ends, frame`,
-			`wiring:26: the input tick calls Board.press: KeyPress.key gets no value, the request carries frame, name both alike or map a direct field with request`,
+			`wiring:4: reading the terminal document: keys gives no key to end-turn, a value of Key in controllers.yaml`,
+			`wiring:33: the mapping names "end", the fields of Step are applies, edits, ends, frame, state`,
+			`wiring:36: the input tick calls Board.press: KeyPress.key gets no value, the request carries state, name both alike or map a direct field with request`,
 		}},
 		"the layout": {wrongCalls, "layout:\n  cell: gui\n", []string{
 			`config:2: reading layout: cell is "gui" and the directory of the cell is tui`,

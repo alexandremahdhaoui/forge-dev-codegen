@@ -53,7 +53,7 @@ func (p plan) HasTargets() bool {
 	}
 
 	return slices.ContainsFunc(p.Ports, hasTarget) ||
-		p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return slices.ContainsFunc(c.Ports, hasTarget) })
+		p.Tool != nil && slices.ContainsFunc(p.Tool.withScreens(), func(c commandPlan) bool { return slices.ContainsFunc(c.Ports, hasTarget) })
 }
 
 type buildScriptPlan struct {

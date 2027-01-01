@@ -22,6 +22,10 @@ pub enum Key {
     Right,
     Act,
     EndTurn,
+    Write,
+    Back,
+    Edit,
+    Save,
     Quit,
 }
 
@@ -34,6 +38,10 @@ impl Key {
             Self::Right => "right",
             Self::Act => "act",
             Self::EndTurn => "end-turn",
+            Self::Write => "write",
+            Self::Back => "back",
+            Self::Edit => "edit",
+            Self::Save => "save",
             Self::Quit => "quit",
         }
     }
@@ -50,8 +58,12 @@ impl std::str::FromStr for Key {
             "right" => Ok(Self::Right),
             "act" => Ok(Self::Act),
             "end-turn" => Ok(Self::EndTurn),
+            "write" => Ok(Self::Write),
+            "back" => Ok(Self::Back),
+            "edit" => Ok(Self::Edit),
+            "save" => Ok(Self::Save),
             "quit" => Ok(Self::Quit),
-            _ => Err("the value is not one of left, down, up, right, act, end-turn, quit".to_string()),
+            _ => Err("the value is not one of left, down, up, right, act, end-turn, write, back, edit, save, quit".to_string()),
         }
     }
 }

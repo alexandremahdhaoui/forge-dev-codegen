@@ -95,7 +95,7 @@ fn together(refused: Vec<ConfigError>) -> ConfigError {
     }
 }
 
-type Flags = HashMap<String, String>;
+type Flags = HashMap<String, Vec<String>>;
 
 struct Source {
     key: &'static str,
@@ -105,7 +105,7 @@ struct Source {
 
 impl Source {
     fn read(&self, flags: &Flags) -> Result<Option<String>, ConfigError> {
-        match flags.get(self.flag) {
+        match flags.get(self.flag).and_then(|values| values.last()) {
             Some(text) => Ok(Some(text.clone())),
             None => self.read_variable(flags),
         }
@@ -126,6 +126,27 @@ impl Source {
             Some(text) if text.is_empty() => Err(self.refuse(flags, "the value is empty")),
             found => Ok(found),
         }
+    }
+
+    fn read_entries(&self, flags: &Flags) -> Result<Option<Vec<String>>, ConfigError> {
+        let (entries, place) = match (flags.get(self.flag), self.read_variable(flags)) {
+            (Some(values), _) => (values.clone(), "of a repeated flag"),
+            (None, Ok(Some(raw))) => (raw.split(',').map(str::to_string).collect(), "between two commas"),
+            (None, Ok(None)) => return Ok(None),
+            (None, Err(error)) => return Err(error),
+        };
+
+        if entries == [""] {
+            return Ok(Some(Vec::new()));
+        }
+
+        if entries.iter().any(String::is_empty) {
+            let cause = format!("parsing {} {:?}: an entry {place} is empty", self.key, entries.join(","));
+
+            return Err(self.refuse(flags, cause));
+        }
+
+        Ok(Some(entries))
     }
 
     fn place(&self, flags: &Flags) -> String {
@@ -179,8 +200,8 @@ fn parse_bool(raw: &str) -> Result<bool, ConfigError> {
 fn parse_flags(
     args: &[String],
     known: &HashMap<&str, bool>,
-) -> Result<HashMap<String, String>, ConfigError> {
-    let mut out = HashMap::new();
+) -> Result<HashMap<String, Vec<String>>, ConfigError> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let mut i = 0;
 
     while i < args.len() {
@@ -205,14 +226,14 @@ fn parse_flags(
 
         match value {
             Some(v) => {
-                out.insert(name, v);
+                out.entry(name).or_default().push(v);
             }
             None if is_bool => {
-                out.insert(name, "true".to_string());
+                out.entry(name).or_default().push("true".to_string());
             }
             None if i + 1 < args.len() => {
                 i += 1;
-                out.insert(name, args[i].clone());
+                out.entry(name).or_default().push(args[i].clone());
             }
             None => {
                 return Err(ConfigError::Parse(format!("reading flag {name:?}: missing value")))
@@ -243,6 +264,16 @@ fn json_escape(s: &str) -> String {
     out
 }
 
+fn json_string(s: &str) -> String {
+    format!("\"{}\"", json_escape(s))
+}
+
+fn json_list(values: &[String]) -> String {
+    let items: Vec<String> = values.iter().map(|value| json_string(value)).collect();
+
+    ["[", &items.join(","), "]"].concat()
+}
+
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -256,10 +287,12 @@ where
 struct DemoTuiRustFile {
     #[serde(rename = "boardDir", deserialize_with = "present")]
     board_dir: Option<String>,
-    #[serde(rename = "driverTui", deserialize_with = "present")]
-    driver_tui: Option<String>,
-    #[serde(rename = "tuiTickMs", deserialize_with = "present")]
-    tui_tick_ms: Option<String>,
+    #[serde(rename = "rows", deserialize_with = "present")]
+    rows: Option<Vec<String>>,
+    #[serde(rename = "stateDir", deserialize_with = "present")]
+    state_dir: Option<String>,
+    #[serde(rename = "title", deserialize_with = "present")]
+    title: Option<String>,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -267,6 +300,12 @@ struct DemoTuiRustFile {
 struct DemoTuiRustFileStrings {
     #[serde(rename = "boardDir", deserialize_with = "present")]
     board_dir: Option<String>,
+    #[serde(rename = "rows", deserialize_with = "present")]
+    rows: Option<Vec<String>>,
+    #[serde(rename = "stateDir", deserialize_with = "present")]
+    state_dir: Option<String>,
+    #[serde(rename = "title", deserialize_with = "present")]
+    title: Option<String>,
 }
 
 impl DemoTuiRustFile {
@@ -334,45 +373,37 @@ impl DemoTuiRustFile {
             return Err(refuse("entry \"boardDir\": the value is empty".to_string()));
         }
 
-        if let Some(raw) = &file.driver_tui {
-            parse_bool(raw)
-                .map_err(|error| refuse(format!("entry \"driverTui\": {error}")))?;
-        }
-
-        if let Some(raw) = &file.tui_tick_ms {
-            raw.trim()
-                .parse::<i64>()
-                .map_err(|_| refuse(format!("entry \"tuiTickMs\": parsing {raw:?} as int")))?;
+        if file.state_dir.as_ref().is_some_and(String::is_empty) {
+            return Err(refuse("entry \"stateDir\": the value is empty".to_string()));
         }
 
         Ok(file)
     }
 }
 
-/// Config for demo-tui-rust.
+/// Config for the command setup of demo-tui-rust.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DemoTuiRustConfig {
+pub struct DemoTuiRustSetupConfig {
     /// Directory that holds the first board in the file first.txt
     pub board_dir: String,
-    /// Path to the config file
-    pub config_file: String,
-    /// Whether the tui driver starts
-    pub driver_tui: bool,
-    /// Home directory of the user
-    pub home_dir: String,
-    /// The time the tui driver waits for a key before it calls the method of the tick
-    pub tui_tick_ms: i64,
+    /// Rows of the first board
+    pub rows: Vec<String>,
+    /// Directory that holds the lock, the log and the list of written files
+    pub state_dir: String,
+    /// Title of the board
+    pub title: String,
 }
 
-impl DemoTuiRustConfig {
+impl DemoTuiRustSetupConfig {
     /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
         known.insert("board-dir", false);
         known.insert("config-file", false);
-        known.insert("driver-tui", true);
         known.insert("home-dir", false);
-        known.insert("tui-tick-ms", false);
+        known.insert("rows", false);
+        known.insert("state-dir", false);
+        known.insert("title", false);
 
         let flags = parse_flags(args, &known)?;
         let mut refused = Vec::new();
@@ -383,11 +414,8 @@ impl DemoTuiRustConfig {
                 flag: "home-dir",
                 variable: "HOME",
             };
-            let raw: Option<String> = from.read_filled(&flags)?;
-            let raw = match raw {
-                Some(v) => v,
-                None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
-            };
+            let raw: Option<String> = from.read(&flags)?;
+            let raw = raw.unwrap_or_default();
 
             Ok(Some(raw))
         });
@@ -402,7 +430,7 @@ impl DemoTuiRustConfig {
             let raw = match raw {
                 Some(v) => v,
                 None if value_home_dir.is_none() => return Ok(None),
-                None => [value_home_dir.as_deref().unwrap_or_default(), "/.config/demo-tui-rust/config.yaml"].concat(),
+                None => if value_home_dir.as_deref().unwrap_or_default().is_empty() { String::new() } else { [value_home_dir.as_deref().unwrap_or_default(), "/.config/demo-tui-rust/config.yaml"].concat() },
             };
 
             Ok(Some((raw, named)))
@@ -417,7 +445,6 @@ impl DemoTuiRustConfig {
         }) else {
             return Err(together(refused));
         };
-        let value_config_file = Some(path);
 
         let value_board_dir = gather(&mut refused, || {
             let from = Source {
@@ -430,80 +457,88 @@ impl DemoTuiRustConfig {
             let raw = match raw {
                 Some(v) => v,
                 None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("boardDir: its default needs homeDir, set boardDir with --board-dir, DEMO_TUI_RUST_BOARD_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
                 None => [value_home_dir.as_deref().unwrap_or_default(), "/boards"].concat(),
             };
 
             Ok(Some(raw))
         });
-        let value_driver_tui = gather(&mut refused, || {
+        let value_rows = gather(&mut refused, || {
             let from = Source {
-                key: "driver_tui",
-                flag: "driver-tui",
-                variable: "DEMO_TUI_RUST_DRIVER_TUI",
+                key: "rows",
+                flag: "rows",
+                variable: "DEMO_TUI_RUST_ROWS",
             };
-            let raw: Option<String> = from.read(&flags)?
-                .or_else(|| file.driver_tui.clone());
-            let raw = match raw {
-                Some(v) => v,
-                None => "true".to_string(),
-            };
+            let raw = from.read_entries(&flags)?
+                .or_else(|| file.rows.clone());
+            let raw = raw.unwrap_or_default();
 
-            parse_bool(&raw).map(Some).map_err(|error| from.refuse(&flags, error))
+            Ok(Some(raw))
         });
-        let value_tui_tick_ms = gather(&mut refused, || {
+        let value_state_dir = gather(&mut refused, || {
             let from = Source {
-                key: "tui_tick_ms",
-                flag: "tui-tick-ms",
-                variable: "DEMO_TUI_RUST_TUI_TICK_MS",
+                key: "stateDir",
+                flag: "state-dir",
+                variable: "DEMO_TUI_RUST_STATE_DIR",
             };
-            let raw: Option<String> = from.read(&flags)?
-                .or_else(|| file.tui_tick_ms.clone());
+            let raw: Option<String> = from.read_filled(&flags)?
+                .or_else(|| file.state_dir.clone());
             let raw = match raw {
                 Some(v) => v,
-                None => "100".to_string(),
+                None if value_home_dir.is_none() => return Ok(None),
+                None if value_home_dir.as_deref().unwrap_or_default().is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, DEMO_TUI_RUST_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
+                None => [value_home_dir.as_deref().unwrap_or_default(), "/.local/state/demo-tui-rust"].concat(),
             };
 
-            raw.trim()
-                .parse::<i64>()
-                .map(Some)
-                .map_err(|_| from.refuse(&flags, format!("parsing tui_tick_ms {raw:?} as int")))
+            Ok(Some(raw))
+        });
+        let value_title = gather(&mut refused, || {
+            let from = Source {
+                key: "title",
+                flag: "title",
+                variable: "DEMO_TUI_RUST_TITLE",
+            };
+            let raw: Option<String> = from.read(&flags)?
+                .or_else(|| file.title.clone());
+            let raw = match raw {
+                Some(v) => v,
+                None => "first board".to_string(),
+            };
+
+            Ok(Some(raw))
         });
 
         let (
             true,
             Some(board_dir),
-            Some(config_file),
-            Some(driver_tui),
-            Some(home_dir),
-            Some(tui_tick_ms),
+            Some(rows),
+            Some(state_dir),
+            Some(title),
         ) = (
             refused.is_empty(),
             value_board_dir,
-            value_config_file,
-            value_driver_tui,
-            value_home_dir,
-            value_tui_tick_ms,
+            value_rows,
+            value_state_dir,
+            value_title,
         ) else {
             return Err(together(refused));
         };
 
         Ok(Self {
             board_dir,
-            config_file,
-            driver_tui,
-            home_dir,
-            tui_tick_ms,
+            rows,
+            state_dir,
+            title,
         })
     }
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 5] = [
+        let mut pairs: [String; 4] = [
             format!("{}:\"{}\"", "\"boardDir\"", json_escape(&self.board_dir)),
-            format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)),
-            format!("{}:{}", "\"driver_tui\"", self.driver_tui),
-            format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)),
-            format!("{}:{}", "\"tui_tick_ms\"", self.tui_tick_ms),
+            format!("{}:{}", "\"rows\"", json_list(&self.rows)),
+            format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
+            format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
         ];
         pairs.sort();
 

@@ -16,6 +16,6 @@
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyPress {
-    pub frame: super::frame::Frame,
     pub key: super::key::Key,
+    pub state: super::board_state::BoardState,
 }

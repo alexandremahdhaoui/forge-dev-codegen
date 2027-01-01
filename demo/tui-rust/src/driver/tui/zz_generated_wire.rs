@@ -15,22 +15,85 @@
 // limitations under the License.
 
 pub struct Frame {
-    pub rows: Vec<String>,
-    pub status: String,
-    pub message: String,
+    pub lines: Vec<Line>,
+    pub selected: i64,
+    pub keys: Vec<KeyHelp>,
+    pub input: Option<String>,
+}
+
+pub struct Line {
+    pub parts: Vec<Part>,
+}
+
+pub struct Part {
+    pub text: String,
+    pub style: String,
+}
+
+pub struct KeyHelp {
+    pub key: String,
+    pub description: String,
 }
 
 pub struct Step {
     pub frame: Frame,
     pub ends: bool,
+    pub state: crate::types::board_state::BoardState,
+    pub edits: Option<EditedFile>,
+    pub applies: Option<crate::types::start::Start>,
 }
+
+pub struct EditedFile {
+    pub directory: String,
+    pub path: String,
+}
+
+impl From<crate::types::edited_file::EditedFile> for crate::driver::tui::zz_generated_wire::EditedFile {
+    fn from(v: crate::types::edited_file::EditedFile) -> Self {
+        Self {
+            directory: v.directory.as_str().to_string(),
+            path: v.path,
+        }
+    }
+}
+
 
 impl From<crate::types::frame::Frame> for crate::driver::tui::zz_generated_wire::Frame {
     fn from(v: crate::types::frame::Frame) -> Self {
         Self {
-            rows: v.rows,
-            status: v.status,
-            message: v.message,
+            lines: v.lines.into_iter().map(|x| x.into()).collect(),
+            selected: v.selected,
+            keys: v.keys.into_iter().map(|x| x.into()).collect(),
+            input: v.input,
+        }
+    }
+}
+
+
+impl From<crate::types::key_help::KeyHelp> for crate::driver::tui::zz_generated_wire::KeyHelp {
+    fn from(v: crate::types::key_help::KeyHelp) -> Self {
+        Self {
+            key: v.key,
+            description: v.description,
+        }
+    }
+}
+
+
+impl From<crate::types::line::Line> for crate::driver::tui::zz_generated_wire::Line {
+    fn from(v: crate::types::line::Line) -> Self {
+        Self {
+            parts: v.parts.into_iter().map(|x| x.into()).collect(),
+        }
+    }
+}
+
+
+impl From<crate::types::part::Part> for crate::driver::tui::zz_generated_wire::Part {
+    fn from(v: crate::types::part::Part) -> Self {
+        Self {
+            text: v.text,
+            style: v.style.as_str().to_string(),
         }
     }
 }
@@ -41,17 +104,9 @@ impl From<crate::types::step::Step> for crate::driver::tui::zz_generated_wire::S
         Self {
             frame: v.frame.into(),
             ends: v.ends,
-        }
-    }
-}
-
-
-impl From<crate::driver::tui::zz_generated_wire::Frame> for crate::types::frame::Frame {
-    fn from(v: crate::driver::tui::zz_generated_wire::Frame) -> Self {
-        Self {
-            message: v.message,
-            rows: v.rows,
-            status: v.status,
+            state: v.state,
+            edits: v.edits.map(|x| x.into()),
+            applies: v.applies,
         }
     }
 }

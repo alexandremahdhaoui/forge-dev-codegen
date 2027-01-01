@@ -910,6 +910,34 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 	changecases.Check(t, filepath.Join(programsOfMemo(t), "examples", "driver"), changecases.Cases())
 }
 
+func TestAScreenGetsTheListOfTheCommandLineAndPerformsOnlyTheApprovedList(t *testing.T) {
+	t.Parallel()
+
+	const (
+		list     = "change a.txt\n  - old\n  + new\n"
+		hidden   = "change a.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\n"
+		failures = "cannot fetch\n\\u{1b}[31mthe disk\ncannot push\n"
+		undone   = "The last command stopped before its end. Undone changes: 1. Completed changes: 2.\nKept: recovered.txt\n"
+	)
+
+	changecases.Check(t, filepath.Join(programsOfMemo(t), "examples", "driver"), []changecases.Case{
+		{Name: "a list", Words: []string{"review", "quiet", "old", "new"}, Stdout: list},
+		{Name: "a warning before the list", Words: []string{"review", "warning", "old", "new"}, Stdout: "a run stopped\n" + list},
+		{Name: "a removed file", Words: []string{"review", "quiet", "old", "missing"}, Stdout: "change a.txt\n  - same\n  - old\n  - same\n1 file will be removed\n"},
+		{Name: "an announcement without a change", Words: []string{"review", "only an announcement", "old", "new"}, Stdout: "line 14 gets lost: a\tb\\u{1b}[31m\nNothing to do\n"},
+		{Name: "a failure after the list", Words: []string{"review", "failure", "old", "new"}, Stdout: list + failures},
+		{Name: "a secret", Words: []string{"review", changecases.Secret, "old", "new"}, Stdout: "a run with hidden stopped\n" + hidden},
+		{Name: "an approved list", Words: []string{"apply", "quiet", "old", "new"}, Stdout: list + "Done\nproblems: false\n"},
+		{Name: "a kept file", Words: []string{"apply", "kept", "old", "new"}, Stdout: list + "Kept: done.txt\nDone\nproblems: true\n"},
+		{Name: "a failure after the changes", Words: []string{"apply", "failure", "old", "new"}, Stdout: list + failures + "Done\nproblems: true\n"},
+		{Name: "a run that saves only its record", Words: []string{"apply", "only the record", "old", "new"}, Stdout: "Nothing to do\nKept: record\nproblems: true\n"},
+		{Name: "a recovery before the list", Words: []string{"apply", "recovered", "old", "new"}, Stdout: undone + list + "Done\nproblems: false\n"},
+		{Name: "a recovery that failed", Words: []string{"apply", "unrecovered", "old", "new"}, Code: 1, Stderr: "Kept: unrecovered.txt\nThe command stopped before its end: the disk is full\n"},
+		{Name: "a run that failed", Words: []string{"apply", "failed", "old", "new"}, Code: 1, Stderr: "Kept: failed.txt\nThe command stopped before its end: the disk is full\n"},
+		{Name: "a list that nobody approved", Words: []string{"apply another list", "failed", "old", "new"}, Stdout: "the list is new\n" + list + failures},
+	})
+}
+
 func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T) {
 	t.Parallel()
 

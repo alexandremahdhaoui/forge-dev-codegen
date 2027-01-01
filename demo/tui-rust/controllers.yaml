@@ -19,11 +19,31 @@ settings:
     default: "{homeDir}/boards"
     description: Directory that holds the first board in the file first.txt
 types:
-  Frame:
+  Applied:
+    enum:
+      - performed
+      - declined
+      - failed
+  BoardState:
+    isTyping: boolean
+    message: Part
     rows:
       list: string
-    status: string
-    message: string
+    title: string
+  EditedDirectory:
+    enum:
+      - boardDir
+  EditedFile:
+    directory: EditedDirectory
+    path: string
+  Frame:
+    lines:
+      list: Line
+    selected: integer
+    keys:
+      list: KeyHelp
+    input:
+      optional: string
   Key:
     enum:
       - left
@@ -32,27 +52,74 @@ types:
       - right
       - act
       - end-turn
+      - write
+      - back
+      - edit
+      - save
       - quit
+  KeyHelp:
+    key: string
+    description: string
   KeyPress:
-    frame: Frame
     key: Key
+    state: BoardState
   Line:
-    frame: Frame
+    parts:
+      list: Part
+  Part:
     text: string
+    style: Style
+  Start:
+    rows:
+      list: string
+    title: string
   Step:
     frame: Frame
+    state: BoardState
     ends: boolean
+    edits:
+      optional: EditedFile
+    applies:
+      optional: Start
+  Style:
+    enum:
+      - plain
+      - strong
+      - quiet
+      - good
+      - warning
+      - bad
   Tick:
-    frame: Frame
+    applied:
+      optional: Applied
+    state: BoardState
+  Typed:
+    state: BoardState
+    text: string
 controllers:
+  Archive:
+    ports:
+      - kind: readFile
+        spec:
+          directory: boardDir
+      - kind: writeFile
+        spec:
+          directory: boardDir
+    methods:
+      save:
+        input: Start
+        changes: true
   Board:
     ports:
       - kind: readFile
         spec:
           directory: boardDir
     methods:
+      begin:
+        input: Start
+        answer: Step
       enter:
-        input: Line
+        input: Typed
         answer: Step
       press:
         input: KeyPress

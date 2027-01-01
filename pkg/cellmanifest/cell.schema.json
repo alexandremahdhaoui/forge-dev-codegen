@@ -160,7 +160,19 @@
           "items": { "$ref": "#/$defs/call" }
         },
         "parameters": { "$ref": "#/$defs/parameterList" },
-        "config": { "$ref": "#/$defs/config" }
+        "config": { "$ref": "#/$defs/config" },
+        "screen": { "$ref": "#/$defs/screen" }
+      }
+    },
+    "screen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "start"],
+      "properties": {
+        "command": { "$ref": "#/$defs/commandName" },
+        "start": { "$ref": "#/$defs/call" },
+        "apply": { "$ref": "#/$defs/call" },
+        "directories": { "$ref": "#/$defs/parameterList" }
       }
     },
     "adapter": {

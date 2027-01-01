@@ -217,6 +217,17 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	driverWithAnUnknownCommand := exampleManifest()
 	driverWithAnUnknownCommand.Provides.Drivers[0].Command = "serve"
 
+	aCall := exampleManifest().Provides.Drivers[0].Calls[0]
+
+	screenWithABadCommand := exampleManifest()
+	screenWithABadCommand.Provides.Drivers[0].Screen = &cellmanifest.Screen{Command: "Set Up", Start: aCall}
+
+	screenWithAnUnknownStart := exampleManifest()
+	screenWithAnUnknownStart.Provides.Drivers[0].Screen = &cellmanifest.Screen{Command: "setup", Start: "Setup.begin"}
+
+	screenWithAnUnknownApply := exampleManifest()
+	screenWithAnUnknownApply.Provides.Drivers[0].Screen = &cellmanifest.Screen{Command: "setup", Start: aCall, Apply: "Machine.setup"}
+
 	driverWithoutName := exampleManifest()
 	driverWithoutName.Provides.Drivers[0].Name = ""
 
@@ -453,6 +464,21 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			name:     "a driver with a command that is not lsp is refused",
 			manifest: driverWithAnUnknownCommand,
 			message:  `driver "grpc" in cell "grpc" has command "serve", the only command of a driver is lsp`,
+		},
+		{
+			name:     "a screen whose command is not kebab case is refused",
+			manifest: screenWithABadCommand,
+			message:  `the screen of driver "grpc" in cell "grpc" has the command "Set Up", and a command name is kebab case`,
+		},
+		{
+			name:     "a screen that starts with an unlisted method is refused",
+			manifest: screenWithAnUnknownStart,
+			message:  `the screen of driver "grpc" in cell "grpc" starts with "Setup.begin", and calls does not list this method`,
+		},
+		{
+			name:     "a screen that applies an unlisted method is refused",
+			manifest: screenWithAnUnknownApply,
+			message:  `the screen of driver "grpc" in cell "grpc" applies "Machine.setup", and calls does not list this method`,
 		},
 		{
 			name:     "a driver with no name is refused",

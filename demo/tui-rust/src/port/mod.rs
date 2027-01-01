@@ -21,9 +21,15 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_archive_reads;
 pub mod zz_generated_board_reads;
 pub mod zz_generated_failure;
+pub mod zz_generated_run;
+
+pub use zz_generated_archive_reads as archive_reads;
 
 pub use zz_generated_board_reads as board_reads;
 
 pub use zz_generated_failure as failure;
+
+pub use zz_generated_run as run;

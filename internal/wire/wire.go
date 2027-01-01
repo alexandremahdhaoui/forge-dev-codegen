@@ -32,6 +32,8 @@ type Shape struct {
 	Values  []string
 	Item    *Shape
 	Missing bool
+
+	IsOfTheProgram bool
 }
 
 type Field struct {
@@ -316,13 +318,17 @@ func (c *Converter) convert(into bool, expr string, w Shape, t controllers.Shape
 		w = Shape{Kind: controllers.Optional, Item: &present}
 	}
 
+	if w.IsOfTheProgram && w.Kind == t.Kind && w.Type == t.Type {
+		return expr, false, nil
+	}
+
 	if t.Kind == controllers.Named {
 		if named, _ := c.Program.Type(t.Type); named.IsEnum() {
 			return c.convertEnum(into, expr, w, named)
 		}
 	}
 
-	if w.Kind != t.Kind {
+	if w.Kind != t.Kind || w.IsOfTheProgram {
 		return "", false, fmt.Errorf("outside it is %s, and in %s it is %s", w, controllers.File, t)
 	}
 
@@ -494,6 +500,10 @@ func (c *Converter) fails(p pair, followed map[pair]bool) bool {
 func (c *Converter) leafFails(into bool, w Shape, t controllers.Shape, followed map[pair]bool) bool {
 	if w.Missing && into && t.Kind != controllers.Optional {
 		return true
+	}
+
+	if w.IsOfTheProgram {
+		return false
 	}
 
 	if t.Kind == controllers.Optional && w.Missing {
