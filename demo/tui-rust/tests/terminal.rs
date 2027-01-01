@@ -1200,7 +1200,7 @@ fn an_editor_that_fails_or_a_missing_file_is_told_on_the_screen() {
         (&missing, not_found.as_str()),
     ] {
         let mut terminal = Program {
-            size: Some((250, 24)),
+            size: Some(window_that_shows_a_complete_path_below(home)),
             variables: &[("EDITOR", "./editor")],
             ..program(home)
         }
@@ -1233,10 +1233,17 @@ fn a_path_that_leaves_its_directory_never_reaches_the_editor() {
     }
 }
 
+fn window_that_shows_a_complete_path_below(home: &Path) -> (u16, u16) {
+    let columns_beside_the_path = 200;
+    let columns = home.as_os_str().len() + columns_beside_the_path;
+
+    (u16::try_from(columns).expect("a path that fits in a window"), LAST_ROW)
+}
+
 fn review_of_a_new_board(home: &Path) -> (Terminal, Screen) {
     let mut terminal = Program {
         flags: "--rows=@.",
-        size: Some((250, 24)),
+        size: Some(window_that_shows_a_complete_path_below(home)),
         ..program(home)
     }
     .open();
