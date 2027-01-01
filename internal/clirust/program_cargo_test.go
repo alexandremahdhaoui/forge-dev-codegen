@@ -491,6 +491,32 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.holds(t, ".local/state/memo/lock")
 	})
 
+	t.Run("a command hides the secret of the config file that the repair of a stopped command brings back", func(t *testing.T) {
+		const before, after = "apiToken: blue-key-of-the-file\n", "apiToken: key-of-the-stopped-command\n"
+
+		m := tool.inNewHome(t)
+		config := filepath.Join(m.home, ".config", "memo")
+
+		for path, content := range map[string]string{
+			".config/memo/config.yaml":         after,
+			".config/memo/.config.yaml.memo-1": before,
+			".local/state/memo/run.swap": fmt.Sprintf(
+				`{"version":1,"run":"memo-1","directories":[],"keeps":[],"files":[{"place":{"root":%q,"name":"config.yaml"},"old":"0600 %x","new":"0600 %x"}],"states":[]}`,
+				config, sha256.Sum256([]byte(before)), sha256.Sum256([]byte(after))),
+		} {
+			write(t, m.home, path, content)
+
+			if err := os.Chmod(filepath.Join(m.home, path), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		withoutTheVariable := memo{binary: "env", home: m.home}
+		withoutTheVariable.run(t, "", "-u", "MEMO_API_TOKEN", m.binary, "write", "--force", "--text=say blue-key-of-the-file, not key-of-the-stopped-command").check(t, 0,
+			"create HOME/memos/today.txt\n  + say hidden, not hidden\n  + tags: \n  + token: hidden\ncreate HOME/memos/list.txt\n  + today\nDone\n",
+			"The last command stopped before its end. Undone changes: 1. Completed changes: 0.\n")
+	})
+
 	t.Run("a name that is too long is refused before the question", func(t *testing.T) {
 		m := tool.inNewHome(t)
 

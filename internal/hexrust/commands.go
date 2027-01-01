@@ -411,6 +411,11 @@ fn build_{{ .Snake }}(arguments: &[String]{{ if .ReadsForce }}, force: bool{{ en
         true => {{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments)?,
         false => config,
     };
+{{- if .Secrets }}
+    *secrets = secrets.with(vec![{{ template "secrets" .Secrets }}]);
+    {{ $plan.Crate }}::types::logs::hide_secrets(secrets.texts());
+    let screen = screen.that_hides(secrets.texts());
+{{- end }}
 {{ end }}
 {{- template "ports" . }}
 {{- if .Injects }}
