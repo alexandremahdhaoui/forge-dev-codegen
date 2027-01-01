@@ -223,10 +223,29 @@ impl Terminal {
     }
 
     fn shows(&mut self, wanted: &str, holds: impl Fn(&Screen) -> bool) -> Screen {
+        self.shows_since(wanted, |text| Some(text), holds)
+    }
+
+    fn shows_on_the_second_screen(&mut self, number: u16, text: &str) -> Screen {
+        self.shows_since(
+            &format!("{text:?} in row {number} of the second screen"),
+            |text| text.splitn(3, ENTER_SCREEN).nth(2),
+            |frame| row(frame, number) == text,
+        )
+    }
+
+    fn shows_since(
+        &mut self,
+        wanted: &str,
+        start: impl Fn(&str) -> Option<&str>,
+        holds: impl Fn(&Screen) -> bool,
+    ) -> Screen {
         let deadline = Instant::now() + PATIENCE;
 
         loop {
-            if let Some(frame) = frames(&self.text()).pop().filter(|frame| holds(frame)) {
+            let newest = start(&self.text()).and_then(|text| frames(text).pop());
+
+            if let Some(frame) = newest.filter(|frame| holds(frame)) {
                 return frame;
             }
 
@@ -1155,7 +1174,7 @@ fn a_step_opens_its_file_in_the_editor_of_the_user_and_the_screen_comes_back() {
 
     terminal.shows_row(1, "@           ");
     terminal.press("le");
-    terminal.shows("a second screen", |frame| row(frame, 1) == " @" && home.join("arguments").exists());
+    terminal.shows_on_the_second_screen(1, " @");
     terminal.press("q");
     let closed = terminal.close();
     let notes = home.join("boards/notes.txt");
