@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"unicode"
 
 	{{ quote .Texts }}
 )
+
+var readTheStandardInputOnce = sync.OnceValues(func() ([]byte, error) { return io.ReadAll(os.Stdin) })
 
 func RefusalOfTheStandardInput(isForAnAgent, asks bool) string {
 	switch {
@@ -37,7 +40,7 @@ func ReadFile(path, refusal string) (name string, content []byte, err error) {
 		return "", nil, fmt.Errorf("cannot read %s: %s", name, refusal)
 	}
 
-	content, err = io.ReadAll(os.Stdin)
+	content, err = readTheStandardInputOnce()
 
 	return name, content, cannotRead(name, err)
 }

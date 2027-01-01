@@ -135,7 +135,7 @@ func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, er
 {{- end }}
 }
 
-func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string{{ if .ReadsForce }}, isForced bool{{ end }}{{ if .File }}, refusal string{{ end }}) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
+func build{{ .Pascal }}({{ if or .Ports .Changes }}ctx{{ else }}_{{ end }} context.Context, arguments []string{{ if .ReadsForce }}, isForced bool{{ end }}{{ if .File }}, refusal string{{ end }}) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
 	var input {{ .InputType }}
 
 	{{ if .ReadsConfig }}config{{ else }}_{{ end }}, err := {{ .Loader }}(arguments)
@@ -172,7 +172,14 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	}
 {{- end }}
 
-	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, {{ .Controller.SettingsVar }}), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}{{ if .Formatting }}formattingcontroller.New(formattingcontroller.ControllerPorts{
+{{- if .Changes }}
+
+	buildAgain := func() (*clidriver.DriverOfChanges[{{ .InputType }}], {{ .InputType }}, error) {
+		return build{{ .Pascal }}(ctx, arguments{{ if .ReadsForce }}, isForced{{ end }}{{ if .File }}, refusal{{ end }})
+	}
+{{- end }}
+
+	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, {{ .Controller.SettingsVar }}), state, screen, buildAgain){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}{{ if .Formatting }}formattingcontroller.New(formattingcontroller.ControllerPorts{
 		{{- range .Formatters }}
 		{{ .Name }}: {{ .Value }},
 		{{- end }}
