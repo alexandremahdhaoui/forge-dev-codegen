@@ -88,11 +88,11 @@ func (v view) screen(c commandPlan) (*screenPlan, error) {
 		s.Shown = append(s.Shown, rustname.Snake(trait))
 	}
 
-	for _, name := range planned.Driver.Screen.Directories {
+	for _, name := range planned.Screen.Directories {
 		s.Edited = append(s.Edited, "("+configgen.Quote(name)+", "+settingExpr(name, map[string]any{"format": cellmanifest.FormatDirectory})+")")
 	}
 
-	if apply := planned.Driver.Screen.Apply; apply != "" {
+	if apply := planned.Screen.Apply; apply != "" {
 		controller, method, err := v.spec.Call(apply)
 		if err != nil {
 			return nil, err
@@ -103,8 +103,8 @@ func (v view) screen(c commandPlan) (*screenPlan, error) {
 	}
 
 	var err error
-	if s.Input, err = v.inputOf(planned.Driver.Screen.Start, planned.Input); err != nil {
-		return nil, fmt.Errorf("the screen starts with %s: %w", planned.Driver.Screen.Start, err)
+	if s.Input, err = v.inputOf(planned.Screen.Start, planned.Input); err != nil {
+		return nil, fmt.Errorf("the screen starts with %s: %w", planned.Screen.Start, err)
 	}
 
 	return s, nil
