@@ -191,6 +191,19 @@ func TestASubscriberContinuesAfterThePositionThatItHas(t *testing.T) {
 	same(t, after(position), []string{"41 events behind"})
 }
 
+func TestAChatThatTheListForgotAndThatIsWrittenAgainResetsAnOldSubscriber(t *testing.T) {
+	feed := smallFeed(t)
+	old := must[lines](t)(feed.Subscribe(t.Context(), "chat-2")).Position()
+
+	publish(t, feed, "chat-1", 0, 1)
+	publish(t, feed, "chat-2", 1, 41)
+	publish(t, feed, "chat-1", 41, 42)
+
+	events := must[lines](t)(feed.Subscribe(t.Context(), "chat-1"))
+	events.ContinueAfter(old)
+	same(t, waiting(t, events), []string{"42 events behind"})
+}
+
 func TestABusyChatResetsNoOpenStreamOfAQuietChat(t *testing.T) {
 	feed := smallFeed(t)
 	quiet := must[lines](t)(feed.Subscribe(t.Context(), "chat-1"))

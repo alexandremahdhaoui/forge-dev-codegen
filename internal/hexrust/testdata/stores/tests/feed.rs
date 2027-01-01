@@ -103,6 +103,20 @@ fn a_subscriber_continues_after_the_position_that_it_has() {
 }
 
 #[test]
+fn a_chat_that_the_list_forgot_and_that_is_written_again_resets_an_old_subscriber() {
+    let feed = feed_of("10kB").unwrap();
+    let old = feed.subscribe("chat-2").unwrap().position().unwrap();
+
+    publish(&feed, "chat-1", 0..1);
+    publish(&feed, "chat-2", 1..41);
+    publish(&feed, "chat-1", 41..42);
+
+    let mut events = feed.subscribe("chat-1").unwrap();
+    events.continue_after(&old);
+    assert_eq!(waiting(&mut events), ["42 events behind"]);
+}
+
+#[test]
 fn a_busy_chat_resets_no_open_stream_of_a_quiet_chat() {
     let feed = feed_of("10kB").unwrap();
     let mut quiet = feed.subscribe("chat-1").unwrap();
